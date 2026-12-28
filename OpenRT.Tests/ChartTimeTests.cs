@@ -272,10 +272,12 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ANullTypingSectionTimeIsRejected()
+        public void ANullTimeIsZeroForATypingSectionAndRejectedElsewhere()
         {
-            Assert.That(() => JsonConvert.DeserializeObject<TypingSection>("{ 'text': 'x', 'startTime': null, 'endTime': 10 }"),
-                Throws.InstanceOf<JsonSerializationException>());
+            var section = JsonConvert.DeserializeObject<TypingSection>("{ 'text': 'x', 'startTime': null, 'endTime': 10 }")!;
+
+            Assert.That((section.StartTime, section.EndTime), Is.EqualTo((TimeSpan.Zero, TimeSpan.FromMilliseconds(10))));
+            Assert.That(() => JsonConvert.DeserializeObject<BeatmapMeta>("{ 'offset': null }"), Throws.InstanceOf<JsonSerializationException>());
         }
 
         [TestCase("2147483646", 2_147_483_646L)]

@@ -302,6 +302,10 @@ namespace OpenRT.Tests.Formats
         [TestCase("\"type\":\"hold\",\"EndTime\":9000", "0 10 hold end=10000000")]
         [TestCase("\"type\":\"hold\",\"endTime\":null,\"duration\":3000", "0 10 hold end=30000000")]
         [TestCase("\"type\":\"hold\",\"Key\":\"b\",\"hit\":true,\"Column\":4", "0 10 hold end=10000000")]
+        [TestCase("\"type\": /* long */ \"hold\",\"catchEnd\":/**/true", "0 10 hold catchEnd=true end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":NaN", "0 10 hold catchEnd=true end=10000000")]
+        [TestCase("\"type\":\"hold\",\"\\ud83d\":1", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"\\udE00\"", "0 10 tap")]
         public void AnOddNoteIsReadAlikeInPlaceAndConverted(string odd, string line)
         {
             string[] texts = EveryReadingOf("\"notes\":[{\"key\":\"a\",\"startTime\":1000,\"endTime\":2000," + odd + "}]");
@@ -316,13 +320,50 @@ namespace OpenRT.Tests.Formats
         [TestCase("\"typingSections\":[{\"text\":12,\"startTime\":1,\"endTime\":2}]", "", TestName = "a number is no text to type")]
         [TestCase("\"typingSections\":[{\"text\":\"2027-02-03T04:05:06Z\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=20:2027-02-03T04:05:06Z\n", TestName = "a date is a text to type")]
         [TestCase("\"typingSections\":[{\"text\":\"go\",\"text\":null,\"startTime\":1,\"endTime\":2}]", "", TestName = "a text taken back is not typed")]
+        [TestCase("\"notes\":[],\"typingSections\":[{\"text\":NaN,\"startTime\":1,\"endTime\":2}]", "", TestName = "a bare NaN is no text to type")]
+        [TestCase("\"typingSections\":[{\"text\":\"go \\ud83d\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=3:go \n", TestName = "half an emoji is not typed")]
+        [TestCase("\"typingSections\":[{\"text\":\"\\uDE00\\ud83d\\ud83d\\ude00!\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=1:!\n", TestName = "halves of an emoji beside a whole one are not typed")]
+        [TestCase("\"typingSections\":[{\"text\":\"\\\\ud83d\\n\\\"\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=7:\\ud83d\"\n", TestName = "a backslash before ud83d is typed as it stands")]
         public void AnOddListIsReadAlikeInPlaceAndConverted(string lists, string lines)
         {
             Assert.That(EveryReadingOf(lists), Is.All.EqualTo("openrt notes " + NotesIdentity.Version + "\nkeyboard\n" + lines));
         }
 
-        // The text of a map's one chart, read from the archive, from an unpacked folder and from the converted copy.
-        private string[] EveryReadingOf(string lists)
+        [Test]
+        public void OnlyTheHalfOfAnEmojiIsLostInTheConversion()
+        {
+            var (rtm, _) = WriteMap("\"typingSections\":[{\"text\":\"\\ud83d \\ud83d\\ude00!\",\"startTime\":1,\"endTime\":2}]}");
+
+            OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, Path.Combine(root, "map.ortm"));
+
+            Assert.That(converted.Map!.Charts.Single().TypingSections.Single().Text, Is.EqualTo("\ufffd \ud83d\ude00!"));
+        }
+
+        [Test]
+        public void ANullTimeOfATypingSectionIsZeroInPlaceAndRefusedByTheConverter()
+        {
+            var (rtm, folder) = WriteMap(
+                "\"typingSections\":[{\"text\":\"\",\"startTime\":null,\"endTime\":null},{\"text\":\"go\",\"startTime\":500,\"startTime\":null,\"endTime\":900}]}");
+            JudgedChart expected = Keyboard(Array.Empty<JudgedNote>(), Section(0, 9_000_000, "go"));
+
+            Assert.That(Of(JudgedChart.From(RtmParser.ReadDetached(RtmParser.ReadArchive(rtm)!.Difficulties.Single())!)), Is.EqualTo(Of(expected)));
+            Assert.That(Of(JudgedChart.From(RtmParser.LoadFromDirectory(folder)!.Difficulties.Single())), Is.EqualTo(Of(expected)));
+            OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, Path.Combine(root, "map.ortm"));
+            Assert.That(converted.Errors.Select(error => error.Code), Is.EqualTo(new[] { "ERR_ORTM_IMPORT_TIME_INVALID" }));
+        }
+
+        [Test]
+        public void AFileThatGoesOnAfterItsEndIsReadNeitherInPlaceNorConverted()
+        {
+            var (rtm, folder) = WriteMap("\"notes\":[{\"key\":\"a\",\"time\":1}]} rest");
+
+            Assert.That(RtmParser.ReadArchive(rtm)!.Difficulties, Is.Empty);
+            Assert.That(RtmParser.LoadFromDirectory(folder)!.Difficulties, Is.Empty);
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, Path.Combine(root, "map.ortm")).Succeeded, Is.False);
+        }
+
+        // A map as an archive and as an unpacked folder. Its one chart starts with its name and difficulty and goes on with rest.
+        private (string Rtm, string Folder) WriteMap(string rest)
         {
             string rtm = Path.Combine(root, "map.rtm");
             string folder = Path.Combine(root, "unpacked");
@@ -330,11 +371,17 @@ namespace OpenRT.Tests.Formats
             {
                 Add(archive, "meta.json",
                     """{"songName":"Song","artistName":"Artist","mapper":"Mapper","audioFile":"audio.ogg","bpm":120,"offset":0,"difficulties":[{"name":"Normal","filename":"normal.rtm.json"}]}""");
-                Add(archive, "normal.rtm.json", "{\"name\":\"Normal\",\"overallDifficulty\":5," + lists + "}");
+                Add(archive, "normal.rtm.json", "{\"name\":\"Normal\",\"overallDifficulty\":5," + rest);
                 Add(archive, "audio.ogg", "audio");
             }
             ZipFile.ExtractToDirectory(rtm, folder);
+            return (rtm, folder);
+        }
 
+        // The text of a map's one chart, read from the archive, from an unpacked folder and from the converted copy.
+        private string[] EveryReadingOf(string lists)
+        {
+            var (rtm, folder) = WriteMap(lists + "}");
             OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, Path.Combine(root, "map.ortm"));
             Assert.That(converted.Succeeded, Is.True, string.Join("; ", converted.Errors));
             JudgedChart[] readings =

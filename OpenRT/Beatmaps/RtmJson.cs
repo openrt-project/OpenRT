@@ -8,9 +8,9 @@ using Newtonsoft.Json.Serialization;
 namespace OpenRT.Beatmaps
 {
     /// <summary>
-    /// Reads the JSON of a Rhythm Typer map as Rhythm Typer does and as <c>OrtmConverter</c> does, so that a map read in
-    /// place and its converted copy hold the same notes: a name counts only in its own spelling, of a name that stands
-    /// twice the last counts, and no value is turned into another type.
+    /// Reads the JSON of a Rhythm Typer map so that a map read in place and its converted copy hold the same notes: a name
+    /// counts only in its own spelling, and of a name that stands twice the last counts. <see cref="RtmTextConverter"/> and
+    /// <see cref="RtmSwitchConverter"/> say what counts as a text and as a switch.
     /// </summary>
     internal static class RtmJson
     {
@@ -22,7 +22,9 @@ namespace OpenRT.Beatmaps
             // Otherwise a second list of the same name is added to the first.
             ObjectCreationHandling = ObjectCreationHandling.Replace,
             // Otherwise a text that looks like a date is one.
-            DateParseHandling = DateParseHandling.None
+            DateParseHandling = DateParseHandling.None,
+            // Otherwise a file that goes on after its end is read up to there, while the converter refuses it.
+            CheckAdditionalContent = true
         };
 
         public static T? Read<T>(TextReader text)
@@ -61,7 +63,8 @@ namespace OpenRT.Beatmaps
         }
 
         // The serializer falls back to a property whose name differs only in case. A name it must not match gets a
-        // character that no property has.
+        // character that no property has. It also hands a comment before a value to the converter of the property, which
+        // takes it for the value.
         private sealed class ExactNamesReader : JsonTextReader
         {
             private readonly HashSet<string> names;
@@ -71,7 +74,11 @@ namespace OpenRT.Beatmaps
 
             public override bool Read()
             {
-                if (!base.Read()) return false;
+                do
+                {
+                    if (!base.Read()) return false;
+                }
+                while (TokenType == JsonToken.Comment);
                 if (TokenType == JsonToken.PropertyName && Value is string name && !names.Contains(name))
                     SetToken(JsonToken.PropertyName, "\0" + name);
                 return true;
@@ -94,6 +101,23 @@ namespace OpenRT.Beatmaps
         }
 
         public override void WriteJson(JsonWriter writer, object? value, JsonSerializer serializer) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// Reads a time of a typing section, 0 where it is null. Maps have empty sections with null for a time, which are never
+    /// typed and must not cost the chart.
+    /// </summary>
+    internal sealed class RtmSectionTimeConverter : JsonConverter
+    {
+        private static readonly ChartMillisecondsConverter Times = new();
+
+        public override bool CanConvert(Type objectType) => objectType == typeof(TimeSpan);
+
+        public override object? ReadJson(JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer) =>
+            reader.TokenType == JsonToken.Null ? TimeSpan.Zero : Times.ReadJson(reader, objectType, existingValue, serializer);
+
+        public override void WriteJson(JsonWriter writer, object? value, JsonSerializer serializer) =>
+            Times.WriteJson(writer, value, serializer);
     }
 
     /// <summary>

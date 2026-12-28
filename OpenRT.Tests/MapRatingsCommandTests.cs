@@ -266,8 +266,7 @@ namespace OpenRT.Tests
             string difficulty = large == "meta.json" ? "large.rtm.json" : large;
             // Spaces pack to almost nothing and unpack to more than a map may state.
             string padding = new(' ', 65 * 1024 * 1024);
-            // The name is spelled as the library also reads it.
-            string meta = "{\"audioFile\":\"audio.ogg\",\"Difficulties\":[{\"FileName\":\"" + difficulty + "\"}]}";
+            string meta = "{\"audioFile\":\"audio.ogg\",\"difficulties\":[{\"filename\":\"" + difficulty + "\"}]}";
             string chart = "{\"name\":\"Large\",\"notes\":[]}";
             WriteArchive("large.rtm",
                 ("meta.json", large == "meta.json" ? meta + padding : meta),

@@ -445,7 +445,7 @@ On export a tap, catch or typing note is written with `key`, `time` and `type`. 
 |---|---|---|
 | `startTime` | play map 7 `typingStarts` | Ticks, as a difference. |
 | `endTime` | play map 8 `typingLengths` | End minus start, in ticks. An end before the start makes the chart not convertible (`ERR_ORTM_IMPORT_TIME_INVALID`). |
-| `text` | play map 9 `typingTexts` | Unchanged. |
+| `text` | play map 9 `typingTexts` | Unchanged, but half of a character that JSON escapes as two, such as an emoji cut in half, becomes U+FFFD, as in every text of the map. |
 | `layer` | none | Editor data. Not kept. |
 
 ### What is not kept

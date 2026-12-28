@@ -515,12 +515,12 @@ namespace OpenRT.Beatmaps
         [JsonConverter(typeof(RtmTextConverter))]
         public string Text { get; set; } = "";
 
-        [JsonProperty("startTime")]
-        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        [JsonProperty("startTime", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmSectionTimeConverter))]
         public TimeSpan StartTime { get; set; }
 
-        [JsonProperty("endTime")]
-        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        [JsonProperty("endTime", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmSectionTimeConverter))]
         public TimeSpan EndTime { get; set; }
     }
 
