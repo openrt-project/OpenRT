@@ -433,11 +433,14 @@ namespace OpenRT.Formats.Importers
         private static List<OrtmNote> ParseNoteData(string noteData, int keyCount, StepTimeline timeline)
         {
             var objects = new List<StepObject>();
-            // For each lane, where in that list its last object is, and where the hold that has not ended. -1 is nowhere.
+            // For each lane, where in that list its last object is, where the hold that has not ended, and where the one that had
+            // not when that hold began. -1 is nowhere.
             var last = new int[keyCount];
             var held = new int[keyCount];
+            var before = new int[keyCount];
             Array.Fill(last, -1);
             Array.Fill(held, -1);
+            Array.Fill(before, -1);
 
             // A lane has room for one object on a row. Of two that fall on one, the later in the file stays.
             void Place(long row, int lane, OrtmNoteKind kind)
@@ -448,8 +451,10 @@ namespace OpenRT.Formats.Importers
                     objects.Add(default);
                 }
                 objects[last[lane]] = new StepObject(row, (byte)lane, kind);
-                if (kind == OrtmNoteKind.Hold) held[lane] = last[lane];
-                else if (held[lane] == last[lane]) held[lane] = -1;
+                if (held[lane] == last[lane]) held[lane] = before[lane];
+                if (kind != OrtmNoteKind.Hold) return;
+                before[lane] = held[lane];
+                held[lane] = last[lane];
             }
 
             string[] measures = noteData.Split(',');
@@ -479,10 +484,12 @@ namespace OpenRT.Formats.Importers
                             case '4':
                                 Place(row, col, OrtmNoteKind.Hold);
                                 break;
-                            // An end on the row of its start is passed over, and the hold goes on to the next one.
-                            case '3' when held[col] >= 0 && objects[held[col]].Row < row:
-                                objects[held[col]] = objects[held[col]] with { EndRow = row };
-                                held[col] = -1;
+                            // An end belongs to a start on an earlier row, also when the next hold already begins on its own.
+                            case '3':
+                                ref int ended = ref (held[col] >= 0 && objects[held[col]].Row == row ? ref before[col] : ref held[col]);
+                                if (ended < 0) break;
+                                objects[ended] = objects[ended] with { EndRow = row };
+                                ended = -1;
                                 break;
                             case 'M':
                             case 'm':

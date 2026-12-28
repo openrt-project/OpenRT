@@ -184,6 +184,9 @@ namespace OpenRT.Tests.Formats
         [TestCase("3:2 4:3 8:3", "200000 0 hold end=400000", TestName = "an end on the row of its start does not end a hold")]
         [TestCase("3:2 4:3", "", TestName = "a hold that only ends on the row of its start is no note")]
         [TestCase("1:2 3:3 4:2 8:3", "100000 0 hold end=200000|200000 0 hold end=400000", TestName = "a hold starts on the row where another ends")]
+        [TestCase("1:2 3:2 4:3 8:3", "100000 0 hold end=200000|200000 0 hold end=400000", TestName = "a hold ends on the row where the next one, written first, starts")]
+        [TestCase("1:2 3:2 4:1 8:3", "100000 0 hold end=400000|200000 0 tap", TestName = "a tap takes the place of a start on its row and leaves the hold before it")]
+        [TestCase("1:2 3:3 4:3 5:3", "100000 0 hold end=200000", TestName = "a second end of a hold is passed over")]
         [TestCase("1:2 7:3 8:1", "100000 0 hold end=400000|400000 0 tap", TestName = "a tap on the row where a hold ends stays")]
         public void OfTwoObjectsOfALaneOnOneRowTheLaterStays(string lane, string expected)
         {
