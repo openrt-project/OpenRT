@@ -517,7 +517,9 @@ namespace OpenRT.Tests.Beatmaps
             {
                 starting = Task.Run(() => worker.Start(Songs()));
                 HangGuard.Wait(songsOver, "the songs to be gone through");
-                WaitUntil(() => starting.IsCompleted || startThread!.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin),
+                // The thread can block for a moment before it has queued the songs, and that is not yet the wait for the held lock.
+                WaitUntil(() => starting.IsCompleted
+                        || (worker.Pending == queued && startThread!.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin)),
                     "the start to wait for the lock");
                 closing = Task.Run(worker.Dispose);
                 WaitUntilStopped(worker);
