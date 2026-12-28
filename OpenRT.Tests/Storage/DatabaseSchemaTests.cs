@@ -56,6 +56,27 @@ namespace OpenRT.Tests.Storage
             Assert.That(version % 100, Is.GreaterThan(0));
         }
 
+        // Some languages have a minus sign of their own.
+        [Test]
+        public void ANewDatabaseOpensAgainInEveryLanguage([Values("en-US", "sv-SE", "fa-IR", "he-IL")] string language)
+        {
+            string root = Directory.CreateTempSubdirectory("openrt-language-").FullName;
+            CultureInfo before = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo(language);
+                OpenRtDatabase.Open(root, writable: true, OfDraft with { Tables = DatabaseSchema.Current.Tables }).Dispose();
+
+                Assert.That(() => OpenRtDatabase.Open(root, writable: true, OfDraft).Dispose(), Throws.Nothing);
+                Assert.That(OpenRtDatabase.BackupPathOf("a.db", Draft), Is.EqualTo("a.db.before-schema--1.bak"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = before;
+                Directory.Delete(root, recursive: true);
+            }
+        }
+
         [TestCase(8)]
         [TestCase(1)]
         public void AnOutdatedDatabaseIsNeitherUpgradedNorTakenForANewOne(int version)

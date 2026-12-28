@@ -220,7 +220,8 @@ namespace OpenRT.Storage
         }
 
         /// <summary>Where the copy of a database goes before it is brought to <paramref name="version"/>.</summary>
-        internal static string BackupPathOf(string databasePath, int version) => $"{databasePath}.before-schema-{version}.bak";
+        internal static string BackupPathOf(string databasePath, int version) =>
+            string.Create(CultureInfo.InvariantCulture, $"{databasePath}.before-schema-{version}.bak");
 
         // Copies a database of an older schema before anything in it changes; the copy of an earlier upgrade is kept
         // beside it, and no more than that one. The copy is made under another name and renamed when it is whole, so that
@@ -359,8 +360,9 @@ namespace OpenRT.Storage
                         throw Unsupported(version, schema);
                 }
 
+                // Some languages have a minus sign of their own, which SQLite reads as 0.
                 if (version != schema.Version)
-                    ExecuteSql(connection, transaction, $"PRAGMA user_version = {schema.Version};");
+                    ExecuteSql(connection, transaction, string.Create(CultureInfo.InvariantCulture, $"PRAGMA user_version = {schema.Version};"));
 
                 transaction.Commit();
             }
