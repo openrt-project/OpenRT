@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.Json;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -223,6 +224,64 @@ namespace OpenRT.Tests
             Assert.That(exported.Succeeded, Is.True, string.Join("; ", exported.Errors.Select(e => e.Message)));
             Assert.That(HitSoundEntries(back), Is.Empty);
             Assert.That(Read(back).Meta.HasCustomHitsounds, Is.False, "the map says that it brings none");
+        }
+
+        // A map names its files as it likes. A name that differs in case is another one, which every reader tells apart.
+        [TestCase("meta.json", false)]
+        [TestCase("Invented-Hard.rtm.json", false)]
+        [TestCase("Meta.json", true)]
+        public void AnExportKeepsItsOwnFileInsteadOfAPictureOfThatName(string name, bool stays)
+        {
+            byte[] picture = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+            string ortm = PackageWith(map => map.Backgrounds = new List<string> { name }, name, picture);
+            string back = Path.Combine(root, "back.rtm");
+
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
+
+            Assert.That(exported.Succeeded, Is.True, string.Join("; ", exported.Errors.Select(e => e.Message)));
+            using (var zip = ZipFile.OpenRead(back))
+            {
+                Assert.That(zip.Entries.Select(e => e.FullName), Is.Unique);
+                Assert.That(zip.Entries.Count(e => e.Length == picture.Length), Is.EqualTo(stays ? 1 : 0));
+            }
+            BeatmapSet read = Read(back);
+            Assert.That((read.Meta.SongName, read.Difficulties.Single().Name), Is.EqualTo(("Invented", "Hard")));
+            Assert.That(Played(back, out _), Is.EqualTo(Played(ortm, out _)));
+            Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(stays ? Array.Empty<string>() : new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
+        }
+
+        [Test]
+        public void ASongWithTheNameOfAHitSoundIsExportedOnce()
+        {
+            const string song = "hitsounds/soft-hitclap.wav";
+            string ortm = PackageWith(map => map.Audio = song, song, Tone(880));
+            string back = Path.Combine(root, "back.rtm");
+
+            Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True);
+
+            Assert.That(HitSoundEntries(back), Is.EqualTo(new[] { song }));
+            Assert.That(SaysItBringsHitSounds(back), Is.True);
+            Assert.That(Played(back, out _), Is.EqualTo(Played(ortm, out _)));
+        }
+
+        // The package of a map with one note, changed and with one more file.
+        private string PackageWith(Action<OrtmMap> change, string entry, byte[] bytes)
+        {
+            string from = Path.Combine(root, "from.ortm"), changed = Path.Combine(root, "changed.ortm");
+            OrtmMap map = OrtmConverter.ConvertRtmToOrtm(Write(root, new[] { Tap(1000, Clap) }, false), from).Map!;
+            change(map);
+            using var package = PackageArchive.Open(from);
+            package.SetEntry(entry, bytes);
+            OrtmPackage.Write(changed, map, package);
+            return changed;
+        }
+
+        // What the map itself says, which the game does not take for granted.
+        private static bool SaysItBringsHitSounds(string rtm)
+        {
+            using var zip = ZipFile.OpenRead(rtm);
+            using var meta = JsonDocument.Parse(zip.GetEntry("meta.json")!.Open());
+            return meta.RootElement.GetProperty("hasCustomHitsounds").GetBoolean();
         }
 
         // docs/formats/ortm.md: a file under 100 bytes is silence on purpose. The game goes by its size alone.

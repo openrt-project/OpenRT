@@ -1058,14 +1058,19 @@ namespace OpenRT.Formats
                                 WriteJsonEntry(zip, diffFileNames[idx], w =>
                                     WriteDifficultyJson(w, map, map.Charts[idx], starRatings[idx], starRatingsNc[idx], starRatingsHt[idx]));
                             }
-                            CopyExportAssets(package, zip, map);
+                            var written = new HashSet<string>(diffFileNames, StringComparer.Ordinal) { "meta.json" };
+                            CopyExportAssets(package, zip, map, written, warnings);
                             bool hasHitSounds = false;
                             foreach (var sound in hitSounds)
                             {
                                 string name = HitSoundFiles.Folder + sound.Name + sound.Extension;
-                                if (ReadHitSound(name, sound.File, warnings) is not { } bytes) continue;
-                                using var target = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
-                                target.Write(bytes);
+                                // The map's song can have the name of a hit sound. Then it is both, and it is there already.
+                                if (!written.Contains(name))
+                                {
+                                    if (ReadHitSound(name, sound.File, warnings) is not { } bytes) continue;
+                                    using var target = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
+                                    target.Write(bytes);
+                                }
                                 hasHitSounds = true;
                             }
                             // Last, because only now it is known whether a hit sound could be read.
@@ -1259,7 +1264,9 @@ namespace OpenRT.Formats
             }
         }
 
-        private static void CopyExportAssets(ISongFiles package, ZipArchive targetZip, OrtmMap map)
+        // Adds the name of each file it writes to written, which holds the names the export needs for its own entries.
+        private static void CopyExportAssets(
+            ISongFiles package, ZipArchive targetZip, OrtmMap map, HashSet<string> written, List<OrtmDiagnostic> warnings)
         {
             var names = new List<string> { map.Audio };
             names.AddRange(map.Backgrounds);
@@ -1269,12 +1276,18 @@ namespace OpenRT.Formats
                 if (!string.IsNullOrEmpty(chart.Background)) names.Add(chart.Background);
             }
 
-            var copied = new HashSet<string>(StringComparer.Ordinal);
+            var asked = new HashSet<string>(StringComparer.Ordinal);
             foreach (string name in names)
             {
                 // A map names its entries exactly, so a name that differs in case is not the entry.
-                if (string.IsNullOrEmpty(name) || !copied.Add(name) || package.Find(name) is not { } file || file.Name != name)
+                if (string.IsNullOrEmpty(name) || !asked.Add(name) || package.Find(name) is not { } file || file.Name != name)
                     continue;
+                // Of two entries with one name a reader finds only one. Names that differ in case are both found.
+                if (!written.Add(name))
+                {
+                    warnings.Add(new OrtmDiagnostic("ERR_ORTM_EXPORT_NAME_TAKEN", $"{name} has the name of a file the export writes itself and is left out."));
+                    continue;
+                }
                 var entry = targetZip.CreateEntry(name, CompressionLevel.NoCompression);
                 using var src = file.OpenRead(PackageArchive.MaxUnpackedBytes);
                 using var dst = entry.Open();
