@@ -550,10 +550,10 @@ get-maps-downloads-closed = Downloads are closed right now. Searching may still 
 # Room: about 60 letters, one line
 get-maps-daily-limit = Today's downloads are used up. Try again after 00:00 UTC.
 
-# Where: Get Maps screen, warning line above the list, with a button at its right
+# Where: Get Maps screen, line above the list, with a button at its right; good news, not a warning
 # Means: there are downloads left again; the ones refused by get-maps-daily-limit wait for a press on the button
 # Room: about 60 letters, one line
-get-maps-refused-downloads-ready = You can download again. Retry the refused downloads.
+get-maps-refused-downloads-ready = You can download again. Retry downloads that hit the limit.
 
 ## Notices and key hints
 

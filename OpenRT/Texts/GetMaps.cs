@@ -738,7 +738,7 @@ namespace OpenRT
             public static partial string DailyLimit();
 
             /// <summary>
-            /// Where: Get Maps screen, warning line above the list, with a button at its right
+            /// Where: Get Maps screen, line above the list, with a button at its right; good news, not a warning
             /// Means: there are downloads left again; the ones refused by get-maps-daily-limit wait for a press on the button
             /// Room: about 60 letters, one line
             /// </summary>

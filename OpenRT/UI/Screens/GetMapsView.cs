@@ -610,7 +610,8 @@ namespace OpenRT.UI.Screens
             if (m.Banner == GetMapsBanner.None) return;
             var c = p.Skin.Colours;
             var box = new RectangleF(ContentLeft, ResultsTop, ContentWidth, BannerHeight);
-            p.Outline(box, 10f, 2f, c.Danger);
+            // All of them warn, except the one that says the refused downloads can go on.
+            p.Outline(box, 10f, 2f, m.Banner == GetMapsBanner.DownloadsAgain ? c.Accent : c.Danger);
             float right = box.Right - 10f, cy = box.Y + box.Height / 2f;
             // A wait the server asked for cannot be cut short.
             if (m.Banner != GetMapsBanner.ServerBusy) right = BannerButton(p, Texts.GetMaps.TryAgain(), right, cy, GetMapsButton.Retry);
