@@ -4,6 +4,8 @@ using OpenRT.Graphics;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
+using System.Text;
 using System.Threading;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
@@ -268,6 +270,17 @@ namespace OpenRT.Tests.Library
 
             Assert.That(rig.Get<List<BeatmapSet>>("loadedBeatmaps"), Has.Count.EqualTo(250));
             Assert.That(List.SelectedDifficulty, Is.SameAs(chosen.Difficulty));
+        }
+
+        [Test]
+        public void ALongNameIsNotCutInTheMiddleOfACharacter()
+        {
+            string name = new string('a', 38) + "\U0001F3B5 and more of the name";
+            var shorten = typeof(Game).GetMethod("Shortened", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            string shown = (string)shorten.Invoke(null, new object[] { name })!;
+
+            Assert.That(shown.EnumerateRunes().ToArray(), Has.None.EqualTo(Rune.ReplacementChar), shown);
         }
 
         [Test]

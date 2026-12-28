@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using OpenRT.Beatmaps;
 using OpenRT.Beatmaps.Filtering;
 using OpenRT.Library;
+using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
 using OpenRT.UI.Screens;
 
@@ -380,6 +381,8 @@ namespace OpenRT
         }
 
         private static string Shortened(string name) =>
-            name.Length <= FolderNameRoom ? name : string.Concat(name.AsSpan(0, FolderNameRoom - 1), "\u2026");
+            name.Length <= FolderNameRoom
+                ? name
+                : string.Concat(name.AsSpan(0, TextFit.CharacterStarts(name).Last(start => start < FolderNameRoom)), "\u2026");
     }
 }
