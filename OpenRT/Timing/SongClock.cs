@@ -29,8 +29,9 @@ namespace OpenRT.Timing
         private double lastWallMs;
         private bool onWall;
         private bool paused;
-        // BASS refused to start the music, as it does while the output is stopped; it still stands where it was sent.
-        private bool startOwed;
+        // The music has yet to start: it was not asked to, or BASS refused, as it does while the output is stopped. It then still
+        // stands where it was sent.
+        private bool startOwed = true;
         // The file could not be read through when it was opened, so the track ends early and looks whole.
         private readonly bool incomplete;
 
@@ -68,18 +69,22 @@ namespace OpenRT.Timing
         public bool MusicEnded => track != null && onWall;
 
         /// <summary>
-        /// Whether the music does not reach its end because its file could not be read: once it has stopped short, or from the
-        /// start when the file could not be read through as it was opened. Whole music that has played to its end is never
-        /// lost, whatever became of the file since.
+        /// Whether the music does not reach its end because its file could not be read or is damaged: once it has stopped short,
+        /// or from the start when the file could not be read through as it was opened. Whole music that has played to its end is
+        /// never lost, whatever became of the file since, and neither is music that waits for a slow file.
         /// </summary>
         public bool MusicLost
         {
             get
             {
                 // Asked before the reading, which then knows whether the stop was the end of the music.
-                bool stopped = track is { ReadFailed: true, IsStopped: true };
+                bool over = track?.IsOver == true;
                 Read();
-                return !paused && (incomplete || (stopped && !onWall));
+                if (paused) return false;
+                if (incomplete) return true;
+                if (!over || onWall) return false;
+                // Without a failing read a stream stops short by itself only at a damaged place, or because its device is gone.
+                return track!.ReadFailed || (!startOwed && DevicePresent(lastWallMs));
             }
         }
 
@@ -99,8 +104,10 @@ namespace OpenRT.Timing
                 track.Pause();
                 return;
             }
-            track.CurrentTime = timeMs;
-            startOwed = !track.Play();
+            bool there = track.HoldAt(timeMs);
+            startOwed = there && !track.Play();
+            // Music that did not get there must not play on from anywhere else.
+            if (!there) track.Stop();
         }
 
         /// <summary>Stops the clock and the music where they are. Pausing a paused clock changes nothing.</summary>
@@ -129,11 +136,11 @@ namespace OpenRT.Timing
             if (!onWall)
             {
                 // The state is asked first: a position read after a stop is the stream's last one.
-                bool stopped = track!.IsStopped;
+                bool over = track!.IsOver;
                 // A stream that is draining or has stopped can report less than it did before.
                 position = Math.Max(position, track.CurrentTime);
                 // The wall clock takes over from the last position, not from the length, so the time does not jump.
-                onWall = stopped && position >= track.Length - EndToleranceMs && DevicePresent(now);
+                onWall = over && position >= track.Length - EndToleranceMs && DevicePresent(now);
             }
             else if (DevicePresent(now))
             {

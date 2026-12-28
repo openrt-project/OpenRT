@@ -316,7 +316,7 @@ namespace OpenRT.Tests
             // A stopped stream's position can still settle by a fraction of a millisecond; wall time adds nothing to it.
             Assert.That(clock.CurrentTime, Is.EqualTo(held).Within(50.0));
             Assert.That(clock.IsRunning, Is.False);
-            Assert.That(clock.MusicEnded, Is.False);
+            Assert.That((clock.MusicEnded, clock.MusicLost), Is.EqualTo((false, true)));
             clock.Pause();
             clock.Resume();
             Assert.That(track.IsPlaying, Is.False, "the music does not start over");
@@ -337,7 +337,7 @@ namespace OpenRT.Tests
 
             Assert.That(clock.CurrentTime, Is.GreaterThanOrEqualTo(reached).And.LessThan(20_000.0));
             Assert.That(clock.IsRunning, Is.False);
-            Assert.That(clock.MusicEnded, Is.False);
+            Assert.That((clock.MusicEnded, clock.MusicLost), Is.EqualTo((false, false)), "its device is gone, not its file");
         }
 
         [Test, NonParallelizable]
@@ -351,6 +351,7 @@ namespace OpenRT.Tests
             {
                 clock.Seek(5_000.0);
                 Assert.That(clock.IsRunning, Is.False, "BASS starts nothing on a stopped output");
+                Assert.That(clock.MusicLost, Is.False);
                 Bass.Start();
 
                 clock.Pause();
@@ -404,12 +405,21 @@ namespace OpenRT.Tests
 
                 Assert.That(clock.CurrentTime, Is.EqualTo(held).Within(50.0));
                 Assert.That(clock.IsRunning, Is.False);
-                Assert.That(clock.MusicEnded, Is.False);
+                Assert.That((clock.MusicEnded, clock.MusicLost), Is.EqualTo((false, false)));
             }
             finally
             {
                 Bass.Start();
             }
+        }
+
+        [Test]
+        public void MusicThatHasNotStartedYetIsNotLost()
+        {
+            var clock = Clock(Track(20.0));
+            wall += 60_000.0;
+
+            Assert.That((clock.MusicLost, clock.IsRunning, clock.CurrentTime), Is.EqualTo((false, false, 0.0)));
         }
 
         [Test]
