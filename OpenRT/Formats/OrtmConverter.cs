@@ -988,13 +988,13 @@ namespace OpenRT.Formats
             var warnings = new List<OrtmDiagnostic>();
             var errors = new List<OrtmDiagnostic>();
 
-            PackageArchive package;
-            OrtmReadResult readResult;
+            // Each entry is unpacked only when it is copied, so a damaged hit sound can be left out.
+            ISongFiles package;
             try
             {
-                package = PackageArchive.Open(ortmArchivePath);
+                package = SongFiles.OpenPackage(ortmArchivePath);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
                 errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
                 return new OrtmConvertResult(null, warnings, errors);
@@ -1002,11 +1002,12 @@ namespace OpenRT.Formats
 
             using (package)
             {
+                OrtmReadResult readResult;
                 try
                 {
                     readResult = OrtmPackage.Read(package);
                 }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
                     errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
                     return new OrtmConvertResult(null, warnings, errors);
@@ -1015,25 +1016,12 @@ namespace OpenRT.Formats
                 warnings.AddRange(readResult.Warnings);
                 var map = readResult.Map;
                 var beatmapSet = OrtmPackage.ToBeatmapSet(readResult, ortmArchivePath, loadNotes: true);
-
-                ISongFiles hitSoundFiles;
-                IReadOnlyList<HitSoundFile> hitSounds;
-                try
+                var hitSounds = HitSoundFiles.FindInPackage(package, out int leftOut);
+                if (leftOut > 0)
                 {
-                    hitSoundFiles = SongFiles.OpenPackage(ortmArchivePath);
-                    hitSounds = HitSoundFiles.FindInPackage(hitSoundFiles, out int leftOut);
-                    if (leftOut > 0)
-                    {
-                        warnings.Add(new OrtmDiagnostic(
-                            "ERR_ORTM_EXPORT_HITSOUNDS_LEFT_OUT", $"{leftOut} hit sound files are too large or too many and are left out."));
-                    }
+                    warnings.Add(new OrtmDiagnostic(
+                        "ERR_ORTM_EXPORT_HITSOUNDS_LEFT_OUT", $"{leftOut} hit sound files are too large or too many and are left out."));
                 }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-                {
-                    errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
-                    return new OrtmConvertResult(null, warnings, errors);
-                }
-                using var openHitSounds = hitSoundFiles;
 
                 var diffFileNames = BuildExportDifficultyFilenames(map);
                 var starRatings = new double[map.Charts.Count];
@@ -1263,7 +1251,7 @@ namespace OpenRT.Formats
             }
         }
 
-        private static void CopyExportAssets(PackageArchive package, ZipArchive targetZip, OrtmMap map)
+        private static void CopyExportAssets(ISongFiles package, ZipArchive targetZip, OrtmMap map)
         {
             var names = new List<string> { map.Audio };
             names.AddRange(map.Backgrounds);
@@ -1276,10 +1264,11 @@ namespace OpenRT.Formats
             var copied = new HashSet<string>(StringComparer.Ordinal);
             foreach (string name in names)
             {
-                if (string.IsNullOrEmpty(name) || !copied.Add(name) || !package.Contains(name))
+                // A map names its entries exactly, so a name that differs in case is not the entry.
+                if (string.IsNullOrEmpty(name) || !copied.Add(name) || package.Find(name) is not { } file || file.Name != name)
                     continue;
                 var entry = targetZip.CreateEntry(name, CompressionLevel.NoCompression);
-                using var src = package.OpenRead(name);
+                using var src = file.OpenRead(PackageArchive.MaxUnpackedBytes);
                 using var dst = entry.Open();
                 src.CopyTo(dst);
             }

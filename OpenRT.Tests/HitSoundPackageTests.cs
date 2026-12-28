@@ -4,6 +4,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay;
 using OpenRT.Storage;
+using OpenRT.Tests.Library;
 using static OpenRT.Tests.HitSoundTestKit;
 
 namespace OpenRT.Tests
@@ -72,7 +73,7 @@ namespace OpenRT.Tests
                 ["hitsounds/soft-hitnormal.wav"] = Tone(440),
             };
             string rtm = Write(root, new[] { Tap(1000, Clap) }, true, files);
-            Damage(rtm, "hitsounds/soft-hitclap.wav");
+            ZipDamage.BreakData(rtm, "hitsounds/soft-hitclap.wav");
             string ortm = Path.Combine(root, "converted.ortm");
 
             OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, ortm);
@@ -188,6 +189,44 @@ namespace OpenRT.Tests
         }
 
         private static string Pick(Random random, IReadOnlyList<string> choices) => choices[random.Next(choices.Count)];
+
+        [Test]
+        public void APackageWithADamagedHitSoundIsExportedWithoutIt()
+        {
+            var files = new Dictionary<string, byte[]>
+            {
+                ["hitsounds/soft-hitclap.wav"] = Tone(880),
+                ["hitsounds/soft-hitnormal.wav"] = Tone(440),
+            };
+            string ortm = Path.Combine(root, "converted.ortm"), back = Path.Combine(root, "back.rtm");
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(Write(root, new[] { Tap(1000, Clap) }, true, files), ortm).Succeeded, Is.True);
+            ZipDamage.BreakData(ortm, "hitsounds/soft-hitclap.wav");
+
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
+
+            Assert.That(exported.Succeeded, Is.True, string.Join("; ", exported.Errors.Select(e => e.Message)));
+            Assert.That(exported.Warnings.Select(w => w.Code), Does.Contain("ERR_ORTM_HITSOUND_DAMAGED"));
+            Assert.That(HitSoundEntries(back), Is.EqualTo(new[] { "hitsounds/soft-hitnormal.wav" }));
+        }
+
+        [Test]
+        public void APackageWithADamagedSongIsNotExported()
+        {
+            string ortm = Path.Combine(root, "converted.ortm"), back = Path.Combine(root, "back.rtm");
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(Write(root, new[] { Tap(1000, Clap) }, false), ortm).Succeeded, Is.True);
+            // Packed, because damage shows only in packed data and a song is stored as it is.
+            using (var package = PackageArchive.Open(ortm))
+            {
+                package.SetEntry("audio.wav", Tone(440));
+                package.Save(ortm);
+            }
+            ZipDamage.BreakData(ortm, "audio.wav");
+
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
+
+            Assert.That((exported.Succeeded, exported.Errors.Count), Is.EqualTo((false, 1)));
+            Assert.That(Directory.GetFiles(root).Select(Path.GetFileName), Is.EquivalentTo(new[] { "Invented.rtm", "converted.ortm" }), "nothing half written stays");
+        }
 
         // docs/formats/ortm.md: only an entry directly under hitsounds/ is a hit sound.
         [Test]
@@ -311,17 +350,6 @@ namespace OpenRT.Tests
 
             string WithSize(string heard) =>
                 string.Join(' ', heard.Split(' ').Select(word => sizes.TryGetValue(word, out int size) ? $"{word} ({size} bytes)" : word));
-        }
-
-        // Overwrites the start of an entry's packed bytes with a block type that no deflate stream has.
-        private static void Damage(string archive, string entry)
-        {
-            byte[] bytes = File.ReadAllBytes(archive);
-            int name = bytes.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(entry));
-            Assert.That(name, Is.GreaterThan(0));
-            // The entry's data follows its name in its local header, which has no extra field.
-            bytes.AsSpan(name + entry.Length, 8).Fill(0xFF);
-            File.WriteAllBytes(archive, bytes);
         }
 
         private static string[] HitSoundEntries(string archive)
