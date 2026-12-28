@@ -148,10 +148,10 @@ namespace OpenRT.Tests.Library
             Assert.That(StartTheGame(), Is.EqualTo(new[] { "Alpha", "Bravo", "Charlie" }));
 
             GiveAnImpossibleDateTo(dated, "audio.ogg");
-            // A new song: the ones from before would be listed too when the reading failed.
             folder.OsuFolder("d", "Delta");
 
-            Assert.That(StartTheGame(), Is.SupersetOf(new[] { "Alpha", "Charlie", "Delta" }));
+            // A reading that failed would list Bravo from before.
+            Assert.That(StartTheGame(), Is.EqualTo(new[] { "Alpha", "Charlie", "Delta" }));
         }
 
         // ---------------------------------------------------------------- a source that fails
