@@ -73,6 +73,7 @@ namespace OpenRT.Tests.Storage
             var songs = new LibraryStore(database).LoadEntries();
             var states = new MusicStore(database).LoadSongs();
             var plays = new PlayStore(database);
+            var ratings = new RatingStore(database).LoadValid("made-up", "made-up", new[] { 1.0 });
             var music = new MusicStore(database).LoadQueue();
             return JToken.FromObject(new
             {
@@ -95,6 +96,7 @@ namespace OpenRT.Tests.Storage
                     lanes = chart.KeyCount,
                     twoHalves = chart.TwoHalves
                 }),
+                ratings = ratings.Select(chart => new { chart = chart.Key, rating = chart.Value.RatingAt(1.0)?.Rr, stars = chart.Value.RatingAt(1.0)?.Sr }),
                 plays = plays.LoadFileStamps().Keys.Select(path => plays.GetByReplayPath(path)!).OrderBy(play => play.PlayedAtUtc, StringComparer.Ordinal)
                     .Select(play => new
                     {

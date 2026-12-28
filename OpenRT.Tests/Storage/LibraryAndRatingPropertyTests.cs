@@ -603,7 +603,7 @@ namespace OpenRT.Tests.Storage
 
         private static long? NullableDoubleBits(double? d) => d is double v ? BitConverter.DoubleToInt64Bits(v) : null;
         // =========================================================================
-        // Domain 2: RatingStore corrupt/partial/mixed-version rows & legacy JSON chaos
+        // Domain 2: RatingStore corrupt/partial/mixed-version rows
         // =========================================================================
 
         private sealed record SeededRatingRow(

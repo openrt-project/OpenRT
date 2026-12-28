@@ -196,7 +196,7 @@ VALUES (1, 'song-one', '/songs/one.ortm', 0, 1, 1234, 5678, 'First Song', 'Made-
 INSERT INTO charts (map_set_id, chart_hash, sort_order, name, overall_difficulty, star_rating, note_count, mode, key_count, two_halves)
 VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 0, 'Hard', 8.0, 4.25, 640, 0, 41, 0), (1, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 1, '4K Double', 8.5, 5.5, 1200, 1, 8, 1);
 INSERT INTO chart_ratings (rating_key, chart_hash, rate, model_fingerprint, official_version, rr, rr_status, sr, updated_utc)
-VALUES ('/songs/one.ortm|hard', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1.0, 'made-up', 'made-up', 12.5, 1, 4.25, '2026-12-20T10:00:00Z');
+VALUES ('/songs/one.ortm|hard', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1.0, 'made-up', 'made-up', 12.5, 0, 4.25, '2026-12-20T10:00:00Z');
 INSERT INTO plays (replay_path, replay_sha256, chart_hash, played_at_utc, ruleset, score, accuracy, accuracy_e5, max_combo, grade,
     marvelous, perfect, great, good, bad, miss, overall_difficulty,
     r7_score, r7_accuracy, r7_accuracy_e5, r7_grade, r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,

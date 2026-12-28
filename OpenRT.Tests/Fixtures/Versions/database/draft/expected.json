@@ -6,6 +6,9 @@
     { "name": "Hard", "stars": 4.25, "notes": 640, "mode": 0, "lanes": 41, "twoHalves": false },
     { "name": "4K Double", "stars": 5.5, "notes": 1200, "mode": 1, "lanes": 8, "twoHalves": true }
   ],
+  "ratings": [
+    { "chart": "/songs/one.ortm|hard", "rating": 12.5, "stars": 4.25 }
+  ],
   "plays": [
     { "replay": "Replays/2026-12/typing.ortr", "playedAt": "2026-12-20T10:00:00Z", "score": 912345, "grade": "S", "r7Score": 901234, "r7Grade": "S", "level": 9, "mode": 0, "lanes": 41, "halves": 0 },
     { "replay": "Replays/2026-12/double.ortr", "playedAt": "2026-12-21T10:00:00Z", "score": 845000, "grade": "A", "r7Score": 0, "r7Grade": "", "level": null, "mode": 1, "lanes": 8, "halves": 2 }

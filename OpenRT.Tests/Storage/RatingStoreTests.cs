@@ -314,7 +314,7 @@ namespace OpenRT.Tests.Storage
             var setA = SetOf("iso-a", 1, archiveA);
             var setB = SetOf("iso-b", 1, archiveB);
 
-            // persist: false leaves a writable database and legacy ratings file untouched.
+            // persist: false leaves a writable database untouched.
             string noPersistRoot = Path.Combine(root, "no-persist");
             using (var db = OpenRtDatabase.Open(noPersistRoot, writable: true))
             using (var queue = new DatabaseWriteQueue(db))
