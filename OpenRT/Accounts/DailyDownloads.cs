@@ -59,7 +59,7 @@ namespace OpenRT.Accounts
     /// </summary>
     internal sealed class DownloadTally
     {
-        // After a question that brought no answer while the number is not known for sure.
+        // How long a server that gave no answer is left alone, whatever happens meanwhile.
         private static readonly TimeSpan AgainAfter = TimeSpan.FromMinutes(1);
 
         private readonly Func<DateTimeOffset> clock;
@@ -72,6 +72,8 @@ namespace OpenRT.Accounts
         private DateTimeOffset nextDay;
         // When the server is to be asked next; null while a question is out.
         private DateTimeOffset? askAt;
+        // Not before this, after a question without an answer.
+        private DateTimeOffset notBefore;
         // Questions for the files of a map that have no answer yet.
         private int filesOut;
         // What has happened since the question that is out: whether one for files was or is on its way beside it, how many of
@@ -89,7 +91,7 @@ namespace OpenRT.Accounts
         public bool IsHeard { get; private set; }
 
         // A question beside one for files would leave the number as unsure as it is.
-        public bool IsDue => askAt is { } at && clock() >= at && !(unsure && filesOut > 0);
+        public bool IsDue => askAt is { } at && clock() is var now && now >= at && now >= notBefore && !(unsure && filesOut > 0);
 
         /// <summary>Forgets everything, which was another session's.</summary>
         public void Restart()
@@ -99,6 +101,7 @@ namespace OpenRT.Accounts
             IsHeard = false;
             filesOut = 0;
             askAt = clock();
+            notBefore = default;
         }
 
         /// <summary>Notes that the server is being asked for the numbers.</summary>
@@ -117,8 +120,10 @@ namespace OpenRT.Accounts
             var now = clock();
             IsHeard = true;
             unsure = told != null && (crossed || filesOut > 0);
-            // What was given beside the question may be in the answer already or not.
-            known = told is { } day ? DailyDownloads.Of(day.Used + given, day.Allowance) : null;
+            // What was given beside the question may be in the answer already or not, but was within what the day allows.
+            known = told is { } day
+                ? DailyDownloads.Of(Math.Max(day.Used, Math.Min(day.Used + given, day.Allowance)), day.Allowance)
+                : null;
             // An answer that still has some left can be older than the refusal, and brings nothing back.
             if (refused && known is { Left: > 0 }) known = null;
             // The rest of the day is measured by the server's clock, so that a wrong one here changes nothing.
@@ -127,10 +132,16 @@ namespace OpenRT.Accounts
             nextDay = new DateTimeOffset(there.Date.AddDays(1), TimeSpan.Zero);
             ends = now + (nextDay - there);
             askAt = unsure ? now : ends;
+            notBefore = default;
         }
 
         /// <summary>The question brought no answer; what was known of the day still holds.</summary>
-        public void Unanswered() => askAt = Today != null && !unsure ? ends : clock() + AgainAfter;
+        public void Unanswered()
+        {
+            var now = clock();
+            askAt = Today != null && !unsure ? ends : now;
+            notBefore = now + AgainAfter;
+        }
 
         /// <summary>Notes that the server is being asked for the files of a map; <see cref="FilesAnswered"/> follows in any case.</summary>
         public void FilesAsked() => filesOut++;

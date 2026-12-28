@@ -418,15 +418,10 @@ namespace OpenRT.MapDownloads
                 if (response.StatusCode != HttpStatusCode.OK)
                 {
                     var failure = await ServerFailureAsync(response, sent, deadline.Token).ConfigureAwait(false);
-                    files = failure.Fault switch
-                    {
-                        MapFault.DailyLimit => FilesAnswer.UsedUp,
-                        // What stands between the server and the game can answer so after the server has counted.
-                        MapFault.Unreachable => FilesAnswer.Lost,
-                        // So does the server itself when it gives up on a request, whose count its database may still finish.
-                        MapFault.TooManyRequests when response.StatusCode == HttpStatusCode.ServiceUnavailable => FilesAnswer.Lost,
-                        _ => FilesAnswer.NotGiven
-                    };
+                    files = failure.Fault == MapFault.DailyLimit ? FilesAnswer.UsedUp
+                        // A failure of the server, or of what stands between it and the game, can come after the download was counted.
+                        : (int)response.StatusCode >= 500 ? FilesAnswer.Lost
+                        : FilesAnswer.NotGiven;
                     return new MapAnswer<T>.Failed(failure);
                 }
 

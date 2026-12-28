@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
 using Newtonsoft.Json.Linq;
@@ -321,9 +322,16 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(Line, Is.EqualTo(LeftOnTheServer));
         }
 
-        [TestCase(true, Description = "after it had counted the download")]
-        [TestCase(false, Description = "before that")]
-        public void ARequestTheServerGaveUpOnEndsRightEitherWay(bool counted)
+        // Before the server counted the download or after it, which the answer does not tell.
+        [TestCase(HttpStatusCode.ServiceUnavailable, "ERR_REQUEST_TIMEOUT", true)]
+        [TestCase(HttpStatusCode.ServiceUnavailable, "ERR_REQUEST_TIMEOUT", false)]
+        [TestCase(HttpStatusCode.ServiceUnavailable, "ERR_INVENTED", true)]
+        [TestCase(HttpStatusCode.ServiceUnavailable, null, true)]
+        [TestCase(HttpStatusCode.ServiceUnavailable, null, false)]
+        [TestCase(HttpStatusCode.InternalServerError, null, true)]
+        [TestCase(HttpStatusCode.BadGateway, null, true)]
+        [TestCase(HttpStatusCode.GatewayTimeout, null, true)]
+        public void ARequestThatFailedOnTheServersSideEndsRightEitherWay(HttpStatusCode status, string? code, bool counted)
         {
             Open();
             int lists = 0;
@@ -331,7 +339,7 @@ namespace OpenRT.Tests.MapDownloads
             {
                 if (fetching || !IsFiles(request) || Interlocked.Increment(ref lists) > 1) return null;
                 if (counted) AnswerNow(request).Dispose();
-                return FakeMapServer.Status(HttpStatusCode.ServiceUnavailable, TimeSpan.FromSeconds(1), "ERR_REQUEST_TIMEOUT");
+                return FakeMapServer.Status(status, TimeSpan.FromSeconds(1), code);
             };
 
             Fetch(1);
@@ -340,6 +348,54 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(maps.World.State(1), Is.InstanceOf<DownloadState.Done>());
             Assert.That(Server.Taken(), Is.EqualTo(counted ? 152 : 151));
             Assert.That(Line, Is.EqualTo(LeftOnTheServer));
+        }
+
+        // Three downloads go on trying after the waits they make, and each try can have been counted.
+        [TestCase(HttpStatusCode.BadGateway, null)]
+        [TestCase(HttpStatusCode.ServiceUnavailable, "ERR_REQUEST_TIMEOUT")]
+        public void AServerThatFailsAtEverythingIsAskedForTheNumberOnceAMinute(HttpStatusCode status, string? code)
+        {
+            Open();
+            Settle();
+            var waits = new ConcurrentQueue<(TimeSpan Time, TaskCompletionSource Over)>();
+            maps.World.Delay = (time, cancel) =>
+            {
+                var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waits.Enqueue((time, over));
+                return over.Task.WaitAsync(cancel);
+            };
+            int asked = 0, lists = 0;
+            maps.Intercept = request =>
+            {
+                if (IsAccount(request)) Interlocked.Increment(ref asked);
+                else if (IsFiles(request)) Interlocked.Increment(ref lists);
+                else return null;
+                return FakeMapServer.Status(status, TimeSpan.FromSeconds(1), code);
+            };
+
+            long[] numbers = { 1, 2, 3 };
+            foreach (long number in numbers) maps.World.Add(Map(number));
+            for (int round = 0; round < 5; round++)
+            {
+                maps.Until(() => waits.Count == numbers.Length, "every download to wait");
+                Settle();
+                var over = waits.ToArray();
+                waits.Clear();
+                maps.World.At = maps.World.Now + over.Max(wait => wait.Time);
+                foreach (var wait in over) wait.Over.SetResult();
+            }
+            var took = maps.World.Now - Noon;
+            HangGuard.Until(() => Volatile.Read(ref lists) == 18, "the sixth try of each");
+            Settle();
+            Assert.That(took, Is.LessThan(TimeSpan.FromMinutes(1)));
+            Assert.That(asked, Is.EqualTo(1), $"in {took.TotalSeconds} s");
+
+            foreach (long number in numbers) Downloads.Cancel(number);
+            maps.Intercept = null;
+            Settle();
+            maps.World.At = Noon.AddSeconds(61);
+            Settle();
+            Assert.That(Line, Is.EqualTo(LeftOnTheServer), "once it answers again");
         }
 
         [Test]

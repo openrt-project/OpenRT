@@ -96,6 +96,42 @@ namespace OpenRT.Tests.Accounts
             Assert.That(session.DownloadsDue, Is.EqualTo(!sure));
         }
 
+        [TestCase(true, Description = "the number was right before")]
+        [TestCase(false, Description = "it was unsure already")]
+        public void ListsLostWhileTheServerGivesNoAnswerBringTheNextQuestionNoNearer(bool sure)
+        {
+            AskAndTell(150);
+            if (!sure) Files(FilesAnswer.Lost);
+            session.DownloadsAsked();
+            session.DownloadsUnanswered(Token);
+
+            for (int second = 0; second < 60; second += 10)
+            {
+                now = Noon.AddSeconds(second);
+                Files(FilesAnswer.Lost);
+                Assert.That(session.DownloadsDue, Is.False, $"after {second} s");
+            }
+
+            now = Noon.AddSeconds(60);
+            Assert.That(session.DownloadsDue, Is.True);
+            AskAndTell(156);
+            Files(FilesAnswer.Lost);
+            Assert.That(session.DownloadsDue, Is.True, "a server that answers is asked at once");
+        }
+
+        [Test]
+        public void ADownloadThatTheLastNumberHoldsAlreadyIsNotBeyondTheAllowance()
+        {
+            AskAndTell(1_999);
+            session.FilesAsked(Token);
+            session.DownloadsAsked();
+            session.FilesAnswered(Token, FilesAnswer.Given);
+
+            Tell(2_000);
+
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((2_000L, true)), "of 2,000");
+        }
+
         [Test]
         public void ALowerCountOfTheServerIsTaken()
         {
@@ -116,7 +152,7 @@ namespace OpenRT.Tests.Accounts
 
             Tell(151, 100);
 
-            Assert.That((session.Downloads?.Left, session.Downloads?.Allowance), Is.EqualTo((0L, 100L)));
+            Assert.That((session.Downloads?.Left, session.Downloads?.Used, session.Downloads?.Allowance), Is.EqualTo((0L, 151L, 100L)));
         }
 
         [TestCase(true, Description = "some seemed left")]

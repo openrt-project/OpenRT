@@ -71,8 +71,8 @@ namespace OpenRT.Accounts
         }
 
         /// <summary>
-        /// Whether the server is to be asked for <see cref="Downloads"/>: after a sign-in, once their day is over, when only the
-        /// server can know them any more, and a minute after a question for that without an answer.
+        /// Whether the server is to be asked for <see cref="Downloads"/>: after a sign-in, once their day is over, and when only
+        /// the server can know them any more, but never within a minute after a question without an answer.
         /// </summary>
         public bool DownloadsDue
         {
