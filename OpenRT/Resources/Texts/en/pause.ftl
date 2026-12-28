@@ -23,4 +23,4 @@ pause-music-lost-heading = Music stopped
 # Where: pause menu, line under pause-music-lost-heading
 # Means: the file of the song could not be read, for example because its drive was unplugged
 # Room: about 34 letters, one line
-pause-music-lost-cause = The song file can't be read.
+pause-music-lost-cause = The music file can't be read.
