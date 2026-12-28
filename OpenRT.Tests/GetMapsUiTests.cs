@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Numerics;
 using Newtonsoft.Json.Linq;
@@ -174,6 +175,30 @@ namespace OpenRT.Tests
             page.Click(GetMapsHitKind.Clear);
             Assert.That(page.Maps.Model.FiltersOn, Is.False);
             Assert.That(page.Maps.Model.Explicit, Is.False, "the switch stays");
+        }
+
+        // The keyboard is on the warning when the pointer opens the filters, and the warning goes with its download.
+        [Test]
+        public void TheFirstEnterInTheFiltersActsAfterTheLineBehindThemWent()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Map(1), Map(2));
+            page.Maps.Intercept = request => request.RequestUri!.AbsolutePath.EndsWith("/files", StringComparison.Ordinal)
+                ? FakeMapServer.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(12), "ERR_DAILY_LIMIT")
+                : null;
+            page.Maps.World.Add(Map(1));
+            page.Until(() => page.Maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
+            page.Maps.Focus(GetMapsFocus.Banner);
+            page.Draw();
+            page.Click(GetMapsHitKind.FiltersButton);
+            Assert.That((page.Screen.Panel, page.Screen.Focus), Is.EqualTo((GetMapsPanel.Filters, GetMapsFocus.Banner)));
+
+            page.Maps.World.Service.Downloads.Cancel(1);
+            page.Until(() => page.Maps.Model.Banner == GetMapsBanner.None, "the end of the warning");
+            Assert.That(page.Maps.Model.Length, Is.Zero);
+            page.Maps.Press(Key.Enter);
+
+            Assert.That(page.Maps.Model.Length, Is.EqualTo(1), "the first row of the filters");
         }
 
         [Test]

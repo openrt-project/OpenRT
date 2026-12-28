@@ -15,6 +15,8 @@ namespace OpenRT.UI.Screens
         // A notch of the wheel moves the grid by about half a map, and the list by three rows.
         private const float GridNotch = 0.5f, ListNotch = 3f;
         private const int PageRows = 3;
+        // For how long after a press on the line above the list another one is taken for a part of it.
+        private const double SecondPressMs = 1000.0;
 
         private Vector2? hover;
         // The slider handle a press holds: -1 the lower, 1 the upper, 0 none.
@@ -26,12 +28,9 @@ namespace OpenRT.UI.Screens
         public bool HandleKey(Key key, ModifierKeys modifiers)
         {
             if (!IsOpen) return false;
-            // A second press on the line above the list, which the first one took away, does nothing to the marked map.
-            bool late = lineGone && focus == GetMapsFocus.List && modifiers == ModifierKeys.None
-                && FocusNavigator.Classify(key, modifiers) == FocusCommand.Activate;
-            lineGone = false;
+            // The first press can take the line away, and the second would then act on whatever has the focus.
+            if (environment.NowMs() - linePressedMs < SecondPressMs && FocusNavigator.Classify(key, modifiers) == FocusCommand.Activate) return true;
             if (SignInShows) return CardKey(key, modifiers);
-            if (late) return true;
             bool control = modifiers.HasFlag(ModifierKeys.Control), shift = modifiers.HasFlag(ModifierKeys.Shift);
             if (key == Key.Escape) return Back();
             if (panel != GetMapsPanel.None && PanelKey(key, modifiers)) return true;
@@ -330,6 +329,7 @@ namespace OpenRT.UI.Screens
                     ClearFilters();
                     break;
                 case GetMapsFocus.Banner:
+                    linePressedMs = environment.NowMs();
                     Press(GetMapsView.OffersFolder(BannerOf(service.Search.State)) && focusIndex == 0
                         ? GetMapsButton.OpenFolder : GetMapsButton.Retry);
                     break;
@@ -650,7 +650,6 @@ namespace OpenRT.UI.Screens
         {
             if (!IsOpen) return;
             hover = at;
-            lineGone = false;
             var frame = drawn;
             var found = HitAt(frame, at);
             // A press beside an open list closes it, and still does what it is aimed at.

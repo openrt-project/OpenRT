@@ -332,6 +332,8 @@ namespace OpenRT.Tests.MapDownloads
             maps.Press(key);
             var second = States();
             string? heard = maps.Preview.Number?.ToString();
+            // More than a second after the first press, and less than one after the second.
+            maps.Step(965.0);
             maps.Press(Key.Enter);
             var third = States();
             never.SetResult();
@@ -340,6 +342,52 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(second, Has.None.InstanceOf<DownloadState.Paused>());
             Assert.That(heard, Is.Null, "no preview plays");
             Assert.That(third, Has.One.InstanceOf<DownloadState.Paused>(), "a press on the list itself acts again");
+        }
+
+        // The searched words find nothing, and once the line is gone the focus is on the button that clears them.
+        [TestCase(Key.Enter)]
+        [TestCase(Key.Space)]
+        public void ASecondPressOnTheLineAboveAnEmptyListLeavesTheSearch(Key key)
+        {
+            Open();
+            RefuseAll(1, 2);
+            BeginTheNextDay();
+            maps.Intercept = request => request.RequestUri!.AbsolutePath == "/api/v1/maps"
+                ? FakeMapServer.Json(new JObject { ["maps"] = new JArray(), ["next"] = null, ["close_matches"] = new JArray() })
+                : null;
+            maps.Type("zzz");
+            maps.Until(() => maps.Model.Page == GetMapsPage.NothingFound, "the empty list");
+            maps.Focus(GetMapsFocus.Banner);
+
+            maps.Press(key);
+            Assert.That((maps.Model.Banner, maps.Screen.Focus), Is.EqualTo((GetMapsBanner.None, GetMapsFocus.State)));
+            maps.Press(key);
+
+            Assert.That(maps.Screen.Query, Is.EqualTo("zzz"));
+        }
+
+        [Test]
+        public void TheFirstPressAfterTheLineWentByItselfActs()
+        {
+            bool lost = true;
+            maps.Intercept = request => request.RequestUri!.AbsolutePath != "/api/v1/maps" ? null
+                : lost && request.RequestUri.Query.Contains("cursor=", StringComparison.Ordinal) ? throw new HttpRequestException("the connection was lost")
+                : GetMapsWorld.Listing(100, request.RequestUri);
+            maps.Screen.Open();
+            maps.Until(() => maps.Model.Page == GetMapsPage.Results, "the maps");
+            maps.Focus(GetMapsFocus.List);
+            maps.Press(Key.End);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.ServerUnreachable, "the warning that the further maps did not come");
+            maps.Focus(GetMapsFocus.Banner);
+
+            lost = false;
+            maps.Step(16_000.0);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.None, "the further maps");
+            maps.Step(600_000.0);
+            Assert.That(maps.Screen.Focus, Is.EqualTo(GetMapsFocus.List));
+            maps.Press(Key.Enter);
+
+            Assert.That(Downloads.Items, Has.Count.EqualTo(1), "the marked map");
         }
 
         [Test]
