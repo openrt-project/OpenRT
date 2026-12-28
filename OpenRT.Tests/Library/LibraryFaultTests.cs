@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -164,13 +165,22 @@ namespace OpenRT.Tests.Library
 
             public bool Fails { get; set; }
 
+            /// <summary>Called with the number of each song before it is listed, and with the number of songs at the end.</summary>
+            public Action<int>? Listing { get; set; }
+
             public override bool HoldsFolders => true;
 
             public override bool IsAddedFolder => true;
 
             public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null)
             {
-                foreach (string path in songs.List(skipped)) yield return path;
+                int number = 0;
+                foreach (string path in songs.List(skipped))
+                {
+                    Listing?.Invoke(number++);
+                    yield return path;
+                }
+                Listing?.Invoke(number);
                 if (Fails) throw new InvalidOperationException("nobody expected this");
             }
 
@@ -220,6 +230,44 @@ namespace OpenRT.Tests.Library
             source.Fails = true;
 
             Assert.That(Songs(), Is.EqualTo(20), "at the next start of the game");
+        }
+
+        // Two copies of one song, the second one newer. At the next start the reading fails once the screen shows one of them.
+        // The newer one stays when the database does not have it yet, and comes back when only the older one was read.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AReadingThatFailsLeavesTheNewerCopyOfASong(bool theNewerOneIsNewToTheGame)
+        {
+            var day = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            FailingSource Copy(string name, int written) =>
+                new(new InventedSource(songs: 1, charts: 1, name) { Copy = _ => ("twice", day.AddDays(written)) });
+            var older = Copy("older-copy", 1);
+            var newer = Copy("newer-copy", 9);
+            string Shown(LibraryGameRig rig) => rig.Get<List<BeatmapSet>>("loadedBeatmaps").Select(set => set.FolderPath).SingleOrDefault() ?? "";
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                var sources = theNewerOneIsNewToTheGame ? new SongSource[] { older } : new SongSource[] { older, newer };
+                rig.Set("songLibrary", new SongLibrary(folder.Root, rig.Store) { Sources = () => sources });
+                rig.Call("DiscoverBeatmaps");
+                TickUntil(rig, () => rig.Get<bool>("libraryApplied"), "the library to be taken");
+            }
+
+            using var shown = new ManualResetEventSlim();
+            newer.Listing = number =>
+            {
+                if (number != (theNewerOneIsNewToTheGame ? 1 : 0)) return;
+                shown.Wait(HangGuard.Limit);
+                throw new InvalidOperationException("nobody expected this");
+            };
+            using var next = new LibraryGameRig(folder.Root);
+            next.Set("songLibrary", new SongLibrary(folder.Root, next.Store) { Sources = () => new SongSource[] { older, newer } });
+            next.Call("DiscoverBeatmaps");
+            string first = theNewerOneIsNewToTheGame ? newer.Root : older.Root;
+            TickUntil(next, () => Shown(next).StartsWith(first, StringComparison.Ordinal), "one copy to be shown");
+            shown.Set();
+            TickUntil(next, () => !next.Get<bool>("libraryLoading"), "the reading to end");
+
+            Assert.That(Path.GetDirectoryName(Shown(next)), Is.EqualTo(newer.Root));
         }
     }
 }

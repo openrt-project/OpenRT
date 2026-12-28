@@ -121,6 +121,7 @@ namespace OpenRT.Library
                     LastScanWhole = false;
                     return new List<BeatmapSet>();
                 }
+                ReadBeforeAFault = Array.Empty<LibraryScan.ReadCopy>();
                 var known = store.LoadEntries(ChartLibrary.IndexPath(dataRoot));
                 // The songs of a folder whose entry in library.json cannot be read are missing from the list.
                 bool settingsRead = true;
@@ -266,15 +267,29 @@ namespace OpenRT.Library
         internal void Keep(string path, Kept song) => kept[path] = song;
 
         /// <summary>
-        /// The songs listed when the library was last read, from the database alone, for when it cannot be read now. Of two
-        /// copies of a song it is the newer one. A song the game has in hand is the same object.
+        /// The songs for when the library could not be read: those that the scan read before it failed, which the database
+        /// may not have yet, and those that the database has from the scans before. Of two copies of a song it is the newer
+        /// one. A song the game has in hand is the same object.
         /// </summary>
-        internal List<BeatmapSet> Remembered() => store.LoadEntries()
-            .Where(song => song.Value.State == StoredSongState.Here && song.Value.Difficulties.Count > 0)
-            .OrderByDescending(song => song.Value.WriteTicks).ThenBy(song => song.Key, StringComparer.Ordinal)
-            .DistinctBy(song => song.Value.SetKey, StringComparer.Ordinal)
-            .Select(song => kept.TryGetValue(song.Key, out var old) ? old.Set : song.Value.ToSet(song.Key))
-            .ToList();
+        internal List<BeatmapSet> Remembered()
+        {
+            var read = ReadBeforeAFault;
+            var readNow = read.Select(song => song.Path).ToHashSet(StringComparer.Ordinal);
+            var before = store.LoadEntries()
+                .Where(song => song.Value.State == StoredSongState.Here && song.Value.Difficulties.Count > 0 && !readNow.Contains(song.Key))
+                .OrderBy(song => song.Key, StringComparer.Ordinal)
+                .Select(song => (song.Value.SetKey, song.Value.WriteTicks,
+                    Set: (Func<BeatmapSet>)(() => kept.TryGetValue(song.Key, out var old) ? old.Set : song.Value.ToSet(song.Key))));
+            return read.Select(song => (song.Set.SetKey, WriteTicks: song.Written.Ticks, Set: (Func<BeatmapSet>)(() => song.Set)))
+                .Concat(before)
+                .OrderByDescending(song => song.WriteTicks)
+                .DistinctBy(song => song.SetKey, StringComparer.Ordinal)
+                .Select(song => song.Set())
+                .ToList();
+        }
+
+        /// <summary>What the last scan had read when it failed; empty when it did not. The scan sets it.</summary>
+        internal IReadOnlyList<LibraryScan.ReadCopy> ReadBeforeAFault { get; set; } = Array.Empty<LibraryScan.ReadCopy>();
 
         internal void Forget(HashSet<string> found)
         {

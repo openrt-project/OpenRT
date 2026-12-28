@@ -36,6 +36,9 @@ namespace OpenRT.Library
             public int NotSearched;
         }
 
+        /// <summary>The newest copy of a song that a scan has read, when it was written and where it lies.</summary>
+        internal readonly record struct ReadCopy(BeatmapSet Set, DateTime Written, string Path);
+
         private readonly record struct Winner(BeatmapSet Set, DateTime Written, int SourceIndex, string Path);
 
         private readonly SongLibrary library;
@@ -116,6 +119,11 @@ namespace OpenRT.Library
             {
                 TakeAll(read);
                 searchFailure?.Throw();
+            }
+            catch
+            {
+                library.ReadBeforeAFault = byKey.Values.Select(winner => new ReadCopy(winner.Set, winner.Written, winner.Path)).ToList();
+                throw;
             }
             finally
             {
