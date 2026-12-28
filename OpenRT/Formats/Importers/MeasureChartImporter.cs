@@ -437,7 +437,8 @@ namespace OpenRT.Formats.Importers
                 {
                     if (channel == "02")
                     {
-                        if (ChartNumber.TryRead(data, out ChartNumber mLen) && mLen.Exact > 0 && mLen.Exact <= 1024 * ChartNumber.One)
+                        // A length above 0 can still round to 0: such a measure is over at once.
+                        if (ChartNumber.TryRead(data, out ChartNumber mLen) && mLen.Value > 0.0 && mLen.Exact <= 1024 * ChartNumber.One)
                             measureLengths[measure] = mLen;
                     }
                     else

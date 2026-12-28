@@ -177,5 +177,27 @@ namespace OpenRT.Tests.Formats
             for (int again = 1; again <= 20; again++)
                 Assert.That(Read("chart.bms", Chart($"#002{parts[0]}:{string.Concat(Enumerable.Repeat(parts[1], again))}\n")), Is.EqualTo(once), $"{again} more");
         }
+
+        // A measure that is over at once, as charts use it to play with the measure lines.
+        [TestCase("0.000000000001")]
+        [TestCase("0.0000000000004")]
+        [TestCase("1e-300")]
+        public void AVeryShortMeasureOfABmsChartDoesNotBecomeAWholeOne(string length)
+        {
+            var chart = Read("chart.bms", $"#TITLE Song\n#ARTIST Artist\n#BPM 120\n#00002:{length}\n#00012:01\n#00111:0101\n");
+
+            Assert.That(Starts(chart), Is.EqualTo(new long[] { 0, 0, 10_000_000 }));
+        }
+
+        [TestCase("0")]
+        [TestCase("-0.5")]
+        [TestCase("1024.5")]
+        [TestCase("long")]
+        public void AMeasureOfABmsChartWithoutAUsableLengthIsAWholeOne(string length)
+        {
+            var chart = Read("chart.bms", $"#TITLE Song\n#ARTIST Artist\n#BPM 120\n#00002:{length}\n#00012:01\n#00111:0101\n");
+
+            Assert.That(Starts(chart), Is.EqualTo(new long[] { 0, 20_000_000, 30_000_000 }));
+        }
     }
 }
