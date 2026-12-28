@@ -1,0 +1,376 @@
+using System.Net;
+using System.Net.Http;
+using Newtonsoft.Json.Linq;
+using OpenRT.Accounts;
+using OpenRT.MapDownloads;
+using OpenRT.UI.Screens;
+
+namespace OpenRT.Tests.MapDownloads
+{
+    /// <summary>
+    /// The downloads left today where answers cross and where the server changes its mind. The stand-in makes an answer at one
+    /// moment and a test hands it over at another, as a slow line does.
+    /// </summary>
+    [TestFixture]
+    public class DownloadsLeftCrossingTests
+    {
+        private static readonly DateTimeOffset Noon = new(2027, 3, 1, 12, 0, 0, TimeSpan.Zero);
+
+        // Set on a thread while it fetches the stand-in's own answer from inside an intercepted question.
+        [ThreadStatic]
+        private static bool fetching;
+
+        private GetMapsWorld maps = null!;
+
+        [SetUp]
+        public void SetUp() => Begin(signedIn: true);
+
+        [TearDown]
+        public void TearDown() => maps.Dispose();
+
+        private FakeMapServer Server => maps.World.Server;
+        private AccountService Account => maps.World.Account;
+        private DownloadQueue Downloads => maps.World.Service.Downloads;
+
+        private string? Line => maps.Model.DownloadLimit?.Left.Value;
+        private string? Allowed => maps.Model.DownloadLimit?.Allowed.Value;
+        private string? Taken => maps.Model.DownloadLimit?.Taken.Value;
+
+        private static string Left(long left, long allowance = 2_000) => Texts.GetMaps.LeftOfAllowance(left, allowance);
+
+        // What the line says when it is right.
+        private string LeftOnTheServer => Left(Math.Max(0, Server.Allowance!.Value - Server.Taken()), Server.Allowance.Value);
+
+        private static FakeMap Map(long number) => DownloadWorld.RhythmTyper(number, mapsetId: "set-" + number, noteAt: 1000 + (int)number);
+
+        private static bool IsAccount(HttpRequestMessage request) => request.RequestUri!.AbsolutePath == "/api/v1/me";
+
+        private static bool IsFiles(HttpRequestMessage request) =>
+            request.RequestUri!.AbsolutePath.StartsWith("/api/v1/maps/", StringComparison.Ordinal)
+            && request.RequestUri.AbsolutePath.EndsWith("/files", StringComparison.Ordinal);
+
+        private void Begin(bool signedIn)
+        {
+            maps = new GetMapsWorld(signedIn);
+            maps.World.At = Noon;
+            Server.Allowance = 2_000;
+            Server.Take(150);
+        }
+
+        private void Open()
+        {
+            maps.OpenWith(Map(1), Map(2), Map(3));
+            maps.Until(() => Line == Left(1_850), "the number of the server");
+        }
+
+        private void OpenAgain()
+        {
+            maps.Screen.Close();
+            maps.Screen.Open();
+        }
+
+        private bool Ended(long number) => maps.World.State(number) is DownloadState.Done or DownloadState.Failed;
+
+        private void Fetch(params long[] numbers)
+        {
+            foreach (long number in numbers) maps.World.Add(Map(number));
+            maps.Until(() => numbers.All(Ended), "the downloads to end");
+            maps.Step();
+        }
+
+        // Steps in which every question that is due is sent, and its answer taken.
+        private void Settle()
+        {
+            for (int round = 0; round < 3; round++)
+            {
+                for (int i = 0; i < 20; i++) maps.Step();
+                maps.Until(() => Account.Pending == null, "the open question");
+            }
+            maps.Step();
+        }
+
+        private HttpResponseMessage AnswerNow(HttpRequestMessage request)
+        {
+            fetching = true;
+            try
+            {
+                using var server = new HttpMessageInvoker(Server, disposeHandler: false);
+                return server.SendAsync(request, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            finally
+            {
+                fetching = false;
+            }
+        }
+
+        /// <summary>One answer that is made when the question reaches the server and arrives when the test lets it.</summary>
+        private sealed class SlowAnswer : IDisposable
+        {
+            private readonly ManualResetEventSlim made = new(), arrives = new();
+            private int questions;
+
+            public bool TakesOne() => Interlocked.Increment(ref questions) == 1;
+
+            public void Hold()
+            {
+                made.Set();
+                HangGuard.Wait(arrives, "the test to let an answer arrive");
+            }
+
+            public void UntilMade() => HangGuard.Wait(made, "the server to make its answer");
+
+            public void Arrive() => arrives.Set();
+
+            // A test that failed half way must not leave a worker waiting.
+            public void Dispose() => arrives.Set();
+        }
+
+        // The first question of this kind from now on gets its answer late.
+        private SlowAnswer Slow(Func<HttpRequestMessage, bool> which)
+        {
+            var slow = new SlowAnswer();
+            maps.Intercept = request =>
+            {
+                if (fetching || !which(request) || !slow.TakesOne()) return null;
+                var answer = AnswerNow(request);
+                slow.Hold();
+                return answer;
+            };
+            return slow;
+        }
+
+        // ---------------------------------------------------------------- answers that cross
+
+        [Test]
+        public void DownloadsThatWaitedForTheSignInCountOnce()
+        {
+            maps.Dispose();
+            Begin(signedIn: false);
+            Server.RequiresSession = true;
+            foreach (long number in new[] { 1L, 2L, 3L }) maps.World.Add(Map(number));
+            maps.Until(() => Downloads.NeedsSignIn && Downloads.Items.All(i => i.State is DownloadState.Queued), "the downloads to wait for a sign-in");
+            maps.Screen.Open();
+            // After the sign-in the game asks for the number and for the files of three maps at the same moment, and the server
+            // comes to the files first.
+            var numberAsked = new ManualResetEventSlim();
+            var filesGiven = new ManualResetEventSlim();
+            int given = 0;
+            maps.Intercept = request =>
+            {
+                if (fetching || request.Headers.Authorization == null) return null;
+                if (IsAccount(request))
+                {
+                    numberAsked.Set();
+                    HangGuard.Wait(filesGiven, "the files of the three maps");
+                    return AnswerNow(request);
+                }
+                if (!IsFiles(request)) return null;
+                HangGuard.Wait(numberAsked, "the question for the number");
+                var answer = AnswerNow(request);
+                if (Interlocked.Increment(ref given) == 3) filesGiven.Set();
+                return answer;
+            };
+
+            Account.SignIn("Invented_Player", "an invented passphrase", staySignedIn: false);
+            maps.Until(() => new[] { 1L, 2L, 3L }.All(n => maps.World.State(n) is DownloadState.Done), "the maps to arrive");
+            Settle();
+
+            Assert.That(Server.Taken(), Is.EqualTo(153));
+            Assert.That(Line, Is.EqualTo(LeftOnTheServer));
+        }
+
+        [Test]
+        public void ADownloadWhoseFilesAreOnTheirWayWhileThePageOpensCountsOnce()
+        {
+            Open();
+            using var files = Slow(IsFiles);
+            maps.World.Add(Map(1));
+            files.UntilMade();
+
+            OpenAgain();
+            Settle();
+            Assert.That(Line, Is.EqualTo(LeftOnTheServer), "the server has counted it already");
+            files.Arrive();
+            maps.Until(() => Ended(1), "the map to arrive");
+            Settle();
+
+            Assert.That(Server.Taken(), Is.EqualTo(151));
+            Assert.That(Line, Is.EqualTo(LeftOnTheServer));
+        }
+
+        [Test]
+        public void ADownloadGrantedAfterTheNumberWasMadeIsTakenOffIt()
+        {
+            Open();
+            // Another computer of the account.
+            Server.Take(20);
+            using var number = Slow(IsAccount);
+            OpenAgain();
+            number.UntilMade();
+
+            Fetch(1);
+            number.Arrive();
+            Settle();
+
+            Assert.That(Server.Taken(), Is.EqualTo(171));
+            Assert.That(Line, Is.EqualTo(LeftOnTheServer));
+        }
+
+        [Test]
+        public void AListOfFilesThatWasLostOnItsWayIsTakenOffToo()
+        {
+            Open();
+            int lists = 0;
+            maps.Intercept = request =>
+            {
+                if (fetching || !IsFiles(request) || Interlocked.Increment(ref lists) > 1) return null;
+                // The server has counted it when the connection breaks, and counts the next try as well.
+                AnswerNow(request).Dispose();
+                throw new HttpRequestException("the connection was lost");
+            };
+
+            Fetch(1);
+            Settle();
+
+            Assert.That(maps.World.State(1), Is.InstanceOf<DownloadState.Done>());
+            Assert.That(Server.Taken(), Is.EqualTo(152));
+            Assert.That(Line, Is.EqualTo(LeftOnTheServer));
+        }
+
+        [Test]
+        public void ACancelledDownloadWhoseFilesWereOnTheirWayCounts()
+        {
+            Open();
+            using var files = Slow(IsFiles);
+            maps.World.Add(Map(1));
+            files.UntilMade();
+
+            Downloads.Cancel(1);
+            files.Arrive();
+            maps.Until(() => Line == LeftOnTheServer, "the number of the server");
+
+            Assert.That(Server.Taken(), Is.EqualTo(151));
+        }
+
+        [Test]
+        public void WithoutAConnectionNothingIsCounted()
+        {
+            Open();
+            int lists = 0;
+            maps.Intercept = request => IsFiles(request) && Interlocked.Increment(ref lists) == 1
+                ? throw new HttpRequestException(HttpRequestError.ConnectionError)
+                : null;
+
+            Fetch(1);
+
+            Assert.That((lists, Server.Taken()), Is.EqualTo((2, 151L)));
+            Assert.That(Line, Is.EqualTo(Left(1_849)));
+        }
+
+        [Test]
+        public void ManyDownloadsWithThePageOpenedInBetweenEndRight()
+        {
+            Open();
+            var random = new Random(7);
+            long[] numbers = Enumerable.Range(1, 40).Select(n => (long)n).ToArray();
+            foreach (long number in numbers) maps.World.Add(Map(number));
+            maps.Until(() =>
+            {
+                if (random.Next(3) == 0) OpenAgain();
+                return numbers.All(Ended);
+            }, "the maps to arrive");
+            Settle();
+
+            Assert.That(numbers.Select(n => maps.World.State(n)), Is.All.InstanceOf<DownloadState.Done>());
+            Assert.That(Server.Taken(), Is.EqualTo(190));
+            Assert.That(Line, Is.EqualTo(LeftOnTheServer));
+        }
+
+        [TestCase(false, Description = "another computer has had the last ones")]
+        [TestCase(true, Description = "the limit was lowered")]
+        public void ANumberMadeBeforeARefusalBringsNoDownloadsBack(bool lowered)
+        {
+            Open();
+            if (!lowered) Server.Take(1_840);
+            using var number = Slow(IsAccount);
+            OpenAgain();
+            number.UntilMade();
+
+            if (lowered) Server.Allowance = 100;
+            else Server.Take(10);
+            Fetch(1);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
+            number.Arrive();
+            Settle();
+
+            Assert.That((maps.Model.Banner, Line), Is.EqualTo((GetMapsBanner.DailyLimit, (string?)null)),
+                "the last word of the server was that none are left");
+        }
+
+        // ---------------------------------------------------------------- a limit that changes
+
+        [Test]
+        public void ARefusalUnderALoweredLimitInventsNoNumbers()
+        {
+            Open();
+            Server.Allowance = 100;
+            Fetch(1);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
+
+            // The cross beside the refused download, after which nothing is left to warn about.
+            Downloads.Cancel(1);
+            Settle();
+
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None));
+            Assert.Multiple(() =>
+            {
+                Assert.That(Taken, Is.Null.Or.EqualTo(Texts.GetMaps.DownloadsTakenTip(150, "7:00 PM")), "150 were downloaded today");
+                Assert.That(Allowed, Is.Null.Or.EqualTo(Texts.GetMaps.DownloadLimitTip(100)), "a day allows 100");
+            });
+        }
+
+        // ---------------------------------------------------------------- whatever the server sends
+
+        // The answer to who is signed in, with 150 of 2,000 downloads taken and this date.
+        private static HttpResponseMessage Dated(string? date)
+        {
+            var answer = FakeMapServer.Json(new JObject
+            {
+                ["name"] = "Invented_Player", ["state"] = "active",
+                ["downloads"] = new JObject { ["today"] = 150, ["allowance"] = 2_000 }
+            });
+            answer.Headers.Remove("Date");
+            if (date != null) answer.Headers.TryAddWithoutValidation("Date", date);
+            return answer;
+        }
+
+        [TestCase("Fri, 31 Dec 9999 23:59:59 GMT")]
+        [TestCase("Mon, 01 Jan 0001 00:00:00 GMT")]
+        [TestCase("Thu, 01 Jan 1970 00:00:00 GMT")]
+        [TestCase("in the afternoon")]
+        [TestCase(null)]
+        public void NoDateOfAnAnswerStopsTheGame(string? date)
+        {
+            maps.Intercept = request => IsAccount(request) ? Dated(date) : null;
+
+            Assert.DoesNotThrow(() =>
+            {
+                maps.OpenWith(Map(1));
+                Settle();
+            }, "nothing throws on the update thread");
+            Assert.That(Line, Is.Null.Or.EqualTo(Left(1_850)));
+        }
+
+        [Test]
+        public void TheLastDayOfTheCalendarDoesNotKeepTheGameFromStarting()
+        {
+            using var world = new DownloadWorld();
+            world.Keyring.Kept[FakeMapServer.Address] = world.Server.OpenSession();
+            world.Server.Intercept = request => IsAccount(request) ? Dated("Fri, 31 Dec 9999 23:59:59 GMT") : null;
+
+            // The first steps of a game with a kept sign-in, on any screen.
+            Assert.DoesNotThrow(() => world.Until(() => world.Account.State is AccountState.SignedIn, "the kept sign-in"),
+                "nothing throws on the update thread");
+        }
+    }
+}

@@ -37,107 +37,125 @@ namespace OpenRT.Accounts
             used is >= 0 and <= Most && allowance is >= 0 and <= Most ? new DailyDownloads(used, allowance) : null;
     }
 
+    /// <summary>How the question for the files of a map ended, which the server counts as a download when it gives them.</summary>
+    internal enum FilesAnswer
+    {
+        /// <summary>No answer that says it, so only the server knows whether it has counted a download.</summary>
+        Lost,
+        Given,
+
+        /// <summary>The downloads of the day are used up.</summary>
+        UsedUp,
+
+        /// <summary>None were given for another reason.</summary>
+        NotGiven
+    }
+
     /// <summary>
-    /// The day's downloads of one session: what the server said last, and what it has granted since. It says when the server is
-    /// to be asked again, and asks nothing itself. Not safe to use from several threads; <see cref="ServerSession"/> guards it.
+    /// The day's downloads of one session: what the server said last, and what it has given since. Where answers cross, an answer
+    /// is lost or one contradicts another, only the server can know the number: it is then asked again, and until it has answered
+    /// no more are shown than can be left. This says when the server is to be asked, and asks nothing itself. Not safe to use
+    /// from several threads; <see cref="ServerSession"/> guards it.
     /// </summary>
     internal sealed class DownloadTally
     {
-        // After a question that brought no answer while nothing is known.
+        // After a question that brought no answer while the number is not known for sure.
         private static readonly TimeSpan AgainAfter = TimeSpan.FromMinutes(1);
 
         private readonly Func<DateTimeOffset> clock;
         private DailyDownloads? known;
+        // Whether the known number, or the lack of one, waits for the server to put it right.
+        private bool unsure;
         // When the day of the known numbers is over, by the clock here.
         private DateTimeOffset ends;
         // The same moment by the server's clock, which can differ from the one here.
         private DateTimeOffset nextDay;
-        // When the server is to be asked next; null while a question is out and nothing has called for another one since.
+        // When the server is to be asked next; null while a question is out.
         private DateTimeOffset? askAt;
-        private long granted;
+        // Questions for the files of a map that have no answer yet.
+        private int filesOut;
+        // What has happened since the question that is out: whether one for files was or is on its way beside it, how many of
+        // those may have been counted, and whether one was refused because the day is used up.
+        private bool crossed;
+        private long given;
+        private bool refused;
 
         public DownloadTally(Func<DateTimeOffset> clock) => this.clock = clock;
 
         /// <summary>The numbers of the running day; null while they are not known.</summary>
         public DailyDownloads? Today => known != null && clock() < ends ? known.Value with { NextDay = nextDay } : null;
 
-        public bool IsDue => askAt is { } at && clock() >= at;
+        // A question beside one for files would leave the number as unsure as it is.
+        public bool IsDue => askAt is { } at && clock() >= at && !(unsure && filesOut > 0);
 
-        /// <summary>Forgets the numbers, which were another session's.</summary>
+        /// <summary>Forgets everything, which was another session's.</summary>
         public void Restart()
         {
             known = null;
+            unsure = false;
+            filesOut = 0;
             askAt = clock();
         }
 
-        /// <summary>Notes that the server is being asked. Returns what <see cref="Told"/> is to be given with the answer.</summary>
-        public long Asked()
+        /// <summary>Notes that the server is being asked for the numbers.</summary>
+        public void Asked()
         {
             askAt = null;
-            return granted;
+            crossed = filesOut > 0;
+            given = 0;
+            refused = false;
         }
 
         /// <param name="told">What the server says; null when it gives no numbers that can be used.</param>
         /// <param name="serverTime">The time of the answer by the server's clock, which its day goes by.</param>
-        /// <param name="grantedBefore">What <see cref="Asked"/> returned for this question.</param>
-        public void Told(DailyDownloads? told, DateTimeOffset? serverTime, long grantedBefore)
+        public void Told(DailyDownloads? told, DateTimeOffset? serverTime)
         {
             var now = clock();
-            if (told is { } day)
-            {
-                // A download granted while the question was out may or may not be in the answer. The own count tells which,
-                // as far as the answer leaves it open.
-                long most = day.Used + granted - grantedBefore;
-                told = DailyDownloads.Of(Today is { } mine ? Math.Clamp(mine.Used, day.Used, most) : most, day.Allowance);
-            }
-            // What the server did while the question was out has called for another one, and can be newer than this answer.
-            bool outdated = askAt != null && told is { Left: > 0 };
-            known = outdated ? null : told;
+            unsure = told != null && (crossed || filesOut > 0);
+            // What was given beside the question may be in the answer already or not.
+            known = told is { } day ? DailyDownloads.Of(day.Used + given, day.Allowance) : null;
+            // An answer that still has some left can be older than the refusal, and brings nothing back.
+            if (refused && known is { Left: > 0 }) known = null;
             // The rest of the day is measured by the server's clock, so that a wrong one here changes nothing.
             // A date without a next day can only be wrong.
             var there = (serverTime is { } said && said.UtcDateTime.Date < DateTime.MaxValue.Date ? said : now).UtcDateTime;
             nextDay = new DateTimeOffset(there.Date.AddDays(1), TimeSpan.Zero);
             ends = now + (nextDay - there);
-            askAt = outdated ? now : ends;
+            askAt = unsure ? now : ends;
         }
 
         /// <summary>The question brought no answer; what was known of the day still holds.</summary>
-        public void Unanswered() => askAt = Today != null ? ends : clock() + AgainAfter;
+        public void Unanswered() => askAt = Today != null && !unsure ? ends : clock() + AgainAfter;
 
-        /// <summary>The server has given out the files of a version, which it counts each time.</summary>
-        public void Granted()
+        /// <summary>Notes that the server is being asked for the files of a map; <see cref="FilesAnswered"/> follows in any case.</summary>
+        public void FilesAsked() => filesOut++;
+
+        public void FilesAnswered(FilesAnswer answer)
         {
-            granted++;
-            if (Today is not { } day) return;
-            if (day.Left > 0)
+            filesOut--;
+            if (answer == FilesAnswer.NotGiven) return;
+            crossed = true;
+            if (answer == FilesAnswer.UsedUp)
             {
-                known = DailyDownloads.Of(day.Used + 1, day.Allowance);
+                refused = true;
+                // Another computer has had the rest, or the allowance has been lowered.
+                if (Today is { Left: > 0 }) Doubt(null);
                 return;
             }
+            given++;
+            if (Today is not { } day) return;
+            if (day.Left > 0) known = DailyDownloads.Of(day.Used + 1, day.Allowance);
+            if (answer == FilesAnswer.Lost) Doubt(known);
             // More than the known day allows: the allowance has been raised.
-            known = null;
-            askAt = clock();
+            else if (day.Left == 0) Doubt(null);
         }
 
-        /// <summary>The server has refused a download because the day's are used up.</summary>
-        /// <param name="nextDayIn">How long until the next day begins; null when it did not say.</param>
-        public void UsedUp(TimeSpan? nextDayIn)
+        private void Doubt(DailyDownloads? shown)
         {
-            if (Today is not { } day)
-            {
-                if (askAt == null) askAt = clock();
-                return;
-            }
-            if (day.Left > 0)
-            {
-                // Another computer has had the rest, or the allowance has been lowered: only the server knows which.
-                known = null;
-                askAt = clock();
-                return;
-            }
-            if (nextDayIn is not { } wait) return;
-            ends = clock() + wait;
-            if (askAt != null) askAt = ends;
+            known = shown;
+            unsure = true;
+            // The answer to a question that is out may be older; it calls for another one itself.
+            if (askAt != null) askAt = clock();
         }
     }
 }

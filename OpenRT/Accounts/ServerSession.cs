@@ -71,8 +71,8 @@ namespace OpenRT.Accounts
         }
 
         /// <summary>
-        /// Whether the server is to be asked for <see cref="Downloads"/>: after a sign-in, once their day is over, when an answer
-        /// to a download contradicts them, and a minute after a question without an answer while they are not known.
+        /// Whether the server is to be asked for <see cref="Downloads"/>: after a sign-in, once their day is over, when only the
+        /// server can know them any more, and a minute after a question for that without an answer.
         /// </summary>
         public bool DownloadsDue
         {
@@ -137,24 +137,24 @@ namespace OpenRT.Accounts
             }
         }
 
-        /// <summary>Notes that the server is being asked for the downloads of the day; see <see cref="DownloadTally.Asked"/>.</summary>
-        public long DownloadsAsked()
+        /// <summary>Notes that the server is being asked for the downloads of the day.</summary>
+        public void DownloadsAsked()
         {
-            lock (gate) return tally.Asked();
+            lock (gate) tally.Asked();
         }
 
         /// <summary>Takes what the server says of the day; see <see cref="DownloadTally.Told"/>.</summary>
-        public void DownloadsTold(SessionToken sent, DailyDownloads? told, DateTimeOffset? serverTime, long grantedBefore) =>
-            Count(sent, () => tally.Told(told, serverTime, grantedBefore));
+        public void DownloadsTold(SessionToken sent, DailyDownloads? told, DateTimeOffset? serverTime) =>
+            Count(sent, () => tally.Told(told, serverTime));
 
         /// <inheritdoc cref="DownloadTally.Unanswered"/>
         public void DownloadsUnanswered(SessionToken sent) => Count(sent, tally.Unanswered);
 
-        /// <inheritdoc cref="DownloadTally.Granted"/>
-        public void DownloadGranted(SessionToken? sent) => Count(sent, tally.Granted);
+        /// <inheritdoc cref="DownloadTally.FilesAsked"/>
+        public void FilesAsked(SessionToken? sent) => Count(sent, tally.FilesAsked);
 
-        /// <inheritdoc cref="DownloadTally.UsedUp"/>
-        public void DownloadsUsedUp(SessionToken? sent, TimeSpan? nextDayIn) => Count(sent, () => tally.UsedUp(nextDayIn));
+        /// <summary>Takes how a question for the files of a map ended, once for each <see cref="FilesAsked"/>.</summary>
+        public void FilesAnswered(SessionToken? sent, FilesAnswer answer) => Count(sent, () => tally.FilesAnswered(answer));
 
         // A late answer to an earlier token is about another account's day.
         private void Count(SessionToken? sent, Action change)

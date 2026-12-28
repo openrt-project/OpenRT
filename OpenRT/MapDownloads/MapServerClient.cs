@@ -267,8 +267,8 @@ namespace OpenRT.MapDownloads
             deadline.CancelAfter(timeLimit ?? DefaultTimeLimit);
             try
             {
-                var (answered, sent) = await AskServerAsync("api/v1/files/" + sha256, deadline.Token).ConfigureAwait(false);
-                using var response = answered;
+                var sent = Session?.Token;
+                using var response = await AskServerAsync("api/v1/files/" + sha256, sent, deadline.Token).ConfigureAwait(false);
                 if ((int)response.StatusCode is not (>= 300 and < 400))
                     return new MapAnswer<Uri>.Failed(await ServerFailureAsync(response, sent, deadline.Token).ConfigureAwait(false));
 
@@ -409,19 +409,27 @@ namespace OpenRT.MapDownloads
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             deadline.CancelAfter(timeLimit ?? DefaultTimeLimit);
+            var sent = Session?.Token;
+            var files = FilesAnswer.Lost;
+            if (isDownload) Session?.FilesAsked(sent);
             try
             {
-                var (answered, sent) = await AskServerAsync(relative, deadline.Token).ConfigureAwait(false);
-                using var response = answered;
+                using var response = await AskServerAsync(relative, sent, deadline.Token).ConfigureAwait(false);
                 if (response.StatusCode != HttpStatusCode.OK)
                 {
                     var failure = await ServerFailureAsync(response, sent, deadline.Token).ConfigureAwait(false);
-                    if (isDownload && failure.Fault == MapFault.DailyLimit) Session?.DownloadsUsedUp(sent, failure.RetryAfter);
+                    files = failure.Fault switch
+                    {
+                        MapFault.DailyLimit => FilesAnswer.UsedUp,
+                        // What stands between the server and the game can answer so after the server has counted.
+                        MapFault.Unreachable => FilesAnswer.Lost,
+                        _ => FilesAnswer.NotGiven
+                    };
                     return new MapAnswer<T>.Failed(failure);
                 }
 
-                // Counted before the rest arrives: the server has counted it, whether or not this can be read.
-                if (isDownload) Session?.DownloadGranted(sent);
+                // The server has counted it, whether or not the rest arrives and can be read.
+                files = FilesAnswer.Given;
                 byte[]? body = await ReadWithinLimit(response.Content, MaxListBytes, deadline.Token).ConfigureAwait(false);
                 return body == null ? TooLarge<T>(MaxListBytes) : new MapAnswer<T>.Ok(read(body, response.Headers.Date));
             }
@@ -435,16 +443,25 @@ namespace OpenRT.MapDownloads
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException)
             {
+                // Without a connection nothing was sent, so that nothing was counted.
+                if (ex is HttpRequestException
+                    {
+                        HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError
+                            or HttpRequestError.SecureConnectionError
+                    }) files = FilesAnswer.NotGiven;
                 return Fail<T>(FailureOf(ex));
+            }
+            finally
+            {
+                if (isDownload) Session?.FilesAnswered(sent, files);
             }
         }
 
         // A question to the server itself, with the token of the session when there is one, which the answer is heeded for.
-        private async Task<(HttpResponseMessage Response, SessionToken? Sent)> AskServerAsync(string path, CancellationToken cancel)
+        private async Task<HttpResponseMessage> AskServerAsync(string path, SessionToken? token, CancellationToken cancel)
         {
-            var sent = Session?.Token;
-            using var request = requests.ToServer(HttpMethod.Get, path, sent);
-            return (await client.Value.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false), sent);
+            using var request = requests.ToServer(HttpMethod.Get, path, token);
+            return await client.Value.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
         }
 
         private async Task<MapFailure> ServerFailureAsync(HttpResponseMessage response, SessionToken? sent, CancellationToken cancel)

@@ -13,85 +13,155 @@ namespace OpenRT.Tests.Accounts
         private static readonly SessionToken Token = SessionToken.From("an-invented-token")!;
 
         private ServerSession session = null!;
+        private DateTimeOffset now;
 
         [SetUp]
         public void SetUp()
         {
-            session = new ServerSession(() => Noon);
+            now = Noon;
+            session = new ServerSession(() => now);
             session.Begin(Token);
         }
 
-        private void Tell(long used, long asked) => session.DownloadsTold(Token, DailyDownloads.Of(used, 2_000), null, asked);
+        private void Tell(long used, long allowance = 2_000) => session.DownloadsTold(Token, DailyDownloads.Of(used, allowance), null);
 
-        [TestCase(150, 151, Description = "asked before the server counted the download")]
-        [TestCase(151, 151, Description = "asked after it")]
-        [TestCase(170, 170, Description = "another computer has had some too")]
-        public void ADownloadGrantedWhileTheServerIsAskedCountsOnce(long told, long used)
+        private void AskAndTell(long used, long allowance = 2_000)
         {
-            Tell(150, session.DownloadsAsked());
+            session.DownloadsAsked();
+            Tell(used, allowance);
+        }
 
-            long asked = session.DownloadsAsked();
-            session.DownloadGranted(Token);
-            Tell(told, asked);
+        private void Files(FilesAnswer answer)
+        {
+            session.FilesAsked(Token);
+            session.FilesAnswered(Token, answer);
+        }
 
-            Assert.That(session.Downloads?.Used, Is.EqualTo(used));
+        // An answer of 151 can hold the download or one of another computer, and the server alone knows which.
+        [TestCase(150, 151, Description = "made before the server counted the download")]
+        [TestCase(151, 152, Description = "made after it, or another computer has had one")]
+        [TestCase(170, 171, Description = "another computer has had some")]
+        public void ADownloadBesideTheQuestionHasTheServerAskedOnceMore(long told, long most)
+        {
+            AskAndTell(150);
+
+            session.DownloadsAsked();
+            Files(FilesAnswer.Given);
+            Tell(told);
+
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((most, true)), "never more left than there are");
+            AskAndTell(171);
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((171L, false)));
+        }
+
+        [Test]
+        public void TheServerIsNotAskedAgainWhileFilesAreOnTheirWay()
+        {
+            session.FilesAsked(Token);
+            Assert.That(session.DownloadsDue, Is.True, "the first number does not wait");
+            AskAndTell(151);
+
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((151L, false)));
+
+            session.FilesAnswered(Token, FilesAnswer.Given);
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((152L, true)));
+        }
+
+        [TestCase(150, 151, Description = "some left")]
+        [TestCase(2_000, 2_000, Description = "none left")]
+        public void ALostAnswerCountsUntilTheServerHasSaidWhetherItDoes(long used, long shown)
+        {
+            AskAndTell(used);
+
+            Files(FilesAnswer.Lost);
+
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((shown, true)));
+            AskAndTell(used);
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((used, false)));
+        }
+
+        [TestCase(true, 150L, Description = "the number was right")]
+        [TestCase(false, 151L, Description = "a list of files was lost")]
+        public void AQuestionWithoutAnAnswerIsRepeatedOnlyForAnUnsureNumber(bool sure, long shown)
+        {
+            AskAndTell(150);
+            if (!sure) Files(FilesAnswer.Lost);
+
+            session.DownloadsAsked();
+            session.DownloadsUnanswered(Token);
+
+            now = Noon.AddSeconds(59);
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((shown, false)));
+            now = Noon.AddSeconds(60);
+            Assert.That(session.DownloadsDue, Is.EqualTo(!sure));
         }
 
         [Test]
         public void ALowerCountOfTheServerIsTaken()
         {
-            Tell(150, session.DownloadsAsked());
-            session.DownloadGranted(Token);
+            AskAndTell(150);
+            Files(FilesAnswer.Given);
 
-            Tell(20, session.DownloadsAsked());
+            AskAndTell(20);
 
-            Assert.That(session.Downloads?.Used, Is.EqualTo(20));
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((20L, false)));
         }
 
         [Test]
-        public void ADownloadGrantedWhileTheAllowanceIsLoweredLeavesNone()
+        public void ADownloadBesideALoweredAllowanceLeavesNone()
         {
-            Tell(150, session.DownloadsAsked());
-            long asked = session.DownloadsAsked();
-            session.DownloadGranted(Token);
+            AskAndTell(150);
+            session.DownloadsAsked();
+            Files(FilesAnswer.Given);
 
-            session.DownloadsTold(Token, DailyDownloads.Of(151, 100), null, asked);
+            Tell(151, 100);
 
             Assert.That((session.Downloads?.Left, session.Downloads?.Allowance), Is.EqualTo((0L, 100L)));
         }
 
         [TestCase(true, Description = "some seemed left")]
         [TestCase(false, Description = "nothing was known")]
-        public void AnAnswerOlderThanARefusalHasTheServerAskedAgain(bool known)
+        public void AnAnswerOlderThanARefusalBringsNothingBack(bool known)
         {
-            if (known) Tell(150, session.DownloadsAsked());
-            long asked = session.DownloadsAsked();
-            session.DownloadsUsedUp(Token, TimeSpan.FromHours(12));
-            Tell(150, asked);
+            if (known) AskAndTell(150);
+            session.DownloadsAsked();
+            Files(FilesAnswer.UsedUp);
+
+            Tell(150);
+
             Assert.That((session.Downloads, session.DownloadsDue), Is.EqualTo(((DailyDownloads?)null, true)), "the answer still has some left");
-
-            Tell(2_000, session.DownloadsAsked());
-
-            Assert.That(session.DownloadsDue, Is.False, "this one agrees");
+            AskAndTell(2_000);
+            Assert.That((session.Downloads?.Left, session.DownloadsDue), Is.EqualTo((0L, false)));
         }
 
         [Test]
-        public void AnAnswerThatAgreesWithARefusalIsEnough()
+        public void ARefusalWithNoneLeftAsksNothing()
         {
-            long asked = session.DownloadsAsked();
-            session.DownloadsUsedUp(Token, TimeSpan.FromHours(12));
+            AskAndTell(150, 100);
 
-            Tell(2_000, asked);
+            Files(FilesAnswer.UsedUp);
 
-            Assert.That(session.DownloadsDue, Is.False);
+            Assert.That((session.Downloads?.Used, session.Downloads?.Allowance, session.DownloadsDue), Is.EqualTo((150L, 100L, false)));
+        }
+
+        [Test]
+        public void AServerThatTellsNoNumbersIsNotAskedForThemAtEachDownload()
+        {
+            session.DownloadsAsked();
+            Files(FilesAnswer.Given);
+            session.DownloadsTold(Token, null, null);
+
+            foreach (var answer in Enum.GetValues<FilesAnswer>()) Files(answer);
+
+            Assert.That((session.Downloads, session.DownloadsDue), Is.EqualTo(((DailyDownloads?)null, false)));
         }
 
         [Test]
         public void TheLastDayOfTheCalendarIsNoTimeOfAServer()
         {
-            long asked = session.DownloadsAsked();
+            session.DownloadsAsked();
 
-            session.DownloadsTold(Token, DailyDownloads.Of(150, 2_000), DateTimeOffset.MaxValue, asked);
+            session.DownloadsTold(Token, DailyDownloads.Of(150, 2_000), DateTimeOffset.MaxValue);
 
             Assert.That(session.Downloads?.NextDay, Is.EqualTo(new DateTimeOffset(2027, 3, 2, 0, 0, 0, TimeSpan.Zero)));
         }
@@ -100,16 +170,21 @@ namespace OpenRT.Tests.Accounts
         public void ALateAnswerOfAnEarlierSessionChangesNothing()
         {
             var next = SessionToken.From("another-invented-token")!;
-            long asked = session.DownloadsAsked();
+            session.DownloadsAsked();
+            session.FilesAsked(Token);
+            session.FilesAsked(Token);
+            Files(FilesAnswer.UsedUp);
             session.Begin(next);
-            session.DownloadsTold(next, DailyDownloads.Of(5, 2_000), null, session.DownloadsAsked());
+            session.DownloadsAsked();
+            session.DownloadsTold(next, DailyDownloads.Of(5, 2_000), null);
 
-            Tell(150, asked);
-            session.DownloadGranted(Token);
-            session.DownloadsUsedUp(Token, null);
-            session.DownloadGranted(null);
+            Tell(150);
+            session.FilesAnswered(Token, FilesAnswer.Given);
+            session.FilesAnswered(Token, FilesAnswer.UsedUp);
+            session.FilesAsked(null);
+            session.FilesAnswered(null, FilesAnswer.Given);
 
-            Assert.That(session.Downloads?.Used, Is.EqualTo(5));
+            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((5L, false)));
         }
     }
 }

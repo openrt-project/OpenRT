@@ -249,7 +249,7 @@ namespace OpenRT.Accounts
         private void AskWho(SessionToken held, bool quietly = false)
         {
             if (!quietly) State = new AccountState.SigningIn();
-            long granted = session.DownloadsAsked();
+            session.DownloadsAsked();
             Ask(token => client.MeAsync(held, token), answer =>
             {
                 // A session that ended meanwhile is published by TakeEnd.
@@ -263,7 +263,7 @@ namespace OpenRT.Accounts
                         session.End(held, SessionEnd.Closing);
                         break;
                     case MapAnswer<Account>.Ok { Value: var account }:
-                        session.DownloadsTold(held, account.Downloads, account.ServerTime, granted);
+                        session.DownloadsTold(held, account.Downloads, account.ServerTime);
                         if (State is not AccountState.SignedIn { Name: var name } || name != account.Name)
                             State = new AccountState.SignedIn(account.Name);
                         break;
