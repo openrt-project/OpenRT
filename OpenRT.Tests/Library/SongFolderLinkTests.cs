@@ -159,7 +159,13 @@ namespace OpenRT.Tests.Library
                     continue;
                 }
                 if (++links > 40) throw new IOException("a circle of links at " + next);
-                if (Path.IsPathRooted(target)) at = Path.GetPathRoot(target)!;
+                // Windows takes ".." in a link as text, before it follows the links in front of it; Linux follows them first.
+                if (OperatingSystem.IsWindows()) target = Path.GetFullPath(target, at);
+                if (Path.IsPathRooted(target))
+                {
+                    at = Path.GetPathRoot(target)!;
+                    target = target[at.Length..];
+                }
                 foreach (string piece in Parts(target)) left.Push(piece);
             }
             return at;
@@ -168,7 +174,7 @@ namespace OpenRT.Tests.Library
         // The names in a path, last one first.
         private static List<string> Parts(string path)
         {
-            var parts = path.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries).ToList();
+            var parts = path.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries).ToList();
             parts.Reverse();
             return parts;
         }
