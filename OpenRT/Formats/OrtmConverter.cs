@@ -1208,10 +1208,11 @@ namespace OpenRT.Formats
                 }
 
                 w.WritePropertyName("hitsound");
-                if (chart.Hitsounds != null && i < chart.Hitsounds.Count && chart.Hitsounds[i].Kind != OrtmHitsoundValueKind.Null)
+                // A note without a hit sound plays the game's own, never the map's file for the plain one.
+                if (chart.Hitsounds != null && i < chart.Hitsounds.Count)
                     WriteHitsoundJson(w, chart.Hitsounds[i]);
                 else
-                    WriteDefaultHitsound(w, n.Kind == OrtmNoteKind.Hold);
+                    w.WriteNullValue();
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -1227,46 +1228,6 @@ namespace OpenRT.Formats
                 w.WriteEndObject();
             }
             w.WriteEndArray();
-            w.WriteEndObject();
-        }
-
-        private static void WriteDefaultHitsound(Utf8JsonWriter w, bool isHold)
-        {
-            w.WriteStartObject();
-            w.WriteString("sampleSet", "normal");
-            if (isHold)
-            {
-                w.WritePropertyName("start"); WriteDefaultHitsoundSample(w);
-                w.WriteStartObject("hold");
-                w.WriteNumber("volume", 100);
-                w.WriteString("loop", "normal");
-                w.WriteEndObject();
-                w.WritePropertyName("end"); WriteDefaultHitsoundSample(w);
-            }
-            else
-            {
-                w.WriteNumber("volume", 100);
-                w.WritePropertyName("sounds"); WriteDefaultHitsoundSounds(w);
-            }
-            w.WriteEndObject();
-        }
-
-        private static void WriteDefaultHitsoundSample(Utf8JsonWriter w)
-        {
-            w.WriteStartObject();
-            w.WriteNumber("volume", 100);
-            w.WritePropertyName("sounds");
-            WriteDefaultHitsoundSounds(w);
-            w.WriteEndObject();
-        }
-
-        private static void WriteDefaultHitsoundSounds(Utf8JsonWriter w)
-        {
-            w.WriteStartObject();
-            w.WriteBoolean("hitnormal", true);
-            w.WriteBoolean("hitclap", false);
-            w.WriteBoolean("hitwhistle", false);
-            w.WriteBoolean("hitfinish", false);
             w.WriteEndObject();
         }
 

@@ -209,7 +209,7 @@ Rhythm Typer stores a hitsound with every note. A hitsound does not change how a
 - Key 5 is an array with one item per note, in the order of the notes. Item `i` belongs to note `i`.
 - Each item is the note's Rhythm Typer `hitsound` value, copied value by value: whole numbers, other numbers, text, booleans, lists and maps. A note without a hitsound gets `null`.
 - Because the items are copies, their maps may use text keys, and the copy counts toward the nesting limit above.
-- The key is left out when no note has a hitsound. Export then writes the default hitsound for every note (see [what is not kept](#what-is-not-kept)).
+- The key is left out when no note has a hitsound. Export then writes `null` for every note.
 - The hitsounds are outside the play map, so they are not part of the chart's identity.
 
 ### Hit sound files
@@ -431,7 +431,7 @@ On export, `time` is `exactSeconds` when the point has one, else the ticks divid
 | `hitsound` | 5 `hitsounds` | Copied value by value, one item per note; see [Hitsounds](#hitsounds). |
 | `layer` | none | Editor data. Not kept. |
 
-On export a tap, catch or typing note is written with `key`, `time` and `type`. A hold is written with `key`, `startTime`, `endTime` and `type: "hold"`, plus `catchStart` or `catchEnd` set to `true` when the flag is set. Each note also gets its `hitsound`: the copied value when the chart has a `hitsounds` column and the note's item is not `null`, else the default (see [what is not kept](#what-is-not-kept)). The notes are written in the chart's order, so notes with equal start times keep it.
+On export a tap, catch or typing note is written with `key`, `time` and `type`. A hold is written with `key`, `startTime`, `endTime` and `type: "hold"`, plus `catchStart` or `catchEnd` set to `true` when the flag is set. Each note also gets its `hitsound`: the copied value when the chart has a `hitsounds` column, else `null`, as Rhythm Typer writes for a note without one. The notes are written in the chart's order, so notes with equal start times keep it.
 
 ### Typing section fields
 
@@ -448,7 +448,6 @@ Everything that decides what the player does and what the star rating reads is k
 
 | Field | Why | What export writes |
 |---|---|---|
-| `hitsound` on a note of a chart that has no `hitsounds` column (a chart that did not come from Rhythm Typer) | There is nothing to copy. | The default hitsound for the note's kind: sample set `normal`, volume 100, `hitnormal` on. For holds, the same for the start and end, and a `normal` loop at volume 100. |
 | `layer`, `layers`, `layersEnabled`, `bookmarks` | Editor data with no effect on play. | No `layer` on notes, an empty `bookmarks`, `layersEnabled` set to `false`. |
 | `starRating`, `starRatingNC`, `starRatingHT` | Ratings follow from the chart. A stored copy could disagree with the chart it sits in. | The ratings that OpenRT's implementation of Rhythm Typer's star rating gives the chart, at normal speed, with the speed-up and slow-down variants. |
 | Timing point `id` | An editor's id. | A new number for each point. |

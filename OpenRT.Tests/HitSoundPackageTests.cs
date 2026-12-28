@@ -106,6 +106,89 @@ namespace OpenRT.Tests
             Assert.That(Read(ortm).Meta.HasCustomHitsounds, Is.False, "the map brings no hit sounds");
         }
 
+        [Test]
+        public void ANoteWithoutAHitSoundSoundsTheSameAfterAnExport()
+        {
+            var files = new Dictionary<string, byte[]>
+            {
+                ["hitsounds/normal-hitnormal.wav"] = Tone(440),
+                ["hitsounds/normal-sliderslide.wav"] = Tone(220),
+            };
+            string rtm = Write(root, new[] { Tap(1000, null), Hold(2000, 3000, null) }, true, files);
+            string ortm = Path.Combine(root, "converted.ortm"), back = Path.Combine(root, "back.rtm");
+            List<string> played = Played(rtm, out _);
+            Assert.That(played[0], Is.EqualTo("note 0: default 1"), "the note chooses nothing, so the game's own hit sound");
+
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.True);
+            Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True);
+
+            Assert.That(Played(ortm, out _), Is.EqualTo(played));
+            Assert.That(Played(back, out _), Is.EqualTo(played));
+        }
+
+        [Test]
+        public void EveryNoteSoundsTheSameInAPackageAndAfterAnExport()
+        {
+            const int maps = 60;
+            int withFiles = 0;
+            for (int seed = 0; seed < maps; seed++)
+            {
+                var random = new Random(seed);
+                string folder = Path.Combine(root, "map" + seed);
+                string rtm = Write(folder, InventedNotes(random), random.Next(5) != 0, InventedFiles(random), inside: seed % 4 == 0 ? "map/" : "");
+                string ortm = Path.Combine(folder, "converted.ortm"), back = Path.Combine(folder, "back.rtm");
+                List<string> played = Played(rtm, out int files);
+                if (files > 0) withFiles++;
+
+                Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.True, $"map {seed} converts");
+                Assert.That(Played(ortm, out _), Is.EqualTo(played), $"map {seed} as a package");
+                Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True, $"map {seed} is exported");
+                Assert.That(Played(back, out _), Is.EqualTo(played), $"map {seed} after an export");
+            }
+            Assert.That(withFiles, Is.GreaterThan(maps / 2), "most of the maps are heard through files of their own");
+        }
+
+        // Taps, catches and holds, a third of them without a hit sound.
+        private static List<string> InventedNotes(Random random)
+        {
+            string Sounds() => "\"sounds\":{" + string.Join(",", HitSoundFiles.Sounds.Select(
+                sound => $"\"{sound}\":{(random.Next(2) == 0 ? "true" : "false")}")) + "}";
+            string Volume() => $"\"volume\":{random.Next(0, 5) * 25}";
+            var notes = new List<string>();
+            for (int i = random.Next(3, 20); i > 0; i--)
+            {
+                bool hold = random.Next(3) == 0;
+                string? hitsound = null;
+                if (random.Next(3) != 0)
+                {
+                    string set = $"\"sampleSet\":\"{Pick(random, HitSoundFiles.Sets)}\",\"index\":{random.Next(0, 3)}";
+                    string rest = !hold ? Volume() + "," + Sounds()
+                        : "\"start\":{" + Volume() + "," + Sounds() + "},"
+                            + "\"hold\":{" + Volume() + $",\"loop\":\"{Pick(random, HitSoundFiles.Sets)}\"" + "},"
+                            + "\"end\":{" + Volume() + "," + Sounds() + "}";
+                    hitsound = "{" + set + "," + rest + "}";
+                }
+                string note = hold ? Hold(i * 1000, i * 1000 + 400, hitsound) : Tap(i * 1000, hitsound);
+                notes.Add(random.Next(5) == 0 ? note.Replace("\"type\":\"tap\"", "\"type\":\"catch\"") : note);
+            }
+            return notes;
+        }
+
+        // Each file has a size of its own, so that one can be told from another with the same name.
+        private static Dictionary<string, byte[]> InventedFiles(Random random)
+        {
+            var files = new Dictionary<string, byte[]>();
+            for (int i = random.Next(0, 30); i > 0; i--)
+            {
+                string sound = random.Next(5) == 0 ? HitSoundFiles.Loop : Pick(random, HitSoundFiles.Sounds) + Pick(random, new[] { "", "", "1", "2" });
+                string folder = Pick(random, new[] { "", "", "deeper/" });
+                files[$"hitsounds/{folder}{Pick(random, HitSoundFiles.Sets)}-{sound}{Pick(random, new[] { ".wav", ".wav", ".ogg", ".mp3" })}"] = new byte[200 + i];
+            }
+            return files;
+        }
+
+        private static string Pick(Random random, IReadOnlyList<string> choices) => choices[random.Next(choices.Count)];
+
         [TestCase(true)]
         [TestCase(false)]
         public void ALargePictureKeptAmongTheHitSoundsStaysInTheMap(bool bringsHitSounds)
@@ -164,6 +247,38 @@ namespace OpenRT.Tests
                 Assert.That(worker.Busy, Is.False, "and then it stays");
                 Assert.That(File.Exists(before), Is.False, "the old copy goes at a later start");
             }
+        }
+
+        // What the game plays for each note when it is hit and, for a hold, held to its end. A sound of the map is given by
+        // its name and the size of its file.
+        private static List<string> Played(string archive, out int files)
+        {
+            BeatmapSet set = Read(archive);
+            BeatmapDifficulty chart = set.Difficulties[0];
+            // A chart that needs no plan sounds like one whose map has no file for it.
+            HitSoundPlan plan = HitSoundPlan.Of(chart, set.Meta.HasCustomHitsounds) ?? HitSoundPlan.Of(chart, hasMapFiles: true)!;
+            var output = new RecordingHitSounds();
+            var sizes = new Dictionary<string, int>();
+            if (set.Meta.HasCustomHitsounds)
+            {
+                using HitSoundSources sources = HitSoundSources.Open(set, plan);
+                foreach (var source in sources.Sources) sizes[plan.Names[source.Id - 1]] = source.Read()!.Length;
+            }
+            output.Load(plan, sizes.Keys.ToArray());
+            files = sizes.Count;
+
+            var play = new HitSoundPlay(plan, output);
+            var notes = new List<string>();
+            for (int i = 0; i < chart.Notes.Count; i++)
+            {
+                play.Hit(i);
+                if (chart.Notes[i].Type == NoteType.Hold) play.Complete(i);
+                notes.Add($"note {i}: " + string.Join(", ", output.Take().Select(WithSize)));
+            }
+            return notes;
+
+            string WithSize(string heard) =>
+                string.Join(' ', heard.Split(' ').Select(word => sizes.TryGetValue(word, out int size) ? $"{word} ({size} bytes)" : word));
         }
 
         // Overwrites the start of an entry's packed bytes with a block type that no deflate stream has.
