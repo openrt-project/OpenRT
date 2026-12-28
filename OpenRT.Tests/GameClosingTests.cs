@@ -31,6 +31,9 @@ namespace OpenRT.Tests
     {
         private string dir = null!;
 
+        // The game that runs on a thread of its own, if the test has started one that way.
+        private Game? running;
+
         [OneTimeSetUp]
         public void OneTimeSetUp() => UiCapture.EnsureVulkanLoader();
 
@@ -44,6 +47,9 @@ namespace OpenRT.Tests
         [TearDown]
         public void TearDown()
         {
+            // After a failure the game may still run, and it would go on reading the window events of the tests that follow.
+            if (running != null) Set(running, "isRunning", false);
+            running = null;
             SqliteConnection.ClearAllPools();
             try
             {
@@ -102,6 +108,7 @@ namespace OpenRT.Tests
                 }
             })
             { IsBackground = true, Name = "game under test" };
+            running = game;
             thread.Start();
             HangGuard.Until(() => failure != null || Get<bool>(game, "firstFrameLogged"), "the first frame");
             Assert.That(failure, Is.Null);
@@ -122,7 +129,10 @@ namespace OpenRT.Tests
             var device = Get<GraphicsDevice>(game, "graphicsDevice");
             Assert.That(device.BackendType, Is.EqualTo(backend));
             Thread? contextThread = null;
-            if (device.GetOpenGLInfo(out var gl)) gl.ExecuteOnGLThread(() => contextThread = Thread.CurrentThread);
+            // The call waits for the thread of the context without a limit, and that thread may be stuck in the driver.
+            if (device.GetOpenGLInfo(out var gl))
+                HangGuard.Wait("the thread of the OpenGL context to answer",
+                    Task.Run(() => gl.ExecuteOnGLThread(() => contextThread = Thread.CurrentThread)));
             Assert.That(contextThread == null, Is.EqualTo(backend != GraphicsBackend.OpenGL));
             int destroyed = 0;
             bool drawingAtDestroy = true, rendererLeft = true, deviceLeft = true, contextHeld = true;
@@ -190,8 +200,10 @@ namespace OpenRT.Tests
                 Assert.That(rendererLeft, Is.False, "the renderer was left when the window went");
                 Assert.That(deviceLeft, Is.False, "the graphics device was left when the window went");
                 Assert.That(ended, Is.False, "a normal close must not end the process by force");
-                Assert.That(game.ShowRequests.Ask().Result, Is.EqualTo(ShowAnswer.Closing), "a start that comes now has to wait for the end");
             });
+            var late = game.ShowRequests.Ask();
+            HangGuard.Wait("a game that has ended to answer", late);
+            Assert.That(late.Result, Is.EqualTo(ShowAnswer.Closing), "a start that comes now has to wait for the end");
         }
 
         // The whole game again, with a ruleset that is being edited and something that still waits to be saved.
