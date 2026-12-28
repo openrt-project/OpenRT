@@ -17,6 +17,7 @@ namespace OpenRT.Tests.Library
     /// against 50,000 invented charts behind a slow drive, and no tick may wait for the reading.
     /// </summary>
     [TestFixture]
+    [NonParallelizable] // It measures how long one tick takes, which work beside it would lengthen.
     public class LibraryFreezeTests
     {
         private const int Songs = 10_000;
