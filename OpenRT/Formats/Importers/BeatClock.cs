@@ -10,7 +10,8 @@ namespace OpenRT.Formats.Importers
     /// <paramref name="Exact"/> is what times are worked out from.
     /// </summary>
     /// <param name="Exact">
-    /// The number in trillionths, rounded once with halves up, and at most <see cref="Largest"/> either way.
+    /// The number in trillionths, rounded once with halves up (towards plus infinity), and at most <see cref="Largest"/>
+    /// either way.
     /// </param>
     /// <param name="Value">The nearest double, to show and to store.</param>
     internal readonly record struct ChartNumber(Int128 Exact, double Value)
@@ -30,13 +31,49 @@ namespace OpenRT.Formats.Importers
             if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) || !double.IsFinite(value))
                 return false;
 
-            Int128 exact;
-            if (Math.Abs(value) >= (double)One) exact = value < 0.0 ? -Largest : Largest;
-            else if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal written))
-                exact = (Int128)decimal.Floor(written * (decimal)One + 0.5m);
-            else exact = (Int128)Math.Floor(value * (double)One + 0.5);
-            number = new ChartNumber(exact, value);
+            number = new ChartNumber(ExactOf(text, double.IsNegative(value)), value);
             return true;
+        }
+
+        // Goes through the digits itself: a decimal holds 28 of them and rounds a longer number to those first, and a double
+        // rounds a number just below the largest one up to it.
+        private static Int128 ExactOf(ReadOnlySpan<char> text, bool negative)
+        {
+            long power = 12;
+            int mark = text.IndexOfAny('e', 'E');
+            if (mark >= 0)
+            {
+                ReadOnlySpan<char> written = text[(mark + 1)..];
+                // An exponent beyond an int belongs to a number that is 0 or that only as many zeros bring back into range.
+                if (!int.TryParse(written, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int exponent))
+                    exponent = written[0] == '-' ? int.MinValue : int.MaxValue;
+                power += exponent;
+                text = text[..mark];
+            }
+            foreach (char c in text)
+            {
+                if (c == '.') break;
+                if (char.IsAsciiDigit(c)) power++;
+            }
+
+            // From here on the power of ten of the last digit that was read, in trillionths.
+            Int128 whole = 0;
+            int firstLeftOut = 0;
+            bool moreLeftOut = false;
+            foreach (char c in text)
+            {
+                if (!char.IsAsciiDigit(c)) continue;
+                int digit = c - '0';
+                power--;
+                if (power >= 0) whole = whole * 10 + digit;
+                else if (power == -1) firstLeftOut = digit;
+                else moreLeftOut |= digit != 0;
+                if (whole > Largest) break;
+            }
+            for (; power > 0 && whole != 0 && whole <= Largest; power--) whole *= 10;
+            if (firstLeftOut > 5 || (firstLeftOut == 5 && (moreLeftOut || !negative))) whole++;
+            whole = Int128.Min(whole, Largest);
+            return negative ? -whole : whole;
         }
     }
 
