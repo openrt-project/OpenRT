@@ -21,7 +21,7 @@ namespace OpenRT.Storage
         /// day, written <c>YYYYMMDDNN</c>, or <see cref="DraftSchemaVersion"/> until then. SQLite keeps it as <c>user_version</c>.
         /// </summary>
         // The day is set last, just before the change to the tables is merged.
-        public const int CurrentSchemaVersion = DraftSchemaVersion;
+        public const int CurrentSchemaVersion = -1;
 
         public const string DatabaseFileName = "playdata.db";
 
