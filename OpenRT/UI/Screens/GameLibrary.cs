@@ -282,7 +282,8 @@ namespace OpenRT
                 if (asPrepared)
                 {
                     searchDueMs = double.NaN;
-                    chartList.PopulatePrepared(library.Rows, keepView: kept && !listsChanged);
+                    // The rows of a search only now answered are new to the player.
+                    chartList.PopulatePrepared(library.Rows, keepView: kept && !listsChanged && !searchUnanswered);
                     searchMatches = library.Rows.Count;
                     listedBySearch = true;
                 }

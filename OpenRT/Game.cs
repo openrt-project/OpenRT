@@ -4002,16 +4002,21 @@ namespace OpenRT
 
         /// <summary>
         /// A chart of the library before, as <paramref name="sets"/> has it: the same archive or song folder and difficulty
-        /// name, or null.
+        /// name. Where a newer copy of the song took its place, that copy, and where it names its charts anew, the one with the
+        /// same notes or else of the same keymode. Null when there is none.
         /// </summary>
         private static ChartListItem? ReadAgain(List<BeatmapSet> sets, BeatmapSet? set, BeatmapDifficulty? difficulty)
         {
             // A song read from a folder has no archive.
             string? place = set == null ? null : set.ArchivePath ?? set.FolderPath;
             if (string.IsNullOrEmpty(place)) return null;
-            var again = sets.FirstOrDefault(s => (s.ArchivePath ?? s.FolderPath) == place);
-            var match = again?.Difficulties.FirstOrDefault(d => d.Name == difficulty?.Name);
-            return match == null ? null : new ChartListItem(again!, match);
+            var again = sets.FirstOrDefault(s => (s.ArchivePath ?? s.FolderPath) == place)
+                ?? (set!.SetKey.Length == 0 ? null : sets.FirstOrDefault(s => s.SetKey == set.SetKey));
+            if (again == null || difficulty == null) return null;
+            var match = again.Difficulties.FirstOrDefault(d => d.Name == difficulty.Name)
+                ?? again.Difficulties.FirstOrDefault(d => d.ChartHash.Length > 0 && d.ChartHash == difficulty.ChartHash)
+                ?? again.Difficulties.FirstOrDefault(d => d.Keymode == difficulty.Keymode);
+            return match == null ? null : new ChartListItem(again, match);
         }
 
         /// <summary>

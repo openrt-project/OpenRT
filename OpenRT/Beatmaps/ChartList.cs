@@ -64,9 +64,12 @@ namespace OpenRT.Beatmaps
         /// <summary>
         /// Lists only the given difficulties of each set, in order (search results). The selected difficulty stays
         /// selected when it is listed, and through a list with nothing in it, so the music keeps playing; a list that leaves
-        /// it out selects the one <see cref="Remembered"/> names, or the first.
+        /// it out selects the one <see cref="Remembered"/> names, or the first, unless <paramref name="keepView"/> is true.
         /// </summary>
-        /// <param name="keepView">True when the same search ran again only because ratings arrived (see <see cref="KeptView"/>).</param>
+        /// <param name="keepView">
+        /// True when the same search ran again only because ratings or songs arrived (see <see cref="KeptView"/>). The player
+        /// asked for nothing new then, so the selected difficulty stays selected also when the list leaves it out.
+        /// </param>
         public void PopulateFiltered(IEnumerable<(BeatmapSet Set, IReadOnlyList<BeatmapDifficulty> Difficulties)> groups, bool keepView = false)
         {
             var list = new List<ChartListItem>();
@@ -91,9 +94,10 @@ namespace OpenRT.Beatmaps
             bool beside = row < 0 && selected != null && SelectedIndex < items.Count && RowOf(items, selected.Difficulty) < 0;
             if (beside) row = RowOf(list, items[SelectedIndex].Difficulty);
             beside &= row >= 0;
-            if (row < 0 && list.Count > 0) row = Math.Max(0, RowOf(list, Remembered?.Invoke(list)?.Difficulty));
+            bool held = row < 0 && keepView && selected != null;
+            if (row < 0 && list.Count > 0 && !held) row = Math.Max(0, RowOf(list, Remembered?.Invoke(list)?.Difficulty));
 
-            SelectedIndex = Math.Max(0, row);
+            SelectedIndex = held ? Math.Clamp(SelectedIndex, 0, Math.Max(0, list.Count - 1)) : Math.Max(0, row);
             keptView = keepView;
             items = list;
             if (row >= 0 && !beside && list[row].Difficulty != selected?.Difficulty) Select(list[row].Set, list[row].Difficulty);
