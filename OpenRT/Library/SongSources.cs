@@ -45,6 +45,7 @@ namespace OpenRT.Library
         public abstract IEnumerable<string> List(Action<string, FolderSkip>? skipped = null);
 
         /// <summary>The song at <paramref name="path"/> without reading it, or null when it is gone.</summary>
+        /// <exception cref="InvalidDataException">One of its files has a date that no calendar has.</exception>
         public abstract FoundSong? Look(string path);
 
         /// <summary>The song with summaries of its charts, or null when it holds none that can be read.</summary>
@@ -60,21 +61,37 @@ namespace OpenRT.Library
         protected static (string Stamp, DateTime Written) Examine(string folder, string salt)
         {
             var directory = new DirectoryInfo(folder);
-            DateTime written = directory.LastWriteTimeUtc;
+            DateTime written = WrittenAt(directory);
             var described = new StringBuilder(salt).Append('\n');
             foreach (var entry in directory.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 // Windows lists a folder with the time its parent last noted, which lags behind a file added inside it.
                 if (entry is DirectoryInfo) entry.Refresh();
-                if (entry is FileInfo && entry.LastWriteTimeUtc > written) written = entry.LastWriteTimeUtc;
+                if (entry is FileInfo && WrittenAt(entry) is var changed && changed > written) written = changed;
 
                 FileSystemInfo target = TargetOf(entry);
                 described.Append(entry.Name).Append('\0');
                 if (target is FileInfo file && file.Exists)
                     described.Append(file.Length.ToString(CultureInfo.InvariantCulture)).Append('\0');
-                described.Append(target.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                described.Append(WrittenAt(target).Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
             }
             return (Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(described.ToString()))), written);
+        }
+
+        /// <summary>
+        /// When a file or folder was last written. A damaged disk or archive can leave one with a date past the year 9999, for
+        /// which .NET has no number.
+        /// </summary>
+        protected static DateTime WrittenAt(FileSystemInfo entry)
+        {
+            try
+            {
+                return entry.LastWriteTimeUtc;
+            }
+            catch (ArgumentOutOfRangeException ex)
+            {
+                throw new InvalidDataException($"{entry.Name} has a date that no calendar has", ex);
+            }
         }
 
         // A link that leads in a circle stands for itself: it must not keep the song beside it out of the library.
@@ -106,9 +123,9 @@ namespace OpenRT.Library
         public override FoundSong? Look(string path)
         {
             var info = new FileInfo(path);
-            return info.Exists
-                ? new FoundSong(info.Length, info.LastWriteTimeUtc.Ticks, "", info.LastWriteTimeUtc)
-                : null;
+            if (!info.Exists) return null;
+            var written = WrittenAt(info);
+            return new FoundSong(info.Length, written.Ticks, "", written);
         }
 
         public override BeatmapSet? Read(string path) => RtmParser.ReadArchive(path);
@@ -131,7 +148,7 @@ namespace OpenRT.Library
         {
             if (!Directory.Exists(path)) return null;
             var (stamp, _) = Examine(path, "extracted");
-            return new FoundSong(0, 0, stamp, Directory.GetLastWriteTimeUtc(path));
+            return new FoundSong(0, 0, stamp, WrittenAt(new DirectoryInfo(path)));
         }
 
         public override BeatmapSet? Read(string path) => RtmParser.LoadFromDirectory(path);

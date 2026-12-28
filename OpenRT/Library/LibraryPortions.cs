@@ -22,6 +22,9 @@ namespace OpenRT.Library
             foreach (var set in sets) shown[set.SetKey] = set;
         }
 
+        /// <summary>The songs to show now.</summary>
+        public List<BeatmapSet> Sets => sets;
+
         /// <summary>A new list with <paramref name="portion"/> in it, or null when the portion changes nothing.</summary>
         public List<BeatmapSet>? Add(IReadOnlyList<BeatmapSet> portion)
         {

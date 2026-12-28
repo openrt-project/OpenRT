@@ -42,7 +42,11 @@ namespace OpenRT
             int RatingChanges,
             List<ChartListItem> Rows,
             DroppedFile? DropRequest,
-            BeatmapSet? Dropped);
+            BeatmapSet? Dropped)
+        {
+            /// <summary>Whether the reading ended in a fault, so that these are the songs that were there before.</summary>
+            public bool Failed { get; init; }
+        }
 
         /// <summary>How far the scan is, for the screens that say so. Replaced whole.</summary>
         private sealed record LibraryReading(LibraryProgress Progress, int? MinutesLeft, double StartedMs, bool Running);
@@ -102,10 +106,26 @@ namespace OpenRT
                 {
                     Console.WriteLine($"[ERROR] ERR_LIBRARY_LOAD_FAILED: {ex.GetType().Name}: {ex.Message}");
                     // What is shown stays shown; a scan that failed says nothing about the songs.
-                    Hand(PrepareLibrary(scan, Volatile.Read(ref loadedBeatmaps), final: true, everyFolderPresent: false));
+                    Hand(PrepareLibrary(scan, SongsAfterAFault(portions), final: true, everyFolderPresent: false) with { Failed = true });
                     if (scan == Volatile.Read(ref libraryScan)) libraryReading = null;
                 }
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+
+        // The songs shown when a scan failed, with those the scans before it listed among them.
+        private List<BeatmapSet> SongsAfterAFault(LibraryPortions? portions)
+        {
+            portions ??= new LibraryPortions(Volatile.Read(ref loadedBeatmaps));
+            try
+            {
+                portions.Add(songLibrary.Remembered());
+            }
+            // The database can be what failed, and the reading must still end.
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.WriteLine($"[WARN] ERR_LIBRARY_LOAD_FAILED: {ex.GetType().Name}: {ex.Message}");
+            }
+            return portions.Sets;
         }
 
         // What a scan stopped for a newer one still makes is dropped, and so is what was read before a library that waits.
@@ -125,7 +145,7 @@ namespace OpenRT
             var lists = vsrgSettings.Lists;
             try
             {
-                Hand(PrepareLibrary(stale.Scan, stale.Sets, stale.Final, stale.EveryFolderPresent) with { Order = stale.Order });
+                Hand(PrepareLibrary(stale.Scan, stale.Sets, stale.Final, stale.EveryFolderPresent) with { Order = stale.Order, Failed = stale.Failed });
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -309,7 +329,7 @@ namespace OpenRT
 
             if (!keymodeTabs.HasMultipleTabs && (searchQuery.Length > 0 || searchSort != SortMode.Title)) SearchChanged(immediately: true);
             musicPlayer.LibraryLoaded(sets, library.EveryFolderPresent && UnlistedSongsAreGone);
-            if (firstLoad || libraryRefreshRequested)
+            if (!library.Failed && (firstLoad || libraryRefreshRequested))
             {
                 int difficulties = sets.Sum(s => s.Difficulties.Count);
                 if (firstLoad) notificationOverlay.Post(Texts.Messages.LibraryTitle(), Texts.Messages.LibrarySize(sets.Count, difficulties));

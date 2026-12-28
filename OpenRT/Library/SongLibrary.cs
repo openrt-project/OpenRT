@@ -266,6 +266,17 @@ namespace OpenRT.Library
             return set;
         }
 
+        /// <summary>
+        /// The songs listed when the library was last read, from the database alone, for when it cannot be read now. Of two
+        /// copies of a song it is the newer one. A song the game has in hand is the same object.
+        /// </summary>
+        internal List<BeatmapSet> Remembered() => store.LoadEntries()
+            .Where(song => song.Value.State == StoredSongState.Here && song.Value.Difficulties.Count > 0)
+            .OrderByDescending(song => song.Value.WriteTicks).ThenBy(song => song.Key, StringComparer.Ordinal)
+            .DistinctBy(song => song.Value.SetKey, StringComparer.Ordinal)
+            .Select(song => kept.TryGetValue(song.Key, out var old) ? old.Set : song.Value.ToSet(song.Key))
+            .ToList();
+
         internal void Forget(HashSet<string> found)
         {
             foreach (string path in kept.Keys)
