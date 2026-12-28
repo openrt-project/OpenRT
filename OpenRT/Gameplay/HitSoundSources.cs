@@ -49,8 +49,7 @@ namespace OpenRT.Gameplay
             if (!plan.HasMapFiles) return;
             try
             {
-                if (OpenMap(set) is not var (files, folder)) return;
-                var byName = HitSoundFiles.Find(files, folder, out int leftOut).ToDictionary(f => f.Name, f => f.File, StringComparer.Ordinal);
+                var byName = FindMapFiles(set, out int leftOut).ToDictionary(f => f.Name, f => f.File, StringComparer.Ordinal);
                 LeftOut = leftOut;
                 for (int slot = 0; slot < plan.Names.Count; slot++)
                 {
@@ -63,20 +62,21 @@ namespace OpenRT.Gameplay
             }
         }
 
-        private (ISongFiles Files, string Folder)? OpenMap(BeatmapSet set)
+        private IReadOnlyList<HitSoundFile> FindMapFiles(BeatmapSet set, out int leftOut)
         {
             if (set.ArchivePath is { } archive)
             {
-                if (RtmParser.IsOrtmArchive(archive)) return (Keep(SongFiles.OpenPackage(archive)), HitSoundFiles.Folder);
+                if (RtmParser.IsOrtmArchive(archive)) return HitSoundFiles.FindInPackage(Keep(SongFiles.OpenPackage(archive)), out leftOut);
                 ISongFiles files = Keep(SongFiles.OpenArchive(archive));
                 // A map's files can sit in a folder inside its archive, beside its meta.json.
                 string meta = (files.Find("meta.json") ?? files.FindByFileName("meta.json"))?.Name ?? "meta.json";
-                return (files, meta[..^"meta.json".Length] + HitSoundFiles.Folder);
+                return HitSoundFiles.Find(files, meta[..^"meta.json".Length] + HitSoundFiles.Folder, out leftOut);
             }
 
-            if (set.FolderPath is not { Length: > 0 } song) return null;
+            leftOut = 0;
+            if (set.FolderPath is not { Length: > 0 } song) return Array.Empty<HitSoundFile>();
             string sounds = Path.Combine(song, HitSoundFiles.Folder.TrimEnd('/'));
-            return Directory.Exists(sounds) ? (Keep(SongFiles.OpenFolder(sounds)), "") : null;
+            return Directory.Exists(sounds) ? HitSoundFiles.Find(Keep(SongFiles.OpenFolder(sounds)), "", out leftOut) : Array.Empty<HitSoundFile>();
         }
 
         private ISongFiles Keep(ISongFiles files)

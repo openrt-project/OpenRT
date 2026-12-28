@@ -259,7 +259,7 @@ namespace OpenRT.Beatmaps
                 set.SourceKind = 1;
                 set.HasStoryboard = result.HasStoryboard;
                 // The package keeps the files themselves and no flag for them.
-                set.Meta.HasCustomHitsounds = HitSoundFiles.Find(files, HitSoundFiles.Folder, out _).Count > 0;
+                set.Meta.HasCustomHitsounds = HitSoundFiles.FindInPackage(files, out _).Count > 0;
                 set.Meta.TitleRomanized = result.Map.TitleRomanized ?? "";
                 set.Meta.ArtistRomanized = result.Map.ArtistRomanized ?? "";
                 set.Meta.Source = result.Map.Source ?? "";

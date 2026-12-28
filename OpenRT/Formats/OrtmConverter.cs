@@ -1021,7 +1021,7 @@ namespace OpenRT.Formats
                 try
                 {
                     hitSoundFiles = SongFiles.OpenPackage(ortmArchivePath);
-                    hitSounds = HitSoundFiles.Find(hitSoundFiles, HitSoundFiles.Folder, out int leftOut);
+                    hitSounds = HitSoundFiles.FindInPackage(hitSoundFiles, out int leftOut);
                     if (leftOut > 0)
                     {
                         warnings.Add(new OrtmDiagnostic(

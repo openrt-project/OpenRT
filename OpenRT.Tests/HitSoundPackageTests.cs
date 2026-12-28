@@ -189,6 +189,38 @@ namespace OpenRT.Tests
 
         private static string Pick(Random random, IReadOnlyList<string> choices) => choices[random.Next(choices.Count)];
 
+        // docs/formats/ortm.md: only an entry directly under hitsounds/ is a hit sound.
+        [Test]
+        public void AFileInAFolderBelowIsNoHitSoundOfAPackage()
+        {
+            string plain = Path.Combine(root, "plain.ortm");
+            string own = Path.Combine(root, "own.ortm"), back = Path.Combine(root, "back.rtm");
+            var files = new Dictionary<string, byte[]> { ["hitsounds/soft-hitclap.wav"] = new byte[300] };
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(Write(root, new[] { Tap(1000, Clap) }, false, name: "Plain"), plain).Succeeded, Is.True);
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(Write(root, new[] { Tap(1000, Clap) }, true, files, "Own"), own).Succeeded, Is.True);
+            AddBefore(plain, "hitsounds/old/soft-hitclap.wav", new byte[200]);
+            AddBefore(own, "hitsounds/old/soft-hitclap.wav", new byte[200]);
+
+            Assert.That(Read(plain).Meta.HasCustomHitsounds, Is.False);
+            Assert.That(Played(own, out _), Is.EqualTo(new[] { "note 0: soft-hitclap (300 bytes) 0.5, default 0.5" }));
+            Assert.That(OrtmConverter.ExportOrtmToRtm(own, back).Succeeded, Is.True);
+            Assert.That(Played(back, out _), Is.EqualTo(Played(own, out _)));
+            Assert.That(OrtmConverter.ExportOrtmToRtm(plain, back).Succeeded, Is.True);
+            Assert.That(HitSoundEntries(back), Is.Empty);
+        }
+
+        // Writes the package again with one more entry, listed first.
+        private static void AddBefore(string package, string entry, byte[] bytes)
+        {
+            using var written = PackageArchive.Create();
+            using (var source = PackageArchive.Open(package))
+            {
+                written.SetEntry(entry, bytes);
+                foreach (string name in source.EntryNames) written.SetEntry(name, source.ReadAllBytes(name));
+            }
+            written.Save(package);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void ALargePictureKeptAmongTheHitSoundsStaysInTheMap(bool bringsHitSounds)
