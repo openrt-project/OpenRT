@@ -321,6 +321,27 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(Line, Is.EqualTo(LeftOnTheServer));
         }
 
+        [TestCase(true, Description = "after it had counted the download")]
+        [TestCase(false, Description = "before that")]
+        public void ARequestTheServerGaveUpOnEndsRightEitherWay(bool counted)
+        {
+            Open();
+            int lists = 0;
+            maps.Intercept = request =>
+            {
+                if (fetching || !IsFiles(request) || Interlocked.Increment(ref lists) > 1) return null;
+                if (counted) AnswerNow(request).Dispose();
+                return FakeMapServer.Status(HttpStatusCode.ServiceUnavailable, TimeSpan.FromSeconds(1), "ERR_REQUEST_TIMEOUT");
+            };
+
+            Fetch(1);
+            Settle();
+
+            Assert.That(maps.World.State(1), Is.InstanceOf<DownloadState.Done>());
+            Assert.That(Server.Taken(), Is.EqualTo(counted ? 152 : 151));
+            Assert.That(Line, Is.EqualTo(LeftOnTheServer));
+        }
+
         [Test]
         public void ACancelledDownloadWhoseFilesWereOnTheirWayCounts()
         {

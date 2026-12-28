@@ -423,6 +423,8 @@ namespace OpenRT.MapDownloads
                         MapFault.DailyLimit => FilesAnswer.UsedUp,
                         // What stands between the server and the game can answer so after the server has counted.
                         MapFault.Unreachable => FilesAnswer.Lost,
+                        // So does the server itself when it gives up on a request, whose count its database may still finish.
+                        MapFault.TooManyRequests when response.StatusCode == HttpStatusCode.ServiceUnavailable => FilesAnswer.Lost,
                         _ => FilesAnswer.NotGiven
                     };
                     return new MapAnswer<T>.Failed(failure);
