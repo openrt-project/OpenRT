@@ -132,6 +132,12 @@ namespace OpenRT.Tests.Formats
             Assert.That(Steps("-0.034", tempos, "", measures), Is.EqualTo(Steps("-0.034", "0.000=128.000", "", measures)));
         }
 
+        // What the notes of a chart are, one line each, without the two lines before them.
+        private static string[] Lines((string Text, long First) chart) => chart.Text.Split('\n')[2..^1];
+
+        private static long[] Starts((string Text, long First) chart) =>
+            Lines(chart).Select(line => long.Parse(line.Split(' ')[0], CultureInfo.InvariantCulture)).ToArray();
+
         // 128 BPM, written 80 in hexadecimal. A note on every 192nd of a measure: some fall half way between two ticks, on a
         // beat that is no binary fraction.
         private (string Text, long First) Measures(int firstMeasure, string everyMeasure) => Read("chart.bms",
@@ -150,12 +156,26 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void MeasuresLaterInABmsChartKeepTheirNotes()
         {
-            static long[] Starts(string text) => text.Split('\n')[3..^1].Select(line => long.Parse(line.Split(' ')[0], CultureInfo.InvariantCulture)).ToArray();
-
-            long[] early = Starts(Measures(3, "").Text), late = Starts(Measures(40, "").Text);
+            long[] early = Starts(Measures(3, ""))[1..], late = Starts(Measures(40, ""))[1..];
 
             Assert.That(early, Has.Length.EqualTo(16 * 192));
             Assert.That(late, Is.EqualTo(early.Select(start => start + 37 * 18_750_000)));
+        }
+
+        // 120 BPM and 240 BPM. The chart states the one that counts once more on up to 20 beats of the next measure.
+        [TestCase("#00103:78\n#00108:01\n", "08:01", 2_500_000)]
+        [TestCase("#00108:01\n#00103:78\n", "03:78", 5_000_000)]
+        public void OfTwoTemposOnOneBeatOfABmsChartTheLaterCountsHoweverManyItStates(string both, string later, long beat)
+        {
+            string Chart(string more) => $"#TITLE Song\n#ARTIST Artist\n#BPM 120\n#BPM01 240\n{more}{both}#00111:01010101\n";
+            string[] parts = later.Split(':');
+
+            var once = Read("chart.bms", Chart(""));
+
+            Assert.That(Starts(once), Is.EqualTo(new[] { 0, beat, 2 * beat, 3 * beat }));
+            Assert.That(Read("chart.bms", Chart("#00003:78\n")), Is.EqualTo(once));
+            for (int again = 1; again <= 20; again++)
+                Assert.That(Read("chart.bms", Chart($"#002{parts[0]}:{string.Concat(Enumerable.Repeat(parts[1], again))}\n")), Is.EqualTo(once), $"{again} more");
         }
     }
 }

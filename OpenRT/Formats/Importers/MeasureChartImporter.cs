@@ -702,17 +702,11 @@ namespace OpenRT.Formats.Importers
                 }
             }
 
-            // Sort timing events by beat; at identical beat, BPM updates apply before STOP duration is computed.
-            timingEvents.Sort((a, b) =>
-            {
-                int c = a.Beat.CompareTo(b.Beat);
-                if (c != 0) return c;
-                return a.IsBpm == b.IsBpm ? 0 : (a.IsBpm ? -1 : 1);
-            });
-
             var tempos = new List<(BeatPlace Beat, ChartNumber Tempo)> { (BeatPlace.At(0), initialBpm) };
             var stops = new List<(BeatPlace Beat, Int128 Length)>();
-            foreach (var ev in timingEvents)
+            // By beat. On one beat the tempos come first, because a stop lasts as long as its tempo says, and of several
+            // tempos the last one written counts. OrderBy keeps their order; List.Sort does not.
+            foreach (var ev in timingEvents.OrderBy(ev => ev.Beat).ThenBy(ev => ev.IsBpm ? 0 : 1))
             {
                 if (!ev.IsBpm)
                     stops.Add((ev.Beat, BeatClock.LengthOfStop(ev.Value, tempos[^1].Tempo)));
