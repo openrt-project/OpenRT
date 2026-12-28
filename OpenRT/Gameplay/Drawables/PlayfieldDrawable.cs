@@ -48,6 +48,12 @@ namespace OpenRT.Gameplay.Drawables
         private readonly ComboBreakSound comboBreakSound = new();
         private BeatmapDifficulty? currentDifficulty;
 
+        /// <summary>
+        /// The loaded chart's own hit sounds, set after <see cref="LoadDifficulty"/>; null when every note sounds as the game's
+        /// hit sound.
+        /// </summary>
+        public HitSoundPlay? HitSounds { get; set; }
+
         private readonly List<ActiveJudgmentPopup> activePopups = new();
         private readonly List<HitParticle> activeParticles = new();
         private readonly object popupLock = new();
@@ -217,6 +223,8 @@ namespace OpenRT.Gameplay.Drawables
             {
                 if (evt.Note is HitNote hn && hn.Type == NoteType.Typing)
                     audioManager.PlaySample("typesound");
+                else if (HitSounds is { } sounds && evt.Note is HitNote struck && noteIndex.TryGetValue(struck, out int index))
+                    sounds.Hit(index);
                 else
                     audioManager.PlaySample("hitsound");
             }
@@ -224,6 +232,9 @@ namespace OpenRT.Gameplay.Drawables
             {
                 audioManager.PlaySample("combobreak");
             }
+            // A release has no sound of its own, but a chart's hit sounds can give the end of a hold one.
+            if (evt.IsRelease && evt.Note is HitNote released && noteIndex.TryGetValue(released, out int ended))
+                SettleHoldSound(ended, lost: evt.Result == HitResult.Miss);
 
             Vector2 center = Keyboard.GetKeyCenter(evt.Key);
 
@@ -328,7 +339,10 @@ namespace OpenRT.Gameplay.Drawables
             {
                 case TickJudgePressStatus.ResumedHold:
                     if (currentDifficulty != null && (uint)outcome.NoteIndex < (uint)currentDifficulty.Notes.Count)
+                    {
                         currentDifficulty.Notes[outcome.NoteIndex].Holding = true;
+                        HitSounds?.Resume(outcome.NoteIndex);
+                    }
                     break;
                 case TickJudgePressStatus.NoTarget:
                     if (currentDifficulty != null)
@@ -389,6 +403,7 @@ namespace OpenRT.Gameplay.Drawables
                 if ((uint)outcome.NoteIndex >= (uint)currentDifficulty.Notes.Count) continue;
                 var note = currentDifficulty.Notes[outcome.NoteIndex];
                 note.Holding = false;
+                SettleHoldSound(outcome.NoteIndex, lost: outcome.Suspended || outcome.ReleasedWithMiss || outcome.Broken);
                 if (!outcome.Suspended && !outcome.ReleasedWithMiss && !outcome.Broken)
                 {
                     // The draw thread reads the release time first, so the miss flag is written before it.
@@ -422,6 +437,22 @@ namespace OpenRT.Gameplay.Drawables
             {
                 HandleKeyUp(key, judgedTime, releaseTime);
             }
+        }
+
+        /// <summary>
+        /// Ends the sounds of a hold that was let go: its loop stops, and its end is heard unless it was
+        /// <paramref name="lost"/>. A hold is heard once, however often it is told.
+        /// </summary>
+        public void SettleHoldSound(int noteIndex, bool lost)
+        {
+            if (lost) HitSounds?.Lose(noteIndex);
+            else HitSounds?.Complete(noteIndex);
+        }
+
+        /// <summary>As <see cref="SettleHoldSound(int, bool)"/> for a hold that was kept to its end, by its note.</summary>
+        public void SettleHoldSound(HitNote note)
+        {
+            if (noteIndex.TryGetValue(note, out int index)) SettleHoldSound(index, lost: false);
         }
 
         /// <summary>
@@ -478,7 +509,10 @@ namespace OpenRT.Gameplay.Drawables
             {
                 case TickJudgePressStatus.ResumedHold:
                     if (currentDifficulty != null && (uint)outcome.NoteIndex < (uint)currentDifficulty.Notes.Count)
+                    {
                         currentDifficulty.Notes[outcome.NoteIndex].Holding = true;
+                        HitSounds?.Resume(outcome.NoteIndex);
+                    }
                     break;
                 case TickJudgePressStatus.NoTarget:
                     if (currentDifficulty != null)
@@ -530,6 +564,7 @@ namespace OpenRT.Gameplay.Drawables
                 if ((uint)outcome.NoteIndex >= (uint)currentDifficulty.Notes.Count) continue;
                 var note = currentDifficulty.Notes[outcome.NoteIndex];
                 note.Holding = false;
+                SettleHoldSound(outcome.NoteIndex, lost: outcome.Suspended || outcome.ReleasedWithMiss || outcome.Broken);
                 if (!outcome.Suspended && !outcome.ReleasedWithMiss && !outcome.Broken)
                 {
                     // The draw thread reads the release time first, so the miss flag is written before it.
@@ -675,6 +710,7 @@ namespace OpenRT.Gameplay.Drawables
                 case TickJudgeJudgmentKind.HoldBreak:
                     // The hold is not over: it keeps no release time, and may be taken up again.
                     note.Holding = false;
+                    HitSounds?.Lose(judgment.TargetIndex);
                     if (!judgment.EndsCombo) break;
                     scoreProcessor.BreakCombo();
                     if (comboBreakSound.Judged(HitResult.Miss, scoreProcessor.Combo))
@@ -816,6 +852,7 @@ namespace OpenRT.Gameplay.Drawables
             }
             scoreProcessor.Reset();
             comboBreakSound.Reset();
+            HitSounds?.Reset();
             ClearStoryboardInputLog();
 
             // CurrentTrackTime still holds the previous play's clock until the next update; a frame drawn before it would
@@ -827,6 +864,7 @@ namespace OpenRT.Gameplay.Drawables
         public void LoadDifficulty(BeatmapDifficulty difficulty)
         {
             Flush();
+            HitSounds = null;
             currentDifficulty = difficulty;
 
             fallbackKeys.Clear();
@@ -906,6 +944,8 @@ namespace OpenRT.Gameplay.Drawables
                     (p.Position, p.Velocity) = ParticleMotion.Step(p.Position, p.Velocity, elapsedFrameTime);
                 }
             }
+
+            HitSounds?.Update(InputTiming.MillisecondsToTicks(currentTime - JudgementOffsetMs), scoreProcessor.TickWindows.Miss);
 
             // Replay playback advances tickJudge with exact integer ticks after feeding due events for the frame,
             // preventing float-offset rounding or pre-event Update calls from expiring notes ahead of replay inputs.

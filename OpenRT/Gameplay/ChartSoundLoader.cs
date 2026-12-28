@@ -26,18 +26,25 @@ namespace OpenRT.Gameplay
             BeatmapSet set, BeatmapDifficulty chart, bool noLongNotes = false, double rate = 1.0, bool preservePitch = true, bool notesInMusic = false) =>
             // At 1.0x the two ways of changing speed give the same sounds.
             new(set, chart, noLongNotes, rate, preservePitch || rate == 1.0, notesInMusic);
+
+        /// <summary>The hit sounds of a RhythmTyper chart, which has its music already; null for a chart made of its sounds.</summary>
+        public HitSoundPlan? HitSounds { get; init; }
+
+        /// <summary>The request for a chart's hit sounds, which play as they are at every speed, as in Rhythm Typer.</summary>
+        public static ChartSoundRequest OfHitSounds(BeatmapSet set, BeatmapDifficulty chart, HitSoundPlan hitSounds) =>
+            Of(set, chart) with { HitSounds = hitSounds };
     }
 
     /// <summary>
     /// Holds the sounds of one chart and loads them on workers: the decoded note sounds, and the background sounds mixed into a
-    /// track that is the chart's music. <see cref="Want"/> names the chart; the sounds of the chart before are freed and its
-    /// loading stops. Asking again for the same sounds keeps what is there, so a retry starts at once. Call everything from the
-    /// update thread; nothing here waits for a worker except <see cref="Dispose"/>, and <see cref="Want"/> for the copy of one
-    /// sound.
+    /// track that is the chart's music, or the hit sounds of a RhythmTyper chart. <see cref="Want"/> names the chart; the
+    /// sounds of the chart before are freed and its loading stops. Asking again for the same sounds keeps what is there, so a
+    /// retry starts at once. Call everything from the update thread; nothing here waits for a worker except
+    /// <see cref="Dispose"/>, and <see cref="Want"/> for the copy of one sound.
     /// </summary>
-    public sealed class ChartSoundLoader : INoteSoundOutput, IDisposable
+    public sealed class ChartSoundLoader : INoteSoundOutput, IHitSoundOutput, IDisposable
     {
-        private readonly record struct BankKey(BeatmapDifficulty Chart, double Rate, bool PreservePitch);
+        private readonly record struct BankKey(BeatmapDifficulty Chart, double Rate, bool PreservePitch, HitSoundPlan? HitSounds);
 
         private readonly record struct MusicKey(BeatmapDifficulty Chart, bool NoLongNotes, bool NotesInMusic);
 
@@ -91,7 +98,8 @@ namespace OpenRT.Gameplay
         internal static long BankByteLimit(long memoryBytes) =>
             memoryBytes > 0 ? Math.Min(KeySoundBank.MaxBankBytes, memoryBytes / MemoryShare) : UnknownMemoryBankBytes;
 
-        private static BankKey BankKeyOf(in ChartSoundRequest request) => new(request.Chart, request.Rate, request.PreservePitch);
+        private static BankKey BankKeyOf(in ChartSoundRequest request) =>
+            new(request.Chart, request.Rate, request.PreservePitch, request.HitSounds);
 
         private static MusicKey MusicKeyOf(in ChartSoundRequest request) => new(request.Chart, request.NoLongNotes, request.NotesInMusic);
 
@@ -117,7 +125,7 @@ namespace OpenRT.Gameplay
             {
                 if (wanted is not { } request) return false;
                 if (failedBank == BankKeyOf(request)) return true;
-                return Bank != null && (Music != null || failedMusic == MusicKeyOf(request));
+                return Bank != null && (request.HitSounds != null || Music != null || failedMusic == MusicKeyOf(request));
             }
         }
 
@@ -208,7 +216,7 @@ namespace OpenRT.Gameplay
             BankKey wantedBank = BankKeyOf(request);
             if (Bank == null && bankJob == null && failedBank != wantedBank) bankJob = StartBank(request, wantedBank);
             MusicKey wantedMusic = MusicKeyOf(request);
-            if (Bank is { } ready && Music == null && musicJob == null && failedMusic != wantedMusic)
+            if (request.HitSounds == null && Bank is { } ready && Music == null && musicJob == null && failedMusic != wantedMusic)
             {
                 // A track of no sound at all has no length to play through, so such a chart is played without one.
                 if (ready.LoadedCount == 0) failedMusic = wantedMusic;
@@ -220,6 +228,19 @@ namespace OpenRT.Gameplay
         public void Play(int soundId, float volume) =>
             // A sound is mixed into the music at full volume at most, so it plays at no more beside it.
             Bank?.Play(soundId, Math.Min(volume, 1f) * audio.GetEffectiveMusicVolume());
+
+        // Hit sounds are on the Hitsounds volume, like the game's own hit sound.
+        private float HitLevel(float volume) => Math.Min(volume, 1f) * audio.GetEffectiveHitsoundVolume();
+
+        bool IHitSoundOutput.Has(int soundId) => Bank?.Contains(soundId) == true;
+
+        void IHitSoundOutput.Play(int soundId, float volume) => Bank?.Play(soundId, HitLevel(volume));
+
+        int IHitSoundOutput.StartLoop(int soundId, float volume) => Bank?.PlayLoop(soundId, HitLevel(volume)) ?? 0;
+
+        void IHitSoundOutput.StopLoop(int loop) => bank?.Stop(loop);
+
+        void IHitSoundOutput.PlayDefault(float volume) => audio.PlaySample("hitsound", volume);
 
         /// <summary>Silences every ringing note sound.</summary>
         public void StopAll() => bank?.StopAll();
@@ -340,8 +361,12 @@ namespace OpenRT.Gameplay
                 var watch = Stopwatch.StartNew();
                 try
                 {
+                    using HitSoundSources? hitSounds = request.HitSounds is { } plan ? HitSoundSources.Open(request.Set, plan) : null;
+                    if (hitSounds is { LeftOut: > 0 })
+                        Console.WriteLine($"[WARN] ERR_AUDIO_HITSOUND_LEFT_OUT: {SongName(request.Set)}: {hitSounds.LeftOut} hit sound files are too large or too many.");
                     KeySoundBank? loaded = await KeySoundBank.LoadWithinAsync(
-                        limit, manager, Sources(request.Set, request.Chart), request.Rate, request.PreservePitch, cancellationToken: token);
+                        limit, manager, hitSounds?.Sources ?? Sources(request.Set, request.Chart), request.Rate, request.PreservePitch,
+                        cancellationToken: token);
                     if (loaded != null)
                     {
                         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,

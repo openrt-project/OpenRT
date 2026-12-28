@@ -104,6 +104,7 @@ namespace OpenRT.Gameplay.Autoplay
                     hold.ReleaseTimeMs = hold.EffectiveEndTime.TotalMilliseconds;
                     activeHolds.Remove(hold);
                     playfield.Keyboard.ReleaseKey(hold.Key);
+                    playfield.SettleHoldSound(hold);
 
                     // Rhythm Judge judges the release too.
                     if (scoreProcessor.ActiveRhythmJudgeLevel != null)
