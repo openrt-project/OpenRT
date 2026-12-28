@@ -155,7 +155,7 @@ namespace OpenRT.UI.Screens
                 using (UiPainter.Audit?.Enter(UiTextRecorder.ScopeKind.OverImage) ?? default)
                     p.TextMiddle(Texts.GetMaps.MapOwned(), tag.X + 30f, tag.Y + 13f, 14f, Colour4.White, FontFace.Text, FontWeight.SemiBold);
             }
-            else if (m.JobOf(card.Number) == null && (under || chosen || m.Chosen.Count > 0))
+            else if (m.JobOf(card.Number) is null or { Refused: true } && (under || chosen || m.Chosen.Count > 0))
             {
                 var pick = new RectangleF(cover.X + 8f, cover.Y + 8f, 30f, 30f);
                 p.Fill(pick, chosen ? c.Accent : new Colour4(0f, 0f, 0f, 0.45f), 8f);
@@ -225,7 +225,7 @@ namespace OpenRT.UI.Screens
             {
                 Tick(p, r.X + 25f, cy, c.Accent);
             }
-            else if (m.JobOf(card.Number) == null)
+            else if (m.JobOf(card.Number) is null or { Refused: true })
             {
                 var pick = new RectangleF(r.X + 10f, cy - 15f, 30f, 30f);
                 if (chosen)

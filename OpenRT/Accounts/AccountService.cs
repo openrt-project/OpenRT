@@ -81,6 +81,12 @@ namespace OpenRT.Accounts
         /// </summary>
         public DailyDownloads? DownloadsToday => session.Downloads;
 
+        /// <summary>
+        /// Whether the server has said anything of this account's downloads since the sign-in. Before that, a refused download can
+        /// be one of another account.
+        /// </summary>
+        public bool DownloadsHeard => session.DownloadsHeard;
+
         internal ServerSession Session => session;
 
         /// <summary>A test that looks for the end of a session gives a busy machine longer than a player would wait.</summary>

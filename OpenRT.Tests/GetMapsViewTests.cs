@@ -227,6 +227,23 @@ namespace OpenRT.Tests
                 yield return page with { DownloadLimit = limit };
         }
 
+        [TestCase("daily-limit", true, true)]
+        [TestCase("daily-limit", false, true)]
+        [TestCase("cannot-save", true, false)]
+        [TestCase("cannot-save", false, false)]
+        public void OnlyAMapRefusedForTheDayKeepsTheBoxThatChoosesIt(string state, bool grid, bool offered)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            // The first map is the one whose download failed.
+            var model = GetMapsScenes.All().Single(s => s.Name == state).Model;
+            var hits = new List<GetMapsHit>();
+
+            TextsOf($"get-maps-{state}-choosing", model with { Grid = grid, Chosen = new HashSet<long> { model.Cards[1].Number } }, hits);
+
+            Assert.That(hits.Any(h => h.Kind == GetMapsHitKind.Pick && h.Index == 1), "beside a chosen map every other shows it");
+            Assert.That(hits.Any(h => h.Kind == GetMapsHitKind.Pick && h.Index == 0), Is.EqualTo(offered));
+        }
+
         [Test]
         public void PointingAtTheDailyLimitExplainsItAndMovesNothing()
         {

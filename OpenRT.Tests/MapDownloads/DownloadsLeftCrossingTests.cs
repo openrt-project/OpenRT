@@ -4,6 +4,7 @@ using Newtonsoft.Json.Linq;
 using OpenRT.Accounts;
 using OpenRT.MapDownloads;
 using OpenRT.UI.Screens;
+using Veldrid;
 
 namespace OpenRT.Tests.MapDownloads
 {
@@ -14,6 +15,8 @@ namespace OpenRT.Tests.MapDownloads
     [TestFixture]
     public class DownloadsLeftCrossingTests
     {
+        private const string Friend = "Invented_Friend", FriendsPassword = "another invented passphrase";
+
         private static readonly DateTimeOffset Noon = new(2027, 3, 1, 12, 0, 0, TimeSpan.Zero);
 
         // Set on a thread while it fetches the stand-in's own answer from inside an intercepted question.
@@ -137,6 +140,87 @@ namespace OpenRT.Tests.MapDownloads
                 return answer;
             };
             return slow;
+        }
+
+        // ---------------------------------------------------------------- the next day
+
+        [TestCase(false, Description = "a server that tells no numbers")]
+        [TestCase(true, Description = "one that does")]
+        public void TheRefusedDownloadsGoOnAtOnePressOnceTheNextDayHasBegun(bool tells)
+        {
+            bool usedUp = true;
+            if (!tells) Server.Allowance = null;
+            maps.Intercept = request => usedUp && IsFiles(request)
+                ? FakeMapServer.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(12), "ERR_DAILY_LIMIT")
+                : null;
+            maps.OpenWith(Map(1), Map(2), Map(3));
+            Settle();
+            Fetch(1, 2, 3);
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DailyLimit), "which says: try again after 00:00 UTC");
+
+            usedUp = false;
+            maps.World.At = Noon.AddHours(12);
+            Settle();
+            // The button "Try again" of the warning, the one press that tries all of them again.
+            Assert.That(maps.Model.Banner, Is.EqualTo(tells ? GetMapsBanner.DownloadsAgain : GetMapsBanner.DailyLimit));
+            maps.Focus(GetMapsFocus.Banner);
+            maps.Press(Key.Enter);
+
+            maps.Until(() => new[] { 1L, 2L, 3L }.All(n => maps.World.State(n) is DownloadState.Done), "the maps to arrive");
+        }
+
+        [Test]
+        public void TheUsedUpDayOfOneAccountIsNotSaidToTheNext()
+        {
+            Server.Accounts[Friend] = FriendsPassword;
+            Open();
+            Server.Take(1_850);
+            Fetch(1);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
+            Account.SignOut();
+            maps.Step();
+
+            using var number = Slow(IsAccount);
+            Account.SignIn(Friend, FriendsPassword, staySignedIn: false);
+            maps.Until(() => Account.State is AccountState.SignedIn, "the sign-in");
+            maps.Step();
+            number.UntilMade();
+            maps.Step();
+
+            Assert.That(maps.Model.Page, Is.Not.EqualTo(GetMapsPage.SignIn));
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None), "this account has had no download today");
+            number.Arrive();
+            maps.Until(() => Line == Left(2_000), "the number of this account");
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DownloadsAgain), "which can bring the map");
+        }
+
+        [Test]
+        public void ARefusedMapCanBeChosenAgain()
+        {
+            Open();
+            Server.Take(1_850);
+            Fetch(1, 2);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
+            Settle();
+            maps.World.At = Noon.AddHours(12);
+            maps.Until(() => Line == Left(2_000), "the number of the new day");
+
+            maps.Focus(GetMapsFocus.List);
+            maps.Press(Key.Enter, ModifierKeys.Shift);
+            Assert.That(maps.Model.Chosen, Is.EquivalentTo(new[] { 1L }));
+            maps.Focus(GetMapsFocus.DownloadChosen);
+            maps.Press(Key.Enter);
+            maps.Until(() => maps.World.State(1) is DownloadState.Done, "the chosen map to arrive");
+            Assert.That(maps.World.State(2), Is.EqualTo(new DownloadState.Failed(DownloadFailure.DailyLimit)), "the other one still waits");
+
+            maps.Focus(GetMapsFocus.List);
+            maps.Press(Key.Right);
+            maps.Press(Key.Enter, ModifierKeys.Shift);
+            Assert.That(maps.Model.Chosen, Is.EquivalentTo(new[] { 2L }));
+            // The button of the map itself, which leaves nothing to choose.
+            maps.Press(Key.Enter);
+            Assert.That(maps.Model.Chosen, Is.Empty);
+            maps.Until(() => maps.World.State(2) is DownloadState.Done, "the other map to arrive");
         }
 
         // ---------------------------------------------------------------- answers that cross

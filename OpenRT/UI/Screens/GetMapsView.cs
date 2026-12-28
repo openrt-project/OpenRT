@@ -625,6 +625,7 @@ namespace OpenRT.UI.Screens
                 GetMapsBanner.ServerBusy => Texts.GetMaps.ServerBusy(),
                 GetMapsBanner.AnotherWindow => Texts.GetMaps.AnotherWindow(),
                 GetMapsBanner.DailyLimit => Texts.GetMaps.DailyLimit(),
+                GetMapsBanner.DownloadsAgain => Texts.GetMaps.RefusedDownloadsReady(),
                 _ => Texts.GetMaps.ConnectionLost()
             };
             Line(p, line, right - box.X - 30f, box.X + 16f, cy, 15f, c.Text, FontFace.Text, FontWeight.SemiBold, role: UiTextRole.RowLabel);

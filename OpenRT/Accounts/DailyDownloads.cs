@@ -85,6 +85,9 @@ namespace OpenRT.Accounts
         /// <summary>The numbers of the running day; null while they are not known.</summary>
         public DailyDownloads? Today => known != null && clock() < ends ? known.Value with { NextDay = nextDay } : null;
 
+        /// <summary>Whether the server has said anything of this session's downloads yet, numbers or a refusal.</summary>
+        public bool IsHeard { get; private set; }
+
         // A question beside one for files would leave the number as unsure as it is.
         public bool IsDue => askAt is { } at && clock() >= at && !(unsure && filesOut > 0);
 
@@ -93,6 +96,7 @@ namespace OpenRT.Accounts
         {
             known = null;
             unsure = false;
+            IsHeard = false;
             filesOut = 0;
             askAt = clock();
         }
@@ -111,6 +115,7 @@ namespace OpenRT.Accounts
         public void Told(DailyDownloads? told, DateTimeOffset? serverTime)
         {
             var now = clock();
+            IsHeard = true;
             unsure = told != null && (crossed || filesOut > 0);
             // What was given beside the question may be in the answer already or not.
             known = told is { } day ? DailyDownloads.Of(day.Used + given, day.Allowance) : null;
@@ -137,6 +142,7 @@ namespace OpenRT.Accounts
             crossed = true;
             if (answer == FilesAnswer.UsedUp)
             {
+                IsHeard = true;
                 refused = true;
                 // Another computer has had the rest, or the allowance has been lowered.
                 if (Today is { Left: > 0 }) Doubt(null);

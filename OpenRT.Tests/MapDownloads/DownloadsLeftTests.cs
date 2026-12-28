@@ -302,7 +302,7 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
-        public void TheWarningOfAUsedUpDayGoesWhenTheNextOneBegins()
+        public void TheWarningOfAUsedUpDayOffersAnotherTryWhenTheNextOneBegins()
         {
             Open();
             Server.Take(1_850);
@@ -314,7 +314,7 @@ namespace OpenRT.Tests.MapDownloads
             maps.World.At = Noon.AddHours(12);
 
             maps.Until(() => Line == Left(2_000), "the number of the new day");
-            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None));
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DownloadsAgain));
             Assert.That(maps.World.State(1), Is.EqualTo(new DownloadState.Failed(DownloadFailure.DailyLimit)), "it waits for a press");
         }
 

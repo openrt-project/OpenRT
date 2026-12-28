@@ -200,6 +200,9 @@ namespace OpenRT.UI.Preview
             return WithDownloads(model, Job(model.Cards[0], new DownloadState.Failed(DownloadFailure.DailyLimit), 0.0));
         }
 
+        public static GetMapsViewModel DownloadsAgain() =>
+            DailyLimit() with { Banner = GetMapsBanner.DownloadsAgain, DownloadLimit = Limit(0, 2_000) };
+
         // For a player four hours behind UTC on a system with 12 hours.
         private static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone("invented", TimeSpan.FromHours(-4), "invented", "invented");
 
@@ -339,6 +342,7 @@ namespace OpenRT.UI.Preview
                 ("closed", empty with { Page = GetMapsPage.Closed }),
                 ("unreachable", empty with { Page = GetMapsPage.Unreachable }),
                 ("daily-limit", DailyLimit()),
+                ("downloads-again", DownloadsAgain()),
                 ("few-left-today", Downloading() with { DownloadLimit = Limit(1_916, 2_000) }),
                 ("many-left-today", Downloading() with { DownloadLimit = Limit(0, 999_999_999) }),
                 ("limit-unknown", results with { DownloadLimit = null }),

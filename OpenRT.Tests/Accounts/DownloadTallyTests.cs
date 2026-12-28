@@ -175,6 +175,7 @@ namespace OpenRT.Tests.Accounts
             session.FilesAsked(Token);
             Files(FilesAnswer.UsedUp);
             session.Begin(next);
+            Assert.That(session.DownloadsHeard, Is.False, "the refusal was another account's");
             session.DownloadsAsked();
             session.DownloadsTold(next, DailyDownloads.Of(5, 2_000), null);
 

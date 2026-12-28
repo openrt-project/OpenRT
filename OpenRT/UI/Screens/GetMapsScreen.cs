@@ -117,7 +117,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
-            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today) Data,
+            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today, bool Heard) Data,
             (int Covers, float Scroll, float QueueScroll, object? Pill, object? Player, MenuRailStyle Rail, object Words) View,
             (long? Number, bool Sounding) Preview);
 
@@ -459,7 +459,7 @@ namespace OpenRT.UI.Screens
             var library = environment.Library();
             var items = downloads.Items;
             var stamp = new Stamp(
-                (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday),
+                (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday, Account?.DownloadsHeard ?? true),
                 (covers.Version, scroller.Position, queueScroll, environment.PillStamp(), environment.PlayerStamp(), environment.RailStyle(),
                     TextStore.Current),
                 (preview.Number, preview.Sounding));
@@ -652,7 +652,7 @@ namespace OpenRT.UI.Screens
                     ? queue[at]
                     : MapJob.Of(item, known.GetValueOrDefault(item.Number));
                 next.Add(job);
-                moved = moved || queue[i].Item.Number != item.Number;
+                moved = moved || queue[i].Item.Number != item.Number || queue[i].Refused != job.Refused;
                 if (job.Finished) done++;
                 if (job.Active) left++;
                 if (job.Paused) held++;
@@ -687,7 +687,7 @@ namespace OpenRT.UI.Screens
             var numbers = new Dictionary<long, int>(queue.Count);
             for (int i = 0; i < queue.Count; i++) numbers[queue[i].Item.Number] = i;
             places = numbers;
-            if (chosen.RemoveAll(card => numbers.ContainsKey(card.Number)) > 0) ChoiceChanged();
+            if (chosen.RemoveAll(card => !Choosable(card)) > 0) ChoiceChanged();
             CountChoosable();
         }
 
@@ -736,14 +736,17 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        private bool Choosable(MapCard card) => !owned.Contains(card.Number) && !places.ContainsKey(card.Number);
+        private bool Choosable(MapCard card) => !owned.Contains(card.Number) && JobOf(card.Number) is null or { Refused: true };
 
         // What holds for every download is said once, above the list, and not on each map.
         private GetMapsBanner BannerOf(MapSearchState state)
         {
-            // A used up day is over once the server allows downloads again, although the refused ones still wait for a press.
-            bool dayIsOver = jobBanner == GetMapsBanner.DailyLimit && Account?.DownloadsToday is { Left: > 0 };
-            if (jobBanner != GetMapsBanner.None && !dayIsOver) return jobBanner;
+            bool refused = jobBanner == GetMapsBanner.DailyLimit;
+            // The used up day is over once the server allows downloads again, although the refused ones still wait for a press.
+            bool again = refused && Account?.DownloadsToday is { Left: > 0 };
+            // Until the server has said anything after a sign-in, the refusal can be about another account.
+            bool usedUp = refused && !again && Account?.DownloadsHeard != false;
+            if (refused ? usedUp : jobBanner != GetMapsBanner.None) return jobBanner;
             if (heldBanner != GetMapsBanner.None && state.Phase == SearchPhase.LoadingMore) return heldBanner;
             if (state.Phase == SearchPhase.Failed && state.Maps.Count > 0
                 && state.Failure?.Fault is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing))
@@ -756,6 +759,7 @@ namespace OpenRT.UI.Screens
                 };
             }
             if (connectionWaits) return GetMapsBanner.ConnectionLost;
+            if (again) return GetMapsBanner.DownloadsAgain;
             return waitShown && state.Phase is SearchPhase.Loading or SearchPhase.LoadingMore
                 ? GetMapsBanner.ServerBusy
                 : GetMapsBanner.None;

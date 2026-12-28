@@ -82,6 +82,15 @@ namespace OpenRT.Accounts
             }
         }
 
+        /// <summary>Whether the server has said anything of this session's downloads, numbers or that the day's are used up.</summary>
+        public bool DownloadsHeard
+        {
+            get
+            {
+                lock (gate) return token != null && tally.IsHeard;
+            }
+        }
+
         public void Begin(SessionToken next)
         {
             lock (gate)
