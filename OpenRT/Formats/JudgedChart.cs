@@ -31,11 +31,13 @@ namespace OpenRT.Formats
     /// </param>
     /// <param name="Notes">The notes.</param>
     /// <param name="TypingSections">The typing sections as the chart has them, also those that are never played.</param>
+    /// <param name="HasUnknownPlayData">Whether the chart's file says more about how it is played than this version knows.</param>
     public sealed record JudgedChart(
         GameMode Mode,
         int KeyCount,
         IReadOnlyList<JudgedNote> Notes,
-        IReadOnlyList<TickJudgeTypingSection> TypingSections)
+        IReadOnlyList<TickJudgeTypingSection> TypingSections,
+        bool HasUnknownPlayData = false)
     {
         private const int NoLane = -1;
 
@@ -58,7 +60,7 @@ namespace OpenRT.Formats
                 sections[i] = new TickJudgeTypingSection(section.StartTicks, EndOf(section.StartTicks, section.LengthTicks), section.Text);
             }
 
-            return new JudgedChart(play.Mode, play.KeyCount, notes, sections);
+            return new JudgedChart(play.Mode, play.KeyCount, notes, sections, play.HasUnknownKeys);
         }
 
         /// <summary>What is judged of a chart as it is played.</summary>
@@ -88,7 +90,7 @@ namespace OpenRT.Formats
                 sections[i] = new TickJudgeTypingSection(section.StartTime.Ticks, section.EndTime.Ticks, section.Text);
             }
 
-            return new JudgedChart(difficulty.Mode, difficulty.KeyCount, notes, sections);
+            return new JudgedChart(difficulty.Mode, difficulty.KeyCount, notes, sections, difficulty.HasUnknownPlayData);
         }
 
         // A sum that does not fit stops at the end of the range, which is no chart time, so it cannot come out as a valid one.

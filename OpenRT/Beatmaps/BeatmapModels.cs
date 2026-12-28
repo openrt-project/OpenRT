@@ -181,6 +181,13 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public bool TwoHalves { get; set; }
 
+        /// <summary>
+        /// Whether the chart's package says more about how it is played than this version knows. Its notes are then not
+        /// known to be all that is judged.
+        /// </summary>
+        [JsonIgnore]
+        public bool HasUnknownPlayData { get; set; }
+
         /// <summary>The chart's own layout, the one it was made for.</summary>
         [JsonIgnore]
         public KeymodeKey Keymode => KeymodeKey.Own(Mode, KeyCount, ScratchMask, TwoHalves);

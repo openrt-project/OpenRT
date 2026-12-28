@@ -101,6 +101,12 @@ namespace OpenRT.Formats
                 return false;
             }
 
+            if (chart.HasUnknownPlayData)
+            {
+                fault = "ERR_NOTES_IDENTITY_PLAY_DATA_UNKNOWN: the play data of the chart has a key this version does not know.";
+                return false;
+            }
+
             var notes = new JudgedNote[chart.Notes.Count];
             for (int i = 0; i < notes.Length; i++)
             {

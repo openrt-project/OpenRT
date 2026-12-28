@@ -1742,6 +1742,7 @@ namespace OpenRT.Formats
                 KeyCount = isVsrg ? chart.KeyCount : FormatKeys.KeyCount,
                 ScratchMask = isVsrg ? chart.ScratchMask | chart.LayoutScratchMask : 0UL,
                 TwoHalves = isVsrg && chart.TwoHalves,
+                HasUnknownPlayData = chart.Play.HasUnknownKeys,
                 ParentSet = parentSet,
                 EntryName = $"chart:{chartIndex}",
                 BackgroundEntryName = chartBg

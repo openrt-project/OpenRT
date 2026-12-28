@@ -266,6 +266,7 @@ namespace OpenRT.Beatmaps
             var full = ReadDetached(difficulty);
             if (full == null) return false;
 
+            difficulty.HasUnknownPlayData = full.HasUnknownPlayData;
             difficulty.Notes = full.Notes;
             difficulty.TypingSections = full.TypingSections;
             difficulty.TimingPoints = full.TimingPoints;

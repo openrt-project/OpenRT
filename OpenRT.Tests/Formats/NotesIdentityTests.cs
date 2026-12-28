@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Mods;
 using static OpenRT.Tests.Formats.NotesIdentityExamples;
 
 namespace OpenRT.Tests.Formats
@@ -100,6 +101,47 @@ namespace OpenRT.Tests.Formats
             Assert.That(NotesIdentity.TryCompute(JudgedChart.From(play), out NotesIdentity? identity, out string? fault), Is.False);
             Assert.That(identity, Is.Null);
             Assert.That(fault, Does.StartWith(code).And.EndsWith("(note 1)"));
+        }
+
+        // A later version of the map format may add a list to the play data. This version keeps it without knowing whether
+        // it is judged, and so does a copy of the chart with mods.
+        [Test]
+        public void AMapWithPlayDataOfALaterVersionHasNoIdentity()
+        {
+            string Package(string name, Dictionary<int, byte[]> unknown)
+            {
+                var chart = new OrtmChart { Mode = GameMode.Vsrg, KeyCount = 4, Notes = { new OrtmNote(0, 0), new OrtmNote(10, 1) }, UnknownPlayKeys = unknown };
+                var map = new OrtmMap { Title = "Song", Artist = "Artist", Mapper = "Mapper", Audio = "audio.ogg", TimingPoints = { new OrtmTimingPoint() }, Charts = { chart } };
+                string path = Path.Combine(root, name);
+                using PackageArchive assets = PackageArchive.Create();
+                assets.SetText("audio.ogg", "audio");
+                OrtmPackage.Write(path, map, assets);
+                return path;
+            }
+
+            JudgedChart[] Readings(string package)
+            {
+                BeatmapDifficulty loaded = RtmParser.ReadArchive(package)!.Difficulties.Single();
+                BeatmapDifficulty detached = RtmParser.ReadDetached(loaded)!;
+                Assert.That(RtmParser.LoadDifficulty(loaded), Is.True);
+                return new[]
+                {
+                    JudgedChart.From(OrtmPackage.Read(package).Map.Charts.Single().Play),
+                    JudgedChart.From(detached),
+                    JudgedChart.From(loaded),
+                    JudgedChart.From(VsrgChartTransforms.Apply(loaded, new VsrgTransformOptions { Mirror = true }))
+                };
+            }
+
+            // Key 15 with one number for each note.
+            JudgedChart[] later = Readings(Package("later.ortm", new Dictionary<int, byte[]> { [15] = new byte[] { 0x82, 0x00, 0x01 } }));
+
+            Assert.That(Readings(Package("plain.ortm", new Dictionary<int, byte[]>())).Take(3).Select(Of), Is.All.EqualTo(Of(Lanes(4, Tap(0, 0), Tap(10, 1)))));
+            foreach (JudgedChart chart in later)
+            {
+                Assert.That(NotesIdentity.TryCompute(chart, out _, out string? fault), Is.False);
+                Assert.That(fault, Does.StartWith("ERR_NOTES_IDENTITY_PLAY_DATA_UNKNOWN"));
+            }
         }
 
         [Test]

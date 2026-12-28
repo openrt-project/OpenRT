@@ -68,6 +68,7 @@ A chart has none when it holds:
 - fewer than 1 or more than 18 lanes;
 - a note on a lane or key that the chart does not have;
 - a kind of note or a property of a hold that is not in the tables above, or a mine on the keyboard;
+- a key in the [play map](ortm.md#play-map-keys) of its `.ortm` package that the program does not know, because a later version may judge the chart by it;
 - a hold that ends before it starts (it may end where it starts);
 - a time beyond plus or minus (2^61 - 1) ticks. The start of every note, the end of every hold, and on the keyboard the start and the end of every typing section are looked at, before any section is left out or cut short.
 

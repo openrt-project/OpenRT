@@ -381,6 +381,12 @@ namespace OpenRT.Formats
 
         public Dictionary<int, byte[]> UnknownPlayKeys { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownPlayEntries { get; set; }
+
+        /// <summary>
+        /// Whether the play map has a key this version does not know. A later version may judge the chart by it, so nothing
+        /// may be taken for the whole of what is judged.
+        /// </summary>
+        public bool HasUnknownKeys => UnknownPlayKeys.Count > 0 || ExtraUnknownPlayEntries is { Count: > 0 };
     }
 
     /// <summary>One difficulty chart stored in <c>map[18]</c> (<c>charts</c>).</summary>
