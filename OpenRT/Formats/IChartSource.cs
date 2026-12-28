@@ -61,6 +61,9 @@ namespace OpenRT.Formats
         /// </summary>
         internal const int MaxScanDepth = 16;
 
+        // More links than this on the way to one folder lead in a circle.
+        private const int MaxLinksOnTheWay = 63;
+
         private readonly ChartImporterRegistry registry;
         private readonly bool loadNotesOnScan;
 
@@ -247,8 +250,8 @@ namespace OpenRT.Formats
 
         /// <summary>
         /// Every chart folder under <paramref name="rootPath"/>, one at a time as the search reaches it. Each real folder
-        /// is searched once: links are followed after everything else, so that a song keeps the place it really lies at,
-        /// and a link that leads back up is not followed.
+        /// is searched once, whatever links lead to it: links are followed after everything else, so that a song keeps the
+        /// place it really lies at, and a link to the added folder or to one above it is not followed.
         /// </summary>
         /// <param name="rootPath">The added folder.</param>
         /// <param name="registry">Tells which folders hold charts.</param>
@@ -264,8 +267,10 @@ namespace OpenRT.Formats
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             var visited = new HashSet<string>(comparer);
+            var linksSeen = new Dictionary<string, string?>(comparer);
             string root = Path.GetFullPath(rootPath);
-            string realRoot = LinkTarget(new DirectoryInfo(root)) ?? root;
+            string top = Path.GetPathRoot(root)!;
+            string realRoot = RealPath(top, root[top.Length..], linksSeen) ?? root;
             var folders = new Stack<(string Path, string Real, int Depth)>();
             var links = new Queue<(string Path, string Real, int Depth)>();
             folders.Push((root, realRoot, 0));
@@ -314,33 +319,80 @@ namespace OpenRT.Formats
                 var linked = new Stack<(string Path, string Real, int Depth)>();
                 foreach (var sub in below)
                 {
-                    if (LinkTarget(sub) is not { } target)
+                    // Only a link can lie elsewhere than under the folder that lists it, so nothing else is looked up. Windows
+                    // marks more than links this way.
+                    string place = Path.Join(real, sub.Name);
+                    bool mayBeLink = sub.Exists && (sub.Attributes & FileAttributes.ReparsePoint) != 0;
+                    if (!mayBeLink || RealPath(real, sub.Name, linksSeen) is not { } target || comparer.Equals(target, place))
                     {
-                        folders.Push((sub.FullName, Path.Join(real, sub.Name), depth + 1));
+                        folders.Push((sub.FullName, place, depth + 1));
                         continue;
                     }
                     // A folder that holds the added one would lead the search back to where it is.
-                    if (!(realRoot + Path.DirectorySeparatorChar).StartsWith(Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar, comparison))
+                    if (!WithSeparator(realRoot).StartsWith(WithSeparator(target), comparison))
                         linked.Push((sub.FullName, target, depth + 1));
                 }
                 foreach (var link in linked) links.Enqueue(link);
             }
         }
 
-        // Where a link leads, or null for a folder that is none or whose link cannot be followed.
-        private static string? LinkTarget(DirectoryInfo folder)
+        // The top of a disk ends in a separator already.
+        private static string WithSeparator(string folder) =>
+            Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+
+        /// <summary>
+        /// Where <paramref name="path"/>, taken from the real folder <paramref name="from"/>, really leads: every link on the
+        /// way is followed, not only the last one, so one folder has one real path however the links to it are written. Null
+        /// when a link cannot be followed.
+        /// </summary>
+        /// <param name="from">A folder whose own path holds no link.</param>
+        /// <param name="path">The way from there.</param>
+        /// <param name="linksSeen">What each folder on earlier ways links to, null for none, so that the disk is asked once.</param>
+        private static string? RealPath(string from, string path, Dictionary<string, string?> linksSeen)
         {
+            string at = from;
+            var ahead = new Stack<string>();
+            void GoAlong(string way)
+            {
+                string[] names = way.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = names.Length - 1; i >= 0; i--) ahead.Push(names[i]);
+            }
+
             try
             {
-                if (!folder.Exists || (folder.Attributes & FileAttributes.ReparsePoint) == 0) return null;
-                // Without the separator a link may end its target with, or the same folder would be searched twice.
-                return folder.ResolveLinkTarget(returnFinalTarget: true) is { } target
-                    ? Path.TrimEndingDirectorySeparator(target.FullName)
-                    : null;
+                GoAlong(path);
+                int followed = 0;
+                while (ahead.TryPop(out string? name))
+                {
+                    if (name == ".") continue;
+                    if (name == "..")
+                    {
+                        at = Path.GetDirectoryName(at) ?? at;
+                        continue;
+                    }
+                    string next = Path.Join(at, name);
+                    if (!linksSeen.TryGetValue(next, out string? target))
+                        linksSeen[next] = target = new DirectoryInfo(next).LinkTarget;
+                    if (target == null)
+                    {
+                        at = next;
+                        continue;
+                    }
+                    if (++followed > MaxLinksOnTheWay) throw new IOException("the links on the way lead in a circle");
+                    // Windows takes ".." in a link as text, before it follows the links in front of it; Linux follows them first.
+                    if (OperatingSystem.IsWindows()) target = Path.GetFullPath(target, at);
+                    if (Path.IsPathRooted(target))
+                    {
+                        at = Path.GetPathRoot(target)!;
+                        target = target[at.Length..];
+                    }
+                    GoAlong(target);
+                }
+                return at;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_LINK_UNRESOLVED: {folder.FullName}: {ex.Message}");
+                Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_LINK_UNRESOLVED: {Path.Join(from, path)}: {ex.Message}");
                 return null;
             }
         }
