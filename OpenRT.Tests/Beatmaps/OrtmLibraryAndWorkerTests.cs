@@ -4,9 +4,11 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
@@ -366,6 +368,188 @@ namespace OpenRT.Tests.Beatmaps
             Assert.That(store.GetConversionStates()[rtmPath].ConvertedOrtmPath, Is.Null, "the worker did give up the copy");
             Assert.That(QuerySingleChartHash(db, rtmPath), Is.EqualTo(hash));
         }
+
+        [TestCase(3, 1)]
+        [TestCase(0, 0)]
+        public void AStoppedWorkerGoesThroughNoMoreSongsAndForgetsNoCopy(int songsLeft, int songsTaken)
+        {
+            string rtmPath = Path.GetFullPath(WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "stopped.rtm"), title: "Stopped"));
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+            using (var first = new OrtmConversionWorker(root, store))
+            {
+                first.Start(sets);
+                WaitUntil(() => !first.Busy && first.Converted == 1, "the conversion");
+            }
+            File.Move(rtmPath, rtmPath + ".away");
+
+            var worker = new OrtmConversionWorker(root, store);
+            int taken = 0;
+            IEnumerable<BeatmapSet> StoppedOnTheWay()
+            {
+                worker.Dispose();
+                for (int i = 0; i < songsLeft; i++)
+                {
+                    taken++;
+                    yield return sets[0];
+                }
+            }
+            worker.Start(StoppedOnTheWay());
+
+            Assert.That(taken, Is.EqualTo(songsTaken));
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedOrtmPath, Is.Not.Null);
+        }
+
+        [Test]
+        public void AStartStoppedBeforeItsFirstSongDeletesNoCopy()
+        {
+            string copy = WriteCopyOfNoSong();
+            using var db = OpenRtDatabase.Open(root);
+            var worker = new OrtmConversionWorker(root, new LibraryStore(db));
+            IEnumerable<BeatmapSet> NoSongs()
+            {
+                worker.Dispose();
+                yield break;
+            }
+
+            worker.Start(NoSongs());
+
+            Assert.That(File.Exists(copy), Is.True);
+        }
+
+        [Test]
+        public void AStartStoppedAfterItsLastSongQueuesNothing()
+        {
+            WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "last.rtm"), title: "Last");
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+            var worker = new OrtmConversionWorker(root, store);
+            IEnumerable<BeatmapSet> StoppedAtTheEnd()
+            {
+                yield return sets[0];
+                worker.Dispose();
+            }
+
+            worker.Start(StoppedAtTheEnd());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(worker.Pending, Is.Zero);
+                Assert.That(worker.Busy, Is.False);
+            });
+        }
+
+        [Test]
+        public void AStoppedStartLeavesTheSongUnderConversionItsEarlierCopy()
+        {
+            string rtmPath = Path.GetFullPath(WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "active.rtm"), title: "Active"));
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+            using (var first = new OrtmConversionWorker(root, store))
+            {
+                first.Start(sets);
+                WaitUntil(() => !first.Busy && first.Converted == 1, "the first conversion");
+            }
+            string copy = store.GetConversionStates()[rtmPath].ConvertedOrtmPath!;
+            File.SetLastWriteTimeUtc(rtmPath, File.GetLastWriteTimeUtc(rtmPath).AddSeconds(5));
+
+            using var converting = new ManualResetEventSlim(false);
+            using var finishConverting = new ManualResetEventSlim(false);
+            var worker = new OrtmConversionWorker(root, store, converter: (src, dst) =>
+            {
+                converting.Set();
+                finishConverting.Wait(HangGuard.Limit);
+                return OrtmConverter.ConvertRtmToOrtm(src, dst);
+            });
+            Task? closing = null;
+            IEnumerable<BeatmapSet> NoSongs()
+            {
+                closing = Task.Run(worker.Dispose);
+                WaitUntilStopped(worker);
+                yield break;
+            }
+
+            worker.Start(sets);
+            HangGuard.Wait(converting, "the second conversion to start");
+            try
+            {
+                worker.Start(NoSongs());
+            }
+            finally
+            {
+                finishConverting.Set();
+            }
+            HangGuard.Wait("the worker to stop", closing!);
+            WaitUntil(() => !worker.Busy, "the second conversion to end");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(File.Exists(copy), Is.True);
+                Assert.That(store.GetConversionStates()[rtmPath].ConvertedOrtmPath, Is.EqualTo(copy));
+            });
+        }
+
+        [TestCase("gate", 0)]
+        [TestCase("outputLock", 1)]
+        public void AStartStoppedWhileItWaitsForTheConversionGoesNoFurther(string heldLock, int queued)
+        {
+            string copy = WriteCopyOfNoSong();
+            WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "waiting.rtm"), title: "Waiting");
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+            var worker = new OrtmConversionWorker(root, store);
+            worker.Pause();
+            using var songsOver = new ManualResetEventSlim(false);
+            Thread? startThread = null;
+            IEnumerable<BeatmapSet> Songs()
+            {
+                yield return sets[0];
+                startThread = Thread.CurrentThread;
+                songsOver.Set();
+            }
+
+            Task starting, closing;
+            lock (Field<object>(worker, heldLock))
+            {
+                starting = Task.Run(() => worker.Start(Songs()));
+                HangGuard.Wait(songsOver, "the songs to be gone through");
+                // The thread can block for a moment before it has queued the songs, and that is not yet the wait for the held lock.
+                WaitUntil(() => starting.IsCompleted
+                        || (worker.Pending == queued && startThread!.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin)),
+                    "the start to wait for the lock");
+                closing = Task.Run(worker.Dispose);
+                WaitUntilStopped(worker);
+            }
+            HangGuard.Wait("the start and the worker to end", starting, closing);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(worker.Pending, Is.EqualTo(queued));
+                Assert.That(File.Exists(copy), Is.True);
+            });
+        }
+
+        /// <summary>A converted map that no song of the library and no row of the database knows.</summary>
+        private string WriteCopyOfNoSong()
+        {
+            string copy = Path.Combine(ChartLibrary.ConvertedMapsDirectory(root), "no-song" + OrtmPackage.Extension);
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.WriteAllText(copy, "ortm");
+            return copy;
+        }
+
+        private static void WaitUntilStopped(OrtmConversionWorker worker)
+        {
+            var stop = Field<CancellationTokenSource>(worker, "stop");
+            WaitUntil(() => stop.IsCancellationRequested, "the worker to be told to stop");
+        }
+
+        private static T Field<T>(OrtmConversionWorker worker, string name) =>
+            (T)typeof(OrtmConversionWorker).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(worker)!;
 
         [Test]
         public void WorkerRespectsPauseAndResumeBetweenArchives()

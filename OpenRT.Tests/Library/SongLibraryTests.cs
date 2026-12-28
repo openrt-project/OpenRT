@@ -383,6 +383,19 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
+        public void AScanThatComesAfterTheLibraryWasStoppedDoesNotAskTheDatabase()
+        {
+            folder.Rtm("one", "One");
+            var database = OpenRtDatabase.Open(folder.Root);
+            var library = new SongLibrary(folder.Root, new LibraryStore(database));
+            library.Dispose();
+            database.Dispose();
+
+            Assert.That(library.Load(), Is.Empty);
+            Assert.That(library.LastScanWhole, Is.False);
+        }
+
+        [Test]
         public void AResumedScanFinishes()
         {
             folder.Rtm("one", "One");
