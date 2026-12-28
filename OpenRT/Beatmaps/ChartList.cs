@@ -17,10 +17,6 @@ namespace OpenRT.Beatmaps
         private List<ChartListItem> items = new();
         private volatile bool keptView;
         private ChartListItem? selected;
-        // The row that stands for the selected chart; or when none does, the row in front of which its place is, which is the
-        // number of rows when that is the end.
-        private int place;
-        private bool outside;
 
         public IReadOnlyList<ChartListItem> Items => items;
 
@@ -32,11 +28,10 @@ namespace OpenRT.Beatmaps
         public bool KeptView => keptView;
 
         /// <summary>
-        /// The row the arrow keys step from: the selected chart's, or for a chart selected beside the list, a row of its
-        /// song, else the row that was selected before it. When a new list left the selected chart out, it is the row that
-        /// comes after the place the chart had, if there is one, and the down key goes to that row itself.
+        /// The row the arrow keys step from: the selected chart's, else the first of its song, else -1, from where the down key
+        /// goes to the first row and the up key to the last.
         /// </summary>
-        public int SelectedIndex => Math.Clamp(place, 0, Math.Max(0, items.Count - 1));
+        public int SelectedIndex { get; private set; } = -1;
 
         public ChartListItem? Selected => selected;
 
@@ -117,58 +112,37 @@ namespace OpenRT.Beatmaps
 
             var before = selected;
             selected = row >= 0 ? rows[row] : chosen;
-            if (row >= 0) (place, outside) = (row, false);
-            else (place, outside) = PlaceIn(rows);
+            SelectedIndex = row >= 0 ? row : RowOfSong(rows, selected?.Set);
             keptView = keepView;
             items = rows;
             if (selected != null && selected.Difficulty != before?.Difficulty) OnDifficultySelected?.Invoke(selected.Set, selected.Difficulty);
         }
 
-        // Where the arrow keys go on from in a list without the selected chart: at the row that stood for it, else between the
-        // rows that it lay between, of those that are still listed.
-        private (int Place, bool Outside) PlaceIn(List<ChartListItem> rows)
-        {
-            if (rows.Count == 0 || items.Count == 0) return (0, true);
-            var rowOf = new Dictionary<BeatmapDifficulty, int>(rows.Count, ReferenceEqualityComparer.Instance);
-            for (int i = 0; i < rows.Count; i++) rowOf.TryAdd(rows[i].Difficulty, i);
-            for (int i = place; i < items.Count; i++)
-            {
-                if (rowOf.TryGetValue(items[i].Difficulty, out int row)) return (row, outside || i > place);
-            }
-            for (int i = Math.Min(place, items.Count) - 1; i >= 0; i--)
-            {
-                if (rowOf.TryGetValue(items[i].Difficulty, out int row)) return (row + 1, true);
-            }
-            return (0, true);
-        }
-
         private static int RowOf(List<ChartListItem> list, BeatmapDifficulty? difficulty) =>
             difficulty == null ? -1 : list.FindIndex(i => i.Difficulty == difficulty);
+
+        private static int RowOfSong(List<ChartListItem> list, BeatmapSet? set) => set == null ? -1 : list.FindIndex(i => i.Set == set);
 
         /// <summary>Selects <paramref name="difficulty"/> (marked in the list when it is listed) and raises <see cref="OnDifficultySelected"/>.</summary>
         public void Select(BeatmapSet set, BeatmapDifficulty difficulty)
         {
             int row = RowOf(items, difficulty);
-            if (row < 0 && (outside || place >= items.Count || items[place].Set != set)) row = items.FindIndex(i => i.Set == set);
-            if (row >= 0) (place, outside) = (row, false);
+            SelectedIndex = row >= 0 ? row : RowOfSong(items, set);
             selected = new ChartListItem(set, difficulty);
             OnDifficultySelected?.Invoke(set, difficulty);
         }
 
-        /// <summary>Leaves nothing selected, as when the selected song is gone.</summary>
-        public void Deselect() => selected = null;
-
         public void SelectPrevious()
         {
             if (items.Count == 0) return;
-            var item = items[(place - 1 + items.Count) % items.Count];
+            var item = items[SelectedIndex > 0 ? SelectedIndex - 1 : items.Count - 1];
             Select(item.Set, item.Difficulty);
         }
 
         public void SelectNext()
         {
             if (items.Count == 0) return;
-            var item = items[(outside ? place : place + 1) % items.Count];
+            var item = items[(SelectedIndex + 1) % items.Count];
             Select(item.Set, item.Difficulty);
         }
 

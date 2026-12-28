@@ -110,6 +110,8 @@ namespace OpenRT.Tests.Library
 
         private void Choose(BeatmapDifficulty chart) => List.Select(chart.ParentSet!, chart);
 
+        private BeatmapDifficulty? Highlighted => rig.Get<ChartListItem?>("highlighted")?.Difficulty;
+
         private string[] Listed => List.Items.Select(item => item.Set.SetKey).ToArray();
 
         private bool SearchAnswered() => rig.Get<int>("searchMatches") >= 0 && double.IsNaN(rig.Get<double>("searchDueMs"))
@@ -156,19 +158,21 @@ namespace OpenRT.Tests.Library
 
         // The player looks for a song that is not read yet: the list is empty and the chosen song plays on.
         [Test]
-        public void TheChosenSongStaysChosenWhenAPortionBringsTheFirstMatchOfASearch()
+        public void TheFirstSongsAPortionBringsForASearchWithoutAMatchChoose()
         {
-            var songs = new[] { 1, 2, 4, 5, 7 }.Select(Song).ToList();
-            Portion(songs.Take(4).ToList());
-            List.Select(songs[2], songs[2].Difficulties[0]);
-            Search("Invented 07");
+            var songs = SongsOfTwoMappers();
+            Portion(songs.Take(5).ToList());
+            Choose(songs[2].Difficulties[0]);
+            Search("somebody");
             Assert.That(List.Items, Is.Empty);
             Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]), "a search without a match leaves the choice");
 
+            Portion(songs.Where(song => song != songs[5]).ToList());
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[6].Difficulties[0]), "the first song it lists");
             Portion(songs);
 
-            Assert.That(List.Items.Select(item => item.Set), Is.EqualTo(new[] { songs[4] }));
-            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]));
+            Assert.That(Listed, Is.EqualTo(new[] { "choice-06", "choice-07", "choice-08" }));
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[6].Difficulties[0]), "later songs move nothing");
         }
 
         // The one match is replaced by a newer copy, so that the row the list held is gone.
@@ -180,6 +184,7 @@ namespace OpenRT.Tests.Library
             List.Select(songs[2], songs[2].Difficulties[0]);
             Search("Invented 07");
             Portion(songs);
+            Choose(songs[2].Difficulties[0]);
             var newer = Song(7);
             newer.ArchivePath = "charts/newer.rtm";
 
@@ -250,7 +255,7 @@ namespace OpenRT.Tests.Library
             Choose(songs[2].Difficulties[0]);
             Search("some");
             Portion(songs);
-            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]), "nothing new was typed");
+            Choose(songs[2].Difficulties[0]);
 
             Search("somebody");
 
@@ -315,41 +320,71 @@ namespace OpenRT.Tests.Library
             Assert.That(List.SelectedDifficulty, Is.SameAs(newer.Difficulties[0]));
         }
 
+        // Until the search is answered, the screen stays as it was.
         [Test]
         public void ASongThatIsGoneIsNotChosenAnyMoreWhenASearchIsAnswered()
         {
             var songs = SongsOfTwoMappers();
             Portion(songs);
             Choose(songs[2].Difficulties[0]);
+            var rows = List.Items;
             var without = MadeReady(songs.Where(song => song != songs[2]).ToList());
 
             Type("nothing has this name");
             rig.Call("UpdateSearch");
             rig.Call("ShowLibrary", without);
-            Assert.That(List.SelectedDifficulty, Is.Null, "nothing for Enter to start");
+            Assert.That(List.Items, Is.SameAs(rows));
+            Assert.That((List.SelectedDifficulty, Highlighted), Is.EqualTo((songs[2].Difficulties[0], songs[2].Difficulties[0])));
             TickUntil(SearchAnswered, "the search to be answered");
-            Assert.That(List.SelectedDifficulty, Is.Null);
+            Assert.That((List.SelectedDifficulty, Highlighted), Is.EqualTo(((BeatmapDifficulty?)null, (BeatmapDifficulty?)null)));
             Search("");
 
             Assert.That(Loaded, Does.Contain(List.SelectedSet));
         }
 
-        // ---------------------------------------------------------------- the arrow keys
+        // ---------------------------------------------------------------- a row of the library before
 
-        [TestCase(1, 6)]
-        [TestCase(-1, 8)]
-        public void TheArrowKeysGoIntoTheSongsAPortionBroughtForASearch(int direction, int expected)
+        // A library arrives while the order is changed, so the rows are those of before for a moment. The player goes to one
+        // of them whose song has just been deleted, or has just got a newer copy.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AChartChosenAmongTheRowsOfBeforeIsLookedUpOnceTheNewOnesAreShown(bool deleted)
         {
             var songs = SongsOfTwoMappers();
-            Portion(songs.Take(5).ToList());
-            Choose(songs[2].Difficulties[0]);
-            Search("some");
             Portion(songs);
+            Choose(songs[4].Difficulties[0]);
+            var newer = NewerCopyOf(4);
+            var library = MadeReady(songs.Where(song => song != songs[3]).Concat(deleted ? Array.Empty<BeatmapSet>() : new[] { newer }).ToList());
+            rig.Set("searchSort", SortMode.Mapper);
+            rig.Call("SearchChanged", true);
+            rig.Call("ShowLibrary", library);
 
-            if (direction > 0) List.SelectNext();
-            else List.SelectPrevious();
+            List.SelectPrevious();
+            Assert.That(List.SelectedSet, Is.SameAs(songs[3]));
+            TickUntil(SearchAnswered, "the new order");
 
-            Assert.That(List.SelectedSet, Is.SameAs(songs[expected - 1]));
+            if (deleted) Assert.That(Loaded, Does.Contain(List.SelectedSet));
+            else Assert.That(List.SelectedSet, Is.SameAs(newer));
+        }
+
+        // The song keeps a chart of the same name in another mode, which this tab does not list.
+        [TestCase("", 2)]
+        [TestCase("nothing has this name", 0)]
+        public void TheSongPlayingIsChosenWhenOnlyAnotherModeStillHasTheChosenChart(string query, int rows)
+        {
+            var playing = Song(2);
+            var before = With(Song(4), ("Hard", 4, "four"), ("Hard", 7, "seven"));
+            Portion(new List<BeatmapSet> { Song(1), playing, before });
+            Assert.That(rig.Get<SongSelectKeymodeTabs>("keymodeTabs").ActiveKeymode, Is.EqualTo(KeymodeKey.Vsrg(4)));
+            Choose(before.Difficulties[0]);
+            Search(query);
+            rig.Set("currentBeatmapSet", playing);
+            rig.Set("currentDifficulty", playing.Difficulties[0]);
+
+            Portion(new List<BeatmapSet> { Song(1), playing, With(NewerCopyOf(4), ("Hard", 7, "seven")) });
+
+            Assert.That(List.Items, Has.Count.EqualTo(rows));
+            Assert.That(List.SelectedDifficulty, Is.SameAs(playing.Difficulties[0]));
         }
 
         // ---------------------------------------------------------------- the same chart in a song read anew

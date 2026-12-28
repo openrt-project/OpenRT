@@ -227,13 +227,11 @@ namespace OpenRT
             if (dropped != null) searchQuery = "";
 
             // Selecting a chart in the list switches to it (music, background, info); a reload keeps the current chart.
-            var playing = ReadAgain(sets, currentBeatmapSet, currentDifficulty);
-            var current = playing?.Difficulty;
+            var current = ReadAgain(sets, currentBeatmapSet, currentDifficulty)?.Difficulty;
             // The chart chosen a moment ago may not have loaded yet, so it is not always the one playing.
-            var chosen = ReadAgain(sets, chartList.SelectedSet, chartList.SelectedDifficulty);
             bool kept = dropped == null
-                && (currentBeatmapSet == null || ReferenceEquals(playing?.Set, currentBeatmapSet))
-                && (chartList.SelectedSet == null || ReferenceEquals(chosen?.Set, chartList.SelectedSet));
+                && (currentBeatmapSet == null || sets.Contains(currentBeatmapSet))
+                && (chartList.SelectedSet == null || sets.Contains(chartList.SelectedSet));
             // Selecting the playing chart again reopens its track; a refresh resumes the music where it was.
             double? resumeAt = !kept && dropped == null && current != null ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
@@ -271,33 +269,17 @@ namespace OpenRT
             // Stops a glide, and drops a row held over from a list that is gone.
             if (listsChanged) songSelectScreen.CancelPointer();
 
-            if (keymodeTabs.ActiveKeymode is KeymodeKey activeKm)
+            Interlocked.Increment(ref searchGeneration);
+            if (dropped?.Difficulties.FirstOrDefault(IsListedNow) is { } added) wantedChart = new ChartListItem(dropped, added);
+            bool asPrepared = library.Keymode == keymodeTabs.ActiveKeymode && library.Query == searchQuery && library.Sort == searchSort;
+            if (asPrepared)
             {
-                bool asPrepared = library.Keymode == activeKm && library.Query == searchQuery && library.Sort == searchSort;
-                Interlocked.Increment(ref searchGeneration);
-                // The chart chosen from now on: the dropped one, or the one chosen before as this library has it. When that is
-                // gone, the one whose music plays.
-                var chart = kept ? chartList.Selected
-                    : dropped?.Difficulties.FirstOrDefault(d => library.Lists.Lists(activeKm, d.Keymode)) is { } added
-                        ? new ChartListItem(dropped, added)
-                        : chosen ?? playing;
-                if (asPrepared)
-                {
-                    searchDueMs = double.NaN;
-                    ListCharts(library.Rows, library.Query, library.Sort, chart, keepView: kept && !listsChanged);
-                }
-                // The rows are still those of before, and those searched for below choose by the same rule.
-                else if (chart == null || !IsListedNow(chart)) chartList.Deselect();
-                else if (!ReferenceEquals(chart.Difficulty, chartList.SelectedDifficulty)) chartList.Select(chart.Set, chart.Difficulty);
-                // Typed or changed while the rows were made, or ratings or mods changed since, whose re-sort ran on the rows
-                // before these or is dropped with them: searched again, off this thread.
-                if (!asPrepared || library.RatingChanges != ratingChanges) RefreshSearch();
+                searchDueMs = double.NaN;
+                ListCharts(library.Rows, library.Query, library.Sort, keepView: kept && !listsChanged);
             }
-            else
-            {
-                chartList.PopulateBeatmaps(sets, dropped?.Difficulties[0] ?? current);
-                listedBySearch = false;
-            }
+            // Typed or changed while the rows were made: the rows and the choice stay those of before until a search has run.
+            // One also runs when ratings or mods changed since, whose re-sort ran on the rows before these or is dropped with them.
+            if (!asPrepared || library.RatingChanges != ratingChanges) RefreshSearch();
             if (resumeAt is double position && current != null && previewWanted is { } wanted && ReferenceEquals(wanted.Difficulty, current))
             {
                 // The refreshed chart reopens its music without waiting for the selection delay, then seeks to where it was.
@@ -311,6 +293,11 @@ namespace OpenRT
             {
                 currentTrack.CurrentTime = switchedAt;
             }
+            else if (resumeAt is double later && current != null && !asPrepared)
+            {
+                // The refreshed chart is chosen only once the search has run.
+                previewResume = (current, later, resumePaused);
+            }
             // Only once the list holds the new library: a frame drawn earlier would cache the old library's rows again.
             if (!kept) songSelectScreen.Reset();
             if (listsChanged)
@@ -321,7 +308,6 @@ namespace OpenRT
             }
             if (!final) return;
 
-            if (!keymodeTabs.HasMultipleTabs && (searchQuery.Length > 0 || searchSort != SortMode.Title)) SearchChanged(immediately: true);
             musicPlayer.LibraryLoaded(sets, library.EveryFolderPresent && UnlistedSongsAreGone);
             if (!library.Failed && (firstLoad || libraryRefreshRequested))
             {

@@ -231,6 +231,28 @@ namespace OpenRT.Tests.Library
             Assert.That(rig.Get<DroppedFile?>("dropSelection"), Is.Null);
         }
 
+        // The rows made ready with the chart are in another order than the player asks for by now, so a search brings them.
+        [Test]
+        public void ADroppedChartIsChosenWhenTheOrderChangesWhileItIsMadeReady()
+        {
+            var shown = Enumerable.Range(0, 5).Select(Song).OrderBy(s => s.Meta.SongName, StringComparer.Ordinal).ToList();
+            rig.Call("ApplyLibrary", shown, true);
+            var added = Song(50);
+            rig.Set("dropSelection", new DroppedFile(added.ArchivePath!, DropKind.Chart, DropOutcome.Added, added.ArchivePath));
+            object ready = rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), shown.Append(added).ToList(), false, false)!;
+            rig.Set("searchSort", SortMode.Artist);
+            rig.Call("SearchChanged", true);
+
+            rig.Call("ShowLibrary", ready);
+            HangGuard.Until(() =>
+            {
+                rig.Tick();
+                return List.Items.Count == shown.Count + 1;
+            }, "the new order");
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(added.Difficulties[0]));
+        }
+
         [Test]
         public void AScanStartedAnewMidwayListsTheSongsOfBothAndKeepsTheChoice()
         {

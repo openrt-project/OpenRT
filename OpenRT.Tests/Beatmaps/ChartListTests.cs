@@ -9,32 +9,55 @@ namespace OpenRT.Tests.Beatmaps
     [TestFixture]
     public class ChartListTests
     {
-        private static readonly BeatmapSet[] Songs = Enumerable.Range(1, 8).Select(number =>
+        // Each with an easy and a hard chart.
+        private static readonly BeatmapSet[] Songs = Enumerable.Range(1, 4).Select(number =>
         {
             var set = new BeatmapSet { Meta = new BeatmapMeta { SongName = $"Invented {number}", ArtistName = "Nobody" } };
-            set.Difficulties.Add(new BeatmapDifficulty { ParentSet = set, Name = "Normal", Mode = GameMode.Vsrg, KeyCount = 4 });
+            foreach (string name in new[] { "Easy", "Hard" })
+                set.Difficulties.Add(new BeatmapDifficulty { ParentSet = set, Name = name, Mode = GameMode.Vsrg, KeyCount = 4 });
             return set;
         }).ToArray();
 
-        private static void Show(ChartList list, IEnumerable<int> songs) => list.PopulateFiltered(
-            songs.Select(number => (Songs[number - 1], (IReadOnlyList<BeatmapDifficulty>)Songs[number - 1].Difficulties)), keepView: true);
+        // Lists the hard charts of these songs, as when the same search is answered again.
+        private static void Show(ChartList list, params int[] songs) => list.PopulateFiltered(
+            songs.Select(number => (Songs[number - 1], (IReadOnlyList<BeatmapDifficulty>)new[] { Songs[number - 1].Difficulties[1] })), keepView: true);
 
-        // As when a rating arrives that the search leaves out. The list after that has one more song in front.
-        [TestCase(3, 1, 4)]
-        [TestCase(3, -1, 2)]
-        [TestCase(8, 1, 1)]
-        [TestCase(8, -1, 7)]
-        public void TheArrowKeysGoToTheSongsBesideOneThatLeftTheList(int selected, int direction, int expected)
+        private static void Press(ChartList list, bool down)
+        {
+            if (down) list.SelectNext();
+            else list.SelectPrevious();
+        }
+
+        // Whatever was listed around it before, a chart outside the list has no row.
+        [TestCase(true, 1)]
+        [TestCase(false, 4)]
+        public void FromAChartOutsideTheListTheArrowKeysGoToItsEnds(bool down, int expected)
         {
             var list = new ChartList();
-            Show(list, Enumerable.Range(2, 7));
-            list.Select(Songs[selected - 1], Songs[selected - 1].Difficulties[0]);
-            Show(list, Enumerable.Range(2, 7).Where(number => number != selected));
-            Show(list, Enumerable.Range(1, 8).Where(number => number != selected));
-            Assert.That(list.SelectedSet, Is.SameAs(Songs[selected - 1]), "the list only came again");
+            Show(list, 1, 2, 3);
+            list.Select(Songs[1], Songs[1].Difficulties[1]);
+            Show(list, 3);
+            Show(list, 1, 3, 4);
+            Assert.That((list.SelectedSet, list.SelectedIndex), Is.EqualTo((Songs[1], -1)));
 
-            if (direction > 0) list.SelectNext();
-            else list.SelectPrevious();
+            Press(list, down);
+
+            Assert.That(list.SelectedSet, Is.SameAs(Songs[expected - 1]));
+        }
+
+        // A difficulty chosen by its button, which the search leaves out.
+        [TestCase(true, 3)]
+        [TestCase(false, 1)]
+        public void FromAChartBesideTheListTheArrowKeysGoOnFromItsSong(bool down, int expected)
+        {
+            var list = new ChartList();
+            Show(list, 1, 2, 3);
+            list.Select(Songs[1], Songs[1].Difficulties[0]);
+            Assert.That(list.SelectedIndex, Is.EqualTo(1));
+            Show(list, 1, 2, 3, 4);
+            Assert.That((list.SelectedDifficulty, list.SelectedIndex), Is.EqualTo((Songs[1].Difficulties[0], 1)));
+
+            Press(list, down);
 
             Assert.That(list.SelectedSet, Is.SameAs(Songs[expected - 1]));
         }

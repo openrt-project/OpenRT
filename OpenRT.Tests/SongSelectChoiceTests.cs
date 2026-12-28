@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Reflection;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
+using OpenRT.Beatmaps.Filtering;
 using OpenRT.Configuration;
 using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Drawables;
@@ -469,6 +470,39 @@ namespace OpenRT.Tests
             Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Charlie", 2)));
             Settle();
             Assert.That(Loaded, Is.EqualTo("Charlie"));
+        }
+
+        [Test]
+        public void AReadLibraryWithoutTheChosenSongChoosesTheOnePlaying()
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            // Chosen, and not yet loaded: the music is still Bravo's.
+            Choose("Charlie", mouse: false);
+
+            Call("ApplyLibrary", ReadLibrary().Where(set => set.Meta.SongName != "Charlie").ToList(), true);
+
+            Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Bravo", 1)));
+        }
+
+        // The order changes while the library is made ready, so the song read anew is chosen only once it is sorted.
+        [Test]
+        public void TheMusicGoesOnWhereItWasWhenTheSongPlayingIsReadAnew()
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            var read = ReadLibrary();
+            object ready = Call("PrepareLibrary", Get<int>("libraryScan"), read, true, true)!;
+            Track!.CurrentTime = 30_000;
+            Set("searchSort", SortMode.Mapper);
+            Call("SearchChanged", true);
+
+            Call("ShowLibrary", ready);
+            Search();
+            Settle();
+
+            Assert.That(((BeatmapSet?)Field("currentBeatmapSet").GetValue(game)), Is.SameAs(read[1]));
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
         }
 
         [Test]

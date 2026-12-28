@@ -178,7 +178,6 @@ namespace OpenRT
         private volatile AvatarEntry? cachedHeaderAvatar;
         private int cachedHeaderAvatarGen = -1;
         private int searchGeneration;
-        private volatile int pendingSearchGeneration;
         private readonly ResultsLiveRescoreSession resultsRescoreSession = new();
         private Task<AvatarImportOutcome>? avatarImport;
         private AvatarStore avatarStore = null!;
@@ -229,14 +228,18 @@ namespace OpenRT
         private SortMode searchSort = SortMode.Title;
         private double searchDueMs = double.NaN;
         private Task? searchTask;
-        private List<FilteredSet>? pendingSearchResult;
-        // The search and the order that the pending result is for; set before the result is handed over.
-        private (string Query, SortMode Sort) pendingSearch;
+
+        /// <summary>What a search found, with the search and the order it was for, and <see cref="searchGeneration"/> as it began.</summary>
+        private sealed record SearchAnswer(string Query, SortMode Sort, int Generation, List<FilteredSet> Found);
+
+        private SearchAnswer? pendingSearchResult;
         // The rows of the last answer to the search and the order as they stand, or -1 until the list shows one.
         private int searchMatches = -1;
-        // The search and the mode that a list answered last. While they are not those that stand now, the player has asked for
+        // The search and the mode that last listed a song. While they are not those that stand now, the player has asked for
         // something that no list has answered yet, whatever refresh, order or library comes between.
         private (string Query, KeymodeKey? Mode)? answered;
+        // The chart that the next list chooses in place of the chosen one, such as one dropped onto the window.
+        private ChartListItem? wantedChart;
         private readonly DateAddedProvider dateAdded = new();
         private readonly List<TimestampedTextEvent> typedCharacters = new();
         // The character being routed through the input layers, whose moment and repeat flag the gameplay layer's host call reads.
@@ -4009,11 +4012,13 @@ namespace OpenRT
         /// <summary>
         /// A chart of the library before, as <paramref name="sets"/> has it: in the same archive or song folder, or in the
         /// newer copy that took the song's place. It is the one with the same notes, else the one of the same name, else any
-        /// of the song, and one of another keymode only when the song has none of the same. Null when there is none.
+        /// of the song, and one of another keymode only when the song has none of the same. The chart itself while its song
+        /// is still in <paramref name="sets"/>, and null when there is none.
         /// </summary>
         private static ChartListItem? ReadAgain(List<BeatmapSet> sets, BeatmapSet? set, BeatmapDifficulty? difficulty)
         {
             if (set == null || difficulty == null) return null;
+            if (sets.Contains(set)) return new ChartListItem(set, difficulty);
             // A song read from a folder has no archive.
             static string? PlaceOf(BeatmapSet song) => song.ArchivePath ?? song.FolderPath;
             string? place = PlaceOf(set);
@@ -4150,7 +4155,8 @@ namespace OpenRT
                     searchQuery = "";
                     found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn, keymodeTabs.Lists);
                 }
-                ListCharts(RowsOf(found), searchQuery, searchSort, chartList.Selected, keepView: false);
+                wantedChart = new ChartListItem(set, target);
+                ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false);
             }
             chartList.Select(set, target);
         }
@@ -7489,7 +7495,7 @@ namespace OpenRT
             searchDueMs = double.NaN;
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
             found ??= ChartSearch.Run(searchQuery, searchSort, library, context, activeKm, keymodeTabs.Lists);
-            ListCharts(RowsOf(found), searchQuery, searchSort, chartList.Selected, keepView: false);
+            ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false);
         }
 
         private static List<ChartListItem> RowsOf(IEnumerable<FilteredSet> found) =>
@@ -7497,31 +7503,37 @@ namespace OpenRT
 
         /// <summary>
         /// Shows <paramref name="rows"/>, which the active tab lists for a search and an order (update thread). A search, a
-        /// tab and a library all bring their rows here. The rows choose a chart only when they are the first to answer the
-        /// search and the mode as they stand; else the chosen chart stays, listed or not.
+        /// tab and a library all bring their rows here, and only here the chosen chart is looked up in the library: it stays,
+        /// listed or not, and when it is gone, the one playing takes its place. The rows choose a chart only when they are
+        /// the first with a song for the search and the mode as they stand.
         /// </summary>
         /// <param name="rows">The new rows.</param>
         /// <param name="query">The search the rows were made for, which the player may have changed since.</param>
         /// <param name="sort">The order the rows were made in.</param>
-        /// <param name="chosen">The chart chosen until now, as the library has it now, or null when it is gone.</param>
         /// <param name="keepView">Whether the player asked for nothing new, so that the rows in view stay in view.</param>
-        private void ListCharts(List<ChartListItem> rows, string query, SortMode sort, ChartListItem? chosen, bool keepView)
+        private void ListCharts(List<ChartListItem> rows, string query, SortMode sort, bool keepView)
         {
             var mode = keymodeTabs.ActiveKeymode;
             bool answers = query == searchQuery;
-            bool chooses = answers && answered != (query, mode);
-            // A tab does not keep a chart of a mode that it does not list. The tabs still know what was chosen there.
-            if (chosen != null && !IsListedNow(chosen)) chosen = null;
-            chartList.PopulatePrepared(rows, chosen, chooses, keepView && searchMatches >= 0);
-            if (answers) answered = (query, mode);
+            var before = wantedChart ?? chartList.Selected;
+            wantedChart = null;
+            var chosen = ReadForThisMode(before?.Set, before?.Difficulty);
+            // One of a mode that the tab does not list is not gone. The tabs know what was chosen in each mode.
+            if (chosen == null && before != null && IsListedNow(before.Difficulty)) chosen = ReadForThisMode(currentBeatmapSet, currentDifficulty);
+            chartList.PopulatePrepared(rows, chosen, chooses: answers && answered != (query, mode), keepView && searchMatches >= 0);
+            if (answers && rows.Count > 0) answered = (query, mode);
             // Counts as answered only once the rows are there, because the draw thread reads the two one after the other.
             if (answers && sort == searchSort) searchMatches = rows.Count;
             listedBySearch = true;
             if (chartList.Selected == null) highlighted = null;
         }
 
-        private bool IsListedNow(ChartListItem item) =>
-            keymodeTabs.ActiveKeymode is not { } mode || keymodeTabs.Lists.Lists(mode, item.Difficulty.Keymode);
+        // A chart as the library has it now, or null when it is gone or the active tab does not list it.
+        private ChartListItem? ReadForThisMode(BeatmapSet? set, BeatmapDifficulty? difficulty) =>
+            ReadAgain(loadedBeatmaps, set, difficulty) is { } chart && IsListedNow(chart.Difficulty) ? chart : null;
+
+        private bool IsListedNow(BeatmapDifficulty chart) =>
+            keymodeTabs.ActiveKeymode is not { } mode || keymodeTabs.Lists.Lists(mode, chart.Keymode);
 
         private IReadOnlyList<RulesetEntry> RulesetsForMode(GameMode mode)
         {
@@ -9217,10 +9229,8 @@ namespace OpenRT
         {
             if (Volatile.Read(ref pendingSearchResult) is { } result)
             {
-                if (pendingSearchGeneration == Volatile.Read(ref searchGeneration))
-                {
-                    ListCharts(RowsOf(result), pendingSearch.Query, pendingSearch.Sort, chartList.Selected, keepView: true);
-                }
+                if (result.Generation == Volatile.Read(ref searchGeneration))
+                    ListCharts(RowsOf(result.Found), result.Query, result.Sort, keepView: true);
                 // Cleared once applied, so a visual snapshot counts the search as pending until the list shows it (ReportPendingWork).
                 Interlocked.CompareExchange(ref pendingSearchResult, null, result);
             }
@@ -9242,9 +9252,7 @@ namespace OpenRT
                 {
                     var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
                     var found = ChartSearch.Run(query, sort, library, context, activeKeymode, lists);
-                    pendingSearch = (query, sort);
-                    pendingSearchGeneration = generation;
-                    Interlocked.Exchange(ref pendingSearchResult, found);
+                    Interlocked.Exchange(ref pendingSearchResult, new SearchAnswer(query, sort, generation, found));
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
                 {
