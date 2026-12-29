@@ -983,6 +983,42 @@ namespace OpenRT.Tests.Formats
             Assert.That(recovered, Is.Not.Null);
             Assert.That(recovered!.FirstTicks, Is.EqualTo(extremeFirst));
             Assert.That(recovered.ChartHash, Is.EqualTo(extremeDiff.ChartHash));
+
+            // Replay file swapped to one from a different chart is refused rather than supplying mismatched FirstTicks.
+            var otherChartReplay = new OrtrReplay
+            {
+                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = Convert.FromHexString(new string('9', 64)),
+                FirstTicks = extremeFirst,
+                ChartName = "OtherChart",
+                Player = "Tester",
+                PlayedAtUnixSeconds = 1_784_116_950UL,
+                GameVersion = "0.1.0",
+                Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
+                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                KeyCount = 4,
+                RatePermille = 1000,
+                RhythmJudgeLevel = 7,
+                WindowsTicks = new[] { pressW.Marvelous, pressW.Perfect, pressW.Great, pressW.Good, pressW.Bad, pressW.Miss },
+                ReleaseWindowsTicks = new[] { relW.Marvelous, relW.Perfect, relW.Great, relW.Good, relW.Bad, relW.Miss }
+            };
+            var swappedWritten = ReplayPath.WriteAtomic(root, otherChartReplay, "SwappedChart");
+            var swappedRecord = nullRecord with { ReplayPath = swappedWritten.RelativePath };
+            Assert.That(Game.TryLoadKeptDifficultyForProfilePlay(swappedRecord, extremeDiff.Name, root, playStore.ChartNotes), Is.Null);
+
+            // Symlink loops and invalid replay paths return null without throwing.
+            string replaysDir = Path.Combine(root, "Replays");
+            Directory.CreateDirectory(replaysDir);
+            string loopA = Path.Combine(replaysDir, "loop-a.ortr");
+            string loopB = Path.Combine(replaysDir, "loop-b.ortr");
+            File.CreateSymbolicLink(loopA, loopB);
+            File.CreateSymbolicLink(loopB, loopA);
+            var loopRecord = nullRecord with { ReplayPath = "Replays/loop-a.ortr" };
+            Assert.That(Game.TryLoadKeptDifficultyForProfilePlay(loopRecord, extremeDiff.Name, root, playStore.ChartNotes), Is.Null);
+
+            var badPathRecord = nullRecord with { ReplayPath = "Replays/bad\0path.ortr" };
+            Assert.That(Game.TryLoadKeptDifficultyForProfilePlay(badPathRecord, extremeDiff.Name, root, playStore.ChartNotes), Is.Null);
         }
     }
 }

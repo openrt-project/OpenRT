@@ -217,17 +217,22 @@ namespace OpenRT
         {
             long? keptFirstTicks = record.FirstTicks;
             double keptOd = record.OverallDifficulty;
-            if (keptFirstTicks == null
-                && !string.IsNullOrWhiteSpace(record.ReplayPath)
-                && TryResolveReplayFile(dataRoot, record.ReplayPath, out _, out string resolvedFullPath, out _))
+            if (keptFirstTicks == null && !string.IsNullOrWhiteSpace(record.ReplayPath))
             {
                 try
                 {
-                    OrtrReplay replay = OrtrPackage.Read(resolvedFullPath).Replay;
-                    keptFirstTicks = replay.FirstTicks;
-                    keptOd = OrtrPackage.OdPlayed(replay, keptOd);
+                    if (TryResolveReplayFile(dataRoot, record.ReplayPath, out _, out string resolvedFullPath, out _))
+                    {
+                        OrtrReplay replay = OrtrPackage.Read(resolvedFullPath).Replay;
+                        if (!string.IsNullOrEmpty(replay.ChartHashHex)
+                            && string.Equals(replay.ChartHashHex, record.ChartHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            keptFirstTicks = replay.FirstTicks;
+                            keptOd = OrtrPackage.OdPlayed(replay, keptOd);
+                        }
+                    }
                 }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
                     Console.WriteLine($"[WARN] ERR_PROFILE_REPLAY_READ_FAILED: {record.ReplayPath}: {ex.Message}");
                 }
