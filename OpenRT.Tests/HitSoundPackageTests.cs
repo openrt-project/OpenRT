@@ -437,6 +437,24 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AnExportHoldsTheVideoAndEachPicture()
+        {
+            string[] names = { "hard.png", "clip.mp4", "cover.png" };
+            string ortm = PackageWith(map =>
+            {
+                map.Charts[0].Background = names[0];
+                map.Video = names[1];
+                map.Backgrounds = new List<string> { names[2] };
+            }, names.Select(name => (name, Tone(440))).ToArray());
+            string back = Path.Combine(root, "back.rtm");
+
+            Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True);
+
+            using var zip = ZipFile.OpenRead(back);
+            Assert.That(zip.Entries.Select(e => e.FullName), Is.SupersetOf(names));
+        }
+
+        [Test]
         public void ASongThatIsAHitSoundButForAFolderNameIsNotWrittenBesideIt()
         {
             const string sound = "hitsounds/soft-hitclap.wav", song = "hitsounds/./soft-hitclap.wav";
