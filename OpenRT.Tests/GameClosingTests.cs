@@ -52,7 +52,8 @@ namespace OpenRT.Tests
             if (running is { } left)
             {
                 Set(left.Game, "isRunning", false);
-                if (!left.Thread.Join(HangGuard.Limit)) TestContext.Out.WriteLine(HangGuard.Message("the game to end"));
+                if (left.Thread.Join(HangGuard.Limit)) ReleaseWhatClosingLeft(left.Game);
+                else TestContext.Out.WriteLine(HangGuard.Message("the game to end"));
             }
             running = null;
             SqliteConnection.ClearAllPools();
@@ -64,6 +65,17 @@ namespace OpenRT.Tests
             {
                 TestContext.Out.WriteLine($"left {dir}: {ex.Message}");
             }
+        }
+
+        // On a busy machine the last frame can take longer than closing waits for it, and closing then rightly leaves the window
+        // to the end of the process. The process of the tests goes on, though, and SDL sends a quit request only when the last
+        // window is asked to close, so a window that stays would take that request from the tests that follow.
+        private static void ReleaseWhatClosingLeft(Game game)
+        {
+            if (!game.GraphicsLeftBehind || Get<bool>(Get<VeldridRenderer>(game, "renderer"), "disposed")) return;
+            var drawing = Get<ThreadRunner>(game, "threadRunner").DrawThread;
+            HangGuard.Until(() => !drawing.IsAbandoned, "the last frame to end");
+            typeof(Game).GetMethod("ReleaseGraphics", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, null);
         }
 
         public enum CloseRequest
@@ -252,6 +264,7 @@ namespace OpenRT.Tests
             {
                 Set(game, "isRunning", false);
                 HangGuard.Until(() => !thread.IsAlive, "the game to end");
+                ReleaseWhatClosingLeft(game);
             }
         }
 
