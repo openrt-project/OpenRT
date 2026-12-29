@@ -55,7 +55,11 @@ namespace OpenRT.UI.Screens
             if (key == Key.J && control && !modifiers.HasFlag(ModifierKeys.Alt) && panel != GetMapsPanel.CancelAll)
             {
                 // From the tabs over the facts about a map it goes to the downloads like from anywhere else.
-                if (IsInDownloads && side == GetMapsSide.Downloads) LeaveDownloads();
+                if (IsInDownloads && side == GetMapsSide.Downloads)
+                {
+                    if (panel != GetMapsPanel.None) ClosePanel();
+                    LeaveDownloads();
+                }
                 else if (!IsUnavailable) EnterDownloads();
                 return true;
             }

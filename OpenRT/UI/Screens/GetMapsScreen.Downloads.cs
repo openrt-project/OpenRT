@@ -213,10 +213,10 @@ namespace OpenRT.UI.Screens
             else FocusLine(focusedMap != 0 && IsLine(focusedMap) ? focusedMap : list.LinesWithButtons(FinishedShown)[0]);
         }
 
-        // Back to the maps, and to the facts about the marked one if they were there before.
+        // Back to the maps, and to the facts about the marked one if they were there before. A panel that the pointer has opened
+        // meanwhile stays.
         private void LeaveDownloads()
         {
-            if (panel != GetMapsPanel.None) ClosePanel();
             if (cameFromMap) side = GetMapsSide.Map;
             cameFromMap = false;
             focus = DefaultFocus();

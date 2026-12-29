@@ -277,6 +277,31 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ThePanelOfTheAccountStaysWhenThePageCannotBeUsed()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Enumerable.Range(1, 3).Select(i => Map(i)).ToArray());
+            page.Maps.World.Server.Hold = (0, new TaskCompletionSource().Task);
+            var queue = page.Maps.World.Service.Downloads;
+            for (int number = 1; number <= 3; number++) queue.Add(page.Maps.World.Listed(Map(number)));
+            page.Until(() => page.Maps.Model.Queue.Count == 3, "the downloads");
+            page.Maps.Intercept = request => request.RequestUri!.AbsolutePath == "/api/v1/maps"
+                ? FakeMapServer.Status(HttpStatusCode.ServiceUnavailable) : null;
+
+            // The keys are on a download while the pointer opens the panel.
+            page.Screen.HandleText('i');
+            page.Maps.Press(Key.J, ModifierKeys.Control);
+            Assert.That(page.Maps.Model.Focus, Is.EqualTo(GetMapsFocus.Queue));
+            page.Click(GetMapsHitKind.UserPill);
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.Account));
+            page.Until(() => page.Maps.Model.Page == GetMapsPage.Closed, "the page that says so");
+
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.Account));
+            page.Maps.Press(Key.Escape);
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.None));
+        }
+
+        [Test]
         public void ADownloadThatHasJustFinishedOffersNothingToShow()
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");

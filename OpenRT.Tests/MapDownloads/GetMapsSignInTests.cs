@@ -511,6 +511,79 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(maps.Screen.Focus, Is.EqualTo(GetMapsFocus.Search));
         }
 
+        // Two downloads, the first of them finished. The session ends while the keys are where the caller puts them, the second
+        // download finishes behind the card, and the player signs in again.
+        private void SignInAgainWhileADownloadFinishes(Action<DownloadQueue> begin, Action place, Func<IReadOnlyList<MapDownload>, bool> finished)
+        {
+            Open(signedIn: true);
+            for (int number = 2; number <= 3; number++) Server.Maps[number] = Map(number);
+            UntilTheMaps();
+            begin(maps.World.Service.Downloads);
+            Server.EndSessions();
+
+            // The search that finds the session gone waits for a pause in the typing.
+            maps.Screen.HandleText('s');
+            place();
+            maps.Until(() => maps.Model.Page == GetMapsPage.SignIn, "the card");
+            maps.Until(() => finished(maps.World.Service.Downloads.Items), "the download to finish");
+            // Past the moment in which the list keeps its lines.
+            maps.Step(1_000.0);
+            maps.Step();
+            Fill();
+            maps.Press(Key.Enter);
+            maps.Until(() => Account.State is AccountState.SignedIn, "the sign-in");
+            maps.Step(1_500.0);
+            UntilTheMaps();
+        }
+
+        [Test]
+        public void ADownloadThatFinishesBehindTheCardLeavesTheFocusOnTheNext()
+        {
+            var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            SignInAgainWhileADownloadFinishes(queue =>
+            {
+                Server.Hold = (1, first.Task);
+                queue.Add(maps.World.Listed(Map(1)));
+                // With a byte of it here, it is held whatever holds the next one.
+                maps.Until(() => queue.Items[0].ReceivedBytes > 0, "the first to begin");
+                Server.Hold = (1, new TaskCompletionSource().Task);
+                queue.Add(maps.World.Listed(Map(2)));
+                maps.Until(() => queue.Items[1].ReceivedBytes > 0, "the second to begin");
+            }, () =>
+            {
+                maps.Press(Key.J, ModifierKeys.Control);
+                Assert.That(maps.Model.Queue[maps.Model.FocusedJob].Item.Number, Is.EqualTo(1));
+                // Its other files are not held; the file of the second that is on its way stays so.
+                Server.Hold = null;
+                first.SetResult();
+            }, items => items[0].State is DownloadState.Done);
+
+            Assert.That(maps.Model.Focus, Is.EqualTo(GetMapsFocus.Queue));
+            Assert.That(maps.Model.Queue[maps.Model.FocusedJob].Item.Number, Is.EqualTo(2), "the first is folded away");
+        }
+
+        [Test]
+        public void TheLastDownloadThatFinishesBehindTheCardLeavesTheFocusOnAButtonThatIsThere()
+        {
+            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            SignInAgainWhileADownloadFinishes(queue =>
+            {
+                queue.Add(maps.World.Listed(Map(1)));
+                maps.Until(() => queue.Items[0].State is DownloadState.Done, "the first to finish");
+                Server.Hold = (1, second.Task);
+                queue.Add(maps.World.Listed(Map(2)));
+                maps.Until(() => queue.Items[1].ReceivedBytes > 0, "the second to begin");
+            }, () =>
+            {
+                maps.Press(Key.J, ModifierKeys.Control);
+                maps.Focus(GetMapsFocus.QueueDone);
+                Assert.That(maps.Model.FocusIndex, Is.Zero, "on the button that shows the finished ones");
+                second.SetResult();
+            }, items => items.All(i => i.State is DownloadState.Done));
+
+            Assert.That((maps.Model.Focus, maps.Model.FocusIndex), Is.EqualTo(((GetMapsFocus?)GetMapsFocus.QueueDone, 1)), "with all finished nothing is folded");
+        }
+
         [Test]
         public void WhatWasAskedForDownloadsOnceThePlayerHasSignedInAgain()
         {
