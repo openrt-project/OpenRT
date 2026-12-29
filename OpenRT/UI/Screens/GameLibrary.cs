@@ -293,6 +293,12 @@ namespace OpenRT
             {
                 currentTrack.CurrentTime = switchedAt;
             }
+            // An unchanged song is not chosen again. When its music was lost or could not be opened, its drive may be back.
+            if (final && kept && !SelectionPending && !musicPlayer.IsListening && currentTrack is null or { IsLost: true }
+                && currentBeatmapSet is { } silent && currentDifficulty is { PlaysNoMusic: false } chart)
+            {
+                RequestPreview(silent, chart);
+            }
             // Only once the list holds the new library: a frame drawn earlier would cache the old library's rows again.
             if (!kept) songSelectScreen.Reset();
             if (listsChanged)

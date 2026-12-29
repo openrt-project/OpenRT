@@ -564,6 +564,26 @@ namespace OpenRT.Tests
             Assert.That(track.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
         }
 
+        // The song that plays is the same as before, but its drive was away for a while.
+        [Test]
+        public void ASongWithoutItsMusicIsOpenedAgainOnceTheLibraryIsRead([Values] bool played)
+        {
+            UnreadableMusicTests.DyingFile? file = null;
+            library.Audio.OpenSong = path => played
+                ? file = new UnreadableMusicTests.DyingFile(File.ReadAllBytes(path))
+                : throw new IOException("the drive is gone");
+            Choose("Bravo", mouse: false);
+            Settle();
+            if (file != null) file.Gone = true;
+            WaitFor(() => played ? Track!.IsLost : Track == null, "the song to be silent");
+
+            library.Audio.OpenSong = path => new MemoryStream(File.ReadAllBytes(path));
+            Call("ApplyLibrary", sets.ToList(), true);
+            Settle();
+
+            Assert.That((Chosen, Track?.ReadFailed), Is.EqualTo(("Bravo", (bool?)false)));
+        }
+
         public enum NextReading
         {
             DueBeforeTheLibraryIsShown,

@@ -24,7 +24,7 @@ namespace OpenRT.Tests
     public class UnreadableMusicTests
     {
         /// <summary>A song's file in memory whose reads can be made to fail.</summary>
-        private sealed class DyingFile : MemoryStream
+        internal sealed class DyingFile : MemoryStream
         {
             private int failures;
             private int readsInVain;
