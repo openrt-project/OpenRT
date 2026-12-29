@@ -239,7 +239,8 @@ namespace OpenRT
             bool kept = dropped == null
                 && (currentBeatmapSet == null || sets.Contains(currentBeatmapSet))
                 && (chartList.SelectedSet == null || sets.Contains(chartList.SelectedSet));
-            // Selecting a song read anew reopens its track; the music resumes where it was.
+            // Selecting a song read anew reopens its track; the music resumes where it was. That of an unchanged song is
+            // taken care of where its track is let go (ReleaseToReopen).
             double? resumeAt = dropped == null && playing != currentBeatmapSet ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
             bool resumePaused = PausedByPlayer;
@@ -282,7 +283,7 @@ namespace OpenRT
             if (resumeAt is double position && previewWanted is { } wanted && ReferenceEquals(wanted.Set, playing))
             {
                 // The refreshed song reopens its music without waiting for the selection delay, then seeks to where it was.
-                previewResume = (wanted.Difficulty, position, resumePaused);
+                previewResume = (wanted.Set, position, resumePaused);
                 previewDebounce.Cancel();
                 previewWanted = null;
                 int generation = Volatile.Read(ref previewGeneration);

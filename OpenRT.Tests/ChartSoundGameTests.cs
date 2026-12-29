@@ -395,7 +395,7 @@ namespace OpenRT.Tests
         {
             Call("RequestPreview", bms, bms.Difficulties[0]);
             // What a refresh leaves for the selection to take up: where the music was, and that the player had paused it.
-            Set("previewResume", (bms.Difficulties[0], 3000.0, true));
+            Set("previewResume", (bms, 3000.0, true));
 
             WaitFor(() => Track != null, "the mix to be made");
 
@@ -404,6 +404,25 @@ namespace OpenRT.Tests
             Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(2999));
             Assert.That(Get<SongSelectMusic>("songMusic").Paused, Is.True);
             Assert.That(Field("previewResume").GetValue(game), Is.Null);
+        }
+
+        // A reading that is due makes the song open its music anew. The mix is six seconds long, so it is held.
+        [Test]
+        public void APausedMixStaysWhereItWasWhenItsSongIsOpenedAgainForAReading()
+        {
+            Select(bms);
+            WaitFor(() => Track != null, "the mix to be made");
+            AudioTrack before = Track!;
+            Call("TogglePlayerPause");
+            before.CurrentTime = 4000;
+            Set("libraryReloadDue", true);
+
+            Call("RequestPreview", bms, bms.Difficulties[0]);
+            WaitFor(() => Applied(bms) && Track != null, "the mix to be opened again");
+
+            Assert.That(Track, Is.Not.SameAs(before));
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(3999), "the preview point is at 2440 ms");
+            Assert.That(Get<SongSelectMusic>("songMusic").Paused, Is.True);
         }
 
         // An osu!mania set of one difficulty with a song file, one made of sounds and one with neither.

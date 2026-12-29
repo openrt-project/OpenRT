@@ -164,8 +164,8 @@ namespace OpenRT
             if (currentTrack != null && playing == null) return;
             double? position = playing?.CurrentTime;
             bool pausedByPlayer = playing != null && songMusic.Paused;
-            // Where a refreshed library left the music, which there was no mix to take up with until now.
-            if (previewResume is { } resume && ReferenceEquals(resume.Difficulty, diff))
+            // Where the music was before the song was opened again, which there was no mix to take up with until now.
+            if (previewResume is { } resume && ReferenceEquals(resume.Set, set))
             {
                 position = resume.PositionMs;
                 pausedByPlayer = resume.Paused;

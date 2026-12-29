@@ -288,8 +288,8 @@ namespace OpenRT
         private sealed record PreviewLoad(int Generation, BeatmapSet Set, BeatmapDifficulty Difficulty, AudioTrack? Track, bool KeepsMusic);
         private readonly SelectionDebouncer previewDebounce = new();
         private (BeatmapSet Set, BeatmapDifficulty Difficulty)? previewWanted;
-        // Where a refreshed library's music picks up again: the position, and whether the player had paused it.
-        private (BeatmapDifficulty Difficulty, double PositionMs, bool Paused)? previewResume;
+        // Where the music of a song that is opened again for a library reading goes on, and whether the player had paused it.
+        private (BeatmapSet Set, double PositionMs, bool Paused)? previewResume;
         private readonly object previewSync = new();
         private PreviewLoad? loadedPreview;
         private int previewGeneration;
@@ -5065,18 +5065,26 @@ namespace OpenRT
         /// <summary>
         /// A selection in song select (update thread): the chart's music, notes and wallpaper are loaded once it has stayed
         /// selected (<see cref="UpdatePreview"/>), so scrolling through the list opens no archive and no audio file. The
-        /// previous music plays on meanwhile. Another difficulty of the song that is playing leaves its music alone; the same
-        /// song read again from a reloaded library stops it, since its unpacked audio may be written again while the track holds
-        /// it open.
+        /// previous music plays on meanwhile. Another difficulty of the song that is playing leaves its music alone, except
+        /// around a library reading (<see cref="KeepsMusic"/>), which stops it until the song is opened again.
         /// </summary>
         private void RequestPreview(BeatmapSet set, BeatmapDifficulty diff)
         {
             Interlocked.Increment(ref previewGeneration);
-            if (currentTrackSetKey == set.SetKey && !KeepsMusic(set)) ReleaseTrack();
+            if (currentTrackSetKey == set.SetKey && !KeepsMusic(set)) ReleaseToReopen(set);
             chartSoundLoader?.Leave(diff);
             previewWanted = (set, diff);
             previewRequestedSet = set;
             previewDebounce.Changed(NowMs());
+        }
+
+        // Lets go of the track of a song whose audio is about to be unpacked and opened again. When it is the very song that
+        // plays, its music goes on where it was; one read anew is taken up by ShowLibrary, which knows what it was before.
+        private void ReleaseToReopen(BeatmapSet set)
+        {
+            // Releasing clears the pause, so it is read first.
+            if (PlaysSong(set)) previewResume = (set, currentTrack!.CurrentTime, PausedByPlayer);
+            ReleaseTrack();
         }
 
         /// <summary>Drops a selection still waiting and makes a preview still loading worthless.</summary>
@@ -5140,7 +5148,7 @@ namespace OpenRT
                     }
                     if (previewResume is { } resume)
                     {
-                        bool resumed = ReferenceEquals(resume.Difficulty, done.Difficulty);
+                        bool resumed = ReferenceEquals(resume.Set, done.Set);
                         if (resumed && currentTrack != null)
                         {
                             currentTrack.CurrentTime = resume.PositionMs;
@@ -5165,7 +5173,7 @@ namespace OpenRT
                 // Kept from here on, so that a song of the player's that ends during the load goes on into the next one.
                 bool keepsMusic = KeepListening(wanted.Set) || KeepsMusic(wanted.Set);
                 // A reload that began after the selection leaves the track holding audio the load is about to unpack.
-                if (!keepsMusic && currentTrackSetKey == wanted.Set.SetKey) ReleaseTrack();
+                if (!keepsMusic && currentTrackSetKey == wanted.Set.SetKey) ReleaseToReopen(wanted.Set);
                 bool keepsMix = keepsMusic && PlaysSoundMix;
                 Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic, keepsMix));
             }

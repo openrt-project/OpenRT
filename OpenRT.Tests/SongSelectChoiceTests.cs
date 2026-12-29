@@ -564,6 +564,59 @@ namespace OpenRT.Tests
             Assert.That(track.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
         }
 
+        public enum NextReading
+        {
+            DueBeforeTheLibraryIsShown,
+            DueOnceItIsShown,
+            RunningOnceItIsShown
+        }
+
+        // Another reading may write the song's audio again, so its music is let go and opened anew: as the song is chosen, or
+        // when its choice has stayed long enough.
+        [Test]
+        public void TheMusicGoesOnWhereItWasWhenOnlyTheChosenSongIsDeletedAndAnotherReadingFollows([Values] NextReading next, [Values] bool paused)
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            var track = Track!;
+            track.CurrentTime = 30_000;
+            if (paused) Call("TogglePlayerPause");
+            Choose("Charlie", mouse: false);
+
+            if (next == NextReading.DueBeforeTheLibraryIsShown) Set("libraryReloadDue", true);
+            Call("ApplyLibrary", sets.Where(set => set.Meta.SongName != "Charlie").ToList(), true);
+            if (next == NextReading.DueOnceItIsShown) Set("libraryReloadDue", true);
+            if (next == NextReading.RunningOnceItIsShown) Set("libraryLoading", true);
+            Settle();
+
+            Assert.That((Chosen, Loaded, Get<SongSelectMusic>("songMusic").Paused), Is.EqualTo(("Bravo", "Bravo", paused)));
+            Assert.That(Track, Is.Not.SameAs(track), "the music is opened anew");
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
+        // The first choice lets the music go, and the second comes before it is opened again.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheMusicGoesOnWhenTwoDifficultiesOfItsSongAreChosenDuringAReading(bool paused)
+        {
+            var normal = sets[1].Difficulties[0];
+            var hard = AddHard(sets[1]);
+            Call("ApplyLibrary", sets.ToList(), true);
+            List.Select(sets[1], normal);
+            Settle();
+            Track!.CurrentTime = 30_000;
+            if (paused) Call("TogglePlayerPause");
+            Set("libraryLoading", true);
+
+            List.Select(sets[1], hard);
+            List.Select(sets[1], normal);
+            Settle();
+
+            Assert.That((BeatmapDifficulty?)Field("currentDifficulty").GetValue(game), Is.SameAs(normal));
+            Assert.That(Get<SongSelectMusic>("songMusic").Paused, Is.EqualTo(paused));
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
         [Test]
         public void AReadLibraryKeepsTheChosenSongThroughASearchWithoutAMatch()
         {
