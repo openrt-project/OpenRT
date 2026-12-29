@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Skinning;
 using OpenRT.Storage;
 
 namespace OpenRT.Beatmaps
@@ -525,7 +526,7 @@ namespace OpenRT.Beatmaps
             }
         }
 
-        /// <summary>Why a skin archive cannot be used, or null. Validates <c>.orts</c> packages with <see cref="OrtsPackage.Read"/> and checks <c>.rts</c> archives for a root <c>skin.json</c>.</summary>
+        /// <summary>Why a skin archive cannot be used, or null. Validates <c>.orts</c> packages with <see cref="OrtsPackage.Read"/> and checks <c>.rts</c> archives for a root <c>skin.json</c> and the limits of <see cref="SkinArchive"/>.</summary>
         private static DropReason? SkinProblem(string path)
         {
             if (string.Equals(Path.GetExtension(path), OrtsSkinExtension, StringComparison.OrdinalIgnoreCase))
@@ -544,9 +545,13 @@ namespace OpenRT.Beatmaps
             try
             {
                 using var zip = ZipFile.OpenRead(path);
-                return zip.GetEntry("skin.json") == null ? new DropReason(DropFault.SkinFileMisplaced) : null;
+                if (zip.GetEntry("skin.json") == null) return new DropReason(DropFault.SkinFileMisplaced);
+                if (SkinArchive.Refusal(zip) is not { } refusal) return null;
+
+                Console.WriteLine($"[WARN] ERR_SKIN_ARCHIVE_REFUSED: {path}: {refusal}");
+                return new DropReason(DropFault.RtsUnreadable, refusal);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
                 return new DropReason(DropFault.RtsUnreadable, ex.Message);
             }

@@ -9829,6 +9829,7 @@ namespace OpenRT
         /// Resolves and loads a chart's storyboard from embedded <c>.ortm</c> <c>storyboard/</c> or a matching standalone
         /// <c>.ortb</c> package. When <paramref name="storyboardVisualsEnabled"/> is <see langword="false"/>, performs a
         /// complete bypass without reading any <c>.ortb</c>, cache, script, or asset (<c>docs/formats/ortb.md</c>).
+        /// <paramref name="listFolder"/> lists the files of the Storyboards folder; null reads the disk.
         /// </summary>
         public static GameplayStoryboardResult TryLoadGameplayStoryboard(
             BeatmapSet set,
@@ -9838,7 +9839,8 @@ namespace OpenRT
             TextureManager? textureManager,
             OpenRT.Graphics.Fonts.TextLayout? textLayout = null,
             OrtbLimits? limits = null,
-            Action<string>? log = null)
+            Action<string>? log = null,
+            Func<string, string[]>? listFolder = null)
         {
             ArgumentNullException.ThrowIfNull(set);
             ArgumentNullException.ThrowIfNull(diff);
@@ -9850,7 +9852,7 @@ namespace OpenRT
 
             if (!storyboardVisualsEnabled)
             {
-                bool hasSb = set.HasStoryboard || hasEmbeddedDir || HasFilenameMatchedOrtb(set, chartHash, dataRoot);
+                bool hasSb = set.HasStoryboard || hasEmbeddedDir || HasFilenameMatchedOrtb(set, chartHash, dataRoot, listFolder);
                 return new GameplayStoryboardResult(hasSb, Renderer: null, SourcePath: null, ChartHash: chartHash, Bypassed: true);
             }
 
@@ -9891,7 +9893,7 @@ namespace OpenRT
                 if (embedded.HasValue) return embedded.Value;
             }
 
-            foreach (string ortbPath in EnumerateStandaloneOrtbPaths(set, chartHash, dataRoot))
+            foreach (string ortbPath in EnumerateStandaloneOrtbPaths(set, chartHash, dataRoot, listFolder))
             {
                 try
                 {
@@ -9946,7 +9948,7 @@ namespace OpenRT
             }
         }
 
-        private static bool HasFilenameMatchedOrtb(BeatmapSet set, string? chartHash, string dataRoot)
+        private static bool HasFilenameMatchedOrtb(BeatmapSet set, string? chartHash, string dataRoot, Func<string, string[]>? listFolder)
         {
             if (!string.IsNullOrEmpty(set.ArchivePath))
             {
@@ -9954,14 +9956,34 @@ namespace OpenRT
                 if (File.Exists(sibling)) return true;
             }
             string sbDir = Path.Combine(dataRoot, "Storyboards");
-            if (chartHash != null && File.Exists(Path.Combine(sbDir, chartHash + OrtbPackage.Extension)))
-                return true;
-            if (!string.IsNullOrEmpty(set.SetKey) && File.Exists(Path.Combine(sbDir, set.SetKey + OrtbPackage.Extension)))
-                return true;
-            return false;
+            if (!Directory.Exists(sbDir)) return false;
+            string[] files = StoryboardFiles(sbDir, listFolder);
+            return StoryboardNamed(files, chartHash) != null || StoryboardNamed(files, set.SetKey) != null;
         }
 
-        private static IEnumerable<string> EnumerateStandaloneOrtbPaths(BeatmapSet set, string? chartHash, string dataRoot)
+        // A folder that cannot be listed holds no storyboard for the game, which goes on without one.
+        private static string[] StoryboardFiles(string directory, Func<string, string[]>? listFolder)
+        {
+            try
+            {
+                return (listFolder ?? Directory.GetFiles)(directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_ORTB_FOLDER_UNREADABLE: {directory}: {ex.Message}");
+                return Array.Empty<string>();
+            }
+        }
+
+        // Compared as text: a set key can hold characters that no file name has.
+        private static string? StoryboardNamed(IEnumerable<string> files, string? name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return files.FirstOrDefault(file => string.Equals(Path.GetFileName(file), name + OrtbPackage.Extension, comparison));
+        }
+
+        private static IEnumerable<string> EnumerateStandaloneOrtbPaths(BeatmapSet set, string? chartHash, string dataRoot, Func<string, string[]>? listFolder)
         {
             var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             if (!string.IsNullOrEmpty(set.ArchivePath))
@@ -9972,17 +9994,14 @@ namespace OpenRT
             string sbDir = Path.Combine(dataRoot, "Storyboards");
             if (!Directory.Exists(sbDir)) yield break;
 
-            if (chartHash != null)
+            string[] files = StoryboardFiles(sbDir, listFolder).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            foreach (string? name in new[] { chartHash, set.SetKey })
             {
-                string byHash = Path.GetFullPath(Path.Combine(sbDir, chartHash + OrtbPackage.Extension));
-                if (File.Exists(byHash) && seen.Add(byHash)) yield return byHash;
+                if (StoryboardNamed(files, name) is not { } named) continue;
+                string full = Path.GetFullPath(named);
+                if (seen.Add(full)) yield return full;
             }
-            if (!string.IsNullOrEmpty(set.SetKey))
-            {
-                string bySet = Path.GetFullPath(Path.Combine(sbDir, set.SetKey + OrtbPackage.Extension));
-                if (File.Exists(bySet) && seen.Add(bySet)) yield return bySet;
-            }
-            foreach (string file in Directory.GetFiles(sbDir).OrderBy(p => p, StringComparer.Ordinal))
+            foreach (string file in files)
             {
                 if (!string.Equals(Path.GetExtension(file), OrtbPackage.Extension, StringComparison.OrdinalIgnoreCase)) continue;
                 string full = Path.GetFullPath(file);

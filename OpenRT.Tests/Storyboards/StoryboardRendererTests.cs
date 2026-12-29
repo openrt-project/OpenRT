@@ -392,7 +392,7 @@ namespace OpenRT.Tests.Storyboards
             Assert.That(Game.ComputeEffectiveBackgroundAlpha(0.0, 1.0f), Is.EqualTo(0f));
         }
 
-        private (BeatmapSet Set, BeatmapDifficulty Diff, string ArchivePath) CreateOrtmWithStoryboard(string fileName, string scriptCode)
+        private (BeatmapSet Set, BeatmapDifficulty Diff, string ArchivePath) CreateOrtmWithStoryboard(string fileName, string? scriptCode)
         {
             var map = new OrtmMap
             {
@@ -418,8 +418,11 @@ namespace OpenRT.Tests.Storyboards
             using (var pkg = PackageArchive.Create())
             {
                 pkg.SetEntry("audio.ogg", Encoding.ASCII.GetBytes("synthetic-audio"), CompressionLevel.NoCompression);
-                pkg.SetEntry(OrtbPackage.OrtmPrefix + OrtbPackage.EntryName, OrtbPackage.EncodeStoryboardCbor(sb), CompressionLevel.Optimal);
-                pkg.SetEntry(OrtbPackage.OrtmPrefix + "scripts/main.js", Encoding.UTF8.GetBytes(scriptCode), CompressionLevel.Optimal);
+                if (scriptCode != null)
+                {
+                    pkg.SetEntry(OrtbPackage.OrtmPrefix + OrtbPackage.EntryName, OrtbPackage.EncodeStoryboardCbor(sb), CompressionLevel.Optimal);
+                    pkg.SetEntry(OrtbPackage.OrtmPrefix + "scripts/main.js", Encoding.UTF8.GetBytes(scriptCode), CompressionLevel.Optimal);
+                }
                 OrtmPackage.Write(ortmPath, map, pkg);
             }
 
@@ -489,6 +492,58 @@ namespace OpenRT.Tests.Storyboards
             Assert.That(recorder.Start(set, diff, score.TickWindows, 1.0, 0, 0, 0, storyboardVisualsEnabled: true), Is.True);
             OrtrReplay? replay = recorder.Finish(score);
             Assert.That(replay!.StoryboardVisuals, Is.True);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AStoryboardsFolderThatCannotBeListedHoldsNoStoryboard(bool storyboardVisuals)
+        {
+            var (set, diff, _) = CreateOrtmWithStoryboard("plain.ortm", scriptCode: null);
+            string data = Path.Combine(root, "data");
+            Directory.CreateDirectory(Path.Combine(data, "Storyboards"));
+
+            var result = Game.TryLoadGameplayStoryboard(set, diff, data, storyboardVisuals, textureManager: null,
+                listFolder: _ => throw new UnauthorizedAccessException("not to be listed"));
+
+            Assert.That(result.HasStoryboard, Is.False);
+            Assert.That(result.SourcePath, Is.Null);
+        }
+
+        [Test]
+        public void AStoryboardNamedAfterTheSetKeyIsFoundFirst()
+        {
+            var (set, diff, _) = CreateOrtmWithStoryboard("plain.ortm", scriptCode: null);
+            string storyboards = Path.Combine(root, "data", "Storyboards");
+            Directory.CreateDirectory(storyboards);
+            OrtbPackage.Write(Path.Combine(storyboards, "00-another.ortb"), new OrtbStoryboard { Name = "Another" });
+            string named = Path.Combine(storyboards, "Artist - Song (v2).ortb");
+            OrtbPackage.Write(named, new OrtbStoryboard { Name = "Named" });
+            set.SetKey = "Artist - Song (v2)";
+
+            var bypassed = Game.TryLoadGameplayStoryboard(set, diff, Path.Combine(root, "data"), storyboardVisualsEnabled: false, textureManager: null);
+            var loaded = Game.TryLoadGameplayStoryboard(set, diff, Path.Combine(root, "data"), storyboardVisualsEnabled: true, textureManager: null);
+            loaded.Renderer?.Dispose();
+
+            Assert.That(bypassed.HasStoryboard, Is.True);
+            Assert.That(loaded.SourcePath, Is.EqualTo(Path.GetFullPath(named)));
+        }
+
+        [Test]
+        public void AStoryboardNamedAfterTheChartsHashIsFoundFirst()
+        {
+            var (set, diff, _) = CreateOrtmWithStoryboard("plain.ortm", scriptCode: null);
+            string storyboards = Path.Combine(root, "data", "Storyboards");
+            Directory.CreateDirectory(storyboards);
+            OrtbPackage.Write(Path.Combine(storyboards, "00-another.ortb"), new OrtbStoryboard { Name = "Another" });
+            string named = Path.Combine(storyboards, ChartHashResolver.Resolve(set, diff) + ".ortb");
+            OrtbPackage.Write(named, new OrtbStoryboard { Name = "Named" });
+
+            var bypassed = Game.TryLoadGameplayStoryboard(set, diff, Path.Combine(root, "data"), storyboardVisualsEnabled: false, textureManager: null);
+            var loaded = Game.TryLoadGameplayStoryboard(set, diff, Path.Combine(root, "data"), storyboardVisualsEnabled: true, textureManager: null);
+            loaded.Renderer?.Dispose();
+
+            Assert.That(bypassed.HasStoryboard, Is.True);
+            Assert.That(loaded.SourcePath, Is.EqualTo(Path.GetFullPath(named)));
         }
 
         [Test]

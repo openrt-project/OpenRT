@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Formats.Cbor;
 using System.Globalization;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using Newtonsoft.Json;
 using OpenRT.Formats;
@@ -41,8 +40,8 @@ namespace OpenRT.Beatmaps
         /// <summary><see cref="BeatmapSet.SourceKind"/> of a set extracted into a folder of its own.</summary>
         private const int ExtractedFolderSourceKind = 2;
 
-        // Written next to an extracted set; holds the archive's size and write time, so an archive is
-        // extracted again only after it changes (zip entries keep their own timestamps on extraction).
+        // Written next to a set's unpacked media; holds the archive's size and write time, so the media is
+        // unpacked again only after the archive changes (zip entries keep their own timestamps on extraction).
         private const string ExtractionStampFile = ".openrt-extracted";
 
         // In the order a set folder is searched for a file it names none of.
@@ -51,45 +50,6 @@ namespace OpenRT.Beatmaps
 
         // A property a file sets to null keeps its default, as one the file leaves out does.
         private static readonly JsonSerializerSettings NullsAsAbsent = new() { NullValueHandling = NullValueHandling.Ignore };
-
-        public static BeatmapSet? LoadFromArchive(string rtmFilePath, string extractionDirectory = "Cache/Songs")
-        {
-            string? targetDir = ExtractArchive(rtmFilePath, extractionDirectory);
-            return targetDir == null ? null : LoadFromDirectory(targetDir);
-        }
-
-        /// <summary>
-        /// Extracts a .rtm archive into its own folder under <paramref name="extractionDirectory"/>, skipping
-        /// archives already extracted and unchanged since. Returns the folder, or null when the archive is
-        /// missing, unreadable, or has an entry that would land outside the folder.
-        /// </summary>
-        public static string? ExtractArchive(string rtmFilePath, string extractionDirectory)
-        {
-            if (!File.Exists(rtmFilePath)) return null;
-
-            string targetDir = Path.Combine(extractionDirectory, Path.GetFileNameWithoutExtension(rtmFilePath));
-            string stampPath = Path.Combine(targetDir, ExtractionStampFile);
-            var archive = new FileInfo(rtmFilePath);
-            string stamp = $"{archive.Length}:{archive.LastWriteTimeUtc.Ticks}";
-
-            try
-            {
-                if (File.Exists(stampPath) && File.ReadAllText(stampPath) == stamp) return targetDir;
-
-                // ExtractToDirectory rejects entries that resolve outside targetDir ("zip slip").
-                // Existing files are overwritten in place; files a newer version dropped stay behind
-                // but are ignored, since difficulties are loaded from meta.json's list.
-                Directory.CreateDirectory(targetDir);
-                ZipFile.ExtractToDirectory(rtmFilePath, targetDir, overwriteFiles: true);
-                File.WriteAllText(stampPath, stamp);
-                return targetDir;
-            }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                Console.WriteLine($"[ERROR] ERR_RTM_ARCHIVE_UNREADABLE: failed to extract {rtmFilePath}: {ex.Message}");
-                return null;
-            }
-        }
 
         public static BeatmapSet? LoadFromDirectory(string directoryPath)
         {

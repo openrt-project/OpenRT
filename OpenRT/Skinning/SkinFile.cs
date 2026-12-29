@@ -314,9 +314,10 @@ namespace OpenRT.Skinning
 
                     foreach (string relative in ReferencedFiles(skin))
                     {
-                        string full = Path.GetFullPath(Path.Combine(root, relative));
+                        // No file of a skin has a rooted name or one with a NUL character.
+                        string? full = SkinArchive.IsRooted(relative) || relative.Contains('\0') ? null : Path.GetFullPath(Path.Combine(root, relative));
                         // A referenced path that leaves the skin's folder would copy an unrelated file into a shared archive.
-                        if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                        if (full == null || !full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                         {
                             Console.WriteLine($"[WARN] ERR_SKIN_EXPORT_FILE_OUTSIDE: {relative} is not inside the skin folder and is left out of the archive");
                             continue;
