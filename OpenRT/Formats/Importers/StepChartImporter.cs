@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using OpenRT.Beatmaps;
 using OpenRT.Library;
@@ -122,7 +121,7 @@ namespace OpenRT.Formats.Importers
                 try
                 {
                     var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
-                    string content = ChartImportUtilities.ReadChartText(chartFile);
+                    string content = StepText.BytesOf(chartFile);
                     bool isSsc = string.Equals(Path.GetExtension(file), SscExtension, StringComparison.OrdinalIgnoreCase);
                     var song = ParseStepText(content, isSsc, Path.GetFileNameWithoutExtension(file), warnings);
                     primarySong ??= song;
@@ -160,7 +159,7 @@ namespace OpenRT.Formats.Importers
 
             try
             {
-                var songTimeline = primarySong.Timing.Build();
+                var songTimeline = primarySong.Timing.Timeline;
                 var map = new OrtmMap
                 {
                     Title = !string.IsNullOrWhiteSpace(primarySong.Title) ? primarySong.Title : primarySong.FallbackTitle,
@@ -214,7 +213,6 @@ namespace OpenRT.Formats.Importers
             public string Difficulty { get; set; } = "";
             public string Meter { get; set; } = "";
             public required StepTiming Timing { get; init; }
-            public string? NoteData { get; set; }
         }
 
         private static ParsedStepSong ParseStepText(string content, bool isSsc, string fallbackTitle, List<OrtmDiagnostic> warnings)
@@ -222,108 +220,85 @@ namespace OpenRT.Formats.Importers
             var song = new ParsedStepSong
             {
                 FallbackTitle = string.IsNullOrWhiteSpace(fallbackTitle) ? "Unknown Title" : fallbackTitle,
-                Timing = new StepTiming(isSsc)
+                Timing = new StepTiming()
             };
             // The charts are built at the end, because the timing of the song may stand behind them.
             var found = new List<(string StepsType, string Name, StepTiming? Timing, string Notes)>();
-            var tags = ParseTags(StripLineComments(content));
-            PendingSscChart? activeSsc = null;
+            // The chart whose tags are read: in a .ssc file those from #NOTEDATA to its #NOTES.
+            PendingSscChart? chart = null;
+            // From version 0.7 of .ssc on, charts have a timing of their own and a warp states its length instead of its end. A
+            // #VERSION counts from where it stands, also between the tags of a chart.
+            bool isOld = false;
 
-            void FlushSscChart()
+            foreach (List<string> tag in StepText.Tags(content))
             {
-                if (activeSsc == null) return;
-                if (!string.IsNullOrWhiteSpace(activeSsc.NoteData))
+                string key = tag[0].ToUpperInvariant();
+                string value = tag.Count > 1 ? tag[1] : "";
+                if (isSsc && key == "VERSION")
                 {
-                    found.Add((
-                        activeSsc.StepsType,
-                        ResolveChartName(activeSsc.ChartName, activeSsc.Difficulty, activeSsc.Meter, activeSsc.Description),
-                        activeSsc.Timing,
-                        activeSsc.NoteData));
+                    isOld = (float)StepText.Number(value).Value < 0.7f;
                 }
-                song.Timing.TakeTemposFrom(activeSsc.Timing);
-                activeSsc = null;
-            }
-
-            foreach (var (rawKey, rawValue) in tags)
-            {
-                string key = rawKey.ToUpperInvariant();
-                if (key == "NOTEDATA")
-                {
-                    FlushSscChart();
-                    activeSsc = new PendingSscChart { Timing = song.Timing.ForChart() };
-                    continue;
-                }
-
-                if (activeSsc != null)
+                else if (chart != null)
                 {
                     switch (key)
                     {
-                        case "STEPSTYPE": activeSsc.StepsType = rawValue.Trim(); break;
-                        case "DESCRIPTION": activeSsc.Description = rawValue.Trim(); break;
-                        case "CHARTNAME": activeSsc.ChartName = rawValue.Trim(); break;
-                        case "DIFFICULTY": activeSsc.Difficulty = rawValue.Trim(); break;
-                        case "METER": activeSsc.Meter = rawValue.Trim(); break;
-                        case "NOTES":
-                        case "NOTES2":
-                            activeSsc.NoteData = rawValue;
+                        case "STEPSTYPE": chart.StepsType = StepText.Words(value); break;
+                        case "DESCRIPTION": chart.Description = StepText.Words(value); break;
+                        case "CHARTNAME": chart.ChartName = StepText.Words(value); break;
+                        case "DIFFICULTY": chart.Difficulty = StepText.Words(value); break;
+                        case "METER": chart.Meter = StepText.Words(value); break;
+                        case "NOTES" or "NOTES2" or "STEPFILENAME":
+                            string name = ResolveChartName(chart.ChartName, chart.Difficulty, chart.Meter, chart.Description);
+                            if (key != "STEPFILENAME") found.Add((chart.StepsType, name, chart.Timing, value));
+                            chart = null;
                             break;
                         default:
-                            activeSsc.Timing.Read(key, rawValue);
+                            if (!isOld) chart.Timing.ReadSsc(key, value, isOld);
+                            // A song without a tempo so far has those of this chart.
+                            if (key == "BPMS" && !song.Timing.HasTempos) song.Timing.ReadSsc(key, value, isOld);
                             break;
                     }
-                    continue;
                 }
-
-                switch (key)
+                else
                 {
-                    case "TITLE": song.Title = rawValue.Trim(); break;
-                    case "TITLETRANSLIT": song.TitleTranslit = rawValue.Trim(); break;
-                    case "ARTIST": song.Artist = rawValue.Trim(); break;
-                    case "ARTISTTRANSLIT": song.ArtistTranslit = rawValue.Trim(); break;
-                    case "CREDIT": song.Credit = rawValue.Trim(); break;
-                    case "MUSIC": song.Music = rawValue.Trim(); break;
-                    case "BACKGROUND": song.Background = rawValue.Trim(); break;
-                    case "SAMPLESTART":
-                        if (ChartNumber.TryRead(rawValue, out ChartNumber sampleStart) && sampleStart.Value > 0.0)
-                            song.SampleStartTicks = ChartTime.FromSeconds(sampleStart.Value).Ticks;
-                        break;
-                    case "NOTES":
-                        if (!isSsc || activeSsc == null)
-                        {
-                            var block = ParseSmNotesBlock(rawValue);
-                            if (block is var (stepsType, name, notes))
-                                found.Add((stepsType, name, null, notes));
-                        }
-                        break;
-                    default:
-                        song.Timing.Read(key, rawValue);
-                        break;
+                    // Words may hold a ':' that a careful file would write as '\:'.
+                    string Words() => StepText.Words(string.Join(':', tag.Skip(1)));
+                    switch (key)
+                    {
+                        case "TITLE": song.Title = Words(); break;
+                        case "TITLETRANSLIT": song.TitleTranslit = Words(); break;
+                        case "ARTIST": song.Artist = Words(); break;
+                        case "ARTISTTRANSLIT": song.ArtistTranslit = Words(); break;
+                        case "CREDIT": song.Credit = Words(); break;
+                        case "MUSIC": song.Music = Words(); break;
+                        case "BACKGROUND": song.Background = Words(); break;
+                        case "SAMPLESTART":
+                            if (ChartNumber.TryRead(value, out ChartNumber sampleStart) && sampleStart.Value > 0.0)
+                                song.SampleStartTicks = ChartTime.FromSeconds(sampleStart.Value).Ticks;
+                            break;
+                        case "NOTEDATA" when isSsc: chart = new PendingSscChart { Timing = song.Timing.ForChart() }; break;
+                        // A chart of a .sm file: its kind, description, difficulty, meter, radar values and notes.
+                        case "NOTES" or "NOTES2" when !isSsc:
+                            if (tag.Count < 7) break;
+                            string[] about = tag.GetRange(1, 4).Select(StepText.Words).ToArray();
+                            found.Add((about[0], ResolveChartName("", about[2], about[3], about[1]), null, tag[6]));
+                            break;
+                        default:
+                            if (isSsc) song.Timing.ReadSsc(key, value, isOld);
+                            else song.Timing.ReadSm(key, value);
+                            break;
+                    }
                 }
             }
 
-            FlushSscChart();
             foreach (var (stepsType, name, timing, notes) in found)
             {
+                if (string.IsNullOrWhiteSpace(notes)) continue;
                 var built = BuildChart(stepsType, name, timing == null ? song.Timing : song.Timing.Of(timing), notes, warnings);
                 if (built != null)
                     song.Charts.Add(built.Value);
             }
             return song;
-        }
-
-        private static (string StepsType, string Name, string Notes)? ParseSmNotesBlock(string rawValue)
-        {
-            string[] fields = rawValue.Split(':');
-            if (fields.Length < 6)
-                return null;
-
-            string stepsType = fields[0].Trim();
-            string description = fields[1].Trim();
-            string difficulty = fields[2].Trim();
-            string meter = fields[3].Trim();
-            string noteData = string.Join(":", fields.Skip(5));
-
-            return (stepsType, ResolveChartName("", difficulty, meter, description), noteData);
         }
 
         private static int? MapStepsTypeToKeyCount(string stepsType) => stepsType.Trim().ToLowerInvariant() switch
@@ -362,7 +337,7 @@ namespace OpenRT.Formats.Importers
                 return null;
             }
 
-            var timeline = timing.Build();
+            StepTimeline timeline = timing.Timeline;
             var notes = ParseNoteData(noteData, keyCount, timeline);
 
             var chart = new OrtmChart
@@ -382,8 +357,8 @@ namespace OpenRT.Formats.Importers
             return (chart, timeline.TimingPoints);
         }
 
-        // An object of a lane by its row; a hold has the row of its end once that is read.
-        private readonly record struct StepObject(long Row, byte Lane, OrtmNoteKind Kind, long? EndRow = null);
+        // An object of a lane by its row; a hold has the row of its end once that is read. One without a kind is never judged.
+        private readonly record struct StepObject(long Row, byte Lane, OrtmNoteKind? Kind, long? EndRow = null);
 
         private static List<OrtmNote> ParseNoteData(string noteData, int keyCount, StepTimeline timeline)
         {
@@ -398,7 +373,7 @@ namespace OpenRT.Formats.Importers
             Array.Fill(before, -1);
 
             // A lane has room for one object on a row. Of two that fall on one, the later in the file stays.
-            void Place(long row, int lane, OrtmNoteKind kind)
+            void Place(long row, int lane, OrtmNoteKind? kind)
             {
                 if (last[lane] < 0 || objects[last[lane]].Row != row)
                 {
@@ -412,43 +387,47 @@ namespace OpenRT.Formats.Importers
                 held[lane] = last[lane];
             }
 
-            string[] measures = noteData.Split(',');
-            for (int measureIndex = 0; measureIndex < measures.Length; measureIndex++)
+            long measureStart = -RowsPerMeasure;
+            foreach (List<string> lines in StepText.Measures(noteData))
             {
-                var lines = measures[measureIndex]
-                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(r => r.Trim())
-                    .Where(r => r.Length > 0)
-                    .ToList();
-
+                measureStart += RowsPerMeasure;
                 for (int lineIndex = 0; lineIndex < lines.Count; lineIndex++)
                 {
                     string line = lines[lineIndex];
-                    if (line.Length < keyCount) continue;
-
                     // The nearest row, halves up.
-                    long row = (long)measureIndex * RowsPerMeasure + (2L * RowsPerMeasure * lineIndex + lines.Count) / (2L * lines.Count);
-                    for (int col = 0; col < keyCount; col++)
+                    long row = measureStart + (2L * RowsPerMeasure * lineIndex + lines.Count) / (2L * lines.Count);
+                    // A short line fills the first lanes.
+                    for (int lane = 0, at = 0; lane < keyCount && at < line.Length; lane++)
                     {
-                        switch (line[col])
+                        char sign = line[at++];
+                        // The number of a key sound may follow in brackets.
+                        if (at < line.Length && line[at] == '[')
+                        {
+                            int end = line.IndexOf(']', at);
+                            at = end < 0 ? line.Length : end + 1;
+                        }
+                        switch (sign)
                         {
                             case '1':
-                                Place(row, col, OrtmNoteKind.Tap);
+                                Place(row, lane, OrtmNoteKind.Tap);
                                 break;
                             case '2':
                             case '4':
-                                Place(row, col, OrtmNoteKind.Hold);
+                                Place(row, lane, OrtmNoteKind.Hold);
                                 break;
                             // An end belongs to a start on an earlier row, also when the next hold already begins on its own.
                             case '3':
-                                ref int ended = ref (held[col] >= 0 && objects[held[col]].Row == row ? ref before[col] : ref held[col]);
+                                ref int ended = ref (held[lane] >= 0 && objects[held[lane]].Row == row ? ref before[lane] : ref held[lane]);
                                 if (ended < 0) break;
                                 objects[ended] = objects[ended] with { EndRow = row };
                                 ended = -1;
                                 break;
                             case 'M':
-                            case 'm':
-                                Place(row, col, OrtmNoteKind.Mine);
+                                Place(row, lane, OrtmNoteKind.Mine);
+                                break;
+                            // A lift, a fake note and a sound that plays by itself are not judged here, but take the place of a note.
+                            case 'L' or 'F' or 'K':
+                                Place(row, lane, null);
                                 break;
                         }
                     }
@@ -458,12 +437,12 @@ namespace OpenRT.Formats.Importers
             // A hold without an end is no note, and neither is what Etterna does not judge: the start of a hold decides for all of
             // it. Of notes that start together, the one that ends first comes first.
             return objects
-                .Where(placed => (placed.Kind != OrtmNoteKind.Hold || placed.EndRow != null) && timeline.IsJudged(placed.Row))
+                .Where(placed => placed.Kind != null && (placed.Kind != OrtmNoteKind.Hold || placed.EndRow != null) && timeline.IsJudged(placed.Row))
                 .OrderBy(placed => placed.EndRow ?? placed.Row)
                 .Select(placed =>
                 {
                     long start = timeline.TicksAt(placed.Row);
-                    if (placed.EndRow is not long endRow) return new OrtmNote(start, placed.Lane, placed.Kind);
+                    if (placed.EndRow is not long endRow) return new OrtmNote(start, placed.Lane, placed.Kind!.Value);
                     long length = timeline.TicksAt(endRow) - start;
                     return length > 0
                         ? new OrtmNote(start, placed.Lane, OrtmNoteKind.Hold, length)
@@ -471,55 +450,6 @@ namespace OpenRT.Formats.Importers
                 })
                 .OrderBy(note => note.StartTicks)
                 .ToList();
-        }
-
-        private static string StripLineComments(string content)
-        {
-            var sb = new StringBuilder(content.Length);
-            using var reader = new StringReader(content);
-            string? line;
-            while ((line = reader.ReadLine()) != null)
-            {
-                int commentIndex = line.IndexOf("//", StringComparison.Ordinal);
-                sb.Append(commentIndex >= 0 ? line.AsSpan(0, commentIndex) : line.AsSpan());
-                sb.Append('\n');
-            }
-            return sb.ToString();
-        }
-
-        // A tag without its ';' ends before the next '#' that has only blanks in front of it, back to the start of its line or
-        // to a ':'. A '#' right behind a ':' belongs to the value.
-        private static List<(string Key, string Value)> ParseTags(string content)
-        {
-            var tags = new List<(string, string)>();
-            int i = 0;
-            while ((i = content.IndexOf('#', i)) >= 0)
-            {
-                i++;
-                var text = new StringBuilder();
-                int colon = -1;
-                bool onlyBlanks = true;
-                for (; i < content.Length && content[i] != ';'; i++)
-                {
-                    char ch = content[i];
-                    if (ch == '#' && onlyBlanks && content[i - 1] != ':') break;
-                    if (ch == '\\' && i + 1 < content.Length)
-                    {
-                        text.Append(content[++i]);
-                        onlyBlanks = false;
-                        continue;
-                    }
-                    if (ch == ':' && colon < 0) colon = text.Length;
-                    onlyBlanks = ch is '\n' or ':' || (onlyBlanks && char.IsWhiteSpace(ch));
-                    text.Append(ch);
-                }
-
-                string tag = text.ToString();
-                string key = (colon < 0 ? tag : tag[..colon]).Trim();
-                if (key.Length > 0)
-                    tags.Add((key, colon < 0 ? "" : tag[(colon + 1)..]));
-            }
-            return tags;
         }
     }
 }

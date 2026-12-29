@@ -197,7 +197,7 @@ namespace OpenRT.Tests.Formats
         }
 
         // Etterna keeps one stop for a row, here row 96: the one of the latest beat, or the later in the file. A stop before
-        // the first beat is left out and holds back none of the notes.
+        // the first beat moves the whole song, so the notes stay the same distances apart.
         [TestCase("2=2,2=1")]
         [TestCase("2=0.5,2=1")]
         [TestCase("2.001=1,2=2")]

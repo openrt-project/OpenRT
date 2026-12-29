@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using OpenRT.Beatmaps;
 
 namespace OpenRT.Formats.Importers
@@ -12,7 +11,7 @@ namespace OpenRT.Formats.Importers
     /// that is written between two rows to the nearest one. So a note is on the beat of a stop however many digits the file
     /// gives it.
     /// </summary>
-    internal sealed partial class StepTiming
+    internal sealed class StepTiming
     {
         public const int RowsPerBeat = 48;
 
@@ -22,214 +21,325 @@ namespace OpenRT.Formats.Importers
         // In a .sm file a faster tempo takes no time at all.
         private static readonly Int128 FastestTempo = 9_999_999 * ChartNumber.One;
 
-        // From this version of .ssc on, charts have a timing of their own and a warp states its length instead of its end.
-        private static readonly Int128 OwnTimingVersion = 7 * ChartNumber.One / 10;
+        // Etterna takes two values for the same one when they are no further apart than a millionth: of a beat in a second for
+        // tempos, of a second for pauses. The numbers here are trillionths.
+        private readonly StepChanges
+            tempos = new(lasts: true, 60_000_000),
+            scrolls = new(lasts: true, 1_000_000),
+            stops = new(lasts: false, 1_000_000),
+            delays = new(lasts: false, 1_000_000),
+            warps = new(lasts: false, 0),
+            fakes = new(lasts: false, 0);
 
-        private readonly bool isSsc;
-        private ChartNumber offset, version = ChartNumber.Whole(1);
-        private bool statesMoreThanOffset;
-        private List<(ChartNumber Beat, ChartNumber Value)> tempos = new(), stops = new(), delays = new(), warps = new(), fakes = new(), scrolls = new();
+        // The tempos and stops of a .sm file as they are written. What they do depends on all of them.
+        private readonly List<(ChartNumber Beat, ChartNumber Value)> writtenTempos = new(), writtenStops = new();
+        private Int128 offset;
+        private bool hasOtherChanges;
+        private StepTimeline? timeline;
 
-        public StepTiming(bool isSsc) => this.isSsc = isSsc;
+        /// <summary>What a chart of a <c>.ssc</c> file starts from: only the offset of its song.</summary>
+        public StepTiming ForChart() => new() { offset = offset };
 
-        /// <summary>What a chart of this song starts from: only the offset.</summary>
-        public StepTiming ForChart() => new(isSsc) { offset = offset, version = version };
+        public bool HasTempos => tempos.Any;
 
         /// <summary>
-        /// The timing a chart of this song is played by. With one entry of its own beside the offset it takes nothing else from
-        /// the song.
+        /// The timing a chart of this song is played by. With one change of its own of any kind it takes nothing from the song.
         /// </summary>
-        public StepTiming Of(StepTiming chart) => chart.statesMoreThanOffset && version.Exact >= OwnTimingVersion ? chart : this;
-
-        /// <summary>A song without a tempo gets those of its first chart that has some.</summary>
-        public void TakeTemposFrom(StepTiming chart)
+        public StepTiming Of(StepTiming chart)
         {
-            if (tempos.Count == 0) tempos = chart.tempos;
+            StepChanges[] ofChart = { chart.tempos, chart.scrolls, chart.stops, chart.delays, chart.warps, chart.fakes };
+            if (!chart.hasOtherChanges && !ofChart.Any(changes => changes.Any)) return this;
+
+            // Etterna adds the changes once more to the chart, in the order of their rows.
+            var own = new StepTiming { offset = chart.offset };
+            StepChanges[] ofOwn = { own.tempos, own.scrolls, own.stops, own.delays, own.warps, own.fakes };
+            foreach (var (from, to) in ofChart.Zip(ofOwn))
+                foreach (var (row, value) in from.ToArray()) to.Add(row, value);
+            return own;
         }
 
-        /// <summary>Takes a tag of the file that says something about times. A tag that comes again replaces the earlier one.</summary>
-        public void Read(string tag, string value)
+        /// <summary>
+        /// Takes a tag of a <c>.sm</c> file that says something about times. The tempos and the stops of a tag that comes again
+        /// replace the earlier ones; its delays join them.
+        /// </summary>
+        public void ReadSm(string tag, string value)
         {
             switch (tag)
             {
-                case "VERSION" when TryRead(value, out ChartNumber read): version = read; break;
-                case "OFFSET" when TryRead(value, out ChartNumber read): offset = read; break;
-                case "BPMS": tempos = Entries((beat, tempo) => isSsc ? beat >= 0 && tempo > 0 : tempo != 0); break;
-                case "STOPS" or "FREEZES" when tag == "STOPS" || !isSsc: stops = Entries((beat, length) => isSsc ? beat >= 0 && length > 0 : length != 0); break;
-                case "DELAYS": delays = Entries((_, length) => length > 0); break;
-                case "WARPS" when isSsc: warps = Entries((beat, length) => length > 0 || EndsOn(beat, length)); break;
-                case "FAKES" when isSsc: fakes = Entries((_, length) => length > 0); break;
-                case "SCROLLS": scrolls = Entries((beat, _) => beat >= 0); break;
-                // They change no time, but in Etterna a chart that has one has a timing of its own.
-                case "TIMESIGNATURES" or "TICKCOUNTS" or "COMBOS" or "SPEEDS" or "LABELS": statesMoreThanOffset |= value.Contains('='); break;
+                case "OFFSET": offset = StepText.Number(value).Exact; break;
+                case "BPMS": Replace(writtenTempos); break;
+                case "STOPS" or "FREEZES": Replace(writtenStops); break;
+                case "DELAYS": ReadDelays(value); break;
             }
 
-            List<(ChartNumber, ChartNumber)> Entries(Func<Int128, Int128, bool> counts)
+            void Replace(List<(ChartNumber, ChartNumber)> written)
             {
-                var entries = new List<(ChartNumber, ChartNumber)>();
-                foreach (string entry in value.Split(','))
-                {
-                    string[] sides = entry.Split('=');
-                    if (sides.Length == 2 && TryRead(sides[0], out ChartNumber beat) && TryRead(sides[1], out ChartNumber number)
-                        && counts(beat.Exact, number.Exact))
-                        entries.Add((beat, number));
-                }
-                statesMoreThanOffset |= entries.Count > 0;
-                return entries;
+                written.Clear();
+                written.AddRange(Pairs(value, BeatOrRow).Where(pair => pair.Value.Exact != 0));
             }
         }
 
-        // Etterna takes the number an entry starts with, whatever follows it, and some files write a warp as an endless tempo.
-        private static bool TryRead(string text, out ChartNumber number)
+        /// <summary>
+        /// Takes a tag of a <c>.ssc</c> file that says something about times. The changes of a tag that comes again join the
+        /// earlier ones.
+        /// </summary>
+        /// <param name="tag">The name of the tag.</param>
+        /// <param name="value">Its value.</param>
+        /// <param name="warpsStateTheirEnd">Whether a warp may state the beat of its end, as in old files, and not its length.</param>
+        public void ReadSsc(string tag, string value, bool warpsStateTheirEnd)
         {
-            Match start = NumberAtStart().Match(text);
-            return ChartNumber.TryRead(start.Groups["endless"].Success ? "1e12" : start.Value, out number);
+            switch (tag)
+            {
+                case "OFFSET": offset = StepText.Number(value).Exact; break;
+                case "DELAYS": ReadDelays(value); break;
+                case "BPMS":
+                case "STOPS":
+                    foreach (var (beat, number) in Pairs(value, StepText.Number))
+                        if (beat.Exact >= 0 && number.Exact > 0) (tag == "BPMS" ? tempos : stops).Add(RowOf(beat.Exact), number);
+                    break;
+                case "WARPS":
+                    foreach (var (beat, number) in Pairs(value, StepText.Number))
+                    {
+                        Int128 length = warpsStateTheirEnd && number.Exact > beat.Exact ? number.Exact - beat.Exact : number.Exact;
+                        if (length > 0) warps.AddLength(RowOf(beat.Exact), RowOf(length));
+                    }
+                    break;
+                case "FAKES":
+                    foreach (var (beat, length) in Pairs(value, BeatOrRow))
+                        if (length.Exact > 0) fakes.AddLength(RowOf(beat.Exact), RowOf(length.Exact));
+                    break;
+                case "SCROLLS":
+                    foreach (string[] entry in StepText.Entries(value).Where(entry => entry.Length >= 2))
+                        if (StepText.Number(entry[0]) is { Exact: var beat } && beat >= 0) scrolls.Add(RowOf(beat), StepText.Number(entry[1]));
+                    break;
+                // These change no time, but in Etterna a chart that has one has a timing of its own.
+                case "TIMESIGNATURES":
+                    hasOtherChanges |= StepText.Entries(value).Any(entry =>
+                        entry.Length >= 3 && BeatOrRow(entry[0]).Exact >= 0 && StepText.StartsWithACount(entry[1]) && StepText.StartsWithACount(entry[2]));
+                    break;
+                case "SPEEDS":
+                    hasOtherChanges |= StepText.Entries(value).Any(entry =>
+                        entry.Length >= 3 && BeatOrRow(entry[0]).Exact >= 0 && StepText.Number(entry[2]).Exact >= 0);
+                    break;
+                case "LABELS": hasOtherChanges |= Pairs(value, StepText.Number).Any(label => label.Beat.Exact >= 0); break;
+                case "TICKCOUNTS": hasOtherChanges |= StepText.Entries(value).Any(entry => entry.Length == 2); break;
+                case "COMBOS": hasOtherChanges |= StepText.Entries(value).Any(entry => entry.Length >= 2); break;
+            }
         }
 
-        [GeneratedRegex(@"^\s*\+?(?<endless>inf)|^\s*[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-        private static partial Regex NumberAtStart();
+        private void ReadDelays(string value)
+        {
+            foreach (var (beat, length) in Pairs(value, BeatOrRow))
+                if (length.Exact > 0) delays.Add(RowOf(beat.Exact), length);
+        }
 
-        private bool EndsOn(Int128 beat, Int128 warp) => version.Exact < OwnTimingVersion && warp > beat;
+        private static IEnumerable<(ChartNumber Beat, ChartNumber Value)> Pairs(string value, Func<string, ChartNumber> beat) =>
+            StepText.Entries(value).Where(entry => entry.Length == 2).Select(entry => (beat(entry[0]), StepText.Number(entry[1])));
 
-        /// <summary>The nearest row to a beat, halves up.</summary>
-        private static long RowOf(Int128 beat) =>
-            (long)Int128.Min(Never, ChartNumber.HalfUp(2 * RowsPerBeat * beat, ChartNumber.One));
+        // In some lists an r at either end of a number is meant to say that it counts rows. Etterna divides such a number by the
+        // rows of a beat, but its loaders hand over -1 of them.
+        private static ChartNumber BeatOrRow(string text)
+        {
+            string number = text.Trim('r').Trim('R');
+            ChartNumber read = StepText.Number(number);
+            return number.Length == text.Length ? read : new(-read.Exact, -read.Value);
+        }
+
+        /// <summary>The nearest row to a beat, halves away from the first beat.</summary>
+        private static long RowOf(Int128 beat) => beat < 0
+            ? -RowOf(-beat)
+            : (long)Int128.Min(Never, ChartNumber.HalfUp(2 * RowsPerBeat * beat, ChartNumber.One));
 
         public static BeatPlace PlaceOf(long row) => BeatPlace.InMeasure(0, ChartNumber.One, row, RowsPerBeat);
 
-        // What stands on the rows. A row has one of each kind: of several, the last one that is set.
-        private sealed class Rows
-        {
-            // Trillionths of a second are picoseconds.
-            public Int128 Start;
-            public readonly SortedDictionary<long, ChartNumber> Tempos = new(), Scrolls = new();
-            public readonly SortedDictionary<long, Int128> Delays = new(), Stops = new();
-            public readonly SortedDictionary<long, long> Warps = new(), Fakes = new();
-        }
+        /// <summary>The times of the charts that are played by this. They share one, as a file can hold very many charts.</summary>
+        public StepTimeline Timeline => timeline ??= Build();
 
-        public StepTimeline Build()
+        private StepTimeline Build()
         {
             // Beat 0 is at minus the offset.
-            var rows = new Rows { Start = -offset.Exact };
-            foreach (var (beat, length) in delays) rows.Delays[RowOf(beat.Exact)] = length.Exact;
-            foreach (var (beat, multiplier) in scrolls) rows.Scrolls[RowOf(beat.Exact)] = multiplier;
-            foreach (var (beat, length) in fakes) rows.Fakes[RowOf(beat.Exact)] = RowOf(length.Exact);
-            foreach (var (beat, length) in warps)
-                rows.Warps[RowOf(beat.Exact)] = RowOf(EndsOn(beat.Exact, length.Exact) ? length.Exact - beat.Exact : length.Exact);
-            if (isSsc)
-            {
-                foreach (var (beat, tempo) in tempos) rows.Tempos[RowOf(beat.Exact)] = tempo;
-                foreach (var (beat, length) in stops) rows.Stops[RowOf(beat.Exact)] = length.Exact;
-            }
-            else
-            {
-                PlaceTemposAndStopsOfSm(rows);
-            }
+            Int128 start = -offset;
+            if (writtenTempos.Count + writtenStops.Count > 0) PlaceTemposAndStopsOfSm(ref start);
+            if (!HasTempos) tempos.Add(0, ChartNumber.Whole(60));
             // The first tempo also runs before its beat.
-            if (rows.Tempos.Count == 0) rows.Tempos[0] = ChartNumber.Whole(60);
-            (long first, ChartNumber firstTempo) = rows.Tempos.First();
-            rows.Tempos.Remove(first);
-            rows.Tempos[0] = firstTempo;
+            StepChange[] tempoRows = tempos.ToArray(), delayRows = delays.ToArray(), stopRows = stops.ToArray(), warpRows = warps.ToArray();
+            tempoRows[0] = tempoRows[0] with { Row = 0 };
 
-            var changes = rows.Tempos.Select(tempo => new BeatChange(PlaceOf(tempo.Key), BeatChangeKind.Tempo, tempo.Value))
-                .Concat(rows.Delays.Select(delay => new BeatChange(PlaceOf(delay.Key), BeatChangeKind.Delay, Length: delay.Value)))
-                .Concat(rows.Stops.Select(stop => new BeatChange(PlaceOf(stop.Key), BeatChangeKind.Stop, Length: stop.Value)))
+            var changes = tempoRows.Select(tempo => new BeatChange(PlaceOf(tempo.Row), BeatChangeKind.Tempo, tempo.Value))
+                .Concat(delayRows.Select(delay => new BeatChange(PlaceOf(delay.Row), BeatChangeKind.Delay, Length: delay.Value.Exact)))
+                .Concat(stopRows.Select(stop => new BeatChange(PlaceOf(stop.Row), BeatChangeKind.Stop, Length: stop.Value.Exact)))
                 .ToList();
-            KeyValuePair<long, long>[] warpRows = LongerThanNothing(rows.Warps);
-            foreach (var (row, length) in warpRows)
+            // A warp of no rows takes nothing away, it only hides an earlier one from the notes behind it. But every warp that
+            // starts before the first beat ends there at the earliest.
+            foreach (var (row, (length, _)) in warpRows.Where(warp => warp.Value.Exact > 0 || warp.Row < 0))
             {
                 changes.Add(new BeatChange(PlaceOf(row), BeatChangeKind.Warp));
-                if (length < Never) changes.Add(new BeatChange(PlaceOf(Math.Max(0, row + length)), BeatChangeKind.WarpEnd));
+                if (length < Never) changes.Add(new BeatChange(PlaceOf(Math.Max(0, row + (long)length)), BeatChangeKind.WarpEnd));
             }
-            var clock = new BeatClock(rows.Start, changes.OrderBy(change => change.Beat).ThenBy(change => change.Kind).ToList());
+            var clock = new BeatClock(start, changes.OrderBy(change => change.Beat).ThenBy(change => change.Kind).ToList());
 
             return new StepTimeline(
                 clock,
-                rows.Scrolls.Select(scroll => (PlaceOf(scroll.Key), scroll.Value.Value)).ToList(),
+                scrolls.ToArray().Select(scroll => (PlaceOf(scroll.Row), scroll.Value.Value)).ToList(),
                 warpRows,
-                LongerThanNothing(rows.Fakes),
-                rows.Stops.Keys.Concat(rows.Delays.Keys).ToHashSet());
+                fakes.ToArray(),
+                stopRows.Concat(delayRows).Select(pause => pause.Row).ToHashSet());
         }
-
-        // A stretch that is shorter than half a row is none.
-        private static KeyValuePair<long, long>[] LongerThanNothing(SortedDictionary<long, long> lengths) =>
-            lengths.Where(stretch => stretch.Value > 0).ToArray();
 
         // A tempo or a stop below 0 takes time back, and a tempo above the fastest takes none. From there on Etterna leaves out
         // the beats until the time that is missing is made up for: a warp. ProcessBPMsAndStops in NotesLoaderSM.cpp does it.
-        private void PlaceTemposAndStopsOfSm(Rows rows)
+        private void PlaceTemposAndStopsOfSm(ref Int128 start)
         {
             static bool TakesNoTime(ChartNumber tempo) => tempo.Exact < 0 || tempo.Exact > FastestTempo;
 
             // A stop before the first beat only moves the song.
-            foreach (var (beat, length) in stops)
-                if (beat.Exact < 0) rows.Start += length.Exact;
+            foreach (var (beat, length) in writtenStops)
+                if (beat.Exact < 0) start += length.Exact;
 
-            var byBeat = tempos.OrderBy(tempo => tempo.Beat.Exact).ToList();
+            var byBeat = writtenTempos.OrderBy(tempo => tempo.Beat.Exact).ToList();
             int early = byBeat.Count(tempo => tempo.Beat.Exact <= 0);
             // Where no tempo stands on the first beat or before it, Etterna passes over the first one and starts with the second.
             if (early == 0 && byBeat.Count > 1) byBeat.RemoveAt(0);
-            ChartNumber running = byBeat.Count > 0 ? byBeat[Math.Max(0, early - 1)].Value : ChartNumber.Whole(60);
-            if (!TakesNoTime(running)) rows.Tempos[0] = running;
+            if (byBeat.Count == 0) byBeat.Add((default, ChartNumber.Whole(60)));
+            ChartNumber running = byBeat[Math.Max(0, early - 1)].Value;
+            if (!TakesNoTime(running)) tempos.Add(0, running);
 
+            // Where a warp has started, the tempo before it, and the time that was missing on the last change of tempo in it.
             Int128? warp = null;
+            ChartNumber before = default;
             Int128 last = 0, missing = 0;
-            void EndWarp(Int128 beat)
+            void StartWarp(Int128 beat, Int128 time) => (warp, last, missing) = (beat, beat, time);
+            void EndWarp(long rows)
             {
-                rows.Warps[RowOf(warp!.Value)] = RowOf(beat - warp.Value);
+                long row = RowOf(warp!.Value);
+                warps.AddLength(row, rows);
                 // A tempo that changed in the warp counts from its start.
-                if (!TakesNoTime(running)) rows.Tempos[RowOf(warp.Value)] = running;
+                if (!TakesNoTime(running) && running.Exact != before.Exact) tempos.Add(row, running);
                 warp = null;
             }
 
-            // The beat on which the running tempo has made up for what is missing.
-            Int128 MadeUp()
+            // The rows from the start of the warp to where the running tempo has made up for what is missing, rounded once.
+            long RowsToMakeUp()
             {
                 (Int128 minutes, Int128 rest) = Int128.DivRem(missing, BeatClock.PicosecondsPerMinute);
-                return last + minutes * running.Exact + ChartNumber.HalfUp(2 * rest * running.Exact, BeatClock.PicosecondsPerMinute);
+                (Int128 rows, Int128 left) = Int128.DivRem((last - warp!.Value + minutes * running.Exact) * RowsPerBeat, ChartNumber.One);
+                Int128 parts = left * BeatClock.PicosecondsPerMinute + rest * running.Exact * RowsPerBeat;
+                return (long)Int128.Min(Never, rows + ChartNumber.HalfUp(2 * parts, ChartNumber.One * BeatClock.PicosecondsPerMinute));
             }
 
             var changes = byBeat.Skip(early).Select(tempo => (tempo.Beat, tempo.Value, IsTempo: true))
-                .Concat(stops.Where(stop => stop.Beat.Exact >= 0).Select(stop => (stop.Beat, stop.Value, IsTempo: false)))
+                .Concat(writtenStops.Where(stop => stop.Beat.Exact >= 0).Select(stop => (stop.Beat, stop.Value, IsTempo: false)))
                 .OrderBy(change => change.Beat.Exact);
-            foreach (var (beat, value, isTempo) in changes)
+            foreach (var ((beat, _), value, isTempo) in changes)
             {
+                Int128 left = missing;
                 if (warp != null && running.Exact <= FastestTempo)
                 {
-                    Int128 twice = 2 * (beat.Exact - last) * BeatClock.PicosecondsPerMinute;
-                    Int128 gained = running.Exact > 0 ? ChartNumber.HalfUp(twice, running.Exact) : ChartNumber.HalfUp(-twice, -running.Exact);
-                    if (gained > missing) EndWarp(MadeUp());
-                    else missing = Int128.Min(ChartNumber.Largest, missing - gained);
+                    Int128 twice = 2 * (beat - last) * BeatClock.PicosecondsPerMinute;
+                    left -= running.Exact > 0 ? ChartNumber.HalfUp(twice, running.Exact) : ChartNumber.HalfUp(-twice, -running.Exact);
+                    if (left < 0) EndWarp(RowsToMakeUp());
                 }
-                last = beat.Exact;
 
                 if (isTempo)
                 {
+                    if (warp != null) (last, missing) = (beat, Int128.Min(ChartNumber.Largest, left));
+                    else if (TakesNoTime(value))
+                    {
+                        before = running;
+                        StartWarp(beat, 0);
+                    }
+                    else tempos.Add(RowOf(beat), value);
                     running = value;
-                    if (warp != null) continue;
-                    if (TakesNoTime(value)) (warp, missing) = (last, 0);
-                    else rows.Tempos[RowOf(last)] = value;
                 }
                 else if (warp == null)
                 {
-                    if (value.Exact < 0) (warp, missing) = (last, -value.Exact);
-                    else rows.Stops[RowOf(last)] = value.Exact;
+                    if (value.Exact > 0) stops.Add(RowOf(beat), value);
+                    else
+                    {
+                        before = running;
+                        StartWarp(beat, -value.Exact);
+                    }
                 }
-                else if (value.Exact > missing)
+                else if (value.Exact > left)
                 {
-                    // The stop makes up for all of it, and what is left of it is a stop.
-                    EndWarp(last);
-                    rows.Stops[RowOf(last)] = value.Exact - missing;
-                    if (TakesNoTime(running)) (warp, missing) = (last, 0);
+                    // The stop makes up for all of it, and what is left of it is a stop. The warp goes on in a tempo that takes
+                    // no time.
+                    EndWarp(RowOf(beat - warp.Value));
+                    stops.Add(RowOf(beat), new ChartNumber(value.Exact - left, default));
+                    if (TakesNoTime(running)) StartWarp(beat, 0);
                 }
                 else
                 {
                     missing = Int128.Min(ChartNumber.Largest, missing - value.Exact);
                 }
             }
-            if (warp == null) return;
-            if (TakesNoTime(running)) rows.Warps[RowOf(warp.Value)] = Never;
-            else EndWarp(MadeUp());
+            if (warp != null) EndWarp(TakesNoTime(running) ? Never : RowsToMakeUp());
+        }
+    }
+
+    /// <summary>What a step chart changes on a row: a tempo, the length of a pause, or the rows a stretch is long.</summary>
+    internal sealed record StepChange(long Row, ChartNumber Value);
+
+    /// <summary>
+    /// The changes of one kind by row. Each is added as Etterna does it (<c>TimingData::AddSegment</c>), and what is there
+    /// already decides what becomes of it, so their order in the file matters.
+    /// </summary>
+    /// <param name="lasts">
+    /// Whether a value runs on to the next change, as a tempo does, and does not belong to its row alone, as a pause does.
+    /// </param>
+    /// <param name="same">How far apart two values are at most that count as one, in trillionths.</param>
+    internal sealed class StepChanges(bool lasts, long same)
+    {
+        private static readonly Comparer<StepChange> ByRow = Comparer<StepChange>.Create((a, b) => a.Row.CompareTo(b.Row));
+
+        private readonly SortedSet<StepChange> rows = new(ByRow);
+
+        public bool Any => rows.Count > 0;
+
+        public StepChange[] ToArray() => rows.ToArray();
+
+        /// <summary>Adds a change with a length in rows.</summary>
+        public void AddLength(long row, long length) => Add(row, new ChartNumber(length, length));
+
+        public void Add(long row, ChartNumber value)
+        {
+            StepChange change = new(row, value);
+            if (!Any)
+            {
+                rows.Add(change);
+                return;
+            }
+
+            StepChange? LastFrom(long last) => rows.GetViewBetween(new(long.MinValue, default), new(last, default)).Max;
+            bool Repeats(StepChange other) => Int128.Abs(other.Value.Exact - value.Exact) <= same;
+
+            // In front of all others, the first of them is the one to compare with.
+            StepChange near = LastFrom(row) ?? rows.Min!;
+            bool replaces = near.Row == row;
+            if (lasts)
+            {
+                // A value that runs already is not added, and one that the next change brings is that change, only earlier.
+                StepChange before = replaces ? LastFrom(row - 1) ?? near : near;
+                StepChange? next = rows.GetViewBetween(new(near.Row + 1, default), new(long.MaxValue, default)).Min;
+                bool runs = Repeats(before), comes = next != null && Repeats(next);
+                if (runs || comes)
+                {
+                    if (comes) rows.Remove(next!);
+                    if (replaces && (before != near || !runs)) rows.Remove(near);
+                    if (!runs) rows.Add(next! with { Row = row });
+                    return;
+                }
+            }
+            else if (value.Exact == 0)
+            {
+                // Only the very first change may be one of nothing. A later one takes away what is on its row.
+                if (replaces) rows.Remove(near);
+                return;
+            }
+
+            if (replaces && Repeats(near)) return;
+            if (replaces) rows.Remove(near);
+            rows.Add(change);
         }
     }
 
@@ -237,7 +347,7 @@ namespace OpenRT.Formats.Importers
     internal sealed class StepTimeline
     {
         private readonly BeatClock clock;
-        private readonly KeyValuePair<long, long>[] warps, fakes;
+        private readonly StepChange[] warps, fakes;
         private readonly HashSet<long> pauses;
 
         /// <param name="clock">The times of the chart.</param>
@@ -248,8 +358,8 @@ namespace OpenRT.Formats.Importers
         public StepTimeline(
             BeatClock clock,
             IReadOnlyList<(BeatPlace Beat, double Multiplier)> scrolls,
-            KeyValuePair<long, long>[] warps,
-            KeyValuePair<long, long>[] fakes,
+            StepChange[] warps,
+            StepChange[] fakes,
             HashSet<long> pauses)
         {
             this.clock = clock;
@@ -312,16 +422,16 @@ namespace OpenRT.Formats.Importers
         public bool IsJudged(long row) => (!Covers(warps, row) || pauses.Contains(row)) && !Covers(fakes, row);
 
         // Only the last stretch that starts by then is asked, as in Etterna, also when an earlier one is longer.
-        private static bool Covers(KeyValuePair<long, long>[] stretches, long row)
+        private static bool Covers(StepChange[] stretches, long row)
         {
             int low = 0, high = stretches.Length;
             while (low < high)
             {
                 int middle = low + (high - low) / 2;
-                if (stretches[middle].Key <= row) low = middle + 1;
+                if (stretches[middle].Row <= row) low = middle + 1;
                 else high = middle;
             }
-            return low > 0 && row < stretches[low - 1].Key + stretches[low - 1].Value;
+            return low > 0 && row < stretches[low - 1].Row + stretches[low - 1].Value.Exact;
         }
     }
 }

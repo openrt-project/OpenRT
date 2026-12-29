@@ -84,6 +84,7 @@ namespace OpenRT.Tests.Formats
         [TestCase("#WARPS:2=2,3=0.01;", "0 480 960 1440 1920 2400", TestName = "such a warp changes nothing in another one")]
         [TestCase("#WARPS:2=0,3=-1;", AsWritten, TestName = "a warp of 0 or less is none")]
         [TestCase("#WARPS:-1=3;", "-480 0 480 960 1440 1920", TestName = "a warp may start before the first beat")]
+        [TestCase("#WARPS:-1=0.01;", "-480 0 480 960 1440 1920 2400 2880", TestName = "a warp of no row before the first beat ends there")]
         [TestCase("#WARPS:-3=1;", "-1440 -960 -480 0 480 960 1440 1920", TestName = "a warp before the first beat ends there")]
         public void TheBeatsOfAWarpTakeNoTime(string timing, string expected)
         {
@@ -188,6 +189,7 @@ namespace OpenRT.Tests.Formats
 
         private const string Song = "#TITLE:Song;\n#ARTIST:Artist;\n#OFFSET:-0.1;\n#BPMS:0=125;\n#STOPS:2=1;\n#WARPS:4=1;\n#DELAYS:6=1;\n";
         private const string AsTheSong = "100 580 1060 2540 3020 4500 4980";
+        private const string WithoutTempo = "100 1100 2100 3100 4100 5100 6100 7100";
 
         [TestCase("0.83", "", AsTheSong, TestName = "a chart without a timing has that of its song")]
         [TestCase("0.83", "#OFFSET:5;", AsTheSong, TestName = "an offset alone is no timing")]
@@ -195,8 +197,23 @@ namespace OpenRT.Tests.Formats
         [TestCase("0.83", "#BPMS:0=250;", "100 340 580 820 1060 1300 1540 1780", TestName = "a chart with a timing takes the offset of its song only")]
         [TestCase("0.83", "#OFFSET:0;\n#BPMS:0=250;\n#STOPS:1=1;", "0 240 1480 1720 1960 2200 2440 2680", TestName = "a chart with a timing may have its own offset")]
         [TestCase("0.83", "#STOPS:2=1;", "100 1100 2100 4100 5100 6100 7100 8100", TestName = "a chart with a timing without a tempo has 60")]
-        [TestCase("0.83", "#TIMESIGNATURES:0=4=4;", "100 1100 2100 3100 4100 5100 6100 7100", TestName = "a time signature is a timing")]
+        [TestCase("0.83", "#TIMESIGNATURES:0=4=4;", WithoutTempo, TestName = "a time signature is a timing")]
         [TestCase("0.6", "#BPMS:0=250;", AsTheSong, TestName = "the charts of an old file have no timing")]
+        [TestCase("", "#BPMS:0=250;", AsTheSong, TestName = "a file with an empty version is old")]
+        [TestCase("0.83", "#OFFSET:;\n#BPMS:0=125;", AsWritten, TestName = "an empty offset is 0")]
+        [TestCase("0.83", "#WARPS:2=2,2=0.001;", AsTheSong, TestName = "a warp that is taken back is no timing")]
+        [TestCase("0.83", "#WARPS:2=0.001;", WithoutTempo, TestName = "a warp without a row is a timing")]
+        [TestCase("0.83", "#TIMESIGNATURES:0=4,-1=4=4,0=0=4,0=4=x;", AsTheSong, TestName = "time signatures that Etterna does not take")]
+        [TestCase("0.83", "#TICKCOUNTS:0=4=4;", AsTheSong, TestName = "a tick count that Etterna does not take")]
+        [TestCase("0.83", "#TICKCOUNTS:0=4;", WithoutTempo, TestName = "a tick count is a timing")]
+        [TestCase("0.83", "#COMBOS:0;", AsTheSong, TestName = "a combo that Etterna does not take")]
+        [TestCase("0.83", "#COMBOS:0=1;", WithoutTempo, TestName = "a combo is a timing")]
+        [TestCase("0.83", "#SPEEDS:0=1,0=1=-1,-1=1=0;", AsTheSong, TestName = "speeds that Etterna does not take")]
+        [TestCase("0.83", "#SPEEDS:0=1=0;", WithoutTempo, TestName = "a speed is a timing")]
+        [TestCase("0.83", "#LABELS:-1=a,0=a=b;", AsTheSong, TestName = "labels that Etterna does not take")]
+        [TestCase("0.83", "#LABELS:0=a;", WithoutTempo, TestName = "a label is a timing")]
+        [TestCase("0.83", "#SCROLLS:-1=1,0;", AsTheSong, TestName = "scroll speeds that Etterna does not take")]
+        [TestCase("0.83", "#SCROLLS:0=1=1;", WithoutTempo, TestName = "a scroll speed is a timing")]
         public void WhatAnSscChartTakesFromItsSong(string version, string own, string expected)
         {
             // Also in an old file 1 is the length of the warp of the song, because beat 1 is not behind its start.
@@ -217,12 +234,62 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
+        public void AByteOf0IsABlank()
+        {
+            string file = $"#TITLE:Song;\n#ARTIST:Artist;\n#BPMS:\0 0=125;\n#NOTES:\0\n dance-single:\n :\n Hard:\n 9:\n 0:\n\0{EightBeats.Replace("\n", "\0\n", StringComparison.Ordinal)};\n";
+
+            // It also ends a number, here one that has not begun.
+            Assert.That(Times(Charts("chart.sm", file).Single()), Is.EqualTo("0 480 960 1440 1920 2400 2880 3360"));
+        }
+
+        [Test]
         public void TheTimingOfASongMayStandBehindItsCharts()
         {
             OrtmChart chart = Charts("chart.sm",
                 $"#TITLE:Song;\n#ARTIST:Artist;\n#NOTES:\n     dance-single:\n     :\n     Hard:\n     9:\n     0,0,0,0,0:\n{EightBeats};\n#OFFSET:-1;\n#BPMS:0=125;\n").Single();
 
             Assert.That(Times(chart), Is.EqualTo("1000 1480 1960 2440 2920 3400 3880 4360"));
+        }
+
+        private const string Twice = "0 240 480 720 960 1200 1440 1680";
+        private const string Untimed = "#NOTEDATA:;\n#STEPSTYPE:dance-single;\n";
+
+        private static IEnumerable<TestCaseData> OrdersOfTags()
+        {
+            static TestCaseData Case(string name, string tags, params string[] expected) => new TestCaseData(tags, expected).SetName(name);
+            string plain = SscChart(""), twice = SscChart("#BPMS:0=250;");
+
+            yield return Case("a version counts for the tags behind it", "#WARPS:2=4;\n#VERSION:0.6;\n" + plain, "0 480 960 1440");
+            yield return Case("a version in a chart counts from there on, for the next charts too", twice + SscChart("#VERSION:0.6;\n#BPMS:0=250;") + twice, Twice, AsWritten, AsWritten);
+            yield return Case("a file without a version is a new one", twice, Twice);
+            yield return Case("tags behind the notes of a chart belong to the song", plain + twice + "#STOPS:2=1;\n", StopOnBeatTwo, Twice);
+            yield return Case("a chart starts from the offset that is read by then", plain + twice + "#OFFSET:-1;\n" + twice,
+                "1000 1480 1960 2440 2920 3400 3880 4360", Twice, "1000 1240 1480 1720 1960 2200 2440 2680");
+            yield return Case("notes in another file end a chart", Untimed + "#STEPFILENAME:other.ssc;\n#STOPS:2=1;\n" + plain, StopOnBeatTwo);
+            yield return Case("a chart goes on until its notes", Untimed + "#STOPS:2=1;\n" + twice, "0 240 480 1720 1960 2200 2440 2680");
+            yield return Case("notes outside a chart are none", $"#NOTES:\n{EightBeats};\n" + plain, AsWritten);
+            yield return Case("notes have a second name", plain.Replace("#NOTES:", "#NOTES2:", StringComparison.Ordinal), AsWritten);
+        }
+
+        [TestCaseSource(nameof(OrdersOfTags))]
+        public void ATagOfAnSscFileCountsWhereItStands(string tags, string[] expected)
+        {
+            var charts = Charts("chart.ssc", $"#TITLE:Song;\n#ARTIST:Artist;\n#OFFSET:0;\n#BPMS:0=125;\n{tags}");
+
+            Assert.That(charts.Select(Times), Is.EqualTo(expected));
+        }
+
+        // A file of a few kilobytes more can hold thousands of charts of a song with many tempos.
+        [TestCase("chart.ssc")]
+        [TestCase("chart.sm")]
+        public void TheChartsOfASongShareItsTimes(string file)
+        {
+            const string Sm = "#NOTES:dance-single::::0:1000;\n";
+            string charts = file == "chart.sm" ? Sm + Sm : SscChart("") + SscChart("");
+            List<OrtmChart> read = Charts(file, $"#TITLE:Song;\n#ARTIST:Artist;\n#BPMS:0=125,1=250;\n#STOPS:1=1;\n{charts}");
+
+            Assert.That(read[1].BeatAnchors, Is.SameAs(read[0].BeatAnchors));
+            Assert.That(read[1].ScrollVelocities, Is.SameAs(read[0].ScrollVelocities));
         }
 
         private static string Scrolls(OrtmChart chart) => string.Join(" ", chart.ScrollVelocities.Select(change =>
@@ -255,7 +322,7 @@ namespace OpenRT.Tests.Formats
         [TestCase("#BPMS:0=125;\n#STOPS:2=1;\n#CREDIT:a #BPMS:0=300;", TestName = "a # behind other signs starts no tag")]
         [TestCase("#CREDIT;\n##BPMS:0=125;\n#STOPS:2=1;", TestName = "a tag without a value ends at its semicolon")]
         [TestCase("#BPMS:0=125.000.5;\n#STOPS:2=1.0s;", TestName = "a number counts up to the first sign that is not part of it")]
-        [TestCase("#BPMS:0=125,1=300=5,1=x,1;\n#STOPS:2=1;", TestName = "an entry that is no pair of numbers is ignored")]
+        [TestCase("#BPMS:0=125,1=300=5,1=x,1;\n#STOPS:2=1;", TestName = "an entry that is no pair is ignored")]
         public void AFileWithSlipsIsReadAsEtternaReadsIt(string timing)
         {
             const string expected = "0 480 960 2440 2920 3400 3880 4360";
@@ -273,10 +340,102 @@ namespace OpenRT.Tests.Formats
             Assert.That(charts.Select(Times), Is.EqualTo(new[] { AsWritten, AsWritten }));
         }
 
-        [Test]
-        public void AnEndlessTempoIsAWarpToTheNextTempo()
+        private const string FasterFromBeatFour = "0 480 960 1440 1920 2160 2400 2640";
+        private const string StopOnBeatTwo = "0 480 960 2440 2920 3400 3880 4360";
+
+        [TestCase("#BPMS:0=125//,4=250;", FasterFromBeatFour, TestName = "a list has no comments")]
+        [TestCase("#CREDIT:https://example.com;#BPMS:0=125,4=250;", FasterFromBeatFour, TestName = "a link does not take the rest of its line with it")]
+        [TestCase("// #BPMS:0=60;\n#BPMS:0=125; // #STOPS:2=1;\n", AsWritten, TestName = "a comment between tags hides a tag")]
+        [TestCase("\\#BPMS:0=60;\n#BPMS:0=125;", AsWritten, TestName = "a backslash hides the start of a tag")]
+        [TestCase("#CREDIT:a\\;\\:b;\n#BPMS:0=125,4=250;", FasterFromBeatFour, TestName = "a backslash takes the meaning from the next sign")]
+        [TestCase("#CREDIT:a\\\n#BPMS:0=125;", AsWritten, TestName = "a line end behind a backslash is a line end")]
+        [TestCase("#BPMS:0=125;\n#CREDIT:a\n\u00a0#STOPS:2=1;", AsWritten, TestName = "a no-break space is no blank")]
+        [TestCase("#BPMS:0=125;\n#CREDIT:\u3000#STOPS:2=1;", AsWritten, TestName = "an ideographic space is no blank")]
+        [TestCase("#BPMS:0=125\r#STOPS:2=1;", StopOnBeatTwo, TestName = "a carriage return ends a line")]
+        [TestCase("#bpms:0=125;\n#Stops:2=1;", StopOnBeatTwo, TestName = "tags may have small letters")]
+        [TestCase("#BPMS:0=125;\n#STOPS:2=1:4=1;", StopOnBeatTwo, TestName = "a second colon ends a list")]
+        [TestCase("#BPMS:0==125,4=250=;", FasterFromBeatFour, TestName = "equals signs in a row are one, and one at the end is none")]
+        [TestCase("#BPMS:,,0=125,,4=250,;", FasterFromBeatFour, TestName = "commas in a row are one")]
+        [TestCase("#BPMS:x=125,4=250;", FasterFromBeatFour, TestName = "a beat that is no number is 0")]
+        [TestCase("#BPMS:0=125,4=x;", AsWritten, TestName = "a tempo that is no number is 0, and so none")]
+        [TestCase("#BPMS:0=125,2=inf,4=250;", FasterFromBeatFour, TestName = "an endless tempo is none")]
+        [TestCase("#BPMS:0=125,2=1e39,4=250;", FasterFromBeatFour, TestName = "a tempo that no float holds is none")]
+        [TestCase("#BPMS:0=125,2=nan;\n#STOPS:2=infinity;", AsWritten, TestName = "an endless stop is none")]
+        [TestCase("#BPMS:0=1.25e2,4=25e+1;", FasterFromBeatFour, TestName = "a number may have an exponent")]
+        [TestCase("#BPMS: 0 = 125 ,\n4\t=\t250x;", FasterFromBeatFour, TestName = "blanks in front of a number and signs behind it do not count")]
+        [TestCase("#BPMS:0=125\u0661,4=\uff12\uff15\uff10;", AsWritten, TestName = "only the digits 0 to 9 are digits")]
+        [TestCase("#BPMS:0=125,4=125.00005;", AsWritten, TestName = "a tempo that is almost the one that runs changes nothing")]
+        [TestCase("#BPMS:0=125,2=250,4=125,2=125;", AsWritten, TestName = "a tempo that is taken back takes the one that restores it with it")]
+        public void AListIsTakenApartAsInEtterna(string timing, string expected)
         {
-            Assert.That(Times(Sm("#BPMS:0=125,2=inf,4=125;")), Is.EqualTo("0 480 960 1440 1920 2400"));
+            Assert.That(Times(Ssc(timing)), Is.EqualTo(expected), ".ssc");
+            Assert.That(Times(Sm(timing)), Is.EqualTo(expected), ".sm");
+        }
+
+        // A .sm file is put in the order of its beats before a tempo is compared with the one that runs, a .ssc file is not.
+        [TestCase("#BPMS:0=125,6=125,4=250;", FasterFromBeatFour, "0 480 960 1440 1920 2160 2400 2880", TestName = "a tempo that runs already is passed over when it is read")]
+        [TestCase("#BPMS:0=60;\n#BPMS:4=250;", "0 1000 2000 3000 4000 4240 4480 4720", "0 240 480 720 960 1200 1440 1680", TestName = "tempos of a second tag join or replace the first")]
+        [TestCase("#BPMS:0=125;\n#STOPS:2=1;\n#STOPS:4=1;", "0 480 960 2440 2920 4400 4880 5360", "0 480 960 1440 1920 3400 3880 4360", TestName = "stops of a second tag join or replace the first")]
+        [TestCase("#BPMS:0=125;\n#DELAYS:2=1;\n#DELAYS:4=1;", "0 480 1960 2440 3920 4400 4880 5360", "0 480 1960 2440 3920 4400 4880 5360", TestName = "delays of a second tag join the first")]
+        // Etterna puts such a number on the other side of the first beat, where a stop of a .sm file moves the song.
+        [TestCase("#BPMS:0=125;\n#STOPS:96r=1;", AsWritten, "1000 1480 1960 2440 2920 3400 3880 4360", TestName = "a stop with an r behind its beat")]
+        [TestCase("#BPMS:0=125;\n#DELAYS:R96r=1;", "1000 1480 1960 2440 2920 3400 3880 4360", "1000 1480 1960 2440 2920 3400 3880 4360", TestName = "a delay with an r beside its beat")]
+        [TestCase("#BPMS:0=125;\n#WARPS:2=2;\n#FAKES:4=2;", "0 480 1920 2400", AsWritten, TestName = "a .sm file has no fakes")]
+        public void TheTwoKindsOfFilesDifferWhereTheyDoInEtterna(string timing, string ssc, string sm)
+        {
+            Assert.That(Times(Ssc(timing)), Is.EqualTo(ssc), ".ssc");
+            Assert.That(Times(Sm(timing)), Is.EqualTo(sm), ".sm");
+        }
+
+        // The stop takes back 29.5 rows, and its warp starts on row 48 or 288. Rounded to a digit before, it would be 29.
+        [TestCase("#STOPS:1=-0.295;", "0 660 1140 1620 2100 2580 3060")]
+        [TestCase("#STOPS:6=-0.295;", "0 480 960 1440 1920 2400 3060")]
+        public void TheLengthOfAWarpIsRoundedOnce(string stops, string expected)
+        {
+            Assert.That(Times(Sm("#BPMS:0=125;\n" + stops)), Is.EqualTo(expected));
+        }
+
+        // The first stretch of a kind stays, however short it is, and is the last one that starts before the notes behind it.
+        [TestCase("#WARPS:6=0.005,4=3;", "0 480 960 1440 1920 1920")]
+        [TestCase("#WARPS:4=3,6=0.005;", "0 480 960 1440 1920")]
+        [TestCase("#FAKES:6=0.005,4=3;", "0 480 960 1440 2880 3360")]
+        public void AStretchWithoutARowCountsWhenItIsTheFirst(string stretches, string expected)
+        {
+            Assert.That(Times(Ssc("#BPMS:0=125;\n" + stretches)), Is.EqualTo(expected));
+        }
+
+        // Four lines of a measure are 480 ms apart at 125 BPM.
+        [TestCase("1000\n,,\n1000\n", "0:0 0:1920", TestName = "nothing between two commas is no measure")]
+        [TestCase("1000\n,\n,\n1000\n", "0:0 0:3840", TestName = "a line end between two commas is a measure")]
+        [TestCase("1000\n,// 2\n,1000", "0:0 0:1920", TestName = "a comment between two commas takes its line end with it")]
+        [TestCase("1000 // a\n0100\n0010\n0001\n", "0:0 2:640 3:1280", TestName = "a comment behind a line joins the next one to it")]
+        [TestCase("1000\n//0110\n0100\n0010\n0001\n", "0:0 1:480 2:960 3:1440", TestName = "a line of comment is no line")]
+        [TestCase("1\n01\n001\n00010\n", "0:0 1:480 2:960 3:1440", TestName = "a short line fills the first lanes, and what is too long is left out")]
+        [TestCase("\n,\n1000\n", "0:0", TestName = "a first measure of blanks is none")]
+        [TestCase("  // first\n,\n1000\n", "0:0", TestName = "a first measure of comment is none")]
+        [TestCase("  // first\n  \n,\n1000\n", "0:1920", TestName = "a first measure of comment and blanks is one")]
+        [TestCase("m000\nM000\n0000\n1000\n", "0:480M 0:1440", TestName = "only a large M is a mine")]
+        [TestCase("1[12]000\n01[x]00\n00[]10\n0001[\n", "0:0 1:480 2:960 3:1440", TestName = "the sound of a note takes no lane")]
+        [TestCase("1 00\n0100\n0010\n0001\n", "0:0 1:480 2:960 3:1440", TestName = "a blank in a line takes a lane")]
+        public void NotesAreTakenApartAsInEtterna(string notes, string expected)
+        {
+            Assert.That(Notes(Ssc("#BPMS:0=125;", notes)), Is.EqualTo(expected), ".ssc");
+            Assert.That(Notes(Sm("#BPMS:0=125;", notes)), Is.EqualTo(expected), ".sm");
+        }
+
+        // Lines 1 and 2 of 384 fall on one row, and a row lasts 10 ms.
+        [TestCase("1 L", "")]
+        [TestCase("1 F", "")]
+        [TestCase("1 K", "")]
+        [TestCase("1 0", "0:10")]
+        [TestCase("L 1", "0:10")]
+        [TestCase("2 M 0 0 3", "0:10M")]
+        public void ASignThatIsNoNoteHereTakesThePlaceOfOne(string lane, string expected)
+        {
+            string[] signs = lane.Split(' ');
+            string notes = string.Concat(Enumerable.Range(0, 384).Select(line => (line >= 1 && line <= signs.Length ? signs[line - 1] : "0") + "000\n"));
+
+            Assert.That(Notes(Ssc("#BPMS:0=125;", notes)), Is.EqualTo(expected));
         }
 
         [Test]
