@@ -218,6 +218,40 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ThePointerAnswersTheQuestionBeforeAllAreCancelled()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Enumerable.Range(1, 5).Select(i => Map(i)).ToArray());
+            page.Maps.World.Server.Hold = (0, new TaskCompletionSource().Task);
+            var queue = page.Maps.World.Service.Downloads;
+            for (int number = 1; number <= 5; number++) queue.Add(page.Maps.World.Listed(Map(number)));
+            page.Until(() => page.Maps.Model.Queue.Count == 5, "the downloads");
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            var cancel = page.Centre(GetMapsHitKind.QueueCancel, 4);
+
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
+            Assert.That(page.Draw().Select(t => t.Text), Does.Contain("Cancel 5 downloads?"));
+            // On a download that the question dims.
+            page.Screen.PointerDown(cancel);
+            page.Screen.PointerUp(cancel);
+            page.Draw();
+            Assert.That((page.Maps.Model.Panel, queue.Items.Count), Is.EqualTo((GetMapsPanel.CancelAll, 5)));
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.KeepDownloads);
+            Assert.That((page.Maps.Model.Panel, queue.Items.Count), Is.EqualTo((GetMapsPanel.None, 5)));
+
+            // A press on something else takes the question back and does what it is aimed at.
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Map);
+            Assert.That((page.Maps.Model.Panel, page.Maps.Model.Side), Is.EqualTo((GetMapsPanel.None, GetMapsSide.Map)));
+
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.ConfirmCancelAll);
+            Assert.That(queue.Items, Is.Empty);
+            Assert.That(page.Draw().Select(t => t.Text), Does.Contain(Texts.GetMaps.NoDownloadsHeading()), "the tab stays, and is empty");
+        }
+
+        [Test]
         public void ThePointerWorksTheSearchRowAndItsFilters()
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");

@@ -502,6 +502,13 @@ namespace OpenRT
             public static partial string ResumeAll();
 
             /// <summary>
+            /// Where: Get Maps screen, small button above the list of downloads, right of get-maps-pause-all; also the button of get-maps-cancel-all-question that does it
+            /// Means: takes every download that is not finished off the list
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string CancelAll();
+
+            /// <summary>
             /// Where: Get Maps screen, small button beside get-maps-failed-heading, or above the list when every open download failed
             /// Means: tries every failed download again
             /// Room: about 16 letters, one line
@@ -563,6 +570,28 @@ namespace OpenRT
             /// Room: about 16 letters, one line
             /// </summary>
             public static partial string ClearFinished();
+
+            /// <summary>
+            /// Where: Get Maps screen, heading of the question over the list of downloads, after a press on get-maps-cancel-all
+            /// Means: asks whether all downloads that are not finished should really go
+            /// Room: about 30 letters, one line
+            /// </summary>
+            /// <param name="count">such as 1 or 40</param>
+            public static partial string CancelAllQuestion(int count);
+
+            /// <summary>
+            /// Where: Get Maps screen, under get-maps-cancel-all-question
+            /// Means: what has arrived of these downloads is deleted, and the maps in the song library are not touched
+            /// Room: about 45 letters a line, two lines
+            /// </summary>
+            public static partial string CancelAllDetail();
+
+            /// <summary>
+            /// Where: Get Maps screen, the button of get-maps-cancel-all-question that changes nothing; also the label beside the Esc key then
+            /// Means: closes the question, and the downloads go on
+            /// Room: about 18 letters, one line
+            /// </summary>
+            public static partial string CancelAllKeep();
 
             /// <summary>
             /// Where: Get Maps screen, middle of the tab get-maps-downloads-heading while there are no downloads

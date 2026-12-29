@@ -716,6 +716,8 @@ namespace OpenRT.UI.Screens
                 places = numbers;
             }
             if (moved || regrouped) UpdateList();
+            // With nothing left to cancel there is nothing to ask.
+            if (panel == GetMapsPanel.CancelAll && summary.Unfinished == 0) panel = GetMapsPanel.None;
             if (!moved) return;
             if (chosen.RemoveAll(card => !Choosable(card)) > 0) ChoiceChanged();
             CountChoosable();
@@ -820,6 +822,7 @@ namespace OpenRT.UI.Screens
                 + (explicitShown ? 0 : 1) + (modes.Count > 0 && unownedOnly ? 1 : 0);
             string query = closeQuery;
             long? total = totalMaps;
+            int unfinished = summary.Unfinished;
 
             return new GetMapsViewModel
             {
@@ -838,6 +841,8 @@ namespace OpenRT.UI.Screens
                 Downloads = list,
                 Summary = summary,
                 TimeLeft = pace.Minutes is { } minutes ? new TextBuilt<string>(() => Texts.GetMaps.TimeLeft(minutes)) : null,
+                CancelQuestion = panel == GetMapsPanel.CancelAll
+                    ? new TextBuilt<string>(() => Texts.GetMaps.CancelAllQuestion(unfinished)) : null,
                 ShowFinished = showFinished,
                 QueueScroll = queueScroll,
                 FinishedScroll = finishedScroll,

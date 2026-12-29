@@ -72,7 +72,10 @@ namespace OpenRT.UI.Screens
         Filters,
 
         /// <summary>The account's panel under the player card.</summary>
-        Account
+        Account,
+
+        /// <summary>The question before all downloads are cancelled, over their list.</summary>
+        CancelAll
     }
 
     /// <summary>The controls of the page the keyboard focus moves between, in Tab order.</summary>
@@ -153,6 +156,13 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Try all failed downloads again.</summary>
         RetryAll,
+
+        /// <summary>Ask whether all downloads that are not finished should go.</summary>
+        CancelAll,
+
+        /// <summary>The two answers to that question.</summary>
+        KeepDownloads,
+        ConfirmCancelAll,
 
         /// <summary>Unfold the finished downloads, or fold them again.</summary>
         ShowFinished,
@@ -535,6 +545,9 @@ namespace OpenRT.UI.Screens
 
         /// <summary>How long they still take; null while that cannot be told.</summary>
         public TextBuilt<string>? TimeLeft { get; init; }
+
+        /// <summary>What is asked before all downloads are cancelled; set while <see cref="Panel"/> is that question.</summary>
+        public TextBuilt<string>? CancelQuestion { get; init; }
 
         /// <summary>Whether the player has unfolded the finished downloads.</summary>
         public bool ShowFinished { get; init; }

@@ -271,6 +271,8 @@ namespace OpenRT.UI.Screens
                 var rows = FilterRows(m.ManyModes, m.ManyGames);
                 return (GetMapsHitKind.FilterRow, (int)rows[Math.Clamp(m.PanelCursor, 0, rows.Count - 1)]);
             }
+            if (m.Panel == GetMapsPanel.CancelAll)
+                return (GetMapsHitKind.Button, (int)(m.PanelCursor == 0 ? GetMapsButton.KeepDownloads : GetMapsButton.ConfirmCancelAll));
             int at = m.Current != null ? m.CurrentIndex : -1;
             return m.Focus switch
             {
@@ -292,7 +294,7 @@ namespace OpenRT.UI.Screens
                 GetMapsFocus.Preview => (GetMapsHitKind.DetailPreview, -1),
                 GetMapsFocus.Action => (GetMapsHitKind.DetailAction, -1),
                 GetMapsFocus.SideTabs => (GetMapsHitKind.SideTab, m.FocusIndex),
-                GetMapsFocus.QueueHeader => (GetMapsHitKind.Button, (int)HeaderButton(m.Summary)),
+                GetMapsFocus.QueueHeader => (GetMapsHitKind.Button, (int)HeaderButton(m.Summary, m.FocusIndex)),
                 GetMapsFocus.Queue when m.FocusedJob < 0 => (GetMapsHitKind.Button, (int)GetMapsButton.RetryAll),
                 GetMapsFocus.Queue when m.FocusedJob < m.Queue.Count => (KindOf(m.Queue[m.FocusedJob], (DownloadButton)m.FocusIndex), m.FocusedJob),
                 GetMapsFocus.QueueDone => (GetMapsHitKind.Button,
@@ -306,8 +308,9 @@ namespace OpenRT.UI.Screens
             };
         }
 
-        /// <summary>The button over the list of downloads that holds them or starts them again.</summary>
-        public static GetMapsButton HeaderButton(DownloadSummary summary) => summary.Active > 0 ? GetMapsButton.PauseAll : GetMapsButton.RetryAll;
+        /// <summary>The button for all downloads at <paramref name="index"/>.</summary>
+        public static GetMapsButton HeaderButton(DownloadSummary summary, int index) => index == 1 ? GetMapsButton.CancelAll
+            : summary.Active > 0 ? GetMapsButton.PauseAll : GetMapsButton.RetryAll;
 
         private static GetMapsHitKind KindOf(MapJob job, DownloadButton button) => button switch
         {

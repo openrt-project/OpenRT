@@ -853,6 +853,68 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void CancellingAllClearsWhatIsNotFinishedAndStartsNothing()
+        {
+            world.Server.Intercept = request => request.RequestUri!.AbsolutePath.EndsWith("/2/versions/1/files", StringComparison.Ordinal)
+                ? FakeMapServer.Status(HttpStatusCode.NotFound) : null;
+            FakeMap Map(long number) => DownloadWorld.RhythmTyper(number, mapsetId: "set" + number);
+            world.Add(Map(1));
+            world.Finish(1);
+            world.Add(Map(2));
+            world.Finish(2);
+            world.Server.Hold = (5_000, new TaskCompletionSource().Task);
+            for (int number = 3; number <= 9; number++) world.Add(Map(number));
+            var downloads = world.Service.Downloads;
+            world.Until(() => downloads.Items.Count(i => i.State is DownloadState.Downloading && i.ReceivedBytes > 5_000) == 3, "bytes of three maps");
+            downloads.Pause(9);
+            int asked = world.Server.Requests.Count;
+
+            downloads.CancelAll();
+
+            Assert.That(downloads.Items.Select(i => i.Number), Is.EqualTo(new long[] { 1 }), "running, waiting, paused and failed ones go");
+            HangGuard.Until(() => Directory.GetFileSystemEntries(world.Staging).Length == 0, "the folders of the downloads to go");
+            Assert.That(world.Server.Requests, Has.Count.EqualTo(asked), "none that waited has begun in between");
+            Assert.That(Directory.GetFiles(world.Charts), Has.Length.EqualTo(1), "the finished map stays in the library");
+
+            world.Restart();
+            world.Server.Hold = null;
+            world.Add(Map(4));
+            world.Finish(4);
+            Assert.That(world.Service.Downloads.Items.Select(i => i.Number), Is.EqualTo(new long[] { 4 }), "the next start of the game takes none of them up");
+        }
+
+        [Test]
+        public void ADownloadThatEndsAsAllAreCancelledDoesNotComeBack([Values(false, true)] bool restarted)
+        {
+            world.Add(DownloadWorld.RhythmTyper());
+            world.Finish();
+            var downloads = world.Service.Downloads;
+            downloads.ClearFinished();
+            // The map is found in the library, and its record is about to go when everything is cancelled.
+            using var ending = new ManualResetEventSlim();
+            using var cancelled = new ManualResetEventSlim();
+            string own = Path.Combine(world.Staging, "4821");
+            world.Disk.Accessing = path =>
+            {
+                if (path != own || !File.Exists(Path.Combine(own, "job.json"))) return;
+                ending.Set();
+                cancelled.Wait();
+            };
+            world.Add(DownloadWorld.RhythmTyper());
+            HangGuard.Wait(ending, "the download to end");
+
+            downloads.CancelAll();
+            cancelled.Set();
+
+            HangGuard.Until(() => Directory.GetFileSystemEntries(world.Staging).Length == 0, "the folder of the download to go");
+            if (restarted) world.Restart();
+            world.Add(DownloadWorld.RhythmTyper(2, mapsetId: "set2"));
+            world.Finish(2);
+            Assert.That(world.Service.Downloads.Items.Select(i => i.Number), Is.EqualTo(new long[] { 2 }));
+            Assert.That(Directory.GetFiles(world.Charts), Has.Length.EqualTo(2), "the map itself stays");
+        }
+
+        [Test]
         public void TheSameMapAgainIsRecognisedWithoutDownloadingIt()
         {
             var map = DownloadWorld.RhythmTyper();

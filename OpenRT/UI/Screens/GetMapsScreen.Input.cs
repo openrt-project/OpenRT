@@ -248,6 +248,7 @@ namespace OpenRT.UI.Screens
                     return;
                 case GetMapsFocus.State when IsUnavailable:
                 case GetMapsFocus.SideTabs:
+                case GetMapsFocus.QueueHeader:
                     focusIndex = Math.Clamp(focusIndex + direction, 0, 1);
                     break;
                 case GetMapsFocus.Banner when GetMapsView.OffersFolder(BannerOf(service.Search.State)):
@@ -380,7 +381,7 @@ namespace OpenRT.UI.Screens
                     ShowSide((GetMapsSide)focusIndex);
                     break;
                 case GetMapsFocus.QueueHeader:
-                    Press(GetMapsView.HeaderButton(summary));
+                    Press(GetMapsView.HeaderButton(summary, focusIndex));
                     break;
                 case GetMapsFocus.Queue:
                     PressDownload();
@@ -414,6 +415,11 @@ namespace OpenRT.UI.Screens
 
         private void ClosePanel()
         {
+            if (panel == GetMapsPanel.CancelAll)
+            {
+                KeepDownloads();
+                return;
+            }
             focus = panel switch
             {
                 GetMapsPanel.Modes => GetMapsFocus.Mode,
@@ -428,6 +434,11 @@ namespace OpenRT.UI.Screens
         private bool PanelKey(Key key, ModifierKeys modifiers)
         {
             var command = FocusNavigator.Classify(key, modifiers);
+            if (panel == GetMapsPanel.CancelAll)
+            {
+                QuestionKey(key, command);
+                return true;
+            }
             if (command is FocusCommand.NextStop or FocusCommand.PreviousStop)
             {
                 ClosePanel();
@@ -622,6 +633,15 @@ namespace OpenRT.UI.Screens
                     break;
                 case GetMapsButton.RetryAll:
                     RetryAllFailed();
+                    break;
+                case GetMapsButton.CancelAll:
+                    AskCancelAll();
+                    break;
+                case GetMapsButton.KeepDownloads:
+                    panel = GetMapsPanel.None;
+                    break;
+                case GetMapsButton.ConfirmCancelAll:
+                    CancelAll();
                     break;
                 case GetMapsButton.ShowFinished:
                     showFinished = !showFinished;

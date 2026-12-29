@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using OpenRT.Graphics;
+using OpenRT.Input;
 using OpenRT.Localization;
 using OpenRT.MapDownloads;
 using Veldrid;
@@ -213,6 +214,7 @@ namespace OpenRT.UI.Screens
         // Back to the maps, and to the facts about the marked one if they were there before.
         private void LeaveDownloads()
         {
+            if (panel == GetMapsPanel.CancelAll) panel = GetMapsPanel.None;
             if (cameFromMap) side = GetMapsSide.Map;
             cameFromMap = false;
             focus = DefaultFocus();
@@ -378,6 +380,49 @@ namespace OpenRT.UI.Screens
             }
             settling = true;
             DoPending();
+        }
+
+        private void AskCancelAll()
+        {
+            if (summary.Unfinished == 0) return;
+            panel = GetMapsPanel.CancelAll;
+            // On the answer that changes nothing.
+            panelCursor = 0;
+            changes++;
+        }
+
+        // Every other key waits until the question is answered.
+        private void QuestionKey(Key key, FocusCommand command)
+        {
+            if (command == FocusCommand.Activate && panelCursor == 0) KeepDownloads();
+            else if (command == FocusCommand.Activate)
+            {
+                CancelAll();
+                LeaveDownloads();
+            }
+            else if (command is FocusCommand.NextStop or FocusCommand.PreviousStop) panelCursor = 1 - panelCursor;
+            else if (key is Key.Left or Key.Up) panelCursor = 0;
+            else if (key is Key.Right or Key.Down) panelCursor = 1;
+            changes++;
+        }
+
+        // By key: the focus is on the button that asked, as far as it is still there.
+        private void KeepDownloads()
+        {
+            panel = GetMapsPanel.None;
+            focus = GetMapsFocus.QueueHeader;
+            focusIndex = 1;
+            changes++;
+        }
+
+        private void CancelAll()
+        {
+            panel = GetMapsPanel.None;
+            // Chosen maps that a press is still adding would come after the others have gone.
+            pending.Clear();
+            settling = true;
+            downloads.CancelAll();
+            changes++;
         }
 
         private void DismissFinished()

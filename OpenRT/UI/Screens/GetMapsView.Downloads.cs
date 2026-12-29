@@ -70,6 +70,11 @@ namespace OpenRT.UI.Screens
 
         private static DownloadsLayout LayoutOf(GetMapsViewModel m) => LayoutOf(m.Downloads, m.ShowFinished, m.Summary.Finished > 0);
 
+        // How much of the list a question over it hides, and what the words of the list need to stay readable under it.
+        private const float DimUnderQuestion = 0.3f;
+        private const double ContrastUnderQuestion = 7.0;
+        private double leastContrast = UiContrastCheck.NormalText;
+
         // What the button under the pointer does, drawn over everything once the page is there.
         private (string Text, RectangleF Button)? tip;
 
@@ -172,6 +177,8 @@ namespace OpenRT.UI.Screens
         private void DrawDownloads(UiPainter p, GetMapsViewModel m)
         {
             using var priority = p.WithTextPriority(TextPriority.Budgeted);
+            bool asking = m.Panel == GetMapsPanel.CancelAll;
+            leastContrast = asking ? ContrastUnderQuestion : UiContrastCheck.NormalText;
             if (m.Queue.Count == 0)
             {
                 DrawNoDownloads(p);
@@ -181,10 +188,64 @@ namespace OpenRT.UI.Screens
             var list = m.Downloads;
             if (list.HasTools) DrawTools(p, m, layout.Tools);
             if (list.Open.Count > 0) DrawRows(p, m, 0, list.Open, layout.Open, m.QueueScroll, list.OpenHeight);
-            if (m.Summary.FinishedLine is not { } finished) return;
-            DrawFinishedLine(p, m, finished.Value, layout.FinishedLine);
-            if (layout.Finished.Height > 0f)
-                DrawRows(p, m, 1, list.Finished, layout.Finished, m.FinishedScroll, list.Finished.Count * DownloadList.FinishedHeight);
+            if (m.Summary.FinishedLine is { } finished)
+            {
+                DrawFinishedLine(p, m, finished.Value, layout.FinishedLine);
+                if (layout.Finished.Height > 0f)
+                    DrawRows(p, m, 1, list.Finished, layout.Finished, m.FinishedScroll, list.Finished.Count * DownloadList.FinishedHeight);
+            }
+            if (asking && m.CancelQuestion is { } question) DrawQuestion(p, question.Value, layout.Open.Y);
+        }
+
+        // Over the list, which is dimmed and takes no press while the question is there.
+        private void DrawQuestion(UiPainter p, string question, float top)
+        {
+            var c = p.Skin.Colours;
+            var under = new RectangleF(SidePanel.X + 1f, top, SidePanel.Width - 2f, SidePanel.Bottom - 1f - top);
+            p.Fill(under, c.Surface.MultiplyAlpha(DimUnderQuestion), 11f);
+            Add(GetMapsHitKind.PanelArea, -1, under);
+            tip = null;
+
+            const float Pad = 18f, LineHeight = 22f, KeyHeight = 38f;
+            float room = SideWidth - 2f * SideInset - 2f * Pad;
+            var lines = Balanced(p, Texts.GetMaps.CancelAllDetail(), room, 15f);
+            var card = new RectangleF(SideLeft + SideInset, top + 10f, SideWidth - 2f * SideInset, 16f + 26f + 3f + lines.Count * LineHeight + 14f + KeyHeight + 20f);
+            p.Panel(card, raised: true);
+            float x = card.X + Pad, y = card.Y + 16f;
+            Line(p, question, room, x, y + 13f, 19f, c.Text, FontFace.Text, FontWeight.Bold, role: UiTextRole.RowLabel);
+            y += 29f;
+            var quiet = UiColourMath.ReadableOn(c.Muted, UiContrastCheck.NormalText, c.Raised);
+            for (int i = 0; i < lines.Count; i++, y += LineHeight) p.TextMiddle(lines[i], x, y + LineHeight / 2f, 15f, quiet);
+
+            y += 14f;
+            float right = AnswerKey(p, Texts.GetMaps.CancelAll(), card.Right - Pad, y, KeyHeight, GetMapsButton.ConfirmCancelAll, danger: true);
+            AnswerKey(p, Texts.GetMaps.CancelAllKeep(), right, y, KeyHeight, GetMapsButton.KeepDownloads, danger: false);
+        }
+
+        private float AnswerKey(UiPainter p, string label, float right, float y, float height, GetMapsButton button, bool danger)
+        {
+            var c = p.Skin.Colours;
+            float width = p.Measure(label, 15f, FontFace.Text, FontWeight.SemiBold) + 32f;
+            var r = new RectangleF(right - width, y, width, height);
+            p.Panel(r);
+            if (danger) p.Outline(r, p.Skin.Shape.Radius, 1.5f, c.Danger);
+            p.TextMiddle(label, r.X + width / 2f, r.Y + height / 2f, 15f, danger ? Warning(p, c.Surface) : c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            Add(GetMapsHitKind.Button, (int)button, r);
+            return r.X - 10f;
+        }
+
+        // Lines of about the same length, so that none ends in a single word.
+        private IReadOnlyList<string> Balanced(UiPainter p, string text, float room, float size)
+        {
+            var lines = wrapped.Lines(p, text, room, size, maxLines: 3);
+            if (lines.Count != 2) return lines;
+            for (float narrower = room - 10f; narrower > room / 2f; narrower -= 10f)
+            {
+                var next = wrapped.Lines(p, text, narrower, size, maxLines: 3);
+                if (next.Count != lines.Count) break;
+                lines = next;
+            }
+            return lines;
         }
 
         private static void DrawNoDownloads(UiPainter p)
@@ -207,6 +268,7 @@ namespace OpenRT.UI.Screens
             float cy = line.Y + line.Height / 2f, right = line.Right - SideInset;
             if (s.Unfinished > 1)
             {
+                right = WordKey(p, Texts.GetMaps.CancelAll(), KeyIcon.Cross, right, cy, 32f, GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
                 right = s.Active == 0 ? WordKey(p, Texts.GetMaps.TryAllAgain(), KeyIcon.Retry, right, cy, 32f, GetMapsHitKind.Button, (int)GetMapsButton.RetryAll)
                     : WordKey(p, s.AllPaused ? Texts.GetMaps.ResumeAll() : Texts.GetMaps.PauseAll(), s.AllPaused ? KeyIcon.Play : KeyIcon.Pause,
                         right, cy, 32f, GetMapsHitKind.Button, (int)GetMapsButton.PauseAll);
@@ -283,11 +345,15 @@ namespace OpenRT.UI.Screens
             string name = failed ? list.AllRefused ? Texts.GetMaps.DownloadDailyLimit() : Texts.GetMaps.FailedHeading()
                 : m.Summary.AllPaused ? Texts.GetMaps.DownloadPaused() : Texts.GetMaps.DownloadWaiting();
             float cy = r.Y + r.Height / 2f, x = r.X + 8f;
-            x += p.TextMiddle(name, x, cy, 14f, failed ? Warning(p, surface) : c.Text, FontFace.Text, FontWeight.Bold) + 9f;
-            p.TextMiddle(failed ? list.FailedCount : list.WaitingCount, x, cy, 14f, c.Muted, FontFace.Mono);
+            x += p.TextMiddle(name, x, cy, 14f, failed ? Loud(p, surface) : c.Text, FontFace.Text, FontWeight.Bold) + 9f;
+            p.TextMiddle(failed ? list.FailedCount : list.WaitingCount, x, cy, 14f, Quiet(p, surface), FontFace.Mono);
             if (failed && list.CanRetryAll)
                 WordKey(p, Texts.GetMaps.TryAllAgain(), KeyIcon.Retry, r.Right - 8f, cy - 1f, 26f, GetMapsHitKind.Button, (int)GetMapsButton.RetryAll, area);
         }
+
+        private Colour4 Quiet(UiPainter p, Colour4 surface) => UiColourMath.ReadableOn(p.Skin.Colours.Muted, leastContrast, surface);
+
+        private Colour4 Loud(UiPainter p, Colour4 surface) => UiColourMath.ReadableOn(p.Skin.Colours.Danger, leastContrast, surface);
 
         private void DrawJob(UiPainter p, GetMapsViewModel m, MapJob job, DownloadRow row, RectangleF r, RectangleF clear)
         {
@@ -308,7 +374,7 @@ namespace OpenRT.UI.Screens
 
             float right = DrawButtons(p, m, job, row, r.Right - 8f, cy, clear, small, marked);
             float x = art.Right + 12f;
-            var muted = UiColourMath.ReadableOn(c.Muted, UiContrastCheck.NormalText, surface);
+            var muted = Quiet(p, surface);
             bool runs = DownloadList.GroupOf(job.Item.State) == DownloadGroup.Running;
             if (!small)
             {
@@ -321,7 +387,7 @@ namespace OpenRT.UI.Screens
                     Tick(p, x + 7f, cy + 10f - up, c.AccentOn(surface));
                     detail += 20f;
                 }
-                Line(p, job.Detail.Value, right - detail, detail, cy + 10f - up, 14f, job.Failed ? Warning(p, surface) : muted, role: UiTextRole.RowLabel);
+                Line(p, job.Detail.Value, right - detail, detail, cy + 10f - up, 14f, job.Failed ? Loud(p, surface) : muted, role: UiTextRole.RowLabel);
                 if (bar) p.Bar(new RectangleF(x, cy + 18f, right - x, 5f), job.Fraction, c.Accent);
                 return;
             }
@@ -346,7 +412,7 @@ namespace OpenRT.UI.Screens
                 FontFace.Text, FontWeight.SemiBold);
             // The artist has the room that the title leaves, so it waits for it.
             if (title > 0f && second.Length > 0 && room - title > 40f)
-                Line(p, second, room - title - 9f, x + title + 9f, cy, 14f, reason ? Warning(p, surface) : muted);
+                Line(p, second, room - title - 9f, x + title + 9f, cy, 14f, reason ? Loud(p, surface) : muted);
             if (runs && job.Fraction > 0f)
                 p.Fill(new RectangleF(r.X + 48f, r.Bottom - 5f, Math.Max(3f, (r.Width - 60f) * job.Fraction), 3f), c.Accent, 1.5f);
         }
@@ -489,6 +555,13 @@ namespace OpenRT.UI.Screens
             var colour = p.OnBackdropMuted;
             void Hint(string key, string label) => x += p.KeyHint(x, cy, key, label, colour) + 24f;
 
+            if (m.Panel == GetMapsPanel.CancelAll)
+            {
+                Hint("Enter", m.PanelCursor == 0 ? Texts.GetMaps.CancelAllKeep() : Texts.GetMaps.CancelAll());
+                Hint("←→", Texts.GetMaps.ButtonsHint());
+                Hint("Esc", Texts.GetMaps.CancelAllKeep());
+                return;
+            }
             if (m.Focus == GetMapsFocus.Queue && m.FocusedJob >= 0 && m.FocusedJob < m.Queue.Count)
             {
                 var job = m.Queue[m.FocusedJob];

@@ -354,6 +354,107 @@ namespace OpenRT.Tests.MapDownloads
             maps.Until(() => maps.Model.Queue.All(j => j.Finished), "both to arrive");
         }
 
+        private void AskToCancelAll()
+        {
+            ShowDownloads();
+            maps.Focus(GetMapsFocus.QueueHeader);
+            maps.Press(Key.Right);
+            maps.Press(Key.Enter);
+            Assert.That((maps.Model.Panel, maps.Model.PanelCursor), Is.EqualTo((GetMapsPanel.CancelAll, 0)), "the answer that changes nothing has the focus");
+        }
+
+        [Test]
+        public void CancelAllAsksOnceAndThenClearsTheList()
+        {
+            Download(6);
+            AskToCancelAll();
+            Assert.That(maps.Model.CancelQuestion?.Value, Is.EqualTo("Cancel 6 downloads?"));
+            Assert.That(Order.Length, Is.EqualTo(6), "nothing has happened yet");
+
+            maps.Press(Key.Right);
+            Assert.That(maps.Model.PanelCursor, Is.EqualTo(1));
+            maps.Press(Key.Enter);
+
+            Assert.That(Order, Is.Empty);
+            Assert.That((maps.Model.Panel, maps.Model.Side, maps.Model.Focus),
+                Is.EqualTo((GetMapsPanel.None, GetMapsSide.Map, (GetMapsFocus?)GetMapsFocus.List)));
+        }
+
+        [TestCase(Key.Enter, 0)]
+        [TestCase(Key.Escape, 0)]
+        [TestCase(Key.Escape, 1)]
+        public void KeepingTheDownloadsChangesNothing(Key key, int cursor)
+        {
+            Download(6);
+            AskToCancelAll();
+            if (cursor == 1) maps.Press(Key.Tab);
+            Assert.That(maps.Model.PanelCursor, Is.EqualTo(cursor));
+
+            maps.Press(key);
+
+            Assert.That(Order, Is.EqualTo(new long[] { 1, 2, 3, 4, 5, 6 }));
+            Assert.That((maps.Model.Panel, maps.Model.Side, maps.Model.Focus, maps.Model.FocusIndex),
+                Is.EqualTo((GetMapsPanel.None, GetMapsSide.Downloads, (GetMapsFocus?)GetMapsFocus.QueueHeader, 1)));
+        }
+
+        [Test]
+        public void WhileTheQuestionIsThereTheKeysDoNothingElse()
+        {
+            Download(6);
+            maps.Type("invented");
+            AskToCancelAll();
+
+            foreach (var key in new[] { Key.Delete, Key.BackSpace, Key.PageDown, Key.End }) maps.Press(key);
+            maps.Press(Key.Home, ModifierKeys.Control);
+
+            Assert.That((maps.Model.Panel, maps.Screen.Query), Is.EqualTo((GetMapsPanel.CancelAll, "invented")));
+            Assert.That(Order, Is.EqualTo(new long[] { 1, 2, 3, 4, 5, 6 }));
+            foreach (var (key, cursor) in new[] { (Key.Tab, 1), (Key.Tab, 0), (Key.Down, 1), (Key.Right, 1), (Key.Up, 0), (Key.Left, 0) })
+            {
+                maps.Press(key);
+                Assert.That(maps.Model.PanelCursor, Is.EqualTo(cursor), key.ToString());
+            }
+        }
+
+        [Test]
+        public void TheQuestionGoesWhenNothingIsLeftToCancel()
+        {
+            Download(3);
+            AskToCancelAll();
+
+            release.SetResult();
+            maps.Until(() => maps.Model.Queue.All(j => j.Finished), "all of them");
+
+            Assert.That((maps.Model.Panel, maps.Model.CancelQuestion), Is.EqualTo((GetMapsPanel.None, (object?)null)));
+            Assert.That(maps.Model.Queue.Count, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void CancelAllAlsoTakesTheChosenMapsThatAreStillBeingAdded()
+        {
+            maps.Intercept = request => request.RequestUri!.AbsolutePath == "/api/v1/maps" ? GetMapsWorld.Listing(50, request.RequestUri!) : null;
+            maps.World.Server.Hold = (0, release.Task);
+            maps.OpenWith();
+            maps.Press(Key.Enter, ModifierKeys.Shift);
+            maps.Focus(GetMapsFocus.ChooseAll);
+            maps.Press(Key.Enter);
+            maps.Screen.HandleKey(Key.Enter, ModifierKeys.Control);
+            Assert.That(Order.Length, Is.EqualTo(20), "the first of them");
+            // Without a step of the game in between, which would add the next.
+            maps.Screen.Publish();
+            maps.Screen.HandleKey(Key.J, ModifierKeys.Control);
+            maps.Screen.HandleKey(Key.Up, ModifierKeys.None);
+            maps.Screen.HandleKey(Key.Right, ModifierKeys.None);
+            maps.Screen.HandleKey(Key.Enter, ModifierKeys.None);
+            maps.Screen.HandleKey(Key.Right, ModifierKeys.None);
+            maps.Screen.HandleKey(Key.Enter, ModifierKeys.None);
+
+            for (int i = 0; i < 5; i++) maps.Step();
+
+            Assert.That(maps.Model.Panel, Is.EqualTo(GetMapsPanel.None));
+            Assert.That(Order, Is.Empty);
+        }
+
         [Test]
         public void TheFinishedOnesAreDismissedAndTheFocusGoesBackToTheList()
         {
