@@ -103,6 +103,9 @@ namespace OpenRT
         private ReplayPlayer? activeReplayPlayer;
         private string? activeReplayPath;
         private string activeReplayPrimaryActionLabel = PlayResult.PlayAction;
+        private (BeatmapSet Set, BeatmapDifficulty Diff)? replayOriginChart;
+        private bool activeReplayIsEarlierReading;
+        private bool viewingSyntheticChart;
 
         /// <summary>Whether gameplay is currently driven by a recorded <c>.ortr</c> replay rather than live input or autoplay.</summary>
         public bool IsWatchingReplay => activeReplayPlayer != null;
@@ -5448,6 +5451,8 @@ namespace OpenRT
         {
             if (start == PlayStart.First) CancelRetry();
             returnToProfile = false;
+            replayOriginChart = null;
+            viewingSyntheticChart = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             CloseSongSelectRulesetMenu();
@@ -5695,6 +5700,20 @@ namespace OpenRT
             playKeymode = null;
             returnToProfile = false;
             ClearReplayPlayback();
+            if (replayOriginChart is { } origin)
+            {
+                currentBeatmapSet = origin.Set;
+                currentDifficulty = origin.Diff;
+                wallpaperPath = origin.Diff.BackgroundFilePath ?? origin.Set.BackgroundFilePath;
+                replayOriginChart = null;
+            }
+            else if (viewingSyntheticChart)
+            {
+                currentBeatmapSet = null;
+                currentDifficulty = null;
+                wallpaperPath = null;
+            }
+            viewingSyntheticChart = false;
             resultsRescoreSession.Clear();
             playResult = null;
             bool musicLost = pauseMenu.MusicLost || currentTrack?.ReadFailed == true;
@@ -6437,6 +6456,9 @@ namespace OpenRT
             string? watchedPath = activeReplayPath;
             string watchedPrimaryAction = activeReplayPrimaryActionLabel;
             bool wasWatchingReplay = watchedPlayer != null;
+            bool wasEarlierReading = wasWatchingReplay && activeReplayIsEarlierReading;
+            bool wasSynthetic = viewingSyntheticChart;
+            var restoredOrigin = wasWatchingReplay && !wasSynthetic ? replayOriginChart : null;
 
             if (activeGameMode is VsrgGameMode finishedVsrg)
             {
@@ -6502,7 +6524,7 @@ namespace OpenRT
                     isR7Selected: false,
                     canExport: wasWatchingReplay ? true : null,
                     canWatchReplay: wasWatchingReplay,
-                    primaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
+                    primaryActionLabel: wasSynthetic ? PlayResult.DoneAction : (wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction),
                     replayPath: wasWatchingReplay ? watchedPath : null,
                     playerName: vsrgPlayerName,
                     avatarPath: vsrgAutoplay ? null : vsrgIdentity.AvatarPath,
@@ -6511,7 +6533,8 @@ namespace OpenRT
                     ActiveRulesetWords = vsrgActiveRuleset,
                     AvailableRulesetNames = vsrgAvailableRulesets,
                     RatingTextWords = vsrgJudged == null ? new TextBuilt<string>(() => RatingWords.Unrated()) : ShownRating.PendingText,
-                    RulesetPicker = resultsRescoreSession.BuildPickerView(false)
+                    RulesetPicker = resultsRescoreSession.BuildPickerView(false),
+                    IsEarlierReading = wasEarlierReading
                 };
                 resultsChart = null;
                 resultsButtons = null;
@@ -6519,6 +6542,13 @@ namespace OpenRT
                 resultsControls.Reset();
                 DisposeActiveStoryboard();
                 currentScreen = ScreenState.Results;
+                if (restoredOrigin is { } vsrgOrigin)
+                {
+                    currentBeatmapSet = vsrgOrigin.Set;
+                    currentDifficulty = vsrgOrigin.Diff;
+                    wallpaperPath = vsrgOrigin.Diff.BackgroundFilePath ?? vsrgOrigin.Set.BackgroundFilePath;
+                    replayOriginChart = null;
+                }
 
                 // The Rhythm Score compares plays across rules, so it reads the accuracy at R7.
                 bool vsrgPreferR7 = skinManager.StandardizeR7Scores.Value;
@@ -6649,7 +6679,7 @@ namespace OpenRT
                 GoodWindowMs: windowGoodMs,
                 CanExport: wasWatchingReplay ? true : null,
                 CanWatchReplay: wasWatchingReplay,
-                PrimaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
+                PrimaryActionLabel: wasSynthetic ? PlayResult.DoneAction : (wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction),
                 ReplayPath: wasWatchingReplay ? watchedPath : null,
                 PlayerNameWords: resultPlayerName,
                 AvatarPath: isAutoplay ? null : resultIdentity.AvatarPath,
@@ -6659,7 +6689,8 @@ namespace OpenRT
                 UseOfficialJudgmentColours: official,
                 MarvelousWindowMs: windowMarvelousMs,
                 IsOfficialRt: officialRtPlay,
-                RulesetPicker: resultsRescoreSession.BuildPickerView(false));
+                RulesetPicker: resultsRescoreSession.BuildPickerView(false),
+                IsEarlierReading: wasEarlierReading);
             playResult = result;
             resultsChart = null;
             resultsButtons = null;
@@ -6667,6 +6698,13 @@ namespace OpenRT
             resultsControls.Reset();
             DisposeActiveStoryboard();
             currentScreen = ScreenState.Results;
+            if (restoredOrigin is { } typingOrigin)
+            {
+                currentBeatmapSet = typingOrigin.Set;
+                currentDifficulty = typingOrigin.Diff;
+                wallpaperPath = typingOrigin.Diff.BackgroundFilePath ?? typingOrigin.Set.BackgroundFilePath;
+                replayOriginChart = null;
+            }
 
             // The Rhythm Score needs the chart's Rhythm Rating, and the pp its notes, which takes a fraction of a second to work
             // out. Both use OpenRT's accuracy and judgments until the Rhythm Typer ruleset is in, so they are close to the
@@ -6797,7 +6835,7 @@ namespace OpenRT
                     RequestRetry();
                     break;
                 case PlayResult.PlayAction:
-                    if (currentBeatmapSet != null && currentDifficulty != null)
+                    if (!viewingSyntheticChart && currentBeatmapSet != null && currentDifficulty != null)
                         StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.First);
                     break;
                 case PlayResult.WatchReplayAction:
@@ -7132,6 +7170,7 @@ namespace OpenRT
         {
             activeReplayPlayer = null;
             activeReplayPath = null;
+            activeReplayIsEarlierReading = false;
             playOffsetsLocked = false;
             if (keepLook) return;
             scoreProcessor?.ClearReplayOverride();
@@ -7140,6 +7179,76 @@ namespace OpenRT
                 playfield.ReplayHiddenOverride = null;
                 playfield.ScoreHUD.ReplayBadgeText = null;
             }
+        }
+
+        internal readonly record struct ReplayPlaybackTarget(
+            ReplayPlaybackLoadResult LoadResult,
+            BeatmapSet? Set,
+            BeatmapDifficulty? Difficulty,
+            bool UsedKeptNotes,
+            bool IsEarlierReading);
+
+        internal static ReplayPlaybackTarget ResolveReplayPlaybackTarget(
+            string dataRoot,
+            string? replayRelativePath,
+            BeatmapSet? set,
+            BeatmapDifficulty? diff,
+            ChartNotesStore? chartNotes,
+            bool viewingSyntheticChart = false,
+            Func<string, long?>? storedFirstTicksLookup = null)
+        {
+            if (set != null && diff != null && !string.IsNullOrEmpty(diff.ChartHash))
+            {
+                var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.FirstTicks);
+                if (loaded.Succeeded && loaded.Player != null && loaded.NormalizedRelativePath != null)
+                    return new ReplayPlaybackTarget(loaded, set, diff, UsedKeptNotes: false, IsEarlierReading: false);
+                if (!string.Equals(loaded.ErrorCode, "ERR_REPLAY_CHART_MISMATCH", StringComparison.Ordinal))
+                    return new ReplayPlaybackTarget(loaded, null, null, UsedKeptNotes: false, IsEarlierReading: false);
+            }
+
+            // Earlier-reading play, HasNoIdentity chart, or removed/edited chart: play on the exact kept notes from
+            // chart_notes, never on the new notes. Decode the .ortr once and build the shifted ReplayPlayer directly.
+            var unverified = TryLoadReplayForPlayback(dataRoot, replayRelativePath, expectedChartHash: null, chartFirstTicks: 0);
+            if (!unverified.Succeeded || unverified.Player == null || unverified.NormalizedRelativePath == null)
+                return new ReplayPlaybackTarget(unverified, null, null, UsedKeptNotes: false, IsEarlierReading: false);
+
+            OrtrReplay replay = unverified.Player.Replay;
+            string? replayHash = replay.ChartHashHex;
+            long? firstTicks = replay.FirstTicks ?? storedFirstTicksLookup?.Invoke(unverified.NormalizedRelativePath);
+            double keptOd = OrtrPackage.OdPlayed(replay, diff?.OverallDifficulty ?? 5.0);
+            BeatmapDifficulty? keptDiff = chartNotes != null && firstTicks is long ft
+                ? chartNotes.LoadDifficulty(
+                    replayHash,
+                    firstTicks: ft,
+                    overallDifficulty: keptOd,
+                    name: replay.ChartName ?? diff?.Name,
+                    parentSet: set)
+                : null;
+
+            if (keptDiff == null
+                || string.IsNullOrEmpty(replayHash)
+                || !string.Equals(keptDiff.ChartHash, replayHash, StringComparison.OrdinalIgnoreCase))
+            {
+                string missingReason = set == null && diff == null
+                    ? Texts.Results.ReplayNoChart()
+                    : Texts.Results.ReplayEarlierNotesMissing();
+                return new ReplayPlaybackTarget(
+                    ReplayPlaybackLoadResult.Fail("ERR_REPLAY_KEPT_NOTES_MISSING", missingReason),
+                    null, null, UsedKeptNotes: false, IsEarlierReading: false);
+            }
+
+            var movedPlayer = new ReplayPlayer(replay.MovedTo(keptDiff.ChartHash, keptDiff.FirstTicks));
+            BeatmapSet replaySet = set ?? SyntheticSetForKeptPlay(
+                new PlayRecord { ChartHash = keptDiff.ChartHash, ChartName = replay.ChartName },
+                keptDiff);
+            keptDiff.ParentSet = replaySet;
+            bool isEarlier = !viewingSyntheticChart && diff != null;
+            return new ReplayPlaybackTarget(
+                ReplayPlaybackLoadResult.Ok(movedPlayer, unverified.NormalizedRelativePath),
+                replaySet,
+                keptDiff,
+                UsedKeptNotes: true,
+                IsEarlierReading: isEarlier);
         }
 
         private void StartReplayPlayback(string? replayRelativePath)
@@ -7151,62 +7260,47 @@ namespace OpenRT
             if (diff != null)
                 LoadNotes(diff);
 
-            if (set != null && diff != null)
-            {
-                var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.FirstTicks);
-                if (loaded.Succeeded && loaded.Player != null && loaded.NormalizedRelativePath != null)
+            var target = ResolveReplayPlaybackTarget(
+                dataRoot,
+                replayRelativePath,
+                set,
+                diff,
+                playStore?.ChartNotes,
+                viewingSyntheticChart,
+                path =>
                 {
-                    activeReplayPrimaryActionLabel = playResult?.PrimaryActionLabel ?? PlayResult.PlayAction;
-                    BeginReplayGameplay(loaded.Player, loaded.NormalizedRelativePath, set, diff, PlayStart.First);
-                    return;
-                }
-                if (!string.Equals(loaded.ErrorCode, "ERR_REPLAY_CHART_MISMATCH", StringComparison.Ordinal))
-                {
-                    notificationOverlay?.Post(Texts.Results.ReplayPlaybackFailed(), loaded.UserMessage ?? Texts.Results.ReplayLoadFailed(), ToastType.Warning);
-                    return;
-                }
-            }
+                    try { return playStore?.GetByReplayPath(path)?.FirstTicks; }
+                    catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
+                    {
+                        return null;
+                    }
+                });
 
-            // Earlier-reading play or removed/edited chart: play on the exact kept notes from chart_notes, never on the new notes.
-            var unverified = TryLoadReplayForPlayback(dataRoot, replayRelativePath, expectedChartHash: null, chartFirstTicks: 0);
-            if (!unverified.Succeeded || unverified.Player == null || unverified.NormalizedRelativePath == null)
+            if (!target.LoadResult.Succeeded
+                || target.LoadResult.Player == null
+                || target.LoadResult.NormalizedRelativePath == null
+                || target.Set == null
+                || target.Difficulty == null)
             {
-                notificationOverlay?.Post(Texts.Results.ReplayPlaybackFailed(), unverified.UserMessage ?? Texts.Results.ReplayLoadFailed(), ToastType.Warning);
+                notificationOverlay?.Post(
+                    Texts.Results.ReplayPlaybackFailed(),
+                    target.LoadResult.UserMessage ?? Texts.Results.ReplayLoadFailed(),
+                    ToastType.Warning);
                 return;
             }
 
-            string? replayHash = unverified.Player.Replay.ChartHashHex;
-            long keptFirstTicks = unverified.Player.Replay.FirstTicks ?? 0L;
-            double keptOd = OrtrPackage.OdPlayed(unverified.Player.Replay, diff?.OverallDifficulty ?? 5.0);
-            BeatmapDifficulty? keptDiff = playStore.ChartNotes.LoadDifficulty(
-                replayHash,
-                firstTicks: keptFirstTicks,
-                overallDifficulty: keptOd,
-                name: unverified.Player.Replay.ChartName ?? diff?.Name,
-                parentSet: set);
-
-            if (keptDiff == null)
-            {
-                string missingReason = set == null && diff == null
-                    ? Texts.Results.ReplayNoChart()
-                    : Texts.Results.ReplayEarlierNotesMissing();
-                notificationOverlay?.Post(Texts.Results.ReplayPlaybackFailed(), missingReason, ToastType.Warning);
-                return;
-            }
-
-            var moved = TryLoadReplayForPlayback(dataRoot, replayRelativePath, keptDiff.ChartHash, keptDiff.FirstTicks);
-            if (!moved.Succeeded || moved.Player == null || moved.NormalizedRelativePath == null)
-            {
-                notificationOverlay?.Post(Texts.Results.ReplayPlaybackFailed(), moved.UserMessage ?? Texts.Results.ReplayLoadFailed(), ToastType.Warning);
-                return;
-            }
-
-            BeatmapSet replaySet = set ?? SyntheticSetForKeptPlay(
-                new PlayRecord { ChartHash = keptDiff.ChartHash, ChartName = unverified.Player.Replay.ChartName },
-                keptDiff);
-            keptDiff.ParentSet = replaySet;
-            activeReplayPrimaryActionLabel = playResult?.PrimaryActionLabel ?? PlayResult.PlayAction;
-            BeginReplayGameplay(moved.Player, moved.NormalizedRelativePath, replaySet, keptDiff, PlayStart.First);
+            if (target.UsedKeptNotes && !viewingSyntheticChart && set != null && diff != null)
+                replayOriginChart = (set, diff);
+            activeReplayIsEarlierReading = target.IsEarlierReading || (playResult?.IsEarlierReading ?? false);
+            activeReplayPrimaryActionLabel = viewingSyntheticChart
+                ? PlayResult.DoneAction
+                : (playResult?.PrimaryActionLabel ?? PlayResult.PlayAction);
+            BeginReplayGameplay(
+                target.LoadResult.Player,
+                target.LoadResult.NormalizedRelativePath,
+                target.Set,
+                target.Difficulty,
+                PlayStart.First);
         }
 
         // The badge of a watched replay, with the rules its play is judged by.
@@ -8422,6 +8516,22 @@ namespace OpenRT
             }
         }
 
+        internal static bool ScoreCacheMatchesChart(
+            string cachedChartHash,
+            string cachedSourceFileSha256,
+            string cachedSourceChart,
+            BeatmapDifficulty diff)
+        {
+            string diffHash = diff.ChartHash ?? "";
+            string diffSourceSha = diff.SourceFileSha256 ?? "";
+            string diffSourceChart = diff.SourceChart ?? "";
+            if (string.IsNullOrEmpty(diffHash) && string.IsNullOrEmpty(diffSourceSha))
+                return false;
+            return string.Equals(cachedChartHash, diffHash, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(cachedSourceFileSha256, diffSourceSha, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(cachedSourceChart, diffSourceChart, StringComparison.Ordinal);
+        }
+
         private void OpenSelectedScoreCard(int index)
         {
             var cached = cachedSongSelectScores;
@@ -8430,14 +8540,27 @@ namespace OpenRT
             var diff = shown?.Difficulty ?? currentDifficulty;
             if (cached == null || set == null || diff == null || index < 0 || index >= cached.Records.Count)
                 return;
-            if (string.IsNullOrEmpty(diff.ChartHash) || !string.Equals(cached.ChartHash, diff.ChartHash, StringComparison.OrdinalIgnoreCase))
+            if (!ScoreCacheMatchesChart(cached.ChartHash, cached.SourceFileSha256, cached.SourceChart, diff))
                 return;
 
             ShowPastPlay(cached.Records[index], set, diff);
         }
 
-        private void ShowPastPlay(PlayRecord record, BeatmapSet set, BeatmapDifficulty diff)
+        private void ShowPastPlay(PlayRecord record, BeatmapSet set, BeatmapDifficulty diff, bool isSyntheticChart = false)
         {
+            if (isSyntheticChart)
+            {
+                if (!viewingSyntheticChart && currentBeatmapSet != null && currentDifficulty != null)
+                    replayOriginChart = (currentBeatmapSet, currentDifficulty);
+                viewingSyntheticChart = true;
+            }
+            else
+            {
+                viewingSyntheticChart = false;
+                replayOriginChart = null;
+            }
+            activeReplayIsEarlierReading = false;
+
             if (!PlaysSong(set) && previewWanted != null)
             {
                 SwitchBeatmap(set, diff, startImmediately: false);
@@ -8450,11 +8573,21 @@ namespace OpenRT
             }
 
             bool hasPath = !string.IsNullOrWhiteSpace(record.ReplayPath);
-            bool isEarlierReading = record.IsEarlierReadingOf(diff.ChartHash);
+            bool isEarlierReading = !isSyntheticChart && record.IsEarlierReadingOf(diff.ChartHash);
+            string primaryAction = isSyntheticChart ? PlayResult.DoneAction : PlayResult.PlayAction;
             int gen = Interlocked.Increment(ref resultsGeneration);
             resultsRescoreSession.Clear();
             resultsRulesetPickerOpen = false;
-            playResult = BuildPastPlayResult(record, isR7Scores, hasPath, DateTimeOffset.UtcNow, ActiveRecordedPlayerName(), avatarStore, skinManager.PlayerAvatar.Value, isEarlierReading);
+            playResult = BuildPastPlayResult(
+                record,
+                isR7Scores,
+                hasPath,
+                DateTimeOffset.UtcNow,
+                ActiveRecordedPlayerName(),
+                avatarStore,
+                skinManager.PlayerAvatar.Value,
+                isEarlierReading,
+                primaryAction);
             resultsChart = null;
             resultsButtons = null;
             // Skip the gameplay-playfield fade-out phase when entering Results directly from Song Select.
@@ -8515,12 +8648,15 @@ namespace OpenRT
                 string playedOn = readResult.Replay.ChartHashHex ?? record.ChartHash;
                 if (playedOn.Length > 0 && !string.Equals(evalDiff?.ChartHash, playedOn, StringComparison.OrdinalIgnoreCase))
                 {
-                    evalDiff = playStore.ChartNotes.LoadDifficulty(
-                        playedOn,
-                        firstTicks: readResult.Replay.FirstTicks ?? record.FirstTicks ?? 0L,
-                        overallDifficulty: OrtrPackage.OdPlayed(readResult.Replay, record.OverallDifficulty),
-                        name: record.ChartName ?? diff.Name,
-                        parentSet: set);
+                    long? keptFirstTicks = readResult.Replay.FirstTicks ?? record.FirstTicks;
+                    evalDiff = keptFirstTicks is long ft
+                        ? playStore.ChartNotes.LoadDifficulty(
+                            playedOn,
+                            firstTicks: ft,
+                            overallDifficulty: OrtrPackage.OdPlayed(readResult.Replay, record.OverallDifficulty),
+                            name: record.ChartName ?? diff.Name,
+                            parentSet: set)
+                        : null;
                 }
                 var info = new FileInfo(fullPath);
                 var eval = PlayEvaluator.EvaluateDetailed(
@@ -8967,7 +9103,8 @@ namespace OpenRT
             string? currentPlayerName = null,
             AvatarStore? avatarStore = null,
             string? selectedAvatarFile = null,
-            bool isEarlierReading = false)
+            bool isEarlierReading = false,
+            string primaryActionLabel = PlayResult.PlayAction)
         {
             ArgumentNullException.ThrowIfNull(record);
             double rate = SanitizeRate(record.PlaybackRate);
@@ -9055,7 +9192,7 @@ namespace OpenRT
                 IsR7Selected: preferR7 && alternateR7 != null,
                 CanExport: canExport,
                 CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
-                PrimaryActionLabel: PlayResult.PlayAction,
+                PrimaryActionLabel: primaryActionLabel,
                 TimingStatusWords: new TextBuilt<string>(canExport ? Texts.Results.ErrorGraphPending : Texts.Results.ErrorGraphMissing),
                 ReplayPath: record.ReplayPath,
                 StoredMeanErrorMs: record.MeanErrorMs,

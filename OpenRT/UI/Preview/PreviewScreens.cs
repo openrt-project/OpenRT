@@ -1322,8 +1322,6 @@ namespace OpenRT.UI.Preview
 
             string playerName = string.IsNullOrWhiteSpace(s.PlayerName) ? Texts.Common.PlayerUnnamed() : s.PlayerName.Trim();
             string whenText = string.IsNullOrWhiteSpace(s.When) ? Texts.Common.DateMissing() : s.When;
-            if (s.IsEarlierReading && cardRect.Width < 460f)
-                whenText = $"{whenText} · {Texts.SongSelect.EarlierReading()}";
             // Not a number is a play that shows no result, so it has no score either.
             bool noResult = double.IsNaN(s.Accuracy);
             double safeAcc = double.IsFinite(s.Accuracy) ? Math.Clamp(s.Accuracy, 0.0, 100.0) : 0.0;
@@ -1340,7 +1338,8 @@ namespace OpenRT.UI.Preview
             p.TextMiddle(string.IsNullOrWhiteSpace(s.Grade) ? "-" : TextNames.Grade(s.Grade), gradeRect.X + gradeRect.Width / 2f, cy, 18f, topGrade ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
 
             float textX = cardRect.X + 86f;
-            float statsLeft = DrawScoreCardStats(p, view, s, accText, scoreText, cardRect, cy, textX, gradeRect.X - 10f);
+            float statsLeft = DrawScoreCardStats(p, view, s, accText, scoreText, cardRect, cy, textX, gradeRect.X - 10f, out bool drewEarlierChip);
+            whenText = FormatScoreCardWhenText(whenText, s.IsEarlierReading, drewEarlierChip);
             float availWidth = Math.Max(60f, statsLeft - textX - 10f);
             if (p.FittedGlyph(playerName, availWidth, 16f, FontFace.Text, FontWeight.SemiBold) is { } nameGlyph)
                 p.DrawGlyph(nameGlyph, textX, cardRect.Y + 7f, UiPainter.TextAnchor.Top, c.Text);
@@ -1348,10 +1347,17 @@ namespace OpenRT.UI.Preview
                 p.DrawGlyph(whenGlyph, textX, cardRect.Y + 29f, UiPainter.TextAnchor.Top, c.Muted);
         }
 
+        internal static bool EarlierReadingChipFits(float cardWidth, float chipRight, float textX, float earlierChipWidth) =>
+            cardWidth >= 460f && chipRight - earlierChipWidth >= textX + 110f;
+
+        internal static string FormatScoreCardWhenText(string whenText, bool isEarlierReading, bool drewEarlierChip) =>
+            isEarlierReading && !drewEarlierChip ? $"{whenText} · {Texts.SongSelect.EarlierReading()}" : whenText;
+
         private static float DrawScoreCardStats(
             UiPainter p, SongSelectView view, ScoreRow s, string accText, string scoreText, RectangleF cardRect, float cy, float textX,
-            float scoreRight)
+            float scoreRight, out bool drewEarlierChip)
         {
+            drewEarlierChip = false;
             var skin = p.Skin;
             var c = skin.Colours;
             if (cardRect.Width < 460f)
@@ -1394,11 +1400,12 @@ namespace OpenRT.UI.Preview
             {
                 string earlierLabel = Texts.SongSelect.EarlierReading();
                 float earlierWidth = p.Measure(earlierLabel, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
-                if (chipRight - earlierWidth >= textX + 110f)
+                if (EarlierReadingChipFits(cardRect.Width, chipRight, textX, earlierWidth))
                 {
                     chipRight -= earlierWidth;
                     p.Chip(earlierLabel, chipRight, cy - 12f, 24f, c.Muted, c.Surface);
                     statsLeft = chipRight;
+                    drewEarlierChip = true;
                 }
             }
             return statsLeft;

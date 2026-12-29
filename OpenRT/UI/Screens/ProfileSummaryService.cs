@@ -368,8 +368,8 @@ namespace OpenRT.UI.Screens
                 throw new ArgumentException($"ERR_PROFILE_KEYMODE_INVALID: keymode {keymode} is invalid.", nameof(keymode));
             cancellationToken.ThrowIfCancellationRequested();
 
-            var lookup = chartLookup?.Invoke();
             var sourceLookup = sourceChartLookup?.Invoke();
+            var lookup = sourceLookup == null ? chartLookup?.Invoke() : null;
             // A chart is looked up once for each speed it was played at, however often it was played.
             var charts = new Dictionary<(string, string?, string, string, double), ProfileChartInfo?>();
             var plays = new List<ProfilePlay>();

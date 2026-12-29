@@ -198,7 +198,7 @@ namespace OpenRT
                 name: record.ChartName ?? chartName) is { } keptDiff)
             {
                 var syntheticSet = SyntheticSetForKeptPlay(record, keptDiff);
-                ShowPastPlay(record, syntheticSet, keptDiff);
+                ShowPastPlay(record, syntheticSet, keptDiff, isSyntheticChart: true);
             }
             else
             {
