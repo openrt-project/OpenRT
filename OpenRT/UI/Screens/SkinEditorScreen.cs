@@ -217,6 +217,15 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>The line under the heading of the page shown; null when it has none.</summary>
+        public string? ShownNote
+        {
+            get
+            {
+                lock (sync) return SkinEditorView.NoteOf(CurrentPage);
+            }
+        }
+
         // ---------------------------------------------------------------- state changes
 
         /// <summary>
