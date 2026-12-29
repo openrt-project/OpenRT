@@ -293,12 +293,7 @@ namespace OpenRT
             {
                 currentTrack.CurrentTime = switchedAt;
             }
-            // An unchanged song is not chosen again. When its music was lost or could not be opened, its drive may be back.
-            if (final && kept && !SelectionPending && !musicPlayer.IsListening && currentTrack is null or { IsLost: true }
-                && currentBeatmapSet is { } silent && currentDifficulty is { PlaysNoMusic: false } chart)
-            {
-                RequestPreview(silent, chart);
-            }
+            if (final) RetryFailedLoads(kept);
             // Only once the list holds the new library: a frame drawn earlier would cache the old library's rows again.
             if (!kept) songSelectScreen.Reset();
             if (listsChanged)
@@ -318,6 +313,25 @@ namespace OpenRT
             }
             libraryRefreshRequested = false;
             TellOfUnreadSongFolders();
+        }
+
+        /// <summary>
+        /// Tries again to load what could not be loaded, as while its drive was away (update thread). A song that did not
+        /// change is the same object after a reading, so nothing else asks for its music, sounds and picture once more. What
+        /// did load is left alone.
+        /// </summary>
+        /// <param name="kept">Whether the current song is in the library as it was before.</param>
+        private void RetryFailedLoads(bool kept)
+        {
+            songSelectScreen.Art.RetryFailed();
+            chartSoundLoader?.RetryFailed();
+            // The first mix is number 1, so this lets one that could not be opened be opened again.
+            if (soundsTrack == null) soundsTrackVersion = 0;
+            if (kept && !SelectionPending && !musicPlayer.IsListening && currentTrack is null or { IsLost: true }
+                && currentBeatmapSet is { } set && currentDifficulty is { PlaysNoMusic: false } diff)
+            {
+                RequestPreview(set, diff);
+            }
         }
 
         // The loading strip of an empty song select: the folder being read, how far it is, and the time left when known.

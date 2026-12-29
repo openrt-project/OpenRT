@@ -172,6 +172,17 @@ namespace OpenRT.Gameplay
             wanted = null;
         }
 
+        /// <summary>
+        /// Lets <see cref="Update"/> try again what could not be had. Sounds that are loaded or still being loaded stay, and so
+        /// do those of a chart that lacks only some, which many charts do.
+        /// </summary>
+        public void RetryFailed()
+        {
+            failedBank = null;
+            failedMusic = null;
+            if (bank is { LoadedCount: 0 }) FreeBank();
+        }
+
         /// <summary>Takes in what the workers finished and starts what is still to do.</summary>
         public void Update()
         {

@@ -584,6 +584,24 @@ namespace OpenRT.Tests
             Assert.That((Chosen, Track?.ReadFailed), Is.EqualTo(("Bravo", (bool?)false)));
         }
 
+        // The archives of these songs do not exist, so no picture is unpacked.
+        [Test]
+        public void ASongsPictureIsAskedForAgainOnceTheLibraryIsRead()
+        {
+            var (named, without) = (sets[0], sets[1]);
+            named.BackgroundEntryName = "picture.png";
+            var art = Screen.Art;
+            art.Synchronous = true;
+            art.Request(named, 0);
+            art.Request(without, 0);
+            art.Drain();
+            Assert.That((art.IsUnpacked(named), art.IsUnpacked(without)), Is.EqualTo((true, true)), "neither is asked for on every frame");
+
+            Call("ApplyLibrary", sets.ToList(), true);
+
+            Assert.That((art.IsUnpacked(named), art.IsUnpacked(without)), Is.EqualTo((false, true)));
+        }
+
         public enum NextReading
         {
             DueBeforeTheLibraryIsShown,
