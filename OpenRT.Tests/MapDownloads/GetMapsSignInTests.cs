@@ -511,8 +511,8 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(maps.Screen.Focus, Is.EqualTo(GetMapsFocus.Search));
         }
 
-        // Two downloads, the first of them finished. The session ends while the keys are where the caller puts them, the second
-        // download finishes behind the card, and the player signs in again.
+        // Two downloads that the caller starts. The session ends while the keys are where the caller puts them, a download
+        // finishes behind the card, and the player signs in again.
         private void SignInAgainWhileADownloadFinishes(Action<DownloadQueue> begin, Action place, Func<IReadOnlyList<MapDownload>, bool> finished)
         {
             Open(signedIn: true);
