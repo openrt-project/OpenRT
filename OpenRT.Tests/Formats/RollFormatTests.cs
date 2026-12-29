@@ -114,7 +114,7 @@ namespace OpenRT.Tests.Formats
             OrtmMap with = Written(Map(GameMode.Vsrg, new OrtmNote(0, 0, OrtmNoteKind.Roll, 500))).Map;
             OrtmMap without = Written(Map(GameMode.Vsrg, new OrtmNote(0, 0, OrtmNoteKind.Hold, 500))).Map;
 
-            Assert.That((with.FormatMajorVersion, with.FormatMinorVersion), Is.EqualTo((2, OrtmPackage.RollMinorVersion)));
+            Assert.That((with.FormatMajorVersion, with.FormatMinorVersion), Is.EqualTo((2, 3)));
             Assert.That((without.FormatMajorVersion, without.FormatMinorVersion), Is.EqualTo((2, 0)));
         }
 
@@ -225,6 +225,11 @@ namespace OpenRT.Tests.Formats
             Assert.That(FilterMatcher.Matches(FilterQueryParser.Parse("rolls=2"), set, diff), Is.True);
             Assert.That(FilterMatcher.Matches(FilterQueryParser.Parse("rolls>2"), set, diff), Is.False);
             Assert.That(FilterMatcher.Matches(FilterQueryParser.Parse("holds=1"), set, diff), Is.True);
+
+            // A row of the library's index, whose chart is not loaded.
+            var row = new DifficultySummary { Mode = GameMode.Vsrg, KeyCount = 4, NoteCount = 4, TapCount = 1, HoldCount = 1, RollCount = 2 };
+            Assert.That(FilterMatcher.Matches(FilterQueryParser.Parse("rolls=2"), set.Meta, row), Is.True);
+            Assert.That(FilterMatcher.Matches(FilterQueryParser.Parse("rolls=1"), set.Meta, row), Is.False);
         }
 
         [Test]
