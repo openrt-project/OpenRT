@@ -1078,6 +1078,7 @@ namespace OpenRT
                 && preparingAgain is not { IsCompleted: false }
                 && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
                 ShowLibrary(library);
+            if (libraryTask?.Exception is { } fault) EndFailedReading(fault.GetBaseException());
             updateWatch?.Step("dropped files");
             UpdateDroppedFiles();
             AnswerCloseRequest();

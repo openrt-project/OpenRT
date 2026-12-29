@@ -10,6 +10,8 @@ using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Library;
 using OpenRT.UI.Notifications;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Library
 {
@@ -211,6 +213,31 @@ namespace OpenRT.Tests.Library
 
             Assert.That(Titles(rig), Has.Count.EqualTo(20));
             Assert.That(Toasts(rig).Select(toast => toast.Title), Has.None.EqualTo(Texts.Messages.LibraryReloadedTitle()));
+        }
+
+        // The songs are read, but neither they nor those from before can be made ready for the screen.
+        [Test]
+        [NonParallelizable]
+        public void AReadingWhoseSongsCannotBeMadeReadyEnds()
+        {
+            using var rig = new LibraryGameRig(folder.Root);
+            rig.Set("songLibrary", new SongLibrary(folder.Root, rig.Store) { Sources = () => new SongSource[] { new InventedSource(songs: 20, charts: 1) } });
+            var dates = rig.Get<object>("dateAdded");
+            rig.Set("dateAdded", null);
+            LibraryState State() => ((SongSelectInput)rig.Call("SongSelectInputNow")!).State;
+
+            string[] faults = ConsoleLog.LinesWith("ERR_LIBRARY_PREPARE_FAILED", () =>
+            {
+                rig.Call("DiscoverBeatmaps");
+                TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "the reading to end");
+            });
+            Assert.That(faults, Has.Length.EqualTo(1));
+            Assert.That((State(), rig.Call("ReadingLine")), Is.EqualTo((LibraryState.Empty, (object?)null)));
+
+            rig.Set("dateAdded", dates);
+            rig.Call("RefreshLibrary");
+            TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "the songs to be read again");
+            Assert.That(Titles(rig), Has.Count.EqualTo(20));
         }
 
         [Test]

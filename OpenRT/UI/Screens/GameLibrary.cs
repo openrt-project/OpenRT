@@ -65,6 +65,7 @@ namespace OpenRT
         private Task? preparingAgain;
         private volatile LibraryReading? libraryReading;
         private CancellationTokenSource? libraryStop;
+        private Task? libraryTask;
         private int libraryScan;
         private long libraryOrder;
         // The order of the library on screen (update thread).
@@ -96,7 +97,7 @@ namespace OpenRT
                 libraryReading = new LibraryReading(progress, minutes, startedMs, Running: true);
             }
 
-            Task.Factory.StartNew(() =>
+            libraryTask = Task.Factory.StartNew(() =>
             {
                 var watch = Stopwatch.StartNew();
                 try
@@ -123,6 +124,18 @@ namespace OpenRT
                     if (scan == Volatile.Read(ref libraryScan)) libraryReading = null;
                 }
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+
+        // Not even the songs from before could be made ready (update thread). What is shown stays, and the player can read anew.
+        private void EndFailedReading(Exception fault)
+        {
+            Console.WriteLine($"[ERROR] ERR_LIBRARY_PREPARE_FAILED: {fault.GetType().Name}: {fault.Message}");
+            libraryTask = null;
+            libraryReading = null;
+            libraryLoading = false;
+            libraryApplied = true;
+            libraryRefreshRequested = false;
+            musicPlayer.LibraryLoaded(loadedBeatmaps, everyFolderPresent: false);
         }
 
         // The songs shown when a scan failed, with those the scans before it listed among them.
@@ -160,7 +173,7 @@ namespace OpenRT
             {
                 Hand(PrepareLibrary(stale.Scan, stale.Sets, stale.Final, stale.EveryFolderPresent) with { Order = stale.Order, Failed = stale.Failed });
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+            catch (Exception ex)
             {
                 Console.WriteLine($"[WARN] ERR_LIBRARY_PREPARE_FAILED: {ex.GetType().Name}: {ex.Message}");
                 // Or the read would never end.
