@@ -1253,9 +1253,14 @@ namespace OpenRT.Gameplay.Scoring
             if (RollEndsAreResults) BreakComboByRelease(slot);
             bool onlyHeld = definition.HoldMechanics.Kind == CustomHoldKind.OnlyRequireHold;
             RecordTierJudgment(
-                slot, onlyHeld ? missTierIndex : definition.HoldMechanics.DroppedJudgement, 0L, isRelease: true, judgedTicks,
-                onlyHeld ? Standing.Missed : Standing.Penalty, isRollEnd: true);
+                slot, onlyHeld ? missTierIndex : definition.HoldMechanics.DroppedJudgement, DroppedRollError(slot, judgedTicks),
+                isRelease: true, judgedTicks, onlyHeld ? Standing.Missed : Standing.Penalty, isRollEnd: true);
         }
+
+        // A curve prices a dropped hold by a distance: where releases are timed always by the edge of their windows, else by how
+        // long before its end it was let go, which is never less than the grace.
+        private long DroppedRollError(int slot, long judgedTicks) =>
+            RollEndsAreResults ? widestRelEarlyTicks : Math.Min(judgedTicks - notes[slot].EndTicks, -holdGraceTicks);
 
         private void HitMineSlot(int slot, long errorTicks, long judgedTicks)
         {
