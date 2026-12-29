@@ -380,12 +380,19 @@ namespace OpenRT.Tests
             Assert.That(RtmParser.LoadFromArchive(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
         }
 
-        [Test]
-        public void ASongThatIsADamagedHitSoundEndsTheExport()
+        // Also one so small that it would be silence as a hit sound.
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void ASongOrPictureThatIsADamagedHitSoundEndsTheExport(bool isTheSong, bool under100Bytes)
         {
-            const string song = "hitsounds/soft-hitclap.wav";
-            string ortm = PackageWith(map => map.Audio = song, (song, Tone(880)));
-            ZipDamage.BreakData(ortm, song);
+            const string name = "hitsounds/soft-hitclap.wav";
+            string ortm = PackageWith(map =>
+            {
+                if (isTheSong) map.Audio = name;
+                else map.Backgrounds = new List<string> { name };
+            }, (name, under100Bytes ? new byte[60] : Tone(880)));
+            ZipDamage.BreakData(ortm, name);
             string back = Path.Combine(root, "back.rtm");
 
             Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.False);
@@ -405,6 +412,19 @@ namespace OpenRT.Tests
             Assert.That(HitSoundEntries(back), Is.EqualTo(new[] { song }));
             Assert.That(SaysItBringsHitSounds(back), Is.True);
             Assert.That(Played(back, out _), Is.EqualTo(Played(ortm, out _)));
+        }
+
+        [Test]
+        public void ASongThatIsAHitSoundButForAFolderNameIsNotWrittenBesideIt()
+        {
+            const string sound = "hitsounds/soft-hitclap.wav", song = "hitsounds/./soft-hitclap.wav";
+            string ortm = PackageWith(map => map.Audio = song, (song, Tone(440)), (sound, Tone(880)));
+            string back = Path.Combine(root, "back.rtm");
+
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
+
+            Assert.That(HitSoundEntries(back), Is.EqualTo(new[] { sound }));
+            Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
         }
 
         // The package of a map with one note, changed and with more files.

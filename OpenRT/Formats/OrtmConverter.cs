@@ -1059,15 +1059,18 @@ namespace OpenRT.Formats
                             }
                             // Before the map's other files, because one that cannot be read is not written and takes no name.
                             var written = new HashSet<string>(StringComparer.Ordinal);
+                            string[] media = MediaNames(map);
                             foreach (var sound in hitSounds)
                             {
                                 string name = HitSoundFiles.Folder + sound.Name + sound.Extension;
                                 if (ReadHitSound(name, sound.File, warnings) is not { } bytes) continue;
+                                // An empty stand-in for a damaged file is right for a hit sound, not for a song or a picture.
+                                if (bytes.Length < sound.File.Length && media.Contains(name)) continue;
                                 using var target = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
                                 target.Write(bytes);
                                 written.Add(name);
                             }
-                            CopyExportAssets(package, zip, map, diffFileNames.Append("meta.json"), written, warnings);
+                            CopyExportAssets(package, zip, media, diffFileNames.Append("meta.json"), written, warnings);
                             WriteJsonEntry(zip, "meta.json", w => WriteMetaJson(w, map, diffFileNames, starRatings, hasHitSounds: written.Count > 0));
                         }
                         fs.Flush(flushToDisk: true);
@@ -1258,24 +1261,20 @@ namespace OpenRT.Formats
             }
         }
 
+        private static string[] MediaNames(OrtmMap map) =>
+            map.Backgrounds.Append(map.Audio).Append(map.Video).Concat(map.Charts.Select(chart => chart.Background))
+                .OfType<string>().Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+
         // Copies the song, the pictures and the video. One that cannot be unpacked beside the files the export writes itself is
         // left out. The hit sounds are those in the archive already, and a song can be one of them.
         private static void CopyExportAssets(
-            ISongFiles package, ZipArchive targetZip, OrtmMap map, IEnumerable<string> own, HashSet<string> hitSounds, List<OrtmDiagnostic> warnings)
+            ISongFiles package, ZipArchive targetZip, string[] media, IEnumerable<string> own, HashSet<string> hitSounds, List<OrtmDiagnostic> warnings)
         {
             string[] taken = own.Concat(hitSounds).Select(PlaceOf).ToArray();
-            var names = new List<string> { map.Audio };
-            names.AddRange(map.Backgrounds);
-            if (!string.IsNullOrEmpty(map.Video)) names.Add(map.Video);
-            foreach (var chart in map.Charts)
-            {
-                if (!string.IsNullOrEmpty(chart.Background)) names.Add(chart.Background);
-            }
-
-            foreach (string name in names.Distinct(StringComparer.Ordinal))
+            foreach (string name in media)
             {
                 // A map names its entries exactly, so a name that differs in case is not the entry.
-                if (string.IsNullOrEmpty(name) || hitSounds.Contains(name) || package.Find(name) is not { } file || file.Name != name)
+                if (hitSounds.Contains(name) || package.Find(name) is not { } file || file.Name != name)
                     continue;
                 // Two files of one name take each other's place, and a file cannot lie where a folder of its name is. Names that
                 // differ only in case are one on Windows.
