@@ -118,10 +118,10 @@ A warp starts on the 48th of its start. Its length is worked out from the beats 
 
 What Etterna does not judge is no note. After rule 3, these are left out:
 
-- a tap, a mine or a hold that starts in a warp, on its start too but not on its end, unless a stop or a delay is on the same 48th. Only the warp with the last start on that 48th or before it is asked, even if an earlier one is longer;
-- a tap, a mine or a hold that starts in a stretch of `#FAKES`, which `.ssc` files list like warps, always with a length. A stop or a delay changes nothing here.
+- a tap, a mine, a hold or a roll that starts in a warp, on its start too but not on its end, unless a stop or a delay is on the same 48th. Only the warp with the last start on that 48th or before it is asked, even if an earlier one is longer;
+- a tap, a mine, a hold or a roll that starts in a stretch of `#FAKES`, which `.ssc` files list like warps, always with a length. A stop or a delay changes nothing here.
 
-The start of a hold decides for all of it. An end in a warp has the time of its 48th like any other. Lifts (`L`), fakes (`F`) and sounds that play by themselves (`K`) are no notes either.
+The start of a hold or a roll decides for all of it. An end in a warp has the time of its 48th like any other. Lifts (`L`), fakes (`F`) and sounds that play by themselves (`K`) are no notes either.
 
 #### The text of StepMania and Etterna files
 
@@ -153,7 +153,7 @@ Etterna takes a file apart byte by byte, and so does OpenRT, because a slip in a
 - First, the blanks and bytes of 0 at both ends of the notes are taken away. So a comma behind blanks only is not the end of a measure. Then each `//` is left out with the rest of its line and the line feed. So a comment behind a line of notes joins the next line to it.
 - Measures are separated by `,`. Nothing between two commas is no measure. Blanks between them are a measure without notes.
 - Lines are separated by line feeds and lose the blanks and bytes of 0 at both ends. A line that is empty then is none.
-- Each byte of a line is one lane, from the first on: `1` is a tap, `2` and `4` start a hold, `3` ends one, `M` is a mine, `L` a lift, `F` a fake and `K` a sound that plays by itself. Any other byte is nothing. If `[` follows, everything up to the next `]`, or to the end of the line, is passed over. A short line fills the first lanes, and what is too long is left out.
+- Each byte of a line is one lane, from the first on: `1` is a tap, `2` starts a hold and `4` a roll, `3` ends either, `M` is a mine, `L` a lift, `F` a fake and `K` a sound that plays by itself. Any other byte is nothing. If `[` follows, everything up to the next `]`, or to the end of the line, is passed over. A short line fills the first lanes, and what is too long is left out.
 
 #### Lists as Etterna keeps them
 
@@ -168,7 +168,7 @@ Etterna compares each entry with the list as it is by then, so the order of the 
 #### Where OpenRT differs from Etterna on purpose
 
 - Etterna adds up times in single precision, which moves notes by up to some milliseconds and can put the end of a warp one 48th earlier or later. OpenRT calculates exactly.
-- A tap, a mine, a lift or a fake inside a hold leaves the hold as it is. In Etterna the hold is lost.
+- A tap, a mine, a lift or a fake inside a hold or a roll leaves it as it is. In Etterna it is lost.
 - A number in hexadecimal is 0, and so is one that rounds to 0 at 12 digits after the point.
 - A `.sm` file whose tempos, from the one it starts with on, are all below 0 or above 9,999,999 has 60 BPM. Etterna does the same when there is only one, and else runs the last of them.
 - A tempo or scroll speed that is the same as the second one of its list is moved as the rule above says, also when it is written on the 48th of the first one or in front of it. Etterna then keeps the first one in front of it in the list.
