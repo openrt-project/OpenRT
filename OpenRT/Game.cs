@@ -235,8 +235,9 @@ namespace OpenRT
         private SearchAnswer? pendingSearchResult;
         // The rows of the last answer to the search and the order as they stand, or -1 until the list shows one.
         private int searchMatches = -1;
-        // The search and the mode that last listed a song. While they are not those that stand now, the player has asked for
-        // something that no list has answered yet, whatever refresh, order or library comes between.
+        // The search and the mode that last listed a song, or for which the player played or looked at the chosen chart. While
+        // they are not those that stand now, the player has asked for something that no list has answered yet, whatever
+        // refresh, order or library comes between.
         private (string Query, KeymodeKey? Mode)? answered;
         private readonly DateAddedProvider dateAdded = new();
         private readonly List<TimestampedTextEvent> typedCharacters = new();
@@ -1072,9 +1073,8 @@ namespace OpenRT
             ApplyPlayOffsets();
 
             updateWatch?.Step("library");
-            // A reloaded library replaces the chart list and switches the music, so it waits for song select. Before there
-            // are songs there is nothing to disturb.
-            if ((currentScreen == ScreenState.SongSelect || (!libraryApplied && loadedBeatmaps.Count == 0))
+            // Before there are songs there is nothing to disturb.
+            if ((ListFollows || (!libraryApplied && loadedBeatmaps.Count == 0))
                 && preparingAgain is not { IsCompleted: false }
                 && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
                 ShowLibrary(library);
@@ -4483,11 +4483,10 @@ namespace OpenRT
             if (Interlocked.Exchange(ref pendingModeLists, null) is { } ready) ShowModeLists(ready);
 
             var lists = vsrgSettings.Lists;
-            // A play and its results keep their chart and keymode; the lists follow on the way back to song select. Before
-            // the first songs there is nothing to show: they are made ready by the lists as they then stand.
+            // Before the first songs there is nothing to show: they are made ready by the lists as they then stand.
             if (ReferenceEquals(lists, keymodeTabs.Lists) || ReferenceEquals(lists, failedModeLists)
                 || (!libraryApplied && loadedBeatmaps.Count == 0)
-                || currentScreen != ScreenState.SongSelect || modeListsTask is { IsCompleted: false }
+                || !ListFollows || modeListsTask is { IsCompleted: false }
                 || Volatile.Read(ref pendingModeLists) != null)
                 return;
 
@@ -4539,7 +4538,7 @@ namespace OpenRT
         {
             // Anything changed since the work began: it is done again from what stands now.
             if (!ReferenceEquals(ready.Lists, vsrgSettings.Lists) || !ReferenceEquals(ready.Library, loadedBeatmaps)
-                || currentScreen != ScreenState.SongSelect || ready.Shown != keymodeTabs.ActiveKeymode
+                || !ListFollows || ready.Shown != keymodeTabs.ActiveKeymode
                 || ready.Query != searchQuery || ready.Sort != searchSort
                 || ready.Generation != Volatile.Read(ref searchGeneration))
                 return;
@@ -5645,6 +5644,8 @@ namespace OpenRT
             // The screen changes first: a frame drawn in between would show the results screen without its numbers. The
             // pause is forgotten after it, so that frame does not show the play undimmed either.
             currentScreen = ScreenState.SongSelect;
+            // The player chose this chart over whatever the search still finds, so its rows come without choosing another.
+            answered = (searchQuery, keymodeTabs.ActiveKeymode);
             CancelRetry();
             ClearPause();
             ResetPlayEnd(null);
@@ -7515,10 +7516,18 @@ namespace OpenRT
             found.SelectMany(song => song.Difficulties, (song, difficulty) => new ChartListItem(song.Set, difficulty)).ToList();
 
         /// <summary>
+        /// Whether the list may take new rows (update thread). New rows can choose a chart, and with it its music and clock. A
+        /// play, a watched replay and the results keep theirs, so whatever a search, an order, a rating, a reading of the
+        /// library or the mode lists bring waits until song select is back.
+        /// </summary>
+        private bool ListFollows => currentScreen == ScreenState.SongSelect;
+
+        /// <summary>
         /// Shows <paramref name="rows"/>, which the active tab lists for a search and an order (update thread). A search, a
         /// tab and a library all bring their rows here, and only here the chosen chart is looked up in the library: it stays,
         /// listed or not, and when it is gone, the one playing takes its place. The rows choose a chart when they are the
-        /// first with a song for the search and the mode as they stand, or when no chart is left.
+        /// first with a song for the search and the mode as they stand and no play has begun since the player asked for them, or
+        /// when no chart is left.
         /// </summary>
         /// <param name="rows">The new rows.</param>
         /// <param name="query">The search the rows were made for, which the player may have changed since.</param>
@@ -8724,7 +8733,8 @@ namespace OpenRT
         private void ReportPendingWork()
         {
             if (renderer.FontAtlas.PendingRasterisations > 0) UiBusy.Report(BusySource.TextRaster);
-            if (!double.IsNaN(searchDueMs) || searchTask is { IsCompleted: false } || Volatile.Read(ref pendingSearchResult) != null)
+            // During a play the search waits for song select, and a shot of the play must not wait for it.
+            if (ListFollows && (!double.IsNaN(searchDueMs) || searchTask is { IsCompleted: false } || Volatile.Read(ref pendingSearchResult) != null))
                 UiBusy.Report(BusySource.Search);
         }
 
@@ -9240,6 +9250,7 @@ namespace OpenRT
         /// <summary>Starts a due search off the update thread and applies a finished one to the chart list (update thread).</summary>
         private void UpdateSearch()
         {
+            if (!ListFollows) return;
             if (Volatile.Read(ref pendingSearchResult) is { } result)
             {
                 if (result.Generation == Volatile.Read(ref searchGeneration))
