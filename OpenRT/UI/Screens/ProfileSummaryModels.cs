@@ -108,6 +108,9 @@ namespace OpenRT.UI.Screens
         /// <summary>The <see cref="OpenRT.Rating.RatingHash"/> of the chart the play was judged on, or empty.</summary>
         public string RatingHash { get; init; } = "";
 
+        /// <summary>Whether the library holds the play's source chart under a newer reading's notes identity.</summary>
+        public bool IsEarlierReading { get; init; }
+
         public string FormattedAccuracy => double.IsFinite(Accuracy)
             ? Texts.Common.PercentValue(Math.Clamp(Accuracy, 0.0, 100.0).ToString("0.00", CultureInfo.InvariantCulture))
             : "--";

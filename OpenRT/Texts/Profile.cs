@@ -681,6 +681,13 @@ namespace OpenRT
             /// Room: about 30 letters; it is a search, not a sentence
             /// </summary>
             public static partial string PictureSearchQuery();
+
+            /// <summary>
+            /// Where: Profile page, subtitle of a play row saved from an earlier reading of its chart
+            /// Means: the play was saved before a build read the chart's notes differently
+            /// Room: about 18 letters, one line
+            /// </summary>
+            public static partial string EarlierReading();
         }
     }
 }

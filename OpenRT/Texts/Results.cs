@@ -436,6 +436,20 @@ namespace OpenRT
             /// Room: free, wraps
             /// </summary>
             public static partial string ReplayLinkOutside();
+
+            /// <summary>
+            /// Where: results screen, coloured strip across the top when viewing a play saved from an earlier reading of the chart
+            /// Means: the play keeps its original result and was not re-judged on the current chart's notes
+            /// Room: about 150 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string EarlierReadingNotice();
+
+            /// <summary>
+            /// Where: body of the notice results-replay-playback-failed
+            /// Means: the replay belongs to an earlier reading whose saved notes are not available, so it cannot be watched
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayEarlierNotesMissing();
         }
     }
 }

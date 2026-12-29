@@ -7,7 +7,8 @@ namespace OpenRT.UI.Screens
 {
     /// <summary>What the library knows of a played chart at the speed it was played.</summary>
     /// <param name="OtherSpeed">Whether the speed played is one charts are not rated at, so there is no difficulty for it.</param>
-    public sealed record ProfileChartInfo(string Title, string Level, double? Difficulty, double? LengthSeconds = null, bool OtherSpeed = false);
+    /// <param name="IsEarlierReading">Whether the library holds the same source chart under a newer reading's notes identity.</param>
+    public sealed record ProfileChartInfo(string Title, string Level, double? Difficulty, double? LengthSeconds = null, bool OtherSpeed = false, bool IsEarlierReading = false);
 
     /// <summary>One saved play of the mode shown.</summary>
     public sealed record ProfilePlay
@@ -76,6 +77,9 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Whether the results of this play offer to watch its replay.</summary>
         public bool CanWatch { get; init; }
+
+        /// <summary>Whether the library holds the play's source chart under a newer reading's notes identity.</summary>
+        public bool IsEarlierReading { get; init; }
 
         /// <summary>What makes two plays plays of one chart.</summary>
         public string ChartKey => ChartHash.Length > 0 ? ChartHash : ReplayPath;

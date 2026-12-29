@@ -240,3 +240,8 @@ song-select-plays-unsavable = Plays on this chart can't be saved
 # Means: the saved results could not be loaded from disk
 # Room: about 60 letters, one line
 song-select-scores-unreadable = Scores unavailable
+
+# Where: Song Select, small tag on a score row from an earlier way OpenRT read the chart file
+# Means: this play was saved before a build read the chart's notes differently; its original result is kept
+# Room: about 18 letters, one line
+song-select-earlier-reading = Earlier reading

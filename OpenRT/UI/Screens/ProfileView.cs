@@ -511,7 +511,8 @@ namespace OpenRT.UI.Screens
             string speed = Texts.Common.SpeedFactor(play.Rate.ToString("0.00", CultureInfo.InvariantCulture));
             string mods = play.Mods.Value.Length > 0 ? $" · {play.Mods.Value}" : "";
             string rules = play.Rules != null ? $" · {play.Rules.Value}" : "";
-            p.Text(p.Fit($"{When(play, insights)} · {speed}{rules}{mods}", titleWidth, 14f), titleX, rect.Y + 28f, 14f, c.Muted);
+            string reading = play.IsEarlierReading ? $" · {Texts.Profile.EarlierReading()}" : "";
+            p.Text(p.Fit($"{When(play, insights)} · {speed}{rules}{mods}{reading}", titleWidth, 14f), titleX, rect.Y + 28f, 14f, c.Muted);
         }
     }
 }

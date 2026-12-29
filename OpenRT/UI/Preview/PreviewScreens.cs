@@ -1322,6 +1322,8 @@ namespace OpenRT.UI.Preview
 
             string playerName = string.IsNullOrWhiteSpace(s.PlayerName) ? Texts.Common.PlayerUnnamed() : s.PlayerName.Trim();
             string whenText = string.IsNullOrWhiteSpace(s.When) ? Texts.Common.DateMissing() : s.When;
+            if (s.IsEarlierReading && cardRect.Width < 460f)
+                whenText = $"{whenText} · {Texts.SongSelect.EarlierReading()}";
             // Not a number is a play that shows no result, so it has no score either.
             bool noResult = double.IsNaN(s.Accuracy);
             double safeAcc = double.IsFinite(s.Accuracy) ? Math.Clamp(s.Accuracy, 0.0, 100.0) : 0.0;
@@ -1384,6 +1386,18 @@ namespace OpenRT.UI.Preview
                 {
                     chipRight -= judgeWidth;
                     p.Chip(s.JudgeLabel!, chipRight, cy - 12f, 24f, c.Text, c.Surface);
+                    statsLeft = chipRight;
+                    chipRight -= 6f;
+                }
+            }
+            if (s.IsEarlierReading)
+            {
+                string earlierLabel = Texts.SongSelect.EarlierReading();
+                float earlierWidth = p.Measure(earlierLabel, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
+                if (chipRight - earlierWidth >= textX + 110f)
+                {
+                    chipRight -= earlierWidth;
+                    p.Chip(earlierLabel, chipRight, cy - 12f, 24f, c.Muted, c.Surface);
                     statsLeft = chipRight;
                 }
             }
@@ -1753,7 +1767,7 @@ namespace OpenRT.UI.Preview
 
             var sections = new Dictionary<string, Section>
             {
-                ["header"] = new(_ => rescore != null || result.SaveNotice != PlaySaveNotice.None ? 100f : 56f, r =>
+                ["header"] = new(_ => rescore != null || result.SaveNotice != PlaySaveNotice.None || result.IsEarlierReading ? 100f : 56f, r =>
                 {
                     float headerH = 56f;
                     float cy = r.Y + headerH / 2f;
@@ -1812,6 +1826,11 @@ namespace OpenRT.UI.Preview
                     {
                         var (strip, _) = DrawResultsStrip(p, r, UiColourMath.Wash(c.Danger, c.Raised, 0.16f, c.Text), c.Danger);
                         p.TextMiddle(p.Fit(saveNotice, strip.Width - 32f, 15f, FontFace.Text, FontWeight.SemiBold), strip.X + 16f, strip.Y + strip.Height / 2f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                    }
+                    else if (result.IsEarlierReading)
+                    {
+                        var (strip, _) = DrawResultsStrip(p, r, c.AccentWash(c.Raised, 0.12f, c.Text), c.Muted);
+                        p.TextMiddle(p.Fit(Texts.Results.EarlierReadingNotice(), strip.Width - 32f, 15f, FontFace.Text, FontWeight.SemiBold), strip.X + 16f, strip.Y + strip.Height / 2f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
                     }
                 }),
 

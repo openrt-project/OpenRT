@@ -227,7 +227,8 @@ namespace OpenRT.UI.Preview
         string PlayerName = "",
         bool IsOwnPlay = true,
         string? AvatarPath = null,
-        long AvatarWriteTicks = 0)
+        long AvatarWriteTicks = 0,
+        bool IsEarlierReading = false)
     {
         private readonly string mods = Mods, when = When, playerName = PlayerName;
         private readonly string? judgeLabel = JudgeLabel;

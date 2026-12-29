@@ -313,3 +313,13 @@ results-replay-path-outside = This replay is not in your Replays folder. Move it
 # Means: the replay file is a link that leads outside the folder named Replays, so it is refused. Replays is the folder's real name
 # Room: free, wraps
 results-replay-link-outside = This replay is a link to a file outside your Replays folder. Replace the link with the file itself, then try again.
+
+# Where: results screen, coloured strip across the top when viewing a play saved from an earlier reading of the chart
+# Means: the play keeps its original result and was not re-judged on the current chart's notes
+# Room: about 150 letters, cut off with dots, one line
+results-earlier-reading-notice = Earlier reading — original result kept as played.
+
+# Where: body of the notice results-replay-playback-failed
+# Means: the replay belongs to an earlier reading whose saved notes are not available, so it cannot be watched
+# Room: free, wraps
+results-replay-earlier-notes-missing = The notes from this earlier reading aren't available to watch this replay.
