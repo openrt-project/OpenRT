@@ -610,7 +610,7 @@ namespace OpenRT.Storage
 
         private ResolvedReplayChart ResolveChart(string? chartHash, string? chartName, PassCache charts)
         {
-            if (string.IsNullOrEmpty(chartHash) || chartResolver == null || charts.Missing.Contains(chartHash))
+            if (string.IsNullOrEmpty(chartHash) || charts.Missing.Contains(chartHash))
                 return default;
             int held = charts.Charts.FindIndex(c => c.Hash == chartHash && c.Name == chartName);
             if (held >= 0)
@@ -622,13 +622,27 @@ namespace OpenRT.Storage
             }
 
             ResolvedReplayChart resolved = default;
-            try
+            if (chartResolver != null)
             {
-                resolved = chartResolver(chartHash, chartName);
+                try
+                {
+                    resolved = chartResolver(chartHash, chartName);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    SafeReport($"[WARN] ERR_REPLAY_REPAIR_CHART_LOAD_FAILED: {chartHash}: {ex.Message}");
+                }
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+
+            if (resolved.Difficulty != null && resolved.Difficulty.IsLoaded)
             {
-                SafeReport($"[WARN] ERR_REPLAY_REPAIR_CHART_LOAD_FAILED: {chartHash}: {ex.Message}");
+                store.ChartNotes.TrySave(resolved.Difficulty);
+            }
+            else
+            {
+                BeatmapDifficulty? kept = store.ChartNotes.LoadDifficulty(chartHash, name: chartName);
+                if (kept != null)
+                    resolved = new ResolvedReplayChart(null, kept);
             }
 
             if (resolved.Difficulty == null)

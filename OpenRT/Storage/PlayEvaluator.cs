@@ -182,7 +182,10 @@ namespace OpenRT.Storage
             PlayRecord withR7 = WithR7(played.Record, replay, resolvedSet, difficulty, precomputedRhythmRating, precomputedLaneRating, judged) with
             {
                 FirstTicks = firstTicks,
-                RatingHash = difficulty?.RatingHash ?? ""
+                RatingHash = difficulty?.RatingHash ?? "",
+                SourceFileSha256 = difficulty?.SourceFileSha256 ?? "",
+                ReadingVersion = difficulty?.ReadingVersion ?? "",
+                SourceChart = difficulty?.SourceChart ?? ""
             };
             string normalizedPlayer = SkinManager.NormalizePlayerName(playerName);
             return played with

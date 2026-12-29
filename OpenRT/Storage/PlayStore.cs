@@ -29,7 +29,8 @@ namespace OpenRT.Storage
             r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
             r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
             mode, key_count, scratch_mask,
-            r7_version, rhythm_judge_level, halves, first_ticks, rating_hash
+            r7_version, rhythm_judge_level, halves, first_ticks, rating_hash,
+            source_file_sha256, reading_version, source_chart
             """;
 
         /// <summary>
@@ -64,6 +65,16 @@ namespace OpenRT.Storage
 
         private const string SelectTopStandardizedSql =
             "SELECT " + SelectColumns + " FROM plays WHERE chart_hash = $chart_hash" + TopStandardizedOrder;
+
+        private const string SelectTopWithSourceSql =
+            "SELECT " + SelectColumns +
+            " FROM plays WHERE chart_hash = $chart_hash OR (source_file_sha256 = $source_file_sha256 AND source_chart = $source_chart)" +
+            TopStandardizedOrder;
+
+        private const string SelectTopBySourceOnlySql =
+            "SELECT " + SelectColumns +
+            " FROM plays WHERE source_file_sha256 = $source_file_sha256 AND source_chart = $source_chart" +
+            TopStandardizedOrder;
 
         private const string SelectByReplayPathSql =
             "SELECT " + SelectColumns +
@@ -118,7 +129,8 @@ namespace OpenRT.Storage
                 r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
                 r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
                 mode, key_count, scratch_mask,
-                r7_version, rhythm_judge_level, halves, first_ticks, rating_hash
+                r7_version, rhythm_judge_level, halves, first_ticks, rating_hash,
+                source_file_sha256, reading_version, source_chart
             ) VALUES (
                 $replay_path, $replay_sha256, $file_length, $write_ticks,
                 $chart_hash, $online_map_id, $online_chart_id, $chart_name, $player,
@@ -131,7 +143,8 @@ namespace OpenRT.Storage
                 $r7_score, $r7_accuracy, $r7_accuracy_e5, $r7_grade,
                 $r7_marvelous, $r7_perfect, $r7_great, $r7_good, $r7_bad, $r7_miss,
                 $mode, $key_count, $scratch_mask,
-                $r7_version, $rhythm_judge_level, $halves, $first_ticks, $rating_hash
+                $r7_version, $rhythm_judge_level, $halves, $first_ticks, $rating_hash,
+                $source_file_sha256, $reading_version, $source_chart
             )
             ON CONFLICT(replay_path) DO UPDATE SET
                 replay_sha256 = excluded.replay_sha256,
@@ -189,17 +202,22 @@ namespace OpenRT.Storage
                 rhythm_judge_level = excluded.rhythm_judge_level,
                 halves = excluded.halves,
                 first_ticks = excluded.first_ticks,
-                rating_hash = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rating_hash ELSE excluded.rating_hash END;
+                rating_hash = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rating_hash ELSE excluded.rating_hash END,
+                source_file_sha256 = CASE WHEN excluded.source_file_sha256 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.source_file_sha256 ELSE excluded.source_file_sha256 END,
+                reading_version = CASE WHEN excluded.reading_version = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.reading_version ELSE excluded.reading_version END,
+                source_chart = CASE WHEN excluded.source_file_sha256 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.source_chart ELSE excluded.source_chart END;
             """;
 
         public OpenRtDatabase Database { get; }
         public DatabaseWriteQueue? WriteQueue { get; }
+        public ChartNotesStore ChartNotes { get; }
 
         public PlayStore(OpenRtDatabase database, DatabaseWriteQueue? writeQueue = null)
         {
             ArgumentNullException.ThrowIfNull(database);
             Database = database;
             WriteQueue = writeQueue;
+            ChartNotes = new ChartNotesStore(database, writeQueue);
         }
 
         /// <summary>
@@ -390,10 +408,80 @@ namespace OpenRT.Storage
             return results;
         }
 
+        /// <summary>
+        /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> and, when
+        /// <paramref name="sourceFileSha256"/> is non-empty, earlier readings of the same source chart identified by
+        /// (<paramref name="sourceFileSha256"/>, <paramref name="sourceChart"/>).
+        /// </summary>
+        public List<PlayRecord> GetTopPlaysForChart(
+            string chartHash,
+            string? sourceFileSha256,
+            string? sourceChart,
+            int limit = 50,
+            bool orderByR7 = false)
+        {
+            ArgumentNullException.ThrowIfNull(chartHash);
+            _ = orderByR7;
+            if (limit <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(limit),
+                    limit,
+                    "ERR_PLAY_STORE_LIMIT_INVALID: limit must be greater than 0.");
+            }
+
+            bool hasHash = !string.IsNullOrEmpty(chartHash);
+            bool hasSource = !string.IsNullOrEmpty(sourceFileSha256);
+            if (!hasHash && !hasSource)
+                return new List<PlayRecord>();
+
+            var results = new List<PlayRecord>();
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            if (hasHash && hasSource)
+            {
+                cmd.CommandText = SelectTopWithSourceSql;
+                cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+                cmd.Parameters.AddWithValue("$source_file_sha256", sourceFileSha256!);
+                cmd.Parameters.AddWithValue("$source_chart", sourceChart ?? "");
+            }
+            else if (hasSource)
+            {
+                cmd.CommandText = SelectTopBySourceOnlySql;
+                cmd.Parameters.AddWithValue("$source_file_sha256", sourceFileSha256!);
+                cmd.Parameters.AddWithValue("$source_chart", sourceChart ?? "");
+            }
+            else
+            {
+                cmd.CommandText = SelectTopStandardizedSql;
+                cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+            }
+            cmd.Parameters.AddWithValue("$limit", limit);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                results.Add(ReadPlay(reader));
+            return results;
+        }
+
+        /// <summary>Returns up to <paramref name="limit"/> top plays for <paramref name="difficulty"/>, including earlier readings of the same source chart.</summary>
+        public List<PlayRecord> GetTopPlaysForChart(BeatmapDifficulty difficulty, int limit = 50, bool orderByR7 = false)
+        {
+            ArgumentNullException.ThrowIfNull(difficulty);
+            return GetTopPlaysForChart(difficulty.ChartHash ?? "", difficulty.SourceFileSha256, difficulty.SourceChart, limit, orderByR7);
+        }
+
         /// <summary>Returns the highest-ranked play for <paramref name="chartHash"/>, or null when none exist.</summary>
         public PlayRecord? GetBestPlayForChart(string chartHash, bool orderByR7 = false)
         {
             var top = GetTopPlaysForChart(chartHash, limit: 1, orderByR7: orderByR7);
+            return top.Count > 0 ? top[0] : null;
+        }
+
+        /// <summary>Returns the highest-ranked play for a chart including earlier readings of the same source chart, or null when none exist.</summary>
+        public PlayRecord? GetBestPlayForChart(string chartHash, string? sourceFileSha256, string? sourceChart, bool orderByR7 = false)
+        {
+            var top = GetTopPlaysForChart(chartHash, sourceFileSha256, sourceChart, limit: 1, orderByR7: orderByR7);
             return top.Count > 0 ? top[0] : null;
         }
 
@@ -633,7 +721,10 @@ namespace OpenRT.Storage
             RhythmJudgeLevel = r.IsDBNull(54) ? null : r.GetInt32(54),
             Halves = r.GetInt32(55),
             FirstTicks = r.IsDBNull(56) ? null : r.GetInt64(56),
-            RatingHash = r.GetString(57)
+            RatingHash = r.GetString(57),
+            SourceFileSha256 = r.GetString(58),
+            ReadingVersion = r.GetString(59),
+            SourceChart = r.GetString(60)
         };
 
         private readonly record struct PlayParameters(
@@ -652,7 +743,8 @@ namespace OpenRT.Storage
             SqliteParameter R7Bad, SqliteParameter R7Miss,
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
             SqliteParameter R7Version, SqliteParameter RhythmJudgeLevel, SqliteParameter Halves,
-            SqliteParameter FirstTicks, SqliteParameter RatingHash);
+            SqliteParameter FirstTicks, SqliteParameter RatingHash,
+            SqliteParameter SourceFileSha256, SqliteParameter ReadingVersion, SqliteParameter SourceChart);
 
         private static SqliteCommand CreateUpsertCommand(SqliteConnection conn, SqliteTransaction tx, out PlayParameters p)
         {
@@ -716,7 +808,10 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$rhythm_judge_level", SqliteType.Integer),
                 cmd.Parameters.Add("$halves", SqliteType.Integer),
                 cmd.Parameters.Add("$first_ticks", SqliteType.Integer),
-                cmd.Parameters.Add("$rating_hash", SqliteType.Text));
+                cmd.Parameters.Add("$rating_hash", SqliteType.Text),
+                cmd.Parameters.Add("$source_file_sha256", SqliteType.Text),
+                cmd.Parameters.Add("$reading_version", SqliteType.Text),
+                cmd.Parameters.Add("$source_chart", SqliteType.Text));
             return cmd;
         }
 
@@ -729,6 +824,9 @@ namespace OpenRT.Storage
             p.ChartHash.Value = r.ChartHash ?? "";
             p.FirstTicks.Value = (object?)r.FirstTicks ?? DBNull.Value;
             p.RatingHash.Value = r.RatingHash ?? "";
+            p.SourceFileSha256.Value = r.SourceFileSha256 ?? "";
+            p.ReadingVersion.Value = r.ReadingVersion ?? "";
+            p.SourceChart.Value = r.SourceChart ?? "";
             p.OnlineMapId.Value = (object?)r.OnlineMapId ?? DBNull.Value;
             p.OnlineChartId.Value = (object?)r.OnlineChartId ?? DBNull.Value;
             p.ChartName.Value = (object?)r.ChartName ?? DBNull.Value;

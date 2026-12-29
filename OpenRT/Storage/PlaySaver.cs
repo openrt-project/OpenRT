@@ -100,6 +100,7 @@ namespace OpenRT.Storage
                 fallbackPlayedAtUtc: play.Written != null ? new DateTimeOffset(file.WriteTicks, TimeSpan.Zero) : DateTimeOffset.UtcNow,
                 judged: await play.Judging.ConfigureAwait(false),
                 playerName: play.PlayerName);
+            await plays.ChartNotes.SaveAsync(play.Difficulty).ConfigureAwait(false);
             await plays.UpsertAsync(record).ConfigureAwait(false);
             return file.RelativePath;
         }

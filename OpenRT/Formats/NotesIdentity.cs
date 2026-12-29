@@ -143,6 +143,386 @@ namespace OpenRT.Formats
         /// <summary>The identity that <paramref name="text"/> stands for, so a text that was kept can be checked against its identity.</summary>
         internal static string HashOf(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
+        /// <summary>
+        /// Reconstructs a loaded, playable and judgeable <see cref="BeatmapDifficulty"/> from canonical
+        /// <see cref="NotesIdentity"/> text, shifted to <paramref name="firstTicks"/>.
+        /// </summary>
+        /// <exception cref="System.IO.InvalidDataException"><paramref name="text"/> is malformed or unsupported.</exception>
+        public static BeatmapDifficulty Parse(
+            string text,
+            long firstTicks = 0,
+            double overallDifficulty = 5.0,
+            ulong scratchMask = 0UL,
+            bool twoHalves = false,
+            string? name = null,
+            BeatmapSet? parentSet = null)
+        {
+            if (!TryParse(text, firstTicks, overallDifficulty, scratchMask, twoHalves, out BeatmapDifficulty? difficulty, out string? fault, name, parentSet))
+                throw new System.IO.InvalidDataException(fault);
+            return difficulty;
+        }
+
+        /// <summary>
+        /// Reconstructs a loaded <see cref="BeatmapDifficulty"/> from canonical <see cref="NotesIdentity"/> text, returning
+        /// false with a diagnostic fault when <paramref name="text"/> is malformed, corrupted, or unsupported.
+        /// </summary>
+        public static bool TryParse(
+            string? text,
+            long firstTicks,
+            double overallDifficulty,
+            ulong scratchMask,
+            bool twoHalves,
+            [NotNullWhen(true)] out BeatmapDifficulty? difficulty,
+            [NotNullWhen(false)] out string? fault,
+            string? name = null,
+            BeatmapSet? parentSet = null)
+        {
+            difficulty = null;
+            if (string.IsNullOrEmpty(text))
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: notes text is empty.";
+                return false;
+            }
+            if (text[^1] != '\n')
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: notes text must end with a line feed.";
+                return false;
+            }
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch != '\n' && (ch < 0x20 || ch > 0x7E))
+                {
+                    fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: notes text contains non-ASCII or control characters.";
+                    return false;
+                }
+            }
+            if (!IsChartTime(firstTicks))
+            {
+                fault = TimeOutOfRange;
+                return false;
+            }
+
+            string[] rawLines = text.Split('\n');
+            // Trailing '\n' yields a final empty element.
+            int lineCount = rawLines.Length - 1;
+            if (lineCount < 2)
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: notes text is missing header lines.";
+                return false;
+            }
+
+            string expectedHeader = "openrt notes " + Version;
+            if (!string.Equals(rawLines[0], expectedHeader, StringComparison.Ordinal))
+            {
+                fault = $"ERR_NOTES_IDENTITY_VERSION_UNSUPPORTED: expected '{expectedHeader}', found '{rawLines[0]}'.";
+                return false;
+            }
+
+            GameMode mode;
+            int keyCount;
+            if (string.Equals(rawLines[1], "keyboard", StringComparison.Ordinal))
+            {
+                mode = GameMode.Typing;
+                keyCount = FormatKeys.KeyCount;
+            }
+            else if (rawLines[1].StartsWith("lanes ", StringComparison.Ordinal)
+                && TryParseCanonicalInt(rawLines[1].AsSpan(6), out int parsedLanes)
+                && FormatKeys.IsValidVsrgKeyCount(parsedLanes))
+            {
+                mode = GameMode.Vsrg;
+                keyCount = parsedLanes;
+            }
+            else
+            {
+                fault = $"ERR_NOTES_IDENTITY_PARSE_INVALID: invalid mode header '{rawLines[1]}'.";
+                return false;
+            }
+
+            bool isKeyboard = mode == GameMode.Typing;
+            var notes = new List<HitNote>();
+            var sections = new List<TypingSection>();
+            bool numberRow = false;
+            bool spacebar = false;
+
+            for (int lineIdx = 2; lineIdx < lineCount; lineIdx++)
+            {
+                ReadOnlySpan<char> line = rawLines[lineIdx].AsSpan();
+                int sp1 = line.IndexOf(' ');
+                if (sp1 <= 0 || !TryParseCanonicalNonNegativeLong(line[..sp1], out long relStart))
+                {
+                    fault = $"ERR_NOTES_IDENTITY_PARSE_INVALID: invalid start ticks at line {lineIdx + 1}.";
+                    return false;
+                }
+                Int128 absStart128 = (Int128)firstTicks + relStart;
+                if (absStart128 < -ChartTime.MaxMagnitudeTicks || absStart128 > ChartTime.MaxMagnitudeTicks)
+                {
+                    fault = TimeOutOfRange;
+                    return false;
+                }
+                long absStart = (long)absStart128;
+
+                ReadOnlySpan<char> rest = line[(sp1 + 1)..];
+                if (rest.StartsWith("typing ", StringComparison.Ordinal))
+                {
+                    if (!isKeyboard)
+                    {
+                        fault = $"ERR_NOTES_IDENTITY_PARSE_INVALID: typing section in lanes chart at line {lineIdx + 1}.";
+                        return false;
+                    }
+                    if (!TryParseTypingSection(rest[7..], firstTicks, relStart, absStart, out TypingSection? section, out fault))
+                        return false;
+                    sections.Add(section);
+                    continue;
+                }
+
+                if (!TryParseNote(rest, isKeyboard, keyCount, firstTicks, relStart, absStart, out HitNote? note, out fault))
+                    return false;
+                if (isKeyboard)
+                {
+                    if (note.Column >= 30 && note.Column <= 39) numberRow = true;
+                    else if (note.Column == FormatKeys.SpaceKey) spacebar = true;
+                }
+                notes.Add(note);
+            }
+
+            double safeOd = double.IsFinite(overallDifficulty) ? overallDifficulty : 5.0;
+            ulong effectiveScratch = !isKeyboard && KeymodeKey.Own(mode, keyCount, scratchMask, false).IsValid ? scratchMask : 0UL;
+            bool effectiveHalves = !isKeyboard && twoHalves && KeymodeKey.Own(mode, keyCount, effectiveScratch, true).IsDouble;
+            var timingPoints = parentSet is { TimingPoints.Count: > 0 }
+                ? new List<TimingPoint>(parentSet.TimingPoints)
+                : new List<TimingPoint> { new() { Time = TimeSpan.Zero, Bpm = 120.0, TimeSignature = new[] { 4, 4 } } };
+
+            var built = new BeatmapDifficulty
+            {
+                Name = name ?? "",
+                OverallDifficulty = safeOd,
+                Mode = mode,
+                KeyCount = keyCount,
+                ScratchMask = effectiveScratch,
+                TwoHalves = effectiveHalves,
+                NumberRowEnabled = numberRow,
+                SpacebarEnabled = spacebar,
+                Notes = notes,
+                TypingSections = sections,
+                TimingPoints = timingPoints,
+                ParentSet = parentSet,
+                IsLoaded = true
+            };
+            built.Summarize();
+            Give(built);
+
+            string expectedHash = HashOf(text);
+            if (!string.Equals(built.ChartHash, expectedHash, StringComparison.Ordinal))
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_MISMATCH: reconstructed chart identity does not match source text.";
+                return false;
+            }
+
+            difficulty = built;
+            fault = null;
+            return true;
+        }
+
+        private static bool TryParseTypingSection(
+            ReadOnlySpan<char> body,
+            long firstTicks,
+            long relStart,
+            long absStart,
+            [NotNullWhen(true)] out TypingSection? section,
+            [NotNullWhen(false)] out string? fault)
+        {
+            section = null;
+            if (!body.StartsWith("end=", StringComparison.Ordinal))
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: typing section missing end=.";
+                return false;
+            }
+            ReadOnlySpan<char> afterEnd = body[4..];
+            int sp = afterEnd.IndexOf(' ');
+            if (sp <= 0 || !TryParseCanonicalNonNegativeLong(afterEnd[..sp], out long relEnd) || relEnd < relStart)
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: invalid typing section end ticks.";
+                return false;
+            }
+            Int128 absEnd128 = (Int128)firstTicks + relEnd;
+            if (absEnd128 < -ChartTime.MaxMagnitudeTicks || absEnd128 > ChartTime.MaxMagnitudeTicks)
+            {
+                fault = TimeOutOfRange;
+                return false;
+            }
+
+            ReadOnlySpan<char> textPart = afterEnd[(sp + 1)..];
+            if (!textPart.StartsWith("text=", StringComparison.Ordinal))
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: typing section missing text=.";
+                return false;
+            }
+            ReadOnlySpan<char> lenAndText = textPart[5..];
+            int colon = lenAndText.IndexOf(':');
+            if (colon <= 0 || !TryParseCanonicalInt(lenAndText[..colon], out int expectedLen) || expectedLen <= 0)
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: invalid typing section text length.";
+                return false;
+            }
+            ReadOnlySpan<char> value = lenAndText[(colon + 1)..];
+            if (value.Length != expectedLen)
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: typing section text length mismatch.";
+                return false;
+            }
+
+            section = new TypingSection
+            {
+                StartTime = TimeSpan.FromTicks(absStart),
+                EndTime = TimeSpan.FromTicks((long)absEnd128),
+                Text = value.ToString()
+            };
+            fault = null;
+            return true;
+        }
+
+        private static bool TryParseNote(
+            ReadOnlySpan<char> rest,
+            bool isKeyboard,
+            int keyCount,
+            long firstTicks,
+            long relStart,
+            long absStart,
+            [NotNullWhen(true)] out HitNote? note,
+            [NotNullWhen(false)] out string? fault)
+        {
+            note = null;
+            int spLane = rest.IndexOf(' ');
+            if (spLane <= 0 || !TryParseCanonicalInt(rest[..spLane], out int lane) || lane < 0 || lane >= keyCount)
+            {
+                fault = "ERR_NOTES_IDENTITY_PARSE_INVALID: invalid note lane.";
+                return false;
+            }
+
+            ReadOnlySpan<char> afterLane = rest[(spLane + 1)..];
+            int spKind = afterLane.IndexOf(' ');
+            ReadOnlySpan<char> kindSpan = spKind < 0 ? afterLane : afterLane[..spKind];
+            ReadOnlySpan<char> props = spKind < 0 ? ReadOnlySpan<char>.Empty : afterLane[(spKind + 1)..];
+
+            OrtmNoteKind kind;
+            if (kindSpan.SequenceEqual("tap")) kind = OrtmNoteKind.Tap;
+            else if (kindSpan.SequenceEqual("hold")) kind = OrtmNoteKind.Hold;
+            else if (kindSpan.SequenceEqual("catch")) kind = OrtmNoteKind.Catch;
+            else if (kindSpan.SequenceEqual("typed-tap")) kind = OrtmNoteKind.Typing;
+            else if (kindSpan.SequenceEqual("mine")) kind = OrtmNoteKind.Mine;
+            else if (kindSpan.SequenceEqual("roll")) kind = OrtmNoteKind.Roll;
+            else
+            {
+                fault = $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: unknown note kind '{kindSpan.ToString()}'.";
+                return false;
+            }
+
+            if (isKeyboard && kind is OrtmNoteKind.Mine or OrtmNoteKind.Roll)
+            {
+                fault = $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: keyboard chart cannot hold {kindSpan.ToString()}.";
+                return false;
+            }
+
+            bool hasEnd = HasEnd(kind);
+            if (!hasEnd)
+            {
+                if (!props.IsEmpty)
+                {
+                    fault = $"ERR_NOTES_IDENTITY_PARSE_INVALID: unexpected properties on {kindSpan.ToString()}.";
+                    return false;
+                }
+                note = new HitNote
+                {
+                    Column = (byte)lane,
+                    Key = isKeyboard ? FormatKeys.ToRtmKey((byte)lane) : "",
+                    TypeString = OrtmPackage.NoteKindToRtmType(kind),
+                    Time = TimeSpan.FromTicks(absStart)
+                };
+                fault = null;
+                return true;
+            }
+
+            bool catchEnd = false;
+            bool catchStart = false;
+            long? relEnd = null;
+            ReadOnlySpan<char> cursor = props;
+            while (!cursor.IsEmpty)
+            {
+                int nextSp = cursor.IndexOf(' ');
+                ReadOnlySpan<char> token = nextSp < 0 ? cursor : cursor[..nextSp];
+                cursor = nextSp < 0 ? ReadOnlySpan<char>.Empty : cursor[(nextSp + 1)..];
+
+                if (kind == OrtmNoteKind.Hold && token.SequenceEqual("catchEnd=true") && !catchEnd)
+                {
+                    catchEnd = true;
+                }
+                else if (kind == OrtmNoteKind.Hold && token.SequenceEqual("catchStart=true") && !catchStart)
+                {
+                    catchStart = true;
+                }
+                else if (token.StartsWith("end=", StringComparison.Ordinal)
+                    && relEnd is null
+                    && TryParseCanonicalNonNegativeLong(token[4..], out long parsedEnd)
+                    && parsedEnd >= relStart)
+                {
+                    relEnd = parsedEnd;
+                }
+                else
+                {
+                    fault = $"ERR_NOTES_IDENTITY_PARSE_INVALID: invalid note property '{token.ToString()}'.";
+                    return false;
+                }
+            }
+
+            if (relEnd is not long endVal)
+            {
+                fault = $"ERR_NOTES_IDENTITY_PARSE_INVALID: {kindSpan.ToString()} is missing end=.";
+                return false;
+            }
+
+            Int128 absEnd128 = (Int128)firstTicks + endVal;
+            if (absEnd128 < -ChartTime.MaxMagnitudeTicks || absEnd128 > ChartTime.MaxMagnitudeTicks)
+            {
+                fault = TimeOutOfRange;
+                return false;
+            }
+
+            note = new HitNote
+            {
+                Column = (byte)lane,
+                Key = isKeyboard ? FormatKeys.ToRtmKey((byte)lane) : "",
+                TypeString = OrtmPackage.NoteKindToRtmType(kind),
+                RawStartTime = TimeSpan.FromTicks(absStart),
+                EndTime = TimeSpan.FromTicks((long)absEnd128),
+                CatchStart = catchStart,
+                CatchEnd = catchEnd
+            };
+            fault = null;
+            return true;
+        }
+
+        private static bool TryParseCanonicalNonNegativeLong(ReadOnlySpan<char> span, out long value)
+        {
+            value = 0;
+            if (span.IsEmpty || (span.Length > 1 && span[0] == '0'))
+                return false;
+            for (int i = 0; i < span.Length; i++)
+            {
+                if (span[i] is < '0' or > '9') return false;
+            }
+            return long.TryParse(span, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static bool TryParseCanonicalInt(ReadOnlySpan<char> span, out int value)
+        {
+            value = 0;
+            if (!TryParseCanonicalNonNegativeLong(span, out long longVal) || longVal > int.MaxValue)
+                return false;
+            value = (int)longVal;
+            return true;
+        }
+
         // Piece by piece, because the whole text of a large chart takes tens of megabytes.
         private static string HashOf(StringBuilder lines)
         {

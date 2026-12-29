@@ -43,6 +43,22 @@ namespace OpenRT.Storage
                 ALTER TABLE charts ADD COLUMN rating_hash TEXT NOT NULL DEFAULT '';
                 ALTER TABLE plays ADD COLUMN first_ticks INTEGER;
                 ALTER TABLE plays ADD COLUMN rating_hash TEXT NOT NULL DEFAULT '';
+                """),
+            new UpgradeStep(2026123102, """
+                ALTER TABLE charts ADD COLUMN source_file_sha256 TEXT NOT NULL DEFAULT '';
+                ALTER TABLE charts ADD COLUMN reading_version TEXT NOT NULL DEFAULT '';
+                ALTER TABLE charts ADD COLUMN source_chart TEXT NOT NULL DEFAULT '';
+                CREATE INDEX idx_charts_source_file ON charts(source_file_sha256, source_chart);
+                CREATE TABLE chart_notes (
+                    chart_hash TEXT NOT NULL PRIMARY KEY,
+                    notes_blob BLOB NOT NULL,
+                    scratch_mask INTEGER NOT NULL DEFAULT 0,
+                    two_halves INTEGER NOT NULL DEFAULT 0
+                );
+                ALTER TABLE plays ADD COLUMN source_file_sha256 TEXT NOT NULL DEFAULT '';
+                ALTER TABLE plays ADD COLUMN reading_version TEXT NOT NULL DEFAULT '';
+                ALTER TABLE plays ADD COLUMN source_chart TEXT NOT NULL DEFAULT '';
+                CREATE INDEX idx_plays_source_file ON plays(source_file_sha256, source_chart);
                 """)
         ]);
 
@@ -144,11 +160,22 @@ namespace OpenRT.Storage
                 scratch_mask INTEGER NOT NULL DEFAULT 0,
                 two_halves INTEGER NOT NULL DEFAULT 0,
                 first_ticks INTEGER NOT NULL DEFAULT 0,
-                rating_hash TEXT NOT NULL DEFAULT ''
+                rating_hash TEXT NOT NULL DEFAULT '',
+                source_file_sha256 TEXT NOT NULL DEFAULT '',
+                reading_version TEXT NOT NULL DEFAULT '',
+                source_chart TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX idx_charts_hash ON charts(chart_hash);
             CREATE INDEX idx_charts_map_set ON charts(map_set_id);
             CREATE INDEX idx_charts_mode_keys ON charts(mode, key_count, scratch_mask);
+            CREATE INDEX idx_charts_source_file ON charts(source_file_sha256, source_chart);
+
+            CREATE TABLE chart_notes (
+                chart_hash TEXT NOT NULL PRIMARY KEY,
+                notes_blob BLOB NOT NULL,
+                scratch_mask INTEGER NOT NULL DEFAULT 0,
+                two_halves INTEGER NOT NULL DEFAULT 0
+            );
 
 
             CREATE TABLE chart_ratings (
@@ -230,12 +257,16 @@ namespace OpenRT.Storage
                 rhythm_judge_level INTEGER,
                 halves INTEGER NOT NULL DEFAULT 0,
                 first_ticks INTEGER,
-                rating_hash TEXT NOT NULL DEFAULT ''
+                rating_hash TEXT NOT NULL DEFAULT '',
+                source_file_sha256 TEXT NOT NULL DEFAULT '',
+                reading_version TEXT NOT NULL DEFAULT '',
+                source_chart TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
             CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);
             CREATE INDEX idx_plays_chart_r7 ON plays(chart_hash, r7_score DESC, r7_accuracy_e5 DESC);
             CREATE INDEX idx_plays_chart_r7_acc ON plays(chart_hash, r7_accuracy_e5 DESC, r7_miss ASC, r7_score DESC);
+            CREATE INDEX idx_plays_source_file ON plays(source_file_sha256, source_chart);
             CREATE INDEX idx_plays_chart_std_rank ON plays(
                 chart_hash,
                 (CASE WHEN r7_grade != '' THEN r7_accuracy_e5 ELSE accuracy_e5 END) DESC,

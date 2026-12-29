@@ -37,6 +37,21 @@ namespace OpenRT.Storage
         /// charts with one identity; empty while the chart is missing.
         /// </summary>
         public string RatingHash { get; init; } = "";
+        /// <summary>64 lowercase hex SHA-256 of the source chart file bytes when the play was made, or empty.</summary>
+        public string SourceFileSha256 { get; init; } = "";
+        /// <summary>Dated chart-reading version that produced the chart when the play was made, or empty.</summary>
+        public string ReadingVersion { get; init; } = "";
+        /// <summary>Multi-chart selector inside the source file (for <c>.sm</c>/<c>.ssc</c>) when the play was made, or empty.</summary>
+        public string SourceChart { get; init; } = "";
+
+        /// <summary>
+        /// Whether this play belongs to an earlier reading of a chart whose current notes identity is
+        /// <paramref name="currentChartHash"/>.
+        /// </summary>
+        public bool IsEarlierReadingOf(string? currentChartHash) =>
+            !string.IsNullOrEmpty(ChartHash)
+            && !string.IsNullOrEmpty(currentChartHash)
+            && !string.Equals(ChartHash, currentChartHash, StringComparison.OrdinalIgnoreCase);
         public GameMode Mode { get; init; } = GameMode.Typing;
         public int KeyCount { get; init; } = FormatKeys.KeyCount;
         public ulong ScratchMask { get; init; }
