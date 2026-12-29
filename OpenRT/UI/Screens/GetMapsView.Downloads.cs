@@ -376,6 +376,8 @@ namespace OpenRT.UI.Screens
             float x = art.Right + 12f;
             var muted = Quiet(p, surface);
             bool runs = DownloadList.GroupOf(job.Item.State) == DownloadGroup.Running;
+            // As on the tab: grey while nothing arrives, such as without a connection.
+            var progress = job.Item.State is DownloadState.Waiting ? c.Muted : c.Accent;
             if (!small)
             {
                 bool bar = runs || (row.Group == DownloadGroup.Running && job.Active);
@@ -388,7 +390,7 @@ namespace OpenRT.UI.Screens
                     detail += 20f;
                 }
                 Line(p, job.Detail.Value, right - detail, detail, cy + 10f - up, 14f, job.Failed ? Loud(p, surface) : muted, role: UiTextRole.RowLabel);
-                if (bar) p.Bar(new RectangleF(x, cy + 18f, right - x, 5f), job.Fraction, c.Accent);
+                if (bar) p.Bar(new RectangleF(x, cy + 18f, right - x, 5f), job.Fraction, progress);
                 return;
             }
 
@@ -414,7 +416,7 @@ namespace OpenRT.UI.Screens
             if (title > 0f && second.Length > 0 && room - title > 40f)
                 Line(p, second, room - title - 9f, x + title + 9f, cy, 14f, reason ? Loud(p, surface) : muted);
             if (runs && job.Fraction > 0f)
-                p.Fill(new RectangleF(r.X + 48f, r.Bottom - 5f, Math.Max(3f, (r.Width - 60f) * job.Fraction), 3f), c.Accent, 1.5f);
+                p.Fill(new RectangleF(r.X + 48f, r.Bottom - 5f, Math.Max(3f, (r.Width - 60f) * job.Fraction), 3f), progress, 1.5f);
         }
 
         // What stands before the buttons of a small line: how far it is, or how large.
