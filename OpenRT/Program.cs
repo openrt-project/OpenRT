@@ -184,7 +184,7 @@ namespace OpenRT
                 Crashed(ex);
             }
 
-            Leave(stuck: game?.GraphicsLeftBehind == true);
+            Leave(stuck: game is { GraphicsLeftBehind: true } or { SoundLeftBehind: true });
             GC.KeepAlive(onlyGame);
         }
 

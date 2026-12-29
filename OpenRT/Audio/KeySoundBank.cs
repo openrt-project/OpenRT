@@ -46,13 +46,16 @@ namespace OpenRT.Audio
         // possibly longer, sample, whose data would overrun the buffer.
         private readonly object sync = new();
         private volatile float gain = 1f;
-        private bool disposed;
+        private volatile bool disposed;
         private readonly long byteLimit;
         // What the sounds decoded so far take, counted by the workers of the load.
         private long reservedBytes;
 
-        private KeySoundBank(double rate, bool preservePitch, long byteLimit)
+        private readonly AudioManager audio;
+
+        private KeySoundBank(AudioManager audio, double rate, bool preservePitch, long byteLimit)
         {
+            this.audio = audio;
             Rate = rate;
             PreservePitch = preservePitch;
             this.byteLimit = byteLimit;
@@ -91,7 +94,7 @@ namespace OpenRT.Audio
         /// <summary>
         /// Loads <paramref name="sources"/> off the calling thread, on at most <paramref name="workers"/> threads. A missing or
         /// damaged file is skipped and counted. Sources that repeat an id are ignored after the first. Returns null when
-        /// <paramref name="audio"/> has no device. A cancelled or failed load frees what it had loaded.
+        /// <paramref name="audio"/> has no device or is just opening one. A cancelled or failed load frees what it had loaded.
         /// </summary>
         /// <param name="rate">The speed, clamped like <see cref="AudioTrack.SetRate"/>.</param>
         /// <param name="preservePitch">With a rate other than 1, stretches every sound once here instead of shifting its pitch.</param>
@@ -125,8 +128,8 @@ namespace OpenRT.Audio
         {
             double clamped = Math.Clamp(rate, 0.25, 4.0);
             return Task.Run(
-                () => audio.IsInitialized
-                    ? Load(audio, sources, new KeySoundBank(clamped, preservePitch, byteLimit), progress, workers, cancellationToken)
+                () => audio.CanLoad
+                    ? Load(audio, sources, new KeySoundBank(audio, clamped, preservePitch, byteLimit), progress, workers, cancellationToken)
                     : null,
                 cancellationToken);
         }
@@ -278,7 +281,7 @@ namespace OpenRT.Audio
         /// </summary>
         public int Play(int id, float volume = 1f)
         {
-            if (disposed || !indexById.TryGetValue(id, out int index)) return 0;
+            if (disposed || audio.OutputBusy || !indexById.TryGetValue(id, out int index)) return 0;
             float level = Math.Clamp(volume, 0f, 1f) * gain;
             // A silent play would still take a voice from an audible one. NaN is not above zero either.
             if (!(level > 0f)) return 0;
@@ -307,14 +310,18 @@ namespace OpenRT.Audio
         /// <summary>Silences one sound, by the channel <see cref="Play"/> or <see cref="PlayLoop"/> returned.</summary>
         public void Stop(int channel)
         {
-            if (!disposed && channel != 0) Bass.ChannelStop(channel);
+            if (!disposed && channel != 0) audio.WhenOutputIsFree(() => Bass.ChannelStop(channel));
         }
 
         /// <summary>Silences every ringing sound, for a pause or a retry.</summary>
         public void StopAll()
         {
             if (disposed) return;
-            foreach (var sound in sounds) Bass.SampleStop(sound.Sample);
+            var ringing = sounds;
+            audio.WhenOutputIsFree(() =>
+            {
+                foreach (var sound in ringing) Bass.SampleStop(sound.Sample);
+            });
         }
 
         internal bool TryGetIndex(int id, out int index) => indexById.TryGetValue(id, out index);
@@ -350,10 +357,15 @@ namespace OpenRT.Audio
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
+            audio.WhenOutputIsFree(Free);
+        }
+
+        private void Free()
+        {
             lock (sync)
             {
-                if (disposed) return;
-                disposed = true;
                 // Freeing a sample also stops and frees its channels.
                 foreach (var sound in sounds) Bass.SampleFree(sound.Sample);
                 // The ids stay: a mix on a worker thread may be looking them up.

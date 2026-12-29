@@ -32,6 +32,7 @@ namespace OpenRT.Tests
         private string root = "";
         private AudioManager audio = null!;
         private PlayToTheEnd? game;
+        private SlowOutput? slow;
 
         [OneTimeSetUp]
         public void OneTimeSetUp()
@@ -55,11 +56,14 @@ namespace OpenRT.Tests
             audio = new AudioManager();
             if (!audio.IsInitialized) Assert.Ignore("BASS is not available in this test environment");
             game = null;
+            slow = null;
         }
 
         [TearDown]
         public void TearDown()
         {
+            slow?.Dispose();
+            SlowOutput.WaitForTheEnd(audio);
             AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
             Bass.CurrentDevice = AudioManager.NoSoundDevice;
             Bass.Start();
@@ -101,7 +105,26 @@ namespace OpenRT.Tests
             Assert.That(Bass.Pause(), Is.True);
         }
 
-        private void BringTheOutputBack() => audio.RestartDevice = AudioOutput.Restart;
+        private void BringTheOutputBack() => audio.RestartDevice = device => AudioOutput.Restart(device);
+
+        // The output stops, and the driver holds up every attempt to start it again.
+        private SlowOutput TakeTheOutputAwaySlowly()
+        {
+            TakeTheOutputAway();
+            return slow = new SlowOutput(audio);
+        }
+
+        private static double Now => System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+        // Ticks as if an hour had passed since the last attempt.
+        private void TickMuchLater()
+        {
+            for (int hour = 1; hour <= 3; hour++)
+            {
+                Rig.Tick();
+                Rig.Call("WatchSoundOutput", Now + hour * 3_600_000.0);
+            }
+        }
 
         private void TickUntil(Func<bool> condition, string what) => HangGuard.Until(() =>
         {
@@ -241,7 +264,9 @@ namespace OpenRT.Tests
 
             Rig.Tick();
 
-            Assert.That((Paused, Menu.Cause, Menu.NoOutput), Is.EqualTo((true, PauseCause.SoundStopped, false)));
+            Assert.That((Paused, Menu.Cause), Is.EqualTo((true, PauseCause.SoundStopped)));
+            TickUntil(() => !Menu.NoOutput, "the menu to say that the output is back");
+            Assert.That((Paused, Rig.Track!.IsPlaying), Is.EqualTo((true, false)), "it waits for the player");
             Press(Key.Escape);
             Assert.That(Rig.Track!.IsPlaying, Is.True);
         }
@@ -328,6 +353,126 @@ namespace OpenRT.Tests
             Assert.That(game.Plays(set), Has.Count.EqualTo(1));
         }
 
+        // ---------------------------------------------------------------- a driver that takes its time
+
+        [Test]
+        public void ADriverThatHangsHoldsUpNeitherThePauseNorTheSilentPlay()
+        {
+            StartPlaying(NewGame());
+            var output = TakeTheOutputAwaySlowly();
+
+            Rig.Tick();
+
+            Assert.That((Paused, Menu.Cause, Menu.NoOutput), Is.EqualTo((true, PauseCause.SoundStopped, true)), "paused in the tick that saw it");
+            output.WaitForAttempt();
+            double held = Position;
+            TickMuchLater();
+            Assert.That((output.Begun, Position), Is.EqualTo((1, held)), "a second attempt beside the first");
+
+            Press(Key.Escape);
+            PlayOn();
+            Assert.That(output.Begun, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void AnOutputThatIsStartedDuringASilentPlayWaitsForTheNextPause()
+        {
+            StartPlaying(NewGame());
+            var output = TakeTheOutputAwaySlowly();
+            Rig.Tick();
+            output.WaitForAttempt();
+            Press(Key.Escape);
+            PlayOn(300);
+
+            output.LetGo();
+            PlayOn(300);
+            Assert.That((audio.HasOutput, Rig.Track!.IsPlaying), Is.EqualTo((false, false)), "no sound sets in under the play");
+            Rig.Call("PausePlay");
+            double held = Position;
+            TickMuchLater();
+            Assert.That((Menu.NoOutput, Rig.Track!.IsPlaying, output.Begun), Is.EqualTo((false, false, 1)));
+            Press(Key.Escape);
+
+            Assert.That(Rig.Track!.IsPlaying, Is.True);
+            Assert.That(Rig.Track.CurrentTime, Is.GreaterThan(held - 1.0), "the music is where the notes are");
+        }
+
+        [Test]
+        public void ARetryDuringAnAttemptPlaysInSilenceAndGetsItsMusicAfterAPause()
+        {
+            StartPlaying(NewGame());
+            var output = TakeTheOutputAwaySlowly();
+            Rig.Tick();
+            output.WaitForAttempt();
+
+            Rig.Call("RetryPlay");
+            Assert.That((Paused, Rig.Track), Is.EqualTo((false, (AudioTrack?)null)));
+            PlayOn(300);
+            Rig.Call("PausePlay");
+            output.LetGo();
+            Rig.Tick();
+            Press(Key.Escape);
+
+            Assert.That(Rig.Track?.IsPlaying, Is.True);
+        }
+
+        [Test]
+        public void TheMenusGoOnWhileADriverHangs()
+        {
+            var set = NewGame();
+            Rig.Call("SwitchBeatmap", set, set.Difficulties[0], false, PlayStart.First);
+            TickUntil(() => Rig.Track is { IsPlaying: true }, "the song to play");
+            var output = TakeTheOutputAwaySlowly();
+
+            Rig.Tick();
+            output.WaitForAttempt();
+            Assert.That(game!.Notices(), Is.Empty, "it can be back in a moment");
+            TickMuchLater();
+            Assert.That((output.Begun, Rig.Track!.IsPlaying, game.Notices().Count), Is.EqualTo((1, false, 1)));
+            Rig.Call("TogglePlayerPause");
+            Rig.Call("TogglePlayerPause");
+
+            output.LetGo();
+            Rig.Tick();
+            Rig.Tick();
+
+            Assert.That((audio.HasOutput, Rig.Track!.IsPlaying), Is.EqualTo((true, true)), "the song goes on");
+        }
+
+        [Test]
+        public void ASongThatThePlayerPausedDuringAnAttemptStaysPaused()
+        {
+            var set = NewGame();
+            Rig.Call("SwitchBeatmap", set, set.Difficulties[0], false, PlayStart.First);
+            TickUntil(() => Rig.Track is { IsPlaying: true }, "the song to play");
+            var output = TakeTheOutputAwaySlowly();
+            Rig.Tick();
+            output.WaitForAttempt();
+
+            Rig.Call("TogglePlayerPause");
+            output.LetGo();
+            for (int i = 0; i < 5; i++) Rig.Tick();
+
+            Assert.That((audio.HasOutput, Rig.Track!.IsPlaying), Is.EqualTo((true, false)));
+        }
+
+        [Test]
+        public void AnOutputThatIsBackAtOnceIsNoNoticeInTheMenus()
+        {
+            NewGame();
+            Rig.Tick();
+            Bass.CurrentDevice = audio.Device;
+            Assert.That(Bass.Pause(), Is.True);
+            double lost = Now;
+
+            Rig.Call("WatchSoundOutput", lost);
+            SlowOutput.WaitForTheEnd(audio);
+            Rig.Call("WatchSoundOutput", lost + 499.0);
+            Rig.Call("WatchSoundOutput", lost + 10_000.0);
+
+            Assert.That((audio.HasOutput, game!.Notices().Count), Is.EqualTo((true, 0)));
+        }
+
         // ---------------------------------------------------------------- in the menus
 
         [Test]
@@ -338,6 +483,7 @@ namespace OpenRT.Tests
             TickUntil(() => Rig.Track is { IsPlaying: true }, "the song to play");
 
             TakeTheOutputAway();
+            TickUntil(() => game!.Notices().Count > 0, "the notice");
             for (int i = 0; i < 5; i++) Rig.Tick();
 
             Assert.That(game!.Notices(), Is.EqualTo(new[] { (Texts.Messages.SoundNoticeTitle(), Texts.Messages.SoundOutputMissing()) }));
@@ -392,6 +538,80 @@ namespace OpenRT.Tests
             Assert.That((Paused, Rig.Track!.IsPlaying), Is.EqualTo((false, true)));
             Assert.That(Rig.Track.CurrentTime, Is.GreaterThan(held - 1.0), "the music is where the notes are");
             TickUntil(() => Rig.Screen == ScreenState.Results, "the results");
+        }
+
+        [Test]
+        public void ADriverThatHangsOverTheFirstOutputHoldsUpNoTick()
+        {
+            var set = NewGameWithoutOutput();
+            AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
+            slow = new SlowOutput(audio);
+
+            Rig.Tick();
+            slow.WaitForAttempt();
+            TickMuchLater();
+            Assert.That((slow.Begun, audio.IsInitialized), Is.EqualTo((1, false)));
+            Rig.Start(set);
+            PlayOn(300);
+            slow.LetGo();
+            PlayOn(300);
+            Assert.That(audio.HasOutput, Is.False, "the play goes on in silence");
+            Rig.Call("PausePlay");
+            Rig.Tick();
+            Press(Key.Escape);
+
+            Assert.That(Rig.Track?.IsPlaying, Is.True);
+        }
+
+        // The song's load ends without music while there is no output, and is taken over once there is one.
+        [Test]
+        public void ASongLoadedWithoutAnOutputIsOpenedAgainWhenOneCameDuringTheLoad()
+        {
+            var set = NewGameWithoutOutput();
+            Rig.Tick();
+            SlowOutput.WaitForTheEnd(audio);
+            Rig.Call("RequestPreview", set, set.Difficulties[0]);
+            Rig.Call("UpdatePreview", Now + 10_000.0);
+            HangGuard.Until(() => Rig.Get<object?>("loadedPreview") != null, "the load to end");
+
+            AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
+            for (int i = 1; !audio.HasOutput && i < 10; i++)
+            {
+                Rig.Call("WatchSoundOutput", Now + i * 3_600_000.0);
+                SlowOutput.WaitForTheEnd(audio);
+            }
+            Assert.That(audio.HasOutput, Is.True);
+            Rig.Call("UpdatePreview", Now);
+
+            Assert.That(Rig.Get<object?>("previewWanted"), Is.Not.Null, "its music is asked for again");
+            TickUntil(() => Rig.Track is { IsPlaying: true }, "the song to play");
+        }
+
+        [Test]
+        public void AnOutputThatComesAndGoesLoadsNoDefaultSoundAgain()
+        {
+            NewGame();
+            string sound = Path.Combine(root, "sound.wav");
+            File.WriteAllBytes(sound, PcmAudio.NewWave(100, 1, 44100));
+            foreach (string key in new[] { "hitsound", "typesound", "correctsound", "combobreak", "buttonsound" })
+                Assert.That(audio.LoadSample(key, sound), Is.Not.Null);
+            Rig.Tick();
+
+            string[] lines = ConsoleLog.LinesWith("default sounds", () =>
+            {
+                for (int i = 1; i <= 3; i++)
+                {
+                    Bass.CurrentDevice = audio.Device;
+                    Assert.That(Bass.Pause(), Is.True);
+                    Rig.Call("WatchSoundOutput", Now + i * 3_600_000.0);
+                    Assert.That(audio.HasOutput, Is.False);
+                    SlowOutput.WaitForTheEnd(audio);
+                    Rig.Call("WatchSoundOutput", Now + i * 3_600_000.0);
+                    Assert.That(audio.HasOutput, Is.True);
+                }
+            });
+
+            Assert.That(lines, Is.Empty);
         }
 
         // ---------------------------------------------------------------- the menu

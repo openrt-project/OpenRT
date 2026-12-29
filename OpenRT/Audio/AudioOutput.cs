@@ -58,8 +58,7 @@ namespace OpenRT.Audio
         {
             open ??= () => Bass.Init(device, 44100, DeviceInitFlags.Default, IntPtr.Zero);
             configure ??= (option, value) => Bass.Configure(option, value);
-            int standard = standardBufferMs ??= Bass.GetConfig(BassOption.DeviceBufferLength);
-            int asked = RequestedBuffer(Environment.GetEnvironmentVariable(BufferVariable));
+            var (asked, standard) = Buffers();
 
             // Device -1 is then the entry that follows the system's default, not the device that is the default now. On Linux
             // BASS always has that entry.
@@ -85,12 +84,49 @@ namespace OpenRT.Audio
             return false;
         }
 
+        // The buffer to ask a device for, and BASS's own for a device that refuses it.
+        private static (int Asked, int Standard) Buffers()
+        {
+            int standard = standardBufferMs ??= Bass.GetConfig(BassOption.DeviceBufferLength);
+            return (RequestedBuffer(Environment.GetEnvironmentVariable(BufferVariable)), standard);
+        }
+
         /// <summary>
-        /// Starts the current thread's device, <paramref name="device"/>, again after it stopped: as it is when the same
-        /// output is back, otherwise by opening it anew, which keeps its streams and samples.
+        /// Starts <paramref name="device"/> again after it stopped: as it is when the same output is back, otherwise by opening
+        /// it anew, which keeps its streams and samples, with the buffers <see cref="Open"/> tries. Any thread may call it.
+        /// Returns false with the reason in Bass.LastError.
         /// </summary>
-        public static bool Restart(int device) =>
-            Bass.Start() || (Bass.Init(device, 44100, Reinitialize, IntPtr.Zero) && (IsStarted || Bass.Start()));
+        /// <param name="start">Starts the device as it is; BASS's own start when null.</param>
+        /// <param name="reopen">Opens the device anew and starts it; BASS's own initialization when null.</param>
+        public static bool Restart(int device, Func<bool>? start = null, Func<bool>? reopen = null)
+        {
+            start ??= () => Select(device) && Bass.Start();
+            reopen ??= () => Bass.Init(device, 44100, Reinitialize, IntPtr.Zero) && (IsStarted || Bass.Start());
+            if (start()) return true;
+
+            var (asked, standard) = Buffers();
+            foreach (int buffer in new[] { asked, standard })
+            {
+                Bass.Configure(BassOption.DeviceBufferLength, buffer);
+                if (reopen()) return true;
+            }
+            return false;
+        }
+
+        // The current device belongs to each thread, and BASS picks one by itself for a thread that has named none.
+        private static bool Select(int device)
+        {
+            try
+            {
+                Bass.CurrentDevice = device;
+                return true;
+            }
+            catch (BassException)
+            {
+                // A device that could not be opened anew may not be named until it is.
+                return false;
+            }
+        }
 
         // Players share their logs, so the device is told by its kind: its name can hold a person's name and its driver an ID.
         private static string Describe(int bufferMs)

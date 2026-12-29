@@ -130,6 +130,8 @@ namespace OpenRT.Tests
         public void Dispose()
         {
             foreach (var player in players) player.Dispose();
+            // While an output is being started the manager frees nothing, and the folder would keep open files.
+            SlowOutput.WaitForTheEnd(Audio);
             Audio.Dispose();
             if (Directory.Exists(Root)) Directory.Delete(Root, true);
         }

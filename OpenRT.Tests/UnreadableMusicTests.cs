@@ -1027,6 +1027,7 @@ namespace OpenRT.Tests
                     return Paused;
                 }, "the play to be paused");
                 Assert.That(Menu.MusicLost, Is.False);
+                TickUntil(() => !Menu.NoOutput, "the menu to say that the output is back");
 
                 Press(Key.Escape);
                 for (int i = 0; i < 5; i++) Rig.Tick();

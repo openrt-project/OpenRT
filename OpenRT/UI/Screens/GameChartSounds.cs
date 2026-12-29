@@ -101,6 +101,8 @@ namespace OpenRT
             double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
             currentTrack = OpenSoundMix();
             currentTrackSetKey = currentTrack != null ? set.SetKey : null;
+            // The output can have gone while the sounds were loading.
+            musicOwed = currentTrack == null && !audioManager.HasOutput;
             currentTrack?.SetRate(rate, activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch());
             StartLeadIn(songClock = NewSongClock(currentTrack, rate), awaitedStart);
             // The player opened the pause menu while waiting, and closes it to begin.

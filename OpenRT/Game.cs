@@ -4893,6 +4893,7 @@ namespace OpenRT
                 }
             }
 
+            // DefaultSounds names them all.
             TryLoad("hitsound", new[] { "hitsound.wav", "hitsound.ogg", "hitsound.mp3" });
             TryLoad("typesound", new[] { "typesound.wav", "typesound.ogg", "typesound.mp3" });
             TryLoad("correctsound", new[] { "correctsound.wav", "correctsound.ogg", "correctsound.mp3" });
@@ -5160,6 +5161,8 @@ namespace OpenRT
                         if (!resumed || !NoteSounds.PlaysNoteSounds(done.Difficulty) || musicPlayer.IsListening) previewResume = null;
                     }
                     Volatile.Write(ref previewAppliedGeneration, done.Generation);
+                    // Without an output its music did not open, and an output that came during the load found nothing to ask for.
+                    if (previewOutputReturns != outputReturns) OpenMissingPreview();
                     if (musicScreen.IsOpen)
                     {
                         musicHeldSongSelect = false;
@@ -5177,6 +5180,7 @@ namespace OpenRT
                 // A reload that began after the selection leaves the track holding audio the load is about to unpack.
                 if (!keepsMusic && currentTrackSetKey == wanted.Set.SetKey) ReleaseToReopen(wanted.Set);
                 bool keepsMix = keepsMusic && PlaysSoundMix;
+                previewOutputReturns = outputReturns;
                 Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic, keepsMix));
             }
         }
@@ -10008,12 +10012,15 @@ namespace OpenRT
             if (LeaveGraphicsToTheProcessEnd()) return;
             skinGallery?.Dispose();
             uiSkins?.Dispose();
-            TakeLoadedPreview()?.Track?.Dispose();
-            musicPlayer?.Dispose();
-            songMusic.Dispose();
-            currentTrack?.Dispose();
-            chartSoundLoader?.Dispose();
-            audioManager?.Dispose();
+            if (!LeaveSoundToTheProcessEnd())
+            {
+                TakeLoadedPreview()?.Track?.Dispose();
+                musicPlayer?.Dispose();
+                songMusic.Dispose();
+                currentTrack?.Dispose();
+                chartSoundLoader?.Dispose();
+                audioManager?.Dispose();
+            }
             DisposeActiveStoryboard();
             ReleaseGraphics();
         }
