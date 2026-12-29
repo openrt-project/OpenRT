@@ -179,7 +179,7 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | Rolls | A release does nothing to a roll, and neither does holding the key. | `mania-roll-held` |
 | Rolls | A press while the key is down is ignored. | `mania-roll-held` |
 | Rolls | A head that is missed ends the roll in a miss at that moment, and the roll is never alive. | `mania-roll-missed-head` |
-| Rolls | While a roll of a lane is alive, a note of that lane is a candidate of a press only when |s - note.start| <= G. | `mania-roll-reach` |
+| Rolls | While a roll of a lane is alive, a note of that lane is a candidate of a press only when s and note.start are at most G apart. | `mania-roll-reach` |
 | Rolls | A press with no candidate only keeps the roll alive: it is no result. | `mania-roll-reach` |
 | Rolls | A press that takes a note fills the roll up as well. | `mania-roll-reach` |
 | Rolls | L = 5000 x ratePermille ticks and G = 1350 x ratePermille ticks: both are real time. | `mania-roll-speed` |

@@ -1153,7 +1153,7 @@ namespace OpenRT.Judge.CaseMaking
             yield return Case("mania-roll-reach", c,
                 "0+marvelous:10000000@10000000 1+great:4718383@18650000 0>marvelous:10000000@20000000 "
                     + "2+marvelous:10000000@30000000 3+marvelous:10000000@40000000 2>marvelous:10000000@40000000",
-                (Rolls, "While a roll of a lane is alive, a note of that lane is a candidate of a press only when |s - note.start| <= G."),
+                (Rolls, "While a roll of a lane is alive, a note of that lane is a candidate of a press only when s and note.start are at most G apart."),
                 (Rolls, "A press with no candidate only keeps the roll alive: it is no result."),
                 (Rolls, "A press that takes a note fills the roll up as well."));
 
