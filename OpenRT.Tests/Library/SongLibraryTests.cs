@@ -393,6 +393,8 @@ namespace OpenRT.Tests.Library
 
             Assert.That(library.Load(), Is.Empty);
             Assert.That(library.LastScanWhole, Is.False);
+            // Asked for when a scan ends in a fault, which can be while the game closes.
+            Assert.That(library.Remembered(), Is.Empty);
         }
 
         [Test]

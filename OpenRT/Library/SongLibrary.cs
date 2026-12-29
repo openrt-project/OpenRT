@@ -269,9 +269,15 @@ namespace OpenRT.Library
         /// <summary>
         /// The songs for when the library could not be read: those that the scan read before it failed, which the database
         /// may not have yet, and those that the database has from the scans before. Of two copies of a song it is the newer
-        /// one. A song the game has in hand is the same object.
+        /// one. A song the game has in hand is the same object. Empty after <see cref="Dispose"/>, which waits for it as for a
+        /// scan, because the database may be closed then.
         /// </summary>
         internal List<BeatmapSet> Remembered()
+        {
+            lock (loadLock) return stop.IsCancellationRequested ? new List<BeatmapSet>() : ReadRemembered();
+        }
+
+        private List<BeatmapSet> ReadRemembered()
         {
             var read = ReadBeforeAFault;
             var readNow = read.Select(song => song.Path).ToHashSet(StringComparer.Ordinal);
