@@ -449,7 +449,7 @@ namespace OpenRT.Tests.MapDownloads
             missing.UnionWith(new long[] { 1, 2 });
             Download(6);
             ShowDownloads();
-            maps.Until(() => Of(DownloadGroup.Failed).Length + maps.Model.Queue.Count(j => j.Failed) >= 2, "two to fail");
+            maps.Until(() => maps.Model.Queue.Count(j => j.Failed) == 2, "two to fail");
             // The keyboard leaves and comes back, so that the list is in order.
             maps.Press(Key.Escape);
             maps.Step(1_000.0);
