@@ -24,3 +24,23 @@ pause-music-lost-heading = Music stopped
 # Means: the file of the song could not be read, for example because its drive was unplugged
 # Room: about 34 letters, one line
 pause-music-lost-cause = The music file can't be read.
+
+# Where: pause menu, large heading, while there is nothing the sound could come from
+# Means: the headphones or speakers have gone away; the song can go on without sound
+# Room: about 18 letters, one line
+pause-sound-gone-heading = No sound
+
+# Where: pause menu, line under pause-sound-gone-heading
+# Means: the computer has no headphones or speakers at the moment; once there are some, pause-sound-returned stands here
+# Room: about 38 letters, one line
+pause-sound-gone-cause = No headphones or speakers found.
+
+# Where: pause menu, line under pause-halted-heading
+# Means: the sound had stopped, which is why the song is paused, and it works again
+# Room: about 38 letters, one line
+pause-sound-returned = The sound stopped. It's back now.
+
+# Where: pause menu, first button in place of pause-continue-song, under pause-sound-gone-cause
+# Means: closes the menu and the song goes on without any sound
+# Room: about 35 letters, one line
+pause-continue-silently = Resume without sound

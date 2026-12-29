@@ -5001,7 +5001,8 @@ namespace OpenRT
                     scoreProcessor.SpeedMultiplier = rate;
             }
 
-            var song = songClock = new SongClock(currentTrack, rate);
+            var song = songClock = NewSongClock(currentTrack, rate);
+            musicOwed = startImmediately && music == null && !audioManager.HasOutput;
 
             // The marks are drawn against this time, which the gameplay update only refreshes a tick later; until then it
             // must place the new marks before the chart, not at the previous play's moment.
@@ -5515,9 +5516,9 @@ namespace OpenRT
         /// pressed again within the miss window after the resume (<see cref="PlayfieldDrawable.PauseHolds"/>). A key that stays
         /// down cannot hit a note, because its auto-repeats are not presses.
         /// </summary>
-        private void PausePlay() => HoldPlay(musicLost: false);
+        private void PausePlay() => HoldPlay(PauseCause.Player);
 
-        private void HoldPlay(bool musicLost)
+        private void HoldPlay(PauseCause cause)
         {
             if (paused || currentScreen != ScreenState.Gameplay || leadIn == null) return;
             pausedAtWallMs = NowMs();
@@ -5545,7 +5546,9 @@ namespace OpenRT
                 }
             }
             playHolds.Reset();
-            pauseMenu.Reset(musicLost, NowMs());
+            pauseMenu.Reset(cause, NowMs());
+            // Before the menu is drawn for the first time, so that no frame promises a sound that is not there.
+            pauseMenu.ShowOutput(audioManager.HasOutput);
             // Pausing is a keyboard action, so the menu opens with its focus marked; a left-button press hides the mark as elsewhere.
             focusVisibility.NoteKey(Key.Down);
             paused = true;
@@ -5556,6 +5559,8 @@ namespace OpenRT
         {
             // Without its music the play cannot go on: it is played again or left.
             if (!paused || pauseMenu.MusicLost) return;
+            // Opening the music takes a moment, which must not count as time played.
+            OpenOwedMusic();
             paused = false;
             playfield.HitSounds?.Continue();
             double now = NowMs();
@@ -6208,16 +6213,8 @@ namespace OpenRT
                 resultsDueMs = NowMs() + ResultsDelayMs;
                 return false;
             }
-            HoldPlay(musicLost: true);
+            HoldPlay(PauseCause.MusicLost);
             return true;
-        }
-
-        // A play whose sound output stopped, as when headphones are pulled out, is paused, so that nothing is judged while
-        // the player hears nothing. A retry falling black has left its play behind; an output that stays stopped is found
-        // again at the next check, which pauses the new one.
-        private void WatchSoundOutput(double nowMs)
-        {
-            if (audioManager.RestoreOutput(nowMs) && currentScreen == ScreenState.Gameplay && !retryPending) PausePlay();
         }
 
         // One tick of a running play after its input: the judging that time alone brings, watched replays, autoplay and the end.
@@ -6659,8 +6656,10 @@ namespace OpenRT
             else
                 StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.Retry);
             // Music that was there and cannot be opened any more, whatever the retry came from. The play would otherwise start
-            // as one of a chart without music. A mix of sounds is only made later.
-            if (hadMusic && currentTrack == null && currentDifficulty is { PlaysNoMusic: false }) HoldPlay(musicLost: true);
+            // as one of a chart without music. A mix of sounds is only made later. Without an output no music opens, whatever its
+            // file is like, and the play goes on in silence.
+            if (hadMusic && currentTrack == null && audioManager.HasOutput && currentDifficulty is { PlaysNoMusic: false })
+                HoldPlay(PauseCause.MusicLost);
         }
 
         /// <summary>A click on the results screen, in window units: its buttons are on the 1920×1080 canvas (update thread).</summary>

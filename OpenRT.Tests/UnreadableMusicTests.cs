@@ -1155,7 +1155,7 @@ namespace OpenRT.Tests
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var menu = new PauseMenu();
-            menu.Reset(lost: true);
+            menu.Reset(PauseCause.MusicLost);
             var (audit, texts) = canvas.DrawAndRecord("play-music-lost", r =>
             {
                 r.SetVirtualViewport(PauseMenu.CanvasWidth, PauseMenu.CanvasHeight);

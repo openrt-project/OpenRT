@@ -102,7 +102,7 @@ namespace OpenRT
             currentTrack = OpenSoundMix();
             currentTrackSetKey = currentTrack != null ? set.SetKey : null;
             currentTrack?.SetRate(rate, activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch());
-            StartLeadIn(songClock = new SongClock(currentTrack, rate), awaitedStart);
+            StartLeadIn(songClock = NewSongClock(currentTrack, rate), awaitedStart);
             // The player opened the pause menu while waiting, and closes it to begin.
             if (paused) leadIn!.Pause();
         }

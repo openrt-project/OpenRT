@@ -17,6 +17,19 @@ namespace OpenRT.UI.Screens
         BackToSongSelect
     }
 
+    /// <summary>Why a play is paused.</summary>
+    public enum PauseCause
+    {
+        /// <summary>The player asked for it, or opened something over the play.</summary>
+        Player,
+
+        /// <summary>The play's music can no longer be read, so it cannot go on.</summary>
+        MusicLost,
+
+        /// <summary>The device the sound came from has stopped.</summary>
+        SoundStopped
+    }
+
     /// <summary>
     /// The pause menu: a card over the dimmed play with three buttons stacked under a title, and the keys that work on it.
     /// It holds which button has the focus (Resume to begin with, the safe answer) and where the pointer is, lays the card out
@@ -24,7 +37,7 @@ namespace OpenRT.UI.Screens
     /// having been drawn.
     /// <para>
     /// A play whose music can no longer be read gets the same card with its cause written where Resume stands, and Play again
-    /// to begin with.
+    /// to begin with. One whose sound stopped says so above the buttons, and whether Resume brings it back.
     /// </para>
     /// <para>
     /// The update thread changes the focus and the pointer and the draw thread paints, so the state is behind a lock.
@@ -42,6 +55,8 @@ namespace OpenRT.UI.Screens
         private const float CardPadding = 44f;
         private const float TitleHeight = 44f;
         private const float TitleGap = 28f;
+        // The card grows upwards by this for a line under its title, so that no button moves.
+        private const float CauseHeight = 34f;
         private const float ButtonHeight = 56f;
         private const float ButtonStep = 76f;
         private const float HintGap = 36f;
@@ -68,22 +83,48 @@ namespace OpenRT.UI.Screens
         private readonly object sync = new();
         private int focus;
         private Vector2? hover;
-        private bool musicLost;
-        private double keysFromMs;
+        private PauseCause cause;
+        private bool noOutput;
+        private double keysFromMs = double.NegativeInfinity;
 
         /// <summary>Whether the menu stands for a play whose music can no longer be read, which has no Resume.</summary>
-        public bool MusicLost
+        public bool MusicLost => Cause == PauseCause.MusicLost;
+
+        /// <summary>What the menu gives as the reason for the pause.</summary>
+        public PauseCause Cause
         {
             get
             {
-                lock (sync) return musicLost;
+                lock (sync) return cause;
+            }
+        }
+
+        /// <summary>Whether nothing takes sound at the moment, so that the play would go on without it.</summary>
+        public bool NoOutput
+        {
+            get
+            {
+                lock (sync) return noOutput;
             }
         }
 
         /// <summary>Whether a key pressed at <paramref name="timestampMs"/> may answer the menu (<see cref="KeyDelayMs"/>).</summary>
         public bool AnswersKeysAt(double timestampMs)
         {
-            lock (sync) return !musicLost || timestampMs >= keysFromMs;
+            lock (sync) return timestampMs >= keysFromMs;
+        }
+
+        /// <summary>
+        /// Tells the open menu whether anything takes sound. A pause the player asked for gives the sound as its reason too
+        /// from the moment there is none.
+        /// </summary>
+        public void ShowOutput(bool present)
+        {
+            lock (sync)
+            {
+                noOutput = !present;
+                if (noOutput && cause == PauseCause.Player) cause = PauseCause.SoundStopped;
+            }
         }
 
         /// <summary>The buttons from top to bottom.</summary>
@@ -99,15 +140,16 @@ namespace OpenRT.UI.Screens
         }
 
         /// <summary>Puts the focus on the first button and forgets the pointer, for a menu that opens anew.</summary>
-        /// <param name="lost">The play's music can no longer be read.</param>
+        /// <param name="reason">Why the play is paused.</param>
         /// <param name="nowMs">When the menu opens, on the clock of the key presses.</param>
-        public void Reset(bool lost = false, double nowMs = 0.0)
+        public void Reset(PauseCause reason = PauseCause.Player, double nowMs = 0.0)
         {
             lock (sync)
             {
-                musicLost = lost;
-                keysFromMs = nowMs + KeyDelayMs;
-                focus = lost ? 1 : 0;
+                cause = reason;
+                noOutput = false;
+                keysFromMs = reason == PauseCause.Player ? double.NegativeInfinity : nowMs + KeyDelayMs;
+                focus = reason == PauseCause.MusicLost ? 1 : 0;
                 hover = null;
             }
         }
@@ -117,7 +159,7 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
-                int first = musicLost ? 1 : 0;
+                int first = cause == PauseCause.MusicLost ? 1 : 0;
                 focus = first + FocusNavigator.Step(Buttons.Length - first, focus - first, direction);
             }
         }
@@ -127,7 +169,7 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
-                if (musicLost && action == PauseAction.Resume) return;
+                if (cause == PauseCause.MusicLost && action == PauseAction.Resume) return;
                 focus = Array.FindIndex(Buttons, b => b.Action == action);
             }
         }
@@ -180,11 +222,24 @@ namespace OpenRT.UI.Screens
         {
             var c = p.Skin.Colours;
             var card = Card;
+
+            PauseCause shown;
+            bool silent;
+            lock (sync) (shown, silent) = (cause, noOutput);
+            bool lost = shown == PauseCause.MusicLost;
+            bool soundStopped = shown == PauseCause.SoundStopped;
+            if (soundStopped) card = new RectangleF(card.X, card.Y - CauseHeight, card.Width, card.Height + CauseHeight);
             p.Panel(card);
 
-            bool lost = MusicLost;
             float y = card.Y + CardPadding;
-            string heading = lost ? Texts.Pause.MusicLostHeading() : Texts.Pause.HaltedHeading();
+            string heading = lost ? Texts.Pause.MusicLostHeading()
+                : soundStopped && silent ? Texts.Pause.SoundGoneHeading()
+                : Texts.Pause.HaltedHeading();
+            if (soundStopped)
+            {
+                p.Text(silent ? Texts.Pause.SoundGoneCause() : Texts.Pause.SoundReturned(),
+                    card.X + card.Width / 2f, y + TitleHeight + 8f, 20f, c.Text, align: TextAlign.Centre);
+            }
             p.Text(heading, card.X + card.Width / 2f, y, 34f, c.Text, p.Skin.Type.TitleFace, FontWeight.Bold, TextAlign.Centre);
             if (lost)
             {
@@ -196,7 +251,7 @@ namespace OpenRT.UI.Screens
             for (int i = lost ? 1 : 0; i < Buttons.Length; i++)
             {
                 var rect = ButtonRect(i);
-                p.Button(rect, Buttons[i].Label());
+                p.Button(rect, silent && Buttons[i].Action == PauseAction.Resume ? Texts.Pause.ContinueSilently() : Buttons[i].Label());
                 var target = new FocusTarget(rect, p.Skin.Shape.Radius, p.PanelDepth(true));
                 targets.AddFocus(Buttons[i].Action.ToString(), target);
                 targets.AddHover(target);

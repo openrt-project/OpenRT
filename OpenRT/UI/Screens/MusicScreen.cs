@@ -430,8 +430,8 @@ namespace OpenRT.UI.Screens
         private MusicNowView? NowView()
         {
             if (player.CurrentKey is not { } key) return null;
-            bool broken = player.IsListening && player.Deck == MusicDeck.Broken;
-            string? warning = !broken ? null
+            string? warning = !player.CannotBeHeard ? null
+                : player.OutputMissing ? Texts.Music.OutputMissing()
                 : player.SkippingBroken ? Texts.Music.AudioUnreadableSkipping()
                 : Texts.Music.AudioUnreadable();
             return new MusicNowView(key, player.Library?.Find(key), player.IsListening && player.IsPlaying,
@@ -609,8 +609,8 @@ namespace OpenRT.UI.Screens
             {
                 MusicFocus.Import => false,
                 MusicFocus.PlayMap or MusicFocus.Like => player.CurrentSong != null,
-                // The box that says the song cannot be played stands where the seek bar was.
-                MusicFocus.Seek => player.CurrentSong != null && !(player.IsListening && player.Deck == MusicDeck.Broken),
+                // The box that says why the song is not heard stands where the seek bar was.
+                MusicFocus.Seek => player.CurrentSong != null && !player.CannotBeHeard,
                 MusicFocus.Clear or MusicFocus.Queue => player.Queue.UpNext.Count > 0,
                 _ => true
             };

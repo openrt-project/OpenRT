@@ -96,6 +96,30 @@ namespace OpenRT.Tests
             Assert.That((player.CurrentKey, player.Deck), Is.EqualTo(("Bravo", MusicDeck.Playing)));
         }
 
+        [Test]
+        public void WithoutAnOutputNoSongCountsAsOneThatCannotBePlayed()
+        {
+            var sets = library.Songs("Alpha", "Bravo");
+            var player = library.Loaded(sets);
+            library.HasOutput = false;
+            MusicTestLibrary.Play(player, sets, "Alpha");
+
+            Assert.That((player.OutputMissing, player.CannotBeHeard, player.CannotPlay("Alpha"), player.SkippingBroken),
+                Is.EqualTo((true, true, false, false)));
+            for (int i = 1; i <= 4; i++) player.Update(MusicPlayer.BrokenSkipMs * i);
+            Assert.That(player.CurrentKey, Is.EqualTo("Alpha"), "it stays with the song");
+            player.Next();
+            player.Update(MusicPlayer.BrokenSkipMs * 5);
+            Assert.That((player.CurrentKey, player.CannotPlay("Alpha")), Is.EqualTo(("Bravo", false)));
+
+            library.HasOutput = true;
+            player.Update(MusicPlayer.BrokenSkipMs * 6);
+            player.Update(MusicPlayer.BrokenSkipMs * 6 + 1);
+
+            library.RequireLoaded();
+            Assert.That((player.CurrentKey, player.Deck, player.CannotBeHeard), Is.EqualTo(("Bravo", MusicDeck.Playing, false)));
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         [NonParallelizable] // The line is read from the console.

@@ -504,6 +504,19 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void WithoutAnOutputTheScreenNamesThatAndNotTheFile([Values] bool openedBefore)
+        {
+            string? Warning() => ((MusicNowView)typeof(MusicScreen)
+                .GetMethod("NowView", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(screen, null)!).Warning;
+            library.HasOutput = openedBefore;
+            Press(Key.Enter);
+            library.HasOutput = false;
+
+            Assert.That(Warning(), Is.EqualTo(Texts.Music.OutputMissing()));
+            Assert.That(screen.FocusOrder(), Does.Not.Contain(MusicFocus.Seek));
+        }
+
+        [Test]
         public void TheRailIsWalkedWithUpAndDown()
         {
             TabTo(MusicFocus.Rail);

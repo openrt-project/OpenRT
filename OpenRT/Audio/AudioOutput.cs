@@ -53,7 +53,8 @@ namespace OpenRT.Audio
         /// </summary>
         /// <param name="open">Makes the attempt; BASS's own initialization when null.</param>
         /// <param name="configure">Sets one of BASS's options before an attempt; BASS's own setting when null.</param>
-        public static bool Open(int device, Func<bool>? open = null, Action<BassOption, int>? configure = null)
+        /// <param name="again">Whether an attempt before this one failed, so that another failure says nothing new.</param>
+        public static bool Open(int device, Func<bool>? open = null, Action<BassOption, int>? configure = null, bool again = false)
         {
             open ??= () => Bass.Init(device, 44100, DeviceInitFlags.Default, IntPtr.Zero);
             configure ??= (option, value) => Bass.Configure(option, value);
@@ -77,7 +78,7 @@ namespace OpenRT.Audio
                     return true;
                 }
                 if (Bass.LastError == Errors.Already) return true;
-                if (buffer == asked && asked != standard)
+                if (!again && buffer == asked && asked != standard)
                     Console.WriteLine($"[WARN] ERR_AUDIO_BUFFER_REFUSED: no device with a {buffer} ms buffer ({Bass.LastError}); trying {standard} ms.");
             }
 

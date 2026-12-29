@@ -133,18 +133,59 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void TheOutputIsAskedAboutTwiceASecond()
+        public void AnOutputThatStaysAwayIsFoundAtOnceAndTriedTwiceASecond()
         {
-            Assert.That(audio.RestoreOutput(1000), Is.False);
+            int tries = 0;
+            audio.RestartDevice = _ =>
+            {
+                tries++;
+                return false;
+            };
+            Assert.That((audio.RestoreOutput(1000), audio.HasOutput), Is.EqualTo((false, true)));
             Assert.That(Bass.Pause(), Is.True);
             try
             {
-                Assert.That(audio.RestoreOutput(1499), Is.False);
-                Assert.That(audio.RestoreOutput(1500), Is.True);
+                Assert.That((audio.RestoreOutput(1001), audio.HasOutput, tries), Is.EqualTo((true, false, 1)));
+                Assert.That((audio.RestoreOutput(1500), tries), Is.EqualTo((false, 1)), "told once, and not tried again yet");
+                Assert.That((audio.RestoreOutput(1501), tries), Is.EqualTo((false, 2)));
+                Assert.That((audio.RestoreOutput(9000, keepTrying: false), tries), Is.EqualTo((false, 2)));
+
+                audio.RestartDevice = AudioOutput.Restart;
+                Assert.That((audio.RestoreOutput(9001), audio.HasOutput), Is.EqualTo((false, true)));
             }
             finally
             {
                 Bass.Start();
+            }
+        }
+
+        [Test]
+        public void AnOutputThatWasNotThereIsLookedForUntilItIs()
+        {
+            // No computer has as many devices.
+            AudioManager.DefaultDevice = 99;
+            try
+            {
+                using var early = new AudioManager();
+                Assert.That((early.IsInitialized, early.HasOutput), Is.EqualTo((false, false)));
+
+                string[] lines = ConsoleLog.LinesWith("ERR_AUDIO", () => early.RestoreOutput(1000));
+                Assert.That((early.HasOutput, lines), Is.EqualTo((false, Array.Empty<string>())), "a log line at every try would fill the log");
+
+                AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
+                early.RestoreOutput(2999);
+                Assert.That(early.HasOutput, Is.False, "it is looked for every two seconds");
+                early.RestoreOutput(3000, keepTrying: false);
+                Assert.That(early.HasOutput, Is.False);
+                Assert.That((early.RestoreOutput(3000), early.HasOutput), Is.EqualTo((false, true)));
+
+                using var track = early.LoadTrack(Silence())!;
+                Assert.That(track.Play(), Is.True);
+            }
+            finally
+            {
+                AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
+                Bass.Configure(BassOption.DeviceBufferLength, AudioOutput.BufferMs);
             }
         }
 

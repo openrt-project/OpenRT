@@ -257,7 +257,9 @@ namespace OpenRT.Audio
         // Tracks load on worker threads while sliders change on the update thread; the lock keeps a track that is just being
         // adopted from taking a level that a slider or mute change has already replaced.
         private readonly object mixLock = new();
-        public bool IsInitialized { get; private set; }
+        // Tracks load on worker threads, which ask while the update thread opens a device that came later.
+        private volatile bool initialized;
+        public bool IsInitialized => initialized;
 
         /// <summary>BASS's request for the system's default output device.</summary>
         public const int SystemDefaultDevice = -1;
@@ -287,7 +289,7 @@ namespace OpenRT.Audio
             MusicVolume.ValueChanged += _ => ApplyMusicVolume();
             Muted.ValueChanged += _ => ApplyMusicVolume();
 
-            int requested = device ?? DefaultDevice;
+            requestedDevice = device;
             try
             {
                 // An MP3 that does not state its encoder's delay starts where the file's own sound starts. BASS otherwise takes
@@ -295,42 +297,68 @@ namespace OpenRT.Audio
                 // such as osu!'s, are timed to the file as it is (https://github.com/ppy/osu-framework sets the same option,
                 // BASS_CONFIG_MP3_OLDGAPS). A file with a LAME header starts the same either way.
                 Bass.Configure((ManagedBass.Configuration)68, true);
-                IsInitialized = AudioOutput.Open(requested);
-
-                if (IsInitialized)
-                {
-                    // BASS initialization is process-wide, and the current device belongs to each thread. Another manager (a
-                    // test fixture's, a second device) may have changed it, so this manager names its own device explicitly.
-                    if (requested != SystemDefaultDevice) Bass.CurrentDevice = requested;
-                    Device = Bass.CurrentDevice;
-                    if (Bass.GetDeviceInfo(Device, out DeviceInfo info)) DeviceName = info.Name ?? "";
-                }
-                else
-                {
+                if (!OpenDevice(again: false))
                     Console.WriteLine($"[WARN] ERR_AUDIO_INIT_FAILED: Bass.Init failed with error {Bass.LastError}. Audio playback may be unavailable.");
-                }
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"[WARN] ERR_AUDIO_INIT_EXCEPTION: exception initializing BASS audio: {ex.Message}");
+                // Without the library there is no device to look for later either.
+                outputTriedMs = double.PositiveInfinity;
             }
         }
 
-        // How often the device is asked whether it still takes sound.
-        private const double OutputCheckMs = 500.0;
-        private double outputAskedMs = double.NegativeInfinity;
-        private bool outputLost;
+        private readonly int? requestedDevice;
+
+        private bool OpenDevice(bool again)
+        {
+            int requested = requestedDevice ?? DefaultDevice;
+            if (!AudioOutput.Open(requested, again: again)) return false;
+
+            // BASS initialization is process-wide, and the current device belongs to each thread. Another manager (a
+            // test fixture's, a second device) may have changed it, so this manager names its own device explicitly.
+            if (requested != SystemDefaultDevice) Bass.CurrentDevice = requested;
+            Device = Bass.CurrentDevice;
+            if (Bass.GetDeviceInfo(Device, out DeviceInfo info)) DeviceName = info.Name ?? "";
+            initialized = true;
+            return true;
+        }
+
+        // How often a device that stopped is started again, and how often one is looked for when there was none.
+        private const double RestartEveryMs = 500.0;
+        private const double OpenEveryMs = 2000.0;
+        private double outputTriedMs = double.NegativeInfinity;
+        private volatile bool outputLost;
+
+        /// <summary>
+        /// Whether there is a device that takes sound, as of the last <see cref="RestoreOutput"/>. False when none could be
+        /// opened, and while one that stopped does not start again.
+        /// </summary>
+        public bool HasOutput => initialized && !outputLost;
+
+        /// <summary>Starts a device that stopped; a test puts one that stays away in its place.</summary>
+        internal Func<int, bool> RestartDevice { get; set; } = AudioOutput.Restart;
 
         /// <summary>
         /// Looks whether the device still takes sound and, when it has stopped, as BASS stops one that goes away, starts it
-        /// again; the streams and samples are kept. Returns true when it was found stopped, started again or not. Call it
+        /// again; the streams and samples are kept. When there was no device to open, it looks for one. Returns true when a
+        /// device was found stopped that took sound until then, started again or not (<see cref="HasOutput"/>). Call it
         /// regularly from one thread.
         /// </summary>
-        /// <param name="nowMs">Wall-clock time in milliseconds; the device is asked twice a second.</param>
-        public bool RestoreOutput(double nowMs)
+        /// <param name="nowMs">Wall-clock time in milliseconds.</param>
+        /// <param name="keepTrying">
+        /// Whether to go on trying to get back a device that stayed away. Opening one can take a moment.
+        /// </param>
+        public bool RestoreOutput(double nowMs, bool keepTrying = true)
         {
-            if (!IsInitialized || nowMs - outputAskedMs < OutputCheckMs) return false;
-            outputAskedMs = nowMs;
+            if (!initialized)
+            {
+                if (!keepTrying || nowMs - outputTriedMs < OpenEveryMs) return false;
+                outputTriedMs = nowMs;
+                if (OpenDevice(again: true)) Console.WriteLine("[INFO] audio output found");
+                return false;
+            }
+
             UseDevice();
             if (AudioOutput.IsStarted)
             {
@@ -338,14 +366,17 @@ namespace OpenRT.Audio
                 return false;
             }
 
-            bool restarted = AudioOutput.Restart(Device);
-            // A device that stays away is asked again and again, and logged once.
+            bool newlyLost = !outputLost;
+            // A device that stays away is tried again and again, and logged once.
+            if (!newlyLost && (!keepTrying || nowMs - outputTriedMs < RestartEveryMs)) return false;
+            outputTriedMs = nowMs;
+            bool restarted = RestartDevice(Device);
             if (restarted)
                 Console.WriteLine("[INFO] audio output stopped and was started again");
-            else if (!outputLost)
+            else if (newlyLost)
                 Console.WriteLine($"[WARN] ERR_AUDIO_OUTPUT_LOST: the audio output stopped and does not start: {Bass.LastError}");
             outputLost = !restarted;
-            return true;
+            return newlyLost;
         }
 
         /// <summary>

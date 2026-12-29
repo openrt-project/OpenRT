@@ -62,6 +62,9 @@ namespace OpenRT.Audio
         /// <summary>Runs work off the update thread; tests run it in place.</summary>
         public Action<Action> Background { get; init; } = work => Task.Run(work);
 
+        /// <summary>Whether anything takes sound. Without it no song opens or plays, whatever its file is like.</summary>
+        public Func<bool> HasOutput { get; init; } = () => true;
+
         /// <summary>Called before the player starts a track of its own, so that the other music makes way.</summary>
         public Action? TakingOver { get; init; }
 
@@ -92,7 +95,7 @@ namespace OpenRT.Audio
         // A tick longer than this (the game was stalled) is not heard as that much listening.
         private const long MaxListenTickMs = 250;
 
-        // With no sound device every song fails to open, and skipping on would unpack the whole library.
+        // With the drive of the songs away every one fails to open, and skipping on would go through the whole library.
         private const int MaxBrokenInARow = 5;
 
         private static readonly TimeSpan ReadDrainTimeout = TimeSpan.FromSeconds(5);
@@ -121,6 +124,8 @@ namespace OpenRT.Audio
         private long brokenSinceMs;
         private bool brokenSkips;
         private int brokenInARow;
+        // The song did not open for want of an output, so it starts once there is one.
+        private bool awaitsOutput;
         // The song whose playthrough the listen counter is counting.
         private string? countedKey;
         // The queue's version when its rows were last written.
@@ -179,7 +184,13 @@ namespace OpenRT.Audio
         public double LengthMs => track != null ? track.Length : CurrentSong?.Length.TotalMilliseconds ?? 0.0;
 
         /// <summary>Whether the song is shown as one that cannot be played.</summary>
-        public bool CannotPlay(string key) => (Deck == MusicDeck.Broken && deckKey == key) || Queue.HasFailed(key);
+        public bool CannotPlay(string key) => (Deck == MusicDeck.Broken && !awaitsOutput && deckKey == key) || Queue.HasFailed(key);
+
+        /// <summary>Whether nothing takes sound at the moment, so that no song is heard.</summary>
+        public bool OutputMissing => !environment.HasOutput();
+
+        /// <summary>Whether the player has the music and its song is not heard, for its file or for want of an output.</summary>
+        public bool CannotBeHeard => IsListening && (Deck == MusicDeck.Broken || OutputMissing);
 
         /// <summary>Whether the player is about to skip past a song that cannot be played.</summary>
         public bool SkippingBroken => Deck == MusicDeck.Broken && brokenSkips;
@@ -509,7 +520,7 @@ namespace OpenRT.Audio
         public bool Next()
         {
             // Skipping a broken song marks it, so that the queue does not come back to it.
-            string? next = Deck == MusicDeck.Broken && deckKey == Queue.Current ? Queue.SongFailed() : Queue.Next();
+            string? next = Deck == MusicDeck.Broken && !awaitsOutput && deckKey == Queue.Current ? Queue.SongFailed() : Queue.Next();
             Touch(queue: true);
             if (next == null) return false;
             Start(next, 0.0, paused: false);
@@ -708,8 +719,9 @@ namespace OpenRT.Audio
             {
                 Deck = MusicDeck.Broken;
                 brokenSinceMs = nowMs;
-                brokenInARow++;
-                brokenSkips = !loadPaused && deckKey == Queue.Current && brokenInARow < MaxBrokenInARow;
+                awaitsOutput = OutputMissing;
+                if (!awaitsOutput) brokenInARow++;
+                brokenSkips = !awaitsOutput && !loadPaused && deckKey == Queue.Current && brokenInARow < MaxBrokenInARow;
                 Touch();
                 return;
             }
@@ -745,6 +757,7 @@ namespace OpenRT.Audio
             TakeBuiltLibrary();
             TakeLoadedTrack();
             TakeSettledLikes();
+            if (Deck == MusicDeck.Broken && awaitsOutput && !OutputMissing) Start(deckKey!, loadStartMs, loadPaused);
             deck.Update(track, 0.0, loop: false, now);
 
             if (IsListening && Deck == MusicDeck.Playing && track != null)
