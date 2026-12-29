@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Beatmaps.Filtering;
+using OpenRT.Configuration;
 using OpenRT.Library;
 using OpenRT.UI.Screens;
 
@@ -14,7 +16,8 @@ namespace OpenRT.Tests.Library
 {
     /// <summary>
     /// The song the player chose stays chosen, whatever a reading, new ratings or another order bring later. Only what the
-    /// player types chooses from the songs it finds, also when songs arrive before it is answered.
+    /// player types chooses from the songs it finds, also when songs arrive before it is answered. Songs, tab, rows and choice
+    /// change together.
     /// </summary>
     [TestFixture]
     public class LibraryChoiceTests
@@ -110,12 +113,19 @@ namespace OpenRT.Tests.Library
 
         private void Choose(BeatmapDifficulty chart) => List.Select(chart.ParentSet!, chart);
 
+        private KeymodeKey Mode => rig.Get<SongSelectKeymodeTabs>("keymodeTabs").ActiveKeymode!.Value;
+
         private BeatmapDifficulty? Highlighted => rig.Get<ChartListItem?>("highlighted")?.Difficulty;
 
         private string[] Listed => List.Items.Select(item => item.Set.SetKey).ToArray();
 
         private bool SearchAnswered() => rig.Get<int>("searchMatches") >= 0 && double.IsNaN(rig.Get<double>("searchDueMs"))
             && rig.Get<Task?>("searchTask") is null or { IsCompleted: true } && rig.Get<object?>("pendingSearchResult") == null;
+
+        // Lets a library that is made ready again arrive, and the search run.
+        private void Settle() => TickUntil(
+            () => rig.Get<Task?>("preparingAgain") is null or { IsCompleted: true } && rig.Get<object?>("pendingLibrary") == null && SearchAnswered(),
+            "the library and the search");
 
         private void Type(string query)
         {
@@ -241,8 +251,9 @@ namespace OpenRT.Tests.Library
             if (searchRuns) rig.Call("UpdateSearch");
             rig.Call("ShowLibrary", portion);
             Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]), "until the search is answered");
-            TickUntil(SearchAnswered, "the search to be answered");
+            Settle();
 
+            Assert.That(Loaded, Has.Count.EqualTo(9));
             Assert.That(Listed, Is.EqualTo(new[] { "choice-06", "choice-07", "choice-08" }));
             Assert.That(List.SelectedDifficulty, Is.SameAs(songs[5].Difficulties[0]));
         }
@@ -315,56 +326,208 @@ namespace OpenRT.Tests.Library
             Type(query);
             if (searchRuns) rig.Call("UpdateSearch");
             rig.Call("ShowLibrary", portion);
-            TickUntil(SearchAnswered, "the search to be answered");
+            Settle();
 
             Assert.That(List.SelectedDifficulty, Is.SameAs(newer.Difficulties[0]));
         }
 
-        // Until the search is answered, the screen stays as it was.
+        // ---------------------------------------------------------------- a library made ready for something else
+
+        public enum Change { Typing, Order, Tab, ModeLists, DroppedChart }
+
+        // The reload has new objects of every song and leaves out the chosen one. Before it is taken, the player asks for
+        // something else.
+        private (List<BeatmapSet> Before, List<BeatmapSet> After) ReloadAskedOtherwise(Change change)
+        {
+            var before = SongsOfTwoMappers().Append(With(Song(9), ("Hard", 7, "nine"))).ToList();
+            Portion(before);
+            Choose(before[2].Difficulties[0]);
+            var after = SongsOfTwoMappers().Where((_, i) => i != 2).Append(With(Song(9), ("Hard", 7, "nine"))).ToList();
+            var library = MadeReady(after);
+            switch (change)
+            {
+                case Change.Typing:
+                    Type("Nobody");
+                    break;
+                case Change.Order:
+                    rig.Set("searchSort", SortMode.Mapper);
+                    rig.Call("SearchChanged", true);
+                    break;
+                case Change.Tab:
+                    rig.Call("CycleKeymodeTab", 1);
+                    break;
+                case Change.ModeLists:
+                    rig.Get<VsrgSettings>("vsrgSettings").SetListed(KeymodeKey.Vsrg(6), KeymodeKey.Vsrg(6, 1UL), true);
+                    rig.Get<VsrgSettings>("vsrgSettings").SetListed(KeymodeKey.Vsrg(6, 1UL), KeymodeKey.Vsrg(6, 1UL), true);
+                    break;
+                default:
+                    rig.Set("dropSelection", new DroppedFile(after[7].ArchivePath!, DropKind.Chart, DropOutcome.Added, after[7].ArchivePath));
+                    break;
+            }
+            var shown = (Loaded, List.Items, Mode, List.Selected, Highlighted);
+            rig.Call("ShowLibrary", library);
+            Assert.That((Loaded, List.Items, Mode, List.Selected, Highlighted) == shown, Is.True, "nothing of the library is shown yet");
+            return (before, after);
+        }
+
         [Test]
-        public void ASongThatIsGoneIsNotChosenAnyMoreWhenASearchIsAnswered()
+        public void ALibraryMadeForSomethingElseIsShownWholeOnceItIsMadeReadyAgain([Values] Change change)
+        {
+            var (_, after) = ReloadAskedOtherwise(change);
+
+            Settle();
+
+            Assert.That(Loaded, Is.SameAs(after));
+            Assert.That(after, Is.SupersetOf(List.Items.Select(item => item.Set)));
+            Assert.That(List.Items.Select(item => item.Difficulty.Keymode), Has.All.EqualTo(Mode));
+            Assert.That(List.Items, Does.Contain(List.Selected));
+            Assert.That(Highlighted, Is.SameAs(List.SelectedDifficulty));
+        }
+
+        [Test]
+        public void EnterStartsTheChosenSongWhileALibraryIsMadeReadyAgain()
+        {
+            var (before, _) = ReloadAskedOtherwise(Change.Order);
+            var started = new List<BeatmapSet>();
+            StartsNoPlay(started);
+
+            List.SelectNext();
+            List.ConfirmSelection();
+
+            Assert.That(started, Is.EqualTo(new[] { before[3] }));
+            Assert.That(Loaded, Does.Contain(started[0]));
+        }
+
+        private void StartsNoPlay(List<BeatmapSet> started) =>
+            typeof(ChartList).GetField("OnStartGame", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(List, (Action<BeatmapSet, BeatmapDifficulty>)((set, _) => started.Add(set)));
+
+        // The player types on while a library is made ready again, so it is asked for only once at a time.
+        [Test]
+        public void NoOtherLibraryIsTakenWhileOneIsMadeReadyAgain()
+        {
+            Portion(SongsOfTwoMappers());
+            var making = new TaskCompletionSource();
+            rig.Set("preparingAgain", making.Task);
+            var next = SongsOfTwoMappers();
+            rig.Call("Hand", MadeReady(next));
+
+            rig.Tick();
+            Assert.That(Loaded, Is.Not.SameAs(next));
+            making.SetResult();
+            rig.Tick();
+
+            Assert.That(Loaded, Is.SameAs(next));
+        }
+
+        // The ratings cannot be asked for a moment.
+        [Test]
+        public void ALibraryThatCannotBeMadeReadyAgainIsShownAsItWasMade()
+        {
+            var songs = SongsOfTwoMappers();
+            Portion(songs.Take(4).ToList());
+            var library = rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), songs, true, true)!;
+            rig.Set("libraryLoading", true);
+            var ratings = rig.Get<object>("shownRatings");
+            rig.Set("shownRatings", null);
+            Type("rr>4");
+
+            rig.Call("ShowLibrary", library);
+            HangGuard.Wait("the making that fails", rig.Get<Task>("preparingAgain"));
+            rig.Set("shownRatings", ratings);
+            library = rig.Get<object>("pendingLibrary");
+            rig.Set("pendingLibrary", null);
+            rig.Call("ShowLibrary", library);
+
+            Assert.That((Loaded, rig.Get<bool>("libraryLoading")), Is.EqualTo((songs, false)));
+            Assert.That(Listed, Has.Length.EqualTo(8), "the rows it was made with");
+            Settle();
+            Assert.That(Listed, Is.Empty, "no song has a rating");
+        }
+
+        [Test]
+        public void ASongThatIsGoneIsNotChosenAnyMoreOnceTheSongsWithoutItAreShown()
         {
             var songs = SongsOfTwoMappers();
             Portion(songs);
             Choose(songs[2].Difficulties[0]);
-            var rows = List.Items;
             var without = MadeReady(songs.Where(song => song != songs[2]).ToList());
 
             Type("nothing has this name");
             rig.Call("UpdateSearch");
             rig.Call("ShowLibrary", without);
-            Assert.That(List.Items, Is.SameAs(rows));
-            Assert.That((List.SelectedDifficulty, Highlighted), Is.EqualTo((songs[2].Difficulties[0], songs[2].Difficulties[0])));
-            TickUntil(SearchAnswered, "the search to be answered");
+            Settle();
             Assert.That((List.SelectedDifficulty, Highlighted), Is.EqualTo(((BeatmapDifficulty?)null, (BeatmapDifficulty?)null)));
             Search("");
 
             Assert.That(Loaded, Does.Contain(List.SelectedSet));
         }
 
-        // ---------------------------------------------------------------- a row of the library before
+        // ---------------------------------------------------------------- the tab of a library
 
-        // A library arrives while the order is changed, so the rows are those of before for a moment. The player goes to one
-        // of them whose song has just been deleted, or has just got a newer copy.
+        // Only the song's own mode has a tab for it, so the tab goes with the song.
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void TheLastSongOfItsModeLeavesWithItsTab(bool others, bool orderChanges)
+        {
+            var kept = others ? new List<BeatmapSet> { With(Song(2), ("Hard", 7, "two")) } : new List<BeatmapSet>();
+            var last = With(Song(1), ("Hard", 5, "one"));
+            Portion(kept.Prepend(last).ToList());
+            Assert.That((Mode, List.SelectedSet), Is.EqualTo((KeymodeKey.Vsrg(5), last)));
+            var library = rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), kept, true, true)!;
+            if (orderChanges)
+            {
+                rig.Set("searchSort", SortMode.Mapper);
+                rig.Call("SearchChanged", true);
+            }
+
+            rig.Call("ShowLibrary", library);
+            if (orderChanges) Settle();
+
+            Assert.That((Mode, List.SelectedSet, Highlighted?.ParentSet),
+                Is.EqualTo((others ? KeymodeKey.Vsrg(7) : KeymodeKey.Typing, kept.SingleOrDefault(), kept.SingleOrDefault())));
+            Assert.That(List.Items.Select(item => item.Set), Is.EqualTo(kept));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
-        public void AChartChosenAmongTheRowsOfBeforeIsLookedUpOnceTheNewOnesAreShown(bool deleted)
+        public void TheFirstSongsChooseTheTabUnlessThePlayerHas(bool chosen)
         {
-            var songs = SongsOfTwoMappers();
-            Portion(songs);
-            Choose(songs[4].Difficulties[0]);
-            var newer = NewerCopyOf(4);
-            var library = MadeReady(songs.Where(song => song != songs[3]).Concat(deleted ? Array.Empty<BeatmapSet>() : new[] { newer }).ToList());
-            rig.Set("searchSort", SortMode.Mapper);
-            rig.Call("SearchChanged", true);
-            rig.Call("ShowLibrary", library);
+            rig.Call("ApplyLibrary", new List<BeatmapSet>(), true);
+            if (chosen)
+            {
+                rig.Call("CycleKeymodeTab", 1);
+                rig.Call("CycleKeymodeTab", 1);
+            }
 
-            List.SelectPrevious();
-            Assert.That(List.SelectedSet, Is.SameAs(songs[3]));
-            TickUntil(SearchAnswered, "the new order");
+            Portion(SongsOfTwoMappers());
 
-            if (deleted) Assert.That(Loaded, Does.Contain(List.SelectedSet));
-            else Assert.That(List.SelectedSet, Is.SameAs(newer));
+            Assert.That((Mode, List.Items.Count), Is.EqualTo(chosen ? (KeymodeKey.Vsrg(7), 0) : (KeymodeKey.Vsrg(4), 8)));
+        }
+
+        // ---------------------------------------------------------------- a chart that is handed in
+
+        // The search lists the song, and may leave this difficulty of it out.
+        [TestCase("", false)]
+        [TestCase("od>8", false)]
+        [TestCase("od>8", true)]
+        public void AChartGoneToFromElsewhereIsToldOnce(string query, bool chosenBefore)
+        {
+            var song = With(Song(1), ("Easy", 4, "easy"), ("Hard", 4, "hard"));
+            song.Difficulties[1].OverallDifficulty = 9;
+            Portion(new List<BeatmapSet> { song, With(Song(2), ("Hard", 7, "seven")) });
+            if (!chosenBefore) rig.Call("CycleKeymodeTab", 1);
+            if (query.Length > 0) Search(query);
+            if (chosenBefore) Choose(song.Difficulties[0]);
+            var told = new List<BeatmapDifficulty>();
+            List.OnDifficultySelected += (_, chart) => told.Add(chart);
+
+            rig.Call("SelectInSongSelect", song, song.Difficulties[0]);
+
+            Assert.That(told, Is.EqualTo(new[] { song.Difficulties[0] }));
+            Assert.That((Mode, List.SelectedDifficulty), Is.EqualTo((KeymodeKey.Vsrg(4), song.Difficulties[0])));
         }
 
         // The song keeps a chart of the same name in another mode, which this tab does not list.
@@ -375,7 +538,7 @@ namespace OpenRT.Tests.Library
             var playing = Song(2);
             var before = With(Song(4), ("Hard", 4, "four"), ("Hard", 7, "seven"));
             Portion(new List<BeatmapSet> { Song(1), playing, before });
-            Assert.That(rig.Get<SongSelectKeymodeTabs>("keymodeTabs").ActiveKeymode, Is.EqualTo(KeymodeKey.Vsrg(4)));
+            Assert.That(Mode, Is.EqualTo(KeymodeKey.Vsrg(4)));
             Choose(before.Difficulties[0]);
             Search(query);
             rig.Set("currentBeatmapSet", playing);

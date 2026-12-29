@@ -485,23 +485,37 @@ namespace OpenRT.Tests
             Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Bravo", 1)));
         }
 
-        // The order changes while the library is made ready, so the song read anew is chosen only once it is sorted.
-        [Test]
-        public void TheMusicGoesOnWhereItWasWhenTheSongPlayingIsReadAnew()
+        // Takes the library that is made ready again for what the player asks for by now.
+        private void TakeTheLibrary(List<BeatmapSet> read)
+        {
+            if (ReferenceEquals(Get<List<BeatmapSet>>("loadedBeatmaps"), read)) return;
+            HangGuard.Until(() => Field("pendingLibrary").GetValue(game) != null, "the library to be made ready again");
+            object ready = Field("pendingLibrary").GetValue(game)!;
+            Field("pendingLibrary").SetValue(game, null);
+            Call("ShowLibrary", ready);
+        }
+
+        // The order or the search changes while the library is made ready, and the music plays on for ten seconds.
+        [TestCase(null, 3)]
+        [TestCase("bra", 1)]
+        [TestCase("zzz", 0)]
+        public void TheMusicGoesOnWhereItWasWhenTheSongPlayingIsReadAnew(string? types, int rows)
         {
             Choose("Bravo", mouse: false);
             Settle();
             var read = ReadLibrary();
             object ready = Call("PrepareLibrary", Get<int>("libraryScan"), read, true, true)!;
-            Track!.CurrentTime = 30_000;
-            Set("searchSort", SortMode.Mapper);
-            Call("SearchChanged", true);
+            Track!.CurrentTime = 20_000;
+            if (types != null) Type(types);
+            else Press(Key.F3);
 
             Call("ShowLibrary", ready);
+            Track!.CurrentTime = 30_000;
             Search();
+            TakeTheLibrary(read);
             Settle();
 
-            Assert.That(((BeatmapSet?)Field("currentBeatmapSet").GetValue(game)), Is.SameAs(read[1]));
+            Assert.That(((BeatmapSet?)Field("currentBeatmapSet").GetValue(game), List.Items.Count), Is.EqualTo((read[1], rows)));
             Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
         }
 

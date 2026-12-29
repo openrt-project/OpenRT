@@ -8,19 +8,24 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Beatmaps.Filtering;
+using OpenRT.Configuration;
 using OpenRT.Library;
+using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Library
 {
     /// <summary>
-    /// Which chart is chosen after any order of typing, answers, libraries, orders, modes and keys, compared with the rules
-    /// written down a second time and as plainly as possible.
+    /// What song select shows after any order of typing, answers, libraries, dropped charts, orders, modes, mode lists and
+    /// keys: the songs, the tab, the rows and the chosen chart always belong together, and the choice is compared with the
+    /// rules written down a second time and as plainly as possible.
     /// </summary>
     [TestFixture]
     public class LibraryRuleTests
     {
-        private static readonly KeymodeKey[] Modes = { KeymodeKey.Vsrg(4), KeymodeKey.Vsrg(4), KeymodeKey.Vsrg(7), KeymodeKey.Vsrg(5) };
+        private static readonly KeymodeKey SixK = KeymodeKey.Vsrg(6);
+        private static readonly KeymodeKey FiveOne = KeymodeKey.Vsrg(6, 1UL);
+        private static readonly KeymodeKey[] Modes = { KeymodeKey.Vsrg(4), KeymodeKey.Vsrg(4), KeymodeKey.Vsrg(7), KeymodeKey.Vsrg(5), SixK, FiveOne };
         private static readonly string[] Names = { "Hard", "Hard", "Insane", "Easy" };
         private static readonly string[] Queries = { "", "", "Invented 1", "somebody", "some", "nothing has this name" };
         private const int Songs = 12;
@@ -30,10 +35,15 @@ namespace OpenRT.Tests.Library
         private Random random = null!;
         private List<string> story = null!;
 
-        // The songs on the disk, and a library made ready from them.
+        // The songs on the disk, and a library made ready from them with what the screen asked for then.
         private List<BeatmapSet> disk = null!;
         private int notes;
         private object? made;
+        private List<BeatmapSet> madeOf = null!;
+        private bool madeWhole;
+        private (string Query, SortMode Sort, KeymodeKey Mode, ModeLists Lists, DroppedFile? Drop) madeFor;
+        private KeymodeKey? madeWithChosen;
+        private BeatmapSet? brought;
 
         // What the rules say.
         private ChartListItem? chosen;
@@ -41,6 +51,9 @@ namespace OpenRT.Tests.Library
         private (string Query, KeymodeKey Mode)? answered;
         private Dictionary<KeymodeKey, (BeatmapDifficulty Chart, string Place)> remembered = null!;
         private (string Query, bool Counts)? running;
+        // Whether a tab has shown songs or was chosen, so that it stays.
+        private bool settled;
+        private BeatmapDifficulty? started;
 
         [SetUp]
         public void SetUp()
@@ -55,7 +68,11 @@ namespace OpenRT.Tests.Library
             chosen = playing = null;
             answered = null;
             running = null;
+            settled = false;
             remembered = new Dictionary<KeymodeKey, (BeatmapDifficulty, string)>();
+            // Enter starts no play here.
+            typeof(ChartList).GetField("OnStartGame", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(List, (Action<BeatmapSet, BeatmapDifficulty>)((_, chart) => started = chart));
         }
 
         [TearDown]
@@ -83,6 +100,8 @@ namespace OpenRT.Tests.Library
         private KeymodeKey Mode => Tabs.ActiveKeymode!.Value;
         private string Typed => rig.Get<string>("searchQuery");
         private SortMode Sort => rig.Get<SortMode>("searchSort");
+        private VsrgSettings Settings => rig.Get<VsrgSettings>("vsrgSettings");
+        private (string, SortMode, KeymodeKey, ModeLists, DroppedFile?) Asked => (Typed, Sort, Mode, Settings.Lists, rig.Get<DroppedFile?>("dropSelection"));
 
         private T Pick<T>(IReadOnlyList<T> from) => from[random.Next(from.Count)];
 
@@ -130,6 +149,20 @@ namespace OpenRT.Tests.Library
 
         private void ChangeTheDisk()
         {
+            if (random.Next(25) == 0)
+            {
+                disk = new List<BeatmapSet>();
+                story.Add("every song is deleted");
+                return;
+            }
+            // Every reload can make a new object of every song.
+            if (random.Next(15) == 0)
+            {
+                disk = disk.Select(song => Song(int.Parse(song.SetKey.AsSpan(5), CultureInfo.InvariantCulture), song.ArchivePath![^5] - '0',
+                    song.Difficulties.Select(chart => Chart(chart.Name, chart.Keymode, chart.ChartHash)).ToList())).ToList();
+                story.Add("every song is read anew");
+                return;
+            }
             // Often it is the chosen song that changes, or the one the player looks for.
             string? wanted = random.Next(3) switch { 0 => chosen?.Set.SetKey, 1 => Typed, _ => null };
             if (!int.TryParse(wanted?[^Math.Min(2, wanted.Length)..], NumberStyles.None, CultureInfo.InvariantCulture, out int number)) number = random.Next(Songs);
@@ -203,18 +236,25 @@ namespace OpenRT.Tests.Library
 
         private ChartListItem RememberedAmong(IReadOnlyList<ChartListItem> rows)
         {
-            if (!remembered.TryGetValue(Mode, out var was)) return rows[0];
+            // For a moment after the mode lists are told anew, the game looks under the mode that they will name.
+            if (!remembered.TryGetValue(Settings.Lists.PlayIn(rows[0].Difficulty.Keymode, Mode), out var was)) return rows[0];
             return rows.FirstOrDefault(row => ReferenceEquals(row.Difficulty, was.Chart))
                 ?? rows.FirstOrDefault(row => row.Difficulty.ChartHash == was.Chart.ChartHash)
                 ?? rows.FirstOrDefault(row => row.Set.ArchivePath == was.Place && row.Difficulty.Name == was.Chart.Name)
                 ?? rows[0];
         }
 
-        // New rows are shown for a search.
-        private void Shown(string query)
+        // New rows are shown for a search, with a chart to choose whatever they list, or without one.
+        private void Shown(string query, ChartListItem? wanted = null)
         {
             var rows = List.Items;
-            story.Add($"  {rows.Count} rows for '{query}'");
+            story.Add($"  {rows.Count} rows for '{query}' in {Mode.Label}");
+            if (wanted != null)
+            {
+                Choose(wanted);
+                if (query == Typed && rows.Count > 0) answered = (query, Mode);
+                return;
+            }
             var chart = InTheLibrary(chosen);
             if (IsOfThisMode(chosen) && !IsOfThisMode(chart)) chart = InTheLibrary(playing);
             if (!IsOfThisMode(chart)) chart = null;
@@ -226,25 +266,111 @@ namespace OpenRT.Tests.Library
 
         // ---------------------------------------------------------------- the events
 
-        private T Made<T>(string property) =>
-            (T)made!.GetType().GetProperty(property, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(made)!;
-
         private void MakeReady()
         {
-            var sets = disk.ToList();
-            sets.Sort(SongLibrary.ByTitle);
-            made = rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), sets, false, false)!;
-            story.Add($"a library of {sets.Count} is made ready for '{Typed}'");
+            madeOf = disk.ToList();
+            madeOf.Sort(SongLibrary.ByTitle);
+            // Only a whole reading can end without a song.
+            madeWhole = madeOf.Count == 0 || random.Next(8) == 0;
+            made = rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), madeOf, madeWhole, madeWhole)!;
+            MadeNow($"a library of {madeOf.Count}");
+        }
+
+        private void MadeNow(string what)
+        {
+            madeFor = Asked;
+            madeWithChosen = chosen?.Difficulty.Keymode;
+            brought = madeOf.SingleOrDefault(song => song.ArchivePath == madeFor.Drop?.Destination);
+            // A portion that has the song from before does not bring the dropped file yet.
+            if (!madeWhole && brought != null && Loaded.Contains(brought)) brought = null;
+            story.Add($"{what} is made ready for '{Typed}' by {Sort} in {Mode.Label}{(brought == null ? "" : $" with the dropped {brought.ArchivePath}")}");
+        }
+
+        // The tab wanted, while there is one, else that of the chosen chart, else the first with songs, else the first.
+        private KeymodeKey TabToShow(KeymodeKey? wanted, KeymodeKey? chosenMode)
+        {
+            var lists = Settings.Lists;
+            var withSongs = Loaded.SelectMany(song => song.Difficulties).SelectMany(chart => lists.ModesOf(chart.Keymode)).Distinct().ToList();
+            bool IsThere(KeymodeKey mode) => SongSelectKeymodeTabs.IsCore(mode) || withSongs.Contains(mode);
+            if (wanted is { } tab && IsThere(tab)) return tab;
+            if (chosenMode is { } own && IsThere(lists.ModeOf(own))) return lists.ModeOf(own);
+            return withSongs.Count > 0 ? withSongs.Min() : KeymodeKey.Typing;
         }
 
         private void ShowTheLibrary()
         {
             if (made == null) MakeReady();
+            bool asAsked = madeFor == Asked;
+            var before = (Loaded, List.Items, Mode, Tabs.Lists, Typed);
             rig.Call("ShowLibrary", made!);
-            story.Add("the library is shown");
-            if (running is { } old) running = (old.Query, false);
-            if (Made<string>("Query") == Typed && Made<SortMode>("Sort") == Sort && Made<KeymodeKey?>("Keymode") == Mode) Shown(Typed);
+            if (!asAsked)
+            {
+                Assert.That((Loaded, List.Items, Mode, Tabs.Lists, Typed) == before, Is.True, () => "nothing of the library is shown\n  " + Story());
+                HangGuard.Until(() => rig.Get<object?>("pendingLibrary") != null, "the library to be made ready again");
+                made = rig.Get<object?>("pendingLibrary");
+                rig.Set("pendingLibrary", null);
+                MadeNow("the same library");
+                return;
+            }
+            Assert.That(Loaded, Is.SameAs(madeOf), Story);
             made = null;
+            if (running is { } old) running = (old.Query, false);
+            KeymodeKey? wanted = brought != null ? Settings.Lists.PlayIn(brought.Difficulties[0].Keymode, before.Mode) : settled ? before.Mode : null;
+            story.Add($"the library is shown in {Mode.Label}");
+            Assert.That(Mode, Is.EqualTo(TabToShow(wanted, madeWithChosen)), Story);
+            settled |= Loaded.SelectMany(song => song.Difficulties).Any(chart => Tabs.Lists.Lists(Mode, chart.Keymode));
+            if (brought != null) Assert.That(Typed, Is.Empty, "a dropped chart ends the search");
+            Shown(Typed, brought == null ? null : new ChartListItem(brought, brought.Difficulties.First(chart => Tabs.Lists.Lists(Mode, chart.Keymode))));
+        }
+
+        // A file that a reading still has to bring, or one that the library has already.
+        private void DropAChart()
+        {
+            if (disk.Count == 0) return;
+            string file = Pick(disk).ArchivePath!;
+            rig.Set("dropSelection", new DroppedFile(file, DropKind.Chart, DropOutcome.Added, file));
+            story.Add($"{file} is dropped");
+        }
+
+        private void TellTheModeLists()
+        {
+            bool own = random.Next(2) == 0;
+            Settings.SetListed(FiveOne, FiveOne, own);
+            Settings.SetListed(SixK, FiveOne, !own || random.Next(2) == 0);
+            story.Add($"{FiveOne.Label} is told {(own ? "to list" : "to leave out")} its layout");
+        }
+
+        private void TakeTheModeLists()
+        {
+            var before = Tabs.Lists;
+            rig.Call("TakeModeLists");
+            if (rig.Get<Task?>("modeListsTask") is { } task) HangGuard.Wait("the new mode lists", task);
+            if (ReferenceEquals(before, Tabs.Lists)) return;
+            if (running is { } old) running = (old.Query, false);
+            story.Add("the new mode lists are shown");
+            Shown(Typed);
+        }
+
+        // From the profile or the music page: the tab and the search give way to the chart.
+        private void GoToAChart()
+        {
+            if (Loaded.Count == 0) return;
+            var song = Pick(Loaded);
+            var target = new ChartListItem(song, Pick(song.Difficulties));
+            var before = (Mode, Typed);
+            story.Add($"goes to {Say(target)}");
+            rig.Call("SelectInSongSelect", song, target.Difficulty);
+            settled = true;
+            if (before != (Mode, "") && running is { } old) running = (old.Query, false);
+            if (before != (Mode, "")) Shown(Typed, target);
+            Choose(target);
+        }
+
+        private void PressEnter()
+        {
+            started = null;
+            List.ConfirmSelection();
+            Assert.That(started, Is.SameAs(List.Items.Count > 0 ? chosen?.Difficulty : null), Story);
         }
 
         private void UpdateSearch()
@@ -290,7 +416,7 @@ namespace OpenRT.Tests.Library
 
         private void Step()
         {
-            switch (random.Next(14))
+            switch (random.Next(20))
             {
                 case 0:
                 case 1:
@@ -316,6 +442,7 @@ namespace OpenRT.Tests.Library
                     break;
                 case 8:
                     rig.Call("CycleKeymodeTab", random.Next(3) == 0 ? -1 : 1);
+                    settled = true;
                     if (running is { } old) running = (old.Query, false);
                     story.Add($"goes to {Mode.Label}");
                     Shown(Typed);
@@ -336,26 +463,50 @@ namespace OpenRT.Tests.Library
                     rig.Set("currentDifficulty", chosen.Difficulty);
                     story.Add("the music follows");
                     break;
+                case 12:
+                    DropAChart();
+                    break;
+                case 13:
+                    TellTheModeLists();
+                    break;
+                case 14:
+                case 15:
+                    TakeTheModeLists();
+                    break;
+                case 16:
+                    GoToAChart();
+                    break;
+                case 17:
+                    PressEnter();
+                    break;
                 default:
                     UpdateSearch();
                     break;
             }
         }
 
+        private string Story() => string.Join("\n  ", story.TakeLast(25));
+
         private void Check()
         {
-            string Story() => string.Join("\n  ", story.TakeLast(25));
             Assert.That(Say(List.Selected), Is.EqualTo(Say(chosen)), Story);
             Assert.That(List.SelectedDifficulty, Is.SameAs(chosen?.Difficulty), Story);
             Assert.That(rig.Get<ChartListItem?>("highlighted")?.Difficulty, Is.SameAs(chosen?.Difficulty), Story);
+
+            // The rows, the choice, the tab and the marked row are those of the loaded songs, at every moment.
+            var songs = Loaded.ToHashSet();
+            bool Belongs(ChartListItem item) => songs.Contains(item.Set) && item.Set.Difficulties.Contains(item.Difficulty) && IsOfThisMode(item);
+            Assert.That(List.Items.FirstOrDefault(row => !Belongs(row)), Is.Null, () => $"a row that does not belong to the songs and the tab {Mode.Label}\n  {Story()}");
+            Assert.That(chosen == null || Belongs(chosen), Is.True, () => $"{Say(chosen)} does not belong to the songs and the tab {Mode.Label}\n  {Story()}");
+            Assert.That(((SongSelectInput)rig.Call("SongSelectInputNow")!).SelectedIndex, Is.EqualTo(RowOf(chosen?.Difficulty)), () => "the marked row\n  " + Story());
+
             if (!double.IsNaN(rig.Get<double>("searchDueMs")) || running != null || Loaded.Count == 0) return;
             var expected = ChartSearch.Run(Typed, Sort, Loaded, SearchContext.Empty, Mode, Tabs.Lists).SelectMany(found => found.Difficulties);
             Assert.That(List.Items.Select(row => row.Difficulty), Is.EquivalentTo(expected), Story);
-            Assert.That(chosen == null || Loaded.Contains(chosen.Set), Is.True, Story);
         }
 
         [Test]
-        public void TheChosenChartFollowsTheRulesInAnyOrderOfEvents([Range(1, 12)] int seed)
+        public void TheScreenBelongsTogetherAndTheChoiceFollowsTheRulesInAnyOrderOfEvents([Range(1, 12)] int seed)
         {
             random = new Random(seed);
             for (int i = 0; i < 1000; i++)

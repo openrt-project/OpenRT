@@ -21,13 +21,18 @@ namespace OpenRT
         private const double QuietScanMs = 500.0;
         private const int FolderNameRoom = 40;
 
+        /// <summary>What the player looks at and has asked for, which the tab and the rows of a library are made for.</summary>
+        private sealed record LibraryQuestion(KeymodeKey? Tab, ModeLists Lists, string Query, SortMode Sort, DroppedFile? DropRequest);
+
+        private LibraryQuestion QuestionNow() =>
+            new(keymodeTabSnapshot.ActiveKeymode, vsrgSettings.Lists, searchQuery, searchSort, dropSelection);
+
         /// <summary>
-        /// A library ready to be shown: the sets with their mode tabs, and the rows of the list for the mode, search and
-        /// order it was made for, all by <paramref name="Lists"/>. <paramref name="Final"/> is false for a portion of a scan
-        /// that still runs. <paramref name="Order"/> is higher for what was read later. <paramref name="RatingChanges"/> is how
-        /// often the shown ratings had changed when the rows were made.
-        /// <paramref name="Dropped"/> is the set of the chart dropped onto the window as <paramref name="DropRequest"/>,
-        /// when this library brings it.
+        /// A library ready to be shown: the sets with their mode tabs, the tab to show and its rows, all as
+        /// <paramref name="Asked"/>. <paramref name="Final"/> is false for a portion of a scan that still runs.
+        /// <paramref name="Order"/> is higher for what was read later. <paramref name="RatingChanges"/> is how often the shown
+        /// ratings had changed when the rows were made. <paramref name="Dropped"/> is the set of the chart dropped onto the
+        /// window, when this library brings it; the tab and the rows are then those of that chart, without a search.
         /// </summary>
         private sealed record PreparedLibrary(
             int Scan,
@@ -35,24 +40,26 @@ namespace OpenRT
             List<BeatmapSet> Sets,
             bool Final,
             bool EveryFolderPresent,
-            ModeLists Lists,
+            LibraryQuestion Asked,
             SongSelectKeymodeTabs.Built Tabs,
-            KeymodeKey? Keymode,
-            string Query,
-            SortMode Sort,
+            KeymodeKey Tab,
             int RatingChanges,
             List<ChartListItem> Rows,
-            DroppedFile? DropRequest,
             BeatmapSet? Dropped)
         {
             /// <summary>Whether the reading ended in a fault, so that these are the songs that were there before.</summary>
             public bool Failed { get; init; }
+
+            /// <summary>Whether it is shown though the question has changed, because making it ready again failed.</summary>
+            public bool ShownAsMade { get; init; }
         }
 
         /// <summary>How far the scan is, for the screens that say so. Replaced whole.</summary>
         private sealed record LibraryReading(LibraryProgress Progress, int? MinutesLeft, double StartedMs, bool Running);
 
         private PreparedLibrary? pendingLibrary;
+        // While it runs, no other library is taken, so that a player who types on has one made ready at a time.
+        private Task? preparingAgain;
         private volatile LibraryReading? libraryReading;
         private CancellationTokenSource? libraryStop;
         private int libraryScan;
@@ -140,20 +147,19 @@ namespace OpenRT
             }
         }
 
-        // The mode lists changed after this library was made ready: its tabs and rows are made anew, off the update thread.
-        private void PrepareAgain(PreparedLibrary stale) => Task.Run(() =>
+        // The player has asked for something else since this library was made ready: its tab and rows are made anew, off the
+        // update thread, and the screen stays as it is until they are there.
+        private void PrepareAgain(PreparedLibrary stale) => preparingAgain = Task.Run(() =>
         {
-            var lists = vsrgSettings.Lists;
             try
             {
                 Hand(PrepareLibrary(stale.Scan, stale.Sets, stale.Final, stale.EveryFolderPresent) with { Order = stale.Order, Failed = stale.Failed });
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                Console.WriteLine($"[WARN] ERR_MODE_LISTS_FAILED: {ex.Message}");
-                // Shown as it was made, or the read would never end.
-                failedModeLists = lists;
-                Hand(stale);
+                Console.WriteLine($"[WARN] ERR_LIBRARY_PREPARE_FAILED: {ex.GetType().Name}: {ex.Message}");
+                // Or the read would never end.
+                Hand(stale with { ShownAsMade = true });
             }
         });
 
@@ -161,39 +167,22 @@ namespace OpenRT
         private PreparedLibrary PrepareLibrary(int scan, List<BeatmapSet> sets, bool final, bool everyFolderPresent)
         {
             long order = Interlocked.Increment(ref libraryOrder);
-            // Read once: the tabs, the rows and the takeover go by the same lists.
-            var lists = vsrgSettings.Lists;
+            // Read once: the tabs, the rows and the takeover go by the same question.
+            var asked = QuestionNow();
+            var lists = asked.Lists;
             var tabs = SongSelectKeymodeTabs.Build(sets, lists);
-            var before = Volatile.Read(ref loadedBeatmaps);
             // A chart dropped onto the window is selected as soon as it is there: by a portion only when the scan brought
             // it, and not the copy shown before.
-            var request = dropSelection;
-            var dropped = request == null ? null : FindDroppedSet(sets, request);
-            if (dropped != null && !final && before.Contains(dropped)) dropped = null;
-            // As the tabs choose when the library is applied: the tab in use once songs have been shown, else the first
-            // with songs.
-            var onScreen = keymodeTabSnapshot;
-            KeymodeKey? wanted = onScreen.ActiveKeymode;
-            if (dropped?.Difficulties.FirstOrDefault() is { } first) wanted = lists.PlayIn(first.Keymode, wanted);
-            else if (!ReferenceEquals(lists, onScreen.Lists))
-                wanted = HeirOf(wanted, highlighted?.Difficulty.Keymode, tabs, lists) ?? wanted;
-            bool shownBefore = before.Count > 0;
-            if (!tabs.Tabs.Any(tab => tab.Keymode == wanted && (shownBefore || tab.ChartCount > 0)))
-                wanted = tabs.Tabs.Where(tab => tab.ChartCount > 0).Select(tab => (KeymodeKey?)tab.Keymode).FirstOrDefault() ?? wanted;
-            // A chart dropped onto the window clears the search, so its rows are made without one.
-            string query = dropped != null ? "" : searchQuery;
-            var sort = searchSort;
+            var dropped = asked.DropRequest == null ? null : FindDroppedSet(sets, asked.DropRequest);
+            if (dropped != null && !final && Volatile.Read(ref loadedBeatmaps).Contains(dropped)) dropped = null;
+            KeymodeKey? wanted = dropped?.Difficulties.FirstOrDefault() is { } first ? lists.PlayIn(first.Keymode, asked.Tab)
+                : keymodeTabSnapshot.Pinned ? asked.Tab : null;
+            var tab = TabFor(wanted, highlighted?.Difficulty.Keymode, tabs, lists);
             // Read before the rows are sorted, so that a rating which arrives meanwhile counts as after them.
             int ratingsSeen = Volatile.Read(ref ratingChanges);
-
-            var rows = new List<ChartListItem>();
-            if (wanted is KeymodeKey keymode)
-            {
-                var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                rows = RowsOf(ChartSearch.Run(query, sort, sets, context, keymode, lists));
-            }
-            return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, lists, tabs, wanted, query, sort, ratingsSeen,
-                rows, request, dropped);
+            var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
+            var found = ChartSearch.Run(dropped != null ? "" : asked.Query, asked.Sort, sets, context, tab, lists);
+            return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, asked, tabs, tab, ratingsSeen, RowsOf(found), dropped);
         }
 
         /// <summary>Shows a whole library that was read elsewhere (update thread).</summary>
@@ -201,27 +190,27 @@ namespace OpenRT
             ShowLibrary(PrepareLibrary(Volatile.Read(ref libraryScan), sets, final: true, everyFolderPresent));
 
         /// <summary>
-        /// Shows what a scan has made ready (update thread). Songs that are the same objects as before keep their place,
-        /// their music and the scroll position; a song read anew is chosen again.
+        /// Shows what a scan has made ready (update thread): the songs, the tab, the rows and the chosen chart change together,
+        /// or none of them while the library is made ready again for what the player has asked for since. Songs that are the
+        /// same objects as before keep their place, their music and the scroll position; a song read anew is chosen again.
         /// </summary>
         private void ShowLibrary(PreparedLibrary library)
         {
             if (library.Scan != Volatile.Read(ref libraryScan) || library.Order < shownOrder) return;
-            // Told other mode lists since it was made: its tabs and rows are not shown.
-            var lists = vsrgSettings.Lists;
-            if (!ReferenceEquals(library.Lists, lists) && !ReferenceEquals(lists, failedModeLists))
+            bool asAsked = library.Asked == QuestionNow();
+            if (!asAsked && !library.ShownAsMade)
             {
                 PrepareAgain(library);
                 return;
             }
             shownOrder = library.Order;
             var sets = library.Sets;
+            var lists = library.Asked.Lists;
             bool final = library.Final;
             bool firstLoad = final && !libraryApplied;
 
-            // A chart dropped onto the window is selected, and shown even when the current search would hide it. Another
-            // file dropped since this was prepared waits for a library prepared for it.
-            var dropped = ReferenceEquals(dropSelection, library.DropRequest) ? library.Dropped : null;
+            // A chart dropped onto the window is selected, and shown even when the current search would hide it.
+            var dropped = library.Dropped;
             // A load that began before the copy landed does not list the chart; the reload that is due selects it.
             if (dropped != null || (final && !libraryReloadDue)) dropSelection = null;
             if (dropped != null) searchQuery = "";
@@ -237,7 +226,7 @@ namespace OpenRT
             // Reopening the track clears the pause, so it is read first.
             bool resumePaused = PausedByPlayer;
             // Songs already shown move to other tabs when this library was made by other mode lists than theirs.
-            bool listsChanged = loadedBeatmaps.Count > 0 && !ReferenceEquals(library.Lists, keymodeTabs.Lists);
+            bool listsChanged = loadedBeatmaps.Count > 0 && !ReferenceEquals(lists, keymodeTabs.Lists);
 
             Volatile.Write(ref loadedBeatmaps, sets);
             if (final)
@@ -252,11 +241,8 @@ namespace OpenRT
             }
 
             var shownBefore = keymodeTabs.ActiveKeymode;
-            KeymodeKey? tabWanted = null;
-            if (dropped?.Difficulties.FirstOrDefault() is { } first) tabWanted = library.Lists.PlayIn(first.Keymode, shownBefore);
-            else if (listsChanged) tabWanted = HeirOf(shownBefore, highlighted?.Difficulty.Keymode, library.Tabs, library.Lists);
-            keymodeTabs.Lists = library.Lists;
-            keymodeTabs.Rebuild(library.Tabs, tabWanted);
+            keymodeTabs.Lists = lists;
+            keymodeTabs.Rebuild(library.Tabs, library.Tab);
             PublishKeymodeTabSnapshot();
             modManager.ActiveMode = keymodeTabs.ActiveMode;
             if (!kept || shownBefore != keymodeTabs.ActiveKeymode)
@@ -270,20 +256,15 @@ namespace OpenRT
             if (listsChanged) songSelectScreen.CancelPointer();
 
             Interlocked.Increment(ref searchGeneration);
-            if (dropped?.Difficulties.FirstOrDefault(IsListedNow) is { } added) wantedChart = new ChartListItem(dropped, added);
-            bool asPrepared = library.Keymode == keymodeTabs.ActiveKeymode && library.Query == searchQuery && library.Sort == searchSort;
-            if (asPrepared)
-            {
-                searchDueMs = double.NaN;
-                ListCharts(library.Rows, library.Query, library.Sort, keepView: kept && !listsChanged);
-            }
-            // Typed or changed while the rows were made: the rows and the choice stay those of before until a search has run.
-            // One also runs when ratings or mods changed since, whose re-sort ran on the rows before these or is dropped with them.
-            if (!asPrepared || library.RatingChanges != ratingChanges) RefreshSearch();
-            if (resumeAt is double position && current != null && previewWanted is { } wanted && ReferenceEquals(wanted.Difficulty, current))
+            if (asAsked) searchDueMs = double.NaN;
+            ListCharts(library.Rows, dropped != null ? "" : library.Asked.Query, library.Asked.Sort, keepView: kept && !listsChanged,
+                wanted: dropped?.Difficulties.FirstOrDefault(IsListedNow) is { } added ? new ChartListItem(dropped, added) : null);
+            // Ratings or mods changed since the rows were made; their re-sort ran on the rows before these or is dropped with them.
+            if (!asAsked || library.RatingChanges != ratingChanges) RefreshSearch();
+            if (resumeAt is double position && previewWanted is { } wanted && ReferenceEquals(wanted.Difficulty, current))
             {
                 // The refreshed chart reopens its music without waiting for the selection delay, then seeks to where it was.
-                previewResume = (current, position, resumePaused);
+                previewResume = (wanted.Difficulty, position, resumePaused);
                 previewDebounce.Cancel();
                 previewWanted = null;
                 int generation = Volatile.Read(ref previewGeneration);
@@ -292,11 +273,6 @@ namespace OpenRT
             else if (resumeAt is double switchedAt && currentDifficulty == current && currentTrack != null)
             {
                 currentTrack.CurrentTime = switchedAt;
-            }
-            else if (resumeAt is double later && current != null && !asPrepared)
-            {
-                // The refreshed chart is chosen only once the search has run.
-                previewResume = (current, later, resumePaused);
             }
             // Only once the list holds the new library: a frame drawn earlier would cache the old library's rows again.
             if (!kept) songSelectScreen.Reset();

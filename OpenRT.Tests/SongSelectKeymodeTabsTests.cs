@@ -52,7 +52,6 @@ namespace OpenRT.Tests
             Assert.That(tabs.Tabs[0].Label, Is.EqualTo(Texts.Common.TypingMode()));
             Assert.That(tabs.Tabs[0].ChartCount, Is.EqualTo(2));
             Assert.That(tabs.Tabs[1].ChartCount, Is.EqualTo(0));
-            Assert.That(tabs.HasMultipleTabs, Is.True);
             Assert.That(tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Typing));
             Assert.That(tabs.Cycle(1), Is.True);
             Assert.That(tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Vsrg(4)));
@@ -79,7 +78,6 @@ namespace OpenRT.Tests
 
             tabs.Rebuild(library);
 
-            Assert.That(tabs.HasMultipleTabs, Is.True);
             Assert.That(tabs.VisibleLabels, Is.EqualTo(new[]
             {
                 Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeysScratch(7, 1),

@@ -94,8 +94,8 @@ namespace OpenRT.Beatmaps
         /// </summary>
         /// <param name="rows">The new list.</param>
         /// <param name="chosen">
-        /// The chart chosen until now, as the library has it now, which can be a newer copy; null when it is gone or was never
-        /// chosen.
+        /// The chart to keep, as the library has it now: the one chosen until now, or the one that takes its place; null when
+        /// there is none.
         /// </param>
         /// <param name="chooses">
         /// Whether the player asked for these rows, by what they typed or by showing another mode. False when the same rows

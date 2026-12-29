@@ -151,6 +151,9 @@ namespace OpenRT
             /// <summary>The mode lists those tabs were built by.</summary>
             public ModeLists Lists { get; init; } = ModeLists.Default;
 
+            /// <summary>Whether <see cref="ActiveKeymode"/> stays when other songs come (<see cref="SongSelectKeymodeTabs.Pinned"/>).</summary>
+            public bool Pinned { get; init; }
+
             public static readonly KeymodeTabSnapshot Empty = new(Array.Empty<string>(), 0, null);
         }
         private volatile KeymodeTabSnapshot keymodeTabSnapshot = new(
@@ -238,8 +241,6 @@ namespace OpenRT
         // The search and the mode that last listed a song. While they are not those that stand now, the player has asked for
         // something that no list has answered yet, whatever refresh, order or library comes between.
         private (string Query, KeymodeKey? Mode)? answered;
-        // The chart that the next list chooses in place of the chosen one, such as one dropped onto the window.
-        private ChartListItem? wantedChart;
         private readonly DateAddedProvider dateAdded = new();
         private readonly List<TimestampedTextEvent> typedCharacters = new();
         // The character being routed through the input layers, whose moment and repeat flag the gameplay layer's host call reads.
@@ -1077,6 +1078,7 @@ namespace OpenRT
             // A reloaded library replaces the chart list and switches the music, so it waits for song select. Before there
             // are songs there is nothing to disturb.
             if ((currentScreen == ScreenState.SongSelect || (!libraryApplied && loadedBeatmaps.Count == 0))
+                && preparingAgain is not { IsCompleted: false }
                 && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
             {
                 ShowLibrary(library);
@@ -4137,8 +4139,9 @@ namespace OpenRT
         /// </summary>
         private void SelectInSongSelect(BeatmapSet set, BeatmapDifficulty target)
         {
-            var shownIn = PlayKeymodeOf(target);
+            var shownIn = keymodeTabs.Lists.PlayIn(target.Keymode, keymodeTabs.ActiveKeymode);
             bool tabChanged = keymodeTabs.SelectKeymode(shownIn);
+            bool chosenBefore = ReferenceEquals(chartList.SelectedDifficulty, target);
             if (tabChanged || searchQuery.Length > 0)
             {
                 CloseSongSelectRulesetMenu();
@@ -4155,8 +4158,9 @@ namespace OpenRT
                     searchQuery = "";
                     found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn, keymodeTabs.Lists);
                 }
-                wantedChart = new ChartListItem(set, target);
-                ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false);
+                ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false, wanted: new ChartListItem(set, target));
+                // New rows tell of a choice only when it is another chart, and the music of this one is wanted in any case.
+                if (!chosenBefore) return;
             }
             chartList.Select(set, target);
         }
@@ -4503,7 +4507,7 @@ namespace OpenRT
                 try
                 {
                     var tabs = SongSelectKeymodeTabs.Build(library, lists);
-                    var target = shown is { } tab && tabs.Has(tab) ? tab : HeirOf(shown, chosen, tabs, lists) ?? tabs.First;
+                    var target = TabFor(shown, chosen, tabs, lists);
                     var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
                     var found = ChartSearch.Run(query, sort, library, context, target, lists);
                     Interlocked.Exchange(ref pendingModeLists,
@@ -4518,10 +4522,12 @@ namespace OpenRT
             });
         }
 
-        // A tab shown that lists nothing any more is gone: the chosen chart's keymode takes its place. Null when the tab
-        // stays, or when no keymode can take it.
-        private static KeymodeKey? HeirOf(KeymodeKey? shown, KeymodeKey? chosen, SongSelectKeymodeTabs.Built tabs, ModeLists lists) =>
-            shown is { } tab && !tabs.Has(tab) && chosen is { } own && tabs.Has(lists.ModeOf(own)) ? lists.ModeOf(own) : null;
+        // The tab wanted, while there is one. One that lists nothing any more can be gone: the chosen chart's keymode takes its
+        // place, else the first tab with songs.
+        private static KeymodeKey TabFor(KeymodeKey? wanted, KeymodeKey? chosen, SongSelectKeymodeTabs.Built tabs, ModeLists lists) =>
+            wanted is { } tab && tabs.Has(tab) ? tab
+            : chosen is { } own && tabs.Has(lists.ModeOf(own)) ? lists.ModeOf(own)
+            : tabs.First;
 
         // What goes by the mode lists besides song select's tabs and rows.
         private void FollowModeLists()
@@ -7316,7 +7322,8 @@ namespace OpenRT
                 activeKm)
             {
                 ModeTabs = keymodeTabs.Tabs,
-                Lists = keymodeTabs.Lists
+                Lists = keymodeTabs.Lists,
+                Pinned = keymodeTabs.Pinned
             };
             songSelectScreen?.SyncTopControls(
                 keymodeTabs.VisibleLabels.Count,
@@ -7504,23 +7511,23 @@ namespace OpenRT
         /// <summary>
         /// Shows <paramref name="rows"/>, which the active tab lists for a search and an order (update thread). A search, a
         /// tab and a library all bring their rows here, and only here the chosen chart is looked up in the library: it stays,
-        /// listed or not, and when it is gone, the one playing takes its place. The rows choose a chart only when they are
-        /// the first with a song for the search and the mode as they stand.
+        /// listed or not, and when it is gone, the one playing takes its place. The rows choose a chart when they are the
+        /// first with a song for the search and the mode as they stand, or when no chart is left.
         /// </summary>
         /// <param name="rows">The new rows.</param>
         /// <param name="query">The search the rows were made for, which the player may have changed since.</param>
         /// <param name="sort">The order the rows were made in.</param>
         /// <param name="keepView">Whether the player asked for nothing new, so that the rows in view stay in view.</param>
-        private void ListCharts(List<ChartListItem> rows, string query, SortMode sort, bool keepView)
+        /// <param name="wanted">A chart of the library to choose in place of all that, whether the rows list it or not.</param>
+        private void ListCharts(List<ChartListItem> rows, string query, SortMode sort, bool keepView, ChartListItem? wanted = null)
         {
             var mode = keymodeTabs.ActiveKeymode;
             bool answers = query == searchQuery;
-            var before = wantedChart ?? chartList.Selected;
-            wantedChart = null;
-            var chosen = ReadForThisMode(before?.Set, before?.Difficulty);
+            var before = chartList.Selected;
+            var chosen = wanted ?? ReadForThisMode(before?.Set, before?.Difficulty);
             // One of a mode that the tab does not list is not gone. The tabs know what was chosen in each mode.
             if (chosen == null && before != null && IsListedNow(before.Difficulty)) chosen = ReadForThisMode(currentBeatmapSet, currentDifficulty);
-            chartList.PopulatePrepared(rows, chosen, chooses: answers && answered != (query, mode), keepView && searchMatches >= 0);
+            chartList.PopulatePrepared(rows, chosen, chooses: wanted == null && answers && answered != (query, mode), keepView && searchMatches >= 0);
             if (answers && rows.Count > 0) answered = (query, mode);
             // Counts as answered only once the rows are there, because the draw thread reads the two one after the other.
             if (answers && sort == searchSort) searchMatches = rows.Count;
