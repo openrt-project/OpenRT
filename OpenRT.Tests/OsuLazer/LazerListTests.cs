@@ -30,7 +30,7 @@ namespace OpenRT.Tests.OsuLazer
         public void AListComesBackAsItWasWritten()
         {
             LazerSet first = LazerTestLibrary.Expected(1);
-            LazerSet bare = new(LazerTestLibrary.IdOf(2), null, DateTimeOffset.UnixEpoch, [new LazerChart(LazerTestLibrary.Sha("a"), null, "", null)], []);
+            LazerSet bare = new(LazerTestLibrary.IdOf(2), null, -20, DateTimeOffset.UnixEpoch, [new LazerChart(LazerTestLibrary.Sha("a"), null, "", null)], []);
 
             Write(first, bare);
             LazerSongs read = LazerList.Read(path);
@@ -59,12 +59,33 @@ namespace OpenRT.Tests.OsuLazer
         {
             Write(LazerTestLibrary.Expected(1), LazerTestLibrary.Expected(2));
             string[] lines = File.ReadAllLines(path);
+            string setAndEnd = lines[0].Replace("\"End\":null", lines[2][lines[2].IndexOf("\"End\"", StringComparison.Ordinal)..^1]);
 
-            foreach (string[] wrong in new[] { lines[1..], [lines[0], lines[0], lines[2]], [.. lines, lines[2]], [.. lines, ""], ["null", .. lines], ["{}", .. lines] })
+            Assert.Multiple(() =>
             {
-                File.WriteAllLines(path, wrong);
-                Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>());
-            }
+                foreach (string[] wrong in new[]
+                         {
+                             lines[1..], [lines[0], lines[0], lines[2]], [.. lines, lines[2]], [.. lines, ""], ["null", .. lines], ["{}", .. lines],
+                             [lines[0], lines[1], setAndEnd], [lines[0], lines[1], lines[2].Replace("\"LeftOut\":3", "\"LeftOut\":-1")]
+                         })
+                {
+                    Assert.That(wrong, Is.Not.EqualTo(lines));
+                    File.WriteAllLines(path, wrong);
+                    Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>(), wrong[^1]);
+                }
+            });
+        }
+
+        [Test]
+        public void AListWithAByteThatIsNoTextIsRefused()
+        {
+            Write(LazerTestLibrary.Expected(1));
+            byte[] damaged = File.ReadAllBytes(path);
+            damaged[damaged.AsSpan().IndexOf("Easy"u8)] = 0xFF;
+
+            File.WriteAllBytes(path, damaged);
+
+            Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>());
         }
 
         [Test]
@@ -82,7 +103,10 @@ namespace OpenRT.Tests.OsuLazer
             LazerChart chart = good.Charts[0];
             LazerSet[] wrong =
             [
-                good with { OnlineId = -1 }, good with { Files = [null!] },
+                good with { OnlineId = -1 }, good with { Files = [null!] }, good with { Charts = [] },
+                // On Linux such a name is another file than the one osu! wrote.
+                good with { Charts = [chart with { Hash = chart.Hash.ToUpperInvariant() }] }, good with { Charts = [chart with { Md5 = chart.Md5!.ToUpperInvariant() }] },
+                good with { Files = [new LazerFile("audio.mp3", chart.Hash.ToUpperInvariant())] },
                 good with { Charts = [chart with { Hash = "" }] }, good with { Charts = [chart with { Md5 = "example" }] },
                 good with { Charts = [chart with { Keys = 0 }] }, good with { Charts = [chart with { Difficulty = "a\nb" }] },
                 good with { Files = [new LazerFile("audio.mp3", "example")] },
@@ -97,7 +121,7 @@ namespace OpenRT.Tests.OsuLazer
 
             Write(good);
             string text = File.ReadAllText(path);
-            foreach (string field in new[] { "Id", "Hash", "Added", "Charts", "Files", "Name", "Difficulty" })
+            foreach (string field in new[] { "Id", "OnlineOffset", "Hash", "Added", "Charts", "Files", "Name", "Difficulty" })
             {
                 File.WriteAllText(path, text.Replace($"\"{field}\":", "\"Else\":"));
                 Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>(), $"without {field}");
@@ -112,7 +136,7 @@ namespace OpenRT.Tests.OsuLazer
             string other = LazerTestLibrary.Sha("other");
             LazerSet[] all =
             [
-                set, set with { Id = LazerTestLibrary.IdOf(2) }, set with { OnlineId = 2 }, set with { OnlineId = null }, set with { Added = set.Added.AddTicks(1) },
+                set, set with { Id = LazerTestLibrary.IdOf(2) }, set with { OnlineId = 2 }, set with { OnlineId = null }, set with { OnlineOffset = 5 }, set with { Added = set.Added.AddTicks(1) },
                 set with { Charts = [] }, set with { Charts = [chart] }, set with { Charts = [.. set.Charts.Reverse()] }, set with { Files = [] },
                 set with { Files = [.. set.Files.Reverse()] }, set with { Files = [file] }, set with { Files = [file with { Name = "a" }] },
                 set with { Files = [file with { Hash = other }] }, set with { Charts = [chart with { Hash = other }] }, set with { Charts = [chart with { Md5 = null }] },

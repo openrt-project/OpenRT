@@ -30,6 +30,9 @@ namespace OpenRT.Library.OsuLazer
 
         private sealed record Field(string Class, string Name, PropertyType Type, string? Target = null);
 
+        // osu! has it since version 53 of its fields.
+        private static readonly Field OnlineOffset = new("BeatmapSet", "OnlineOffset", PropertyType.Int);
+
         private static readonly Field Md5 = new("Beatmap", "MD5Hash", PropertyType.String);
         private static readonly Field Difficulty = new("Beatmap", "Difficulty", Link, "BeatmapDifficulty");
         private static readonly Field Keys = new("BeatmapDifficulty", "CircleSize", PropertyType.Float);
@@ -53,8 +56,8 @@ namespace OpenRT.Library.OsuLazer
         ];
 
         /// <summary>
-        /// Reads every set of the database <paramref name="copy"/> and writes it to <paramref name="list"/>, unless
-        /// <paramref name="known"/> holds it with the same mark.
+        /// Reads every set of the database <paramref name="copy"/> and writes those with an osu!mania chart to
+        /// <paramref name="list"/>, unless <paramref name="known"/> holds them with the same mark.
         /// </summary>
         /// <exception cref="UnknownLayoutException">The library is stored in another way.</exception>
         /// <exception cref="InvalidDataException">The file is no database, or its list would be too large.</exception>
@@ -64,6 +67,7 @@ namespace OpenRT.Library.OsuLazer
             using Realm realm = Realm.GetInstance(new RealmConfiguration(copy) { IsReadOnly = true, IsDynamic = true });
             if (Needed.FirstOrDefault(field => !Has(realm, field)) is { } missing)
                 throw new UnknownLayoutException($"{missing.Class}.{missing.Name} is missing or of another type");
+            bool hasOffset = Has(realm, OnlineOffset);
             bool hasMd5 = Has(realm, Md5);
             bool hasKeys = Has(realm, Difficulty) && Has(realm, Keys);
 
@@ -76,17 +80,20 @@ namespace OpenRT.Library.OsuLazer
 
                 IList<IRealmObjectBase> charts = set.DynamicApi.GetList<IRealmObjectBase>("Beatmaps");
                 IList<IRealmObjectBase> files = set.DynamicApi.GetList<IRealmObjectBase>("Files");
-                if (charts.Count > LazerRules.MaxChartsPerSet || files.Count > LazerRules.MaxFilesPerSet)
+                List<LazerChart> mania = charts.Count > LazerRules.MaxChartsPerSet ? [] : ReadCharts(charts, hasMd5, hasKeys, ref leftOut);
+                if (charts.Count > LazerRules.MaxChartsPerSet || (mania.Count > 0 && files.Count > LazerRules.MaxFilesPerSet))
                 {
                     leftOut++;
                     continue;
                 }
+                if (mania.Count == 0) continue;
 
-                List<LazerChart> mania = ReadCharts(charts, hasMd5, hasKeys, ref leftOut);
+                long offset = hasOffset ? set.DynamicApi.Get<long?>(OnlineOffset.Name) ?? 0 : 0;
                 long online = set.DynamicApi.Get<long?>("OnlineID") ?? 0;
                 var read = new LazerSet(set.DynamicApi.Get<Guid>("ID"), online is > 0 and <= int.MaxValue ? (int)online : null,
+                    offset is >= short.MinValue and <= short.MaxValue ? (short)offset : (short)0,
                     set.DynamicApi.Get<DateTimeOffset?>("DateAdded") ?? DateTimeOffset.UnixEpoch,
-                    mania, mania.Count > 0 ? ReadFiles(files, ref leftOut) : []);
+                    mania, ReadFiles(files, ref leftOut));
                 if (!known.TryGetValue(read.Id, out string? mark) || mark != read.ComputeMark()) list.Add(read);
                 total++;
                 gone.Remove(read.Id);

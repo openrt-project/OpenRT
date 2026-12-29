@@ -47,18 +47,33 @@ namespace OpenRT.Tests.OsuLazer
         private static string[] Texts(IEnumerable<LazerSet> sets) => [.. sets.Select(LazerTestLibrary.Text).Order(StringComparer.Ordinal)];
 
         [Test]
-        public void EverySetOsuShowsIsRead()
+        public void EverySetWithManiaThatOsuShowsIsRead()
         {
-            MadeSet circles = LazerTestLibrary.Example(5) with { Charts = [LazerTestLibrary.Example(5).Charts[2]] };
-            library.Save([.. Enumerable.Range(1, 4).Select(number => LazerTestLibrary.Example(number)), circles,
+            library.Save([.. Enumerable.Range(1, 4).Select(number => LazerTestLibrary.Example(number)), WithoutMania(5),
                 LazerTestLibrary.Example(6) with { Deleted = true }, LazerTestLibrary.Example(7) with { Protected = true }]);
 
             LazerSongs songs = Read();
 
-            LazerSet[] expected = [.. Enumerable.Range(1, 4).Select(number => LazerTestLibrary.Expected(number)),
-                new(circles.Id, 5, LazerTestLibrary.Added, [], [])];
-            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts(expected)));
-            Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((5, 0, 0)));
+            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts(Enumerable.Range(1, 4).Select(number => LazerTestLibrary.Expected(number)))));
+            Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((4, 0, 0)));
+        }
+
+        private static MadeSet WithoutMania(int number) =>
+            LazerTestLibrary.Example(number) with { Charts = [LazerTestLibrary.Example(number).Charts[2]] };
+
+        [Test]
+        public void ASetComesAndGoesWithItsManiaCharts()
+        {
+            library.Save(LazerTestLibrary.Example(1), WithoutMania(2), LazerTestLibrary.Example(3));
+            Dictionary<Guid, string> known = KnownFrom(Read());
+            Assert.That(known.Keys, Is.EquivalentTo(new[] { 1, 3 }.Select(LazerTestLibrary.IdOf)));
+
+            library.Save(WithoutMania(1), LazerTestLibrary.Example(2));
+            LazerSongs songs = Read(known);
+
+            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([LazerTestLibrary.Expected(2)])));
+            Assert.That(songs.Gone, Is.EqualTo(new[] { LazerTestLibrary.IdOf(1) }));
+            Assert.That((songs.Total, songs.LeftOut), Is.EqualTo((2, 0)));
         }
 
         [Test]
@@ -70,23 +85,25 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That((same.Changed.Count, same.Gone.Count, same.Total), Is.EqualTo((0, 0, 6)));
 
             library.Save(LazerTestLibrary.Example(1, revision: 1), LazerTestLibrary.Example(7),
-                LazerTestLibrary.Example(2) with { Deleted = true }, LazerTestLibrary.Example(3) with { Protected = true });
+                LazerTestLibrary.Example(2) with { Deleted = true }, LazerTestLibrary.Example(3) with { Protected = true },
+                LazerTestLibrary.Example(5) with { Offset = -40 });
             library.Remove(4);
             LazerSongs songs = Read(known);
 
-            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([LazerTestLibrary.Expected(1, revision: 1), LazerTestLibrary.Expected(7)])));
+            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([LazerTestLibrary.Expected(1, revision: 1), LazerTestLibrary.Expected(7),
+                LazerTestLibrary.Expected(5) with { OnlineOffset = -40 }])));
             Assert.That(songs.Gone, Is.EquivalentTo(new[] { 2, 3, 4 }.Select(LazerTestLibrary.IdOf)));
             Assert.That(songs.Total, Is.EqualTo(4));
         }
 
-        /// <summary>A whole set, one with a file that is left out, and one without an osu!mania chart, whose files are not listed.</summary>
+        /// <summary>A whole set, one with a file that is left out, and one without an osu!mania chart, which is not listed.</summary>
         private static MadeSet[] ThreeKinds(string music, string leftOut) =>
         [
             .. new[]
             {
                 LazerTestLibrary.Example(1),
                 LazerTestLibrary.Example(2) with { Files = [.. LazerTestLibrary.Example(2).Files, ("../example", LazerTestLibrary.Sha(leftOut))] },
-                LazerTestLibrary.Example(3) with { Charts = [LazerTestLibrary.Example(3).Charts[2]] }
+                WithoutMania(3)
             }.Select(set => set with { Files = [.. set.Files.Select(file => file.Name == "audio.mp3" ? (file.Name, LazerTestLibrary.Sha(music)) : file)] })
         ];
 
@@ -102,7 +119,7 @@ namespace OpenRT.Tests.OsuLazer
 
             Assert.That(songs.Changed.Select(set => set.Id), Is.EquivalentTo(new[] { LazerTestLibrary.IdOf(1), LazerTestLibrary.IdOf(2) }));
             Assert.That(songs.Changed.Select(set => set.Files.Single(file => file.Name == "audio.mp3").Hash), Is.All.EqualTo(LazerTestLibrary.Sha("other music")));
-            Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((3, 0, 1)));
+            Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((2, 0, 1)));
         }
 
         [Test]
@@ -110,7 +127,7 @@ namespace OpenRT.Tests.OsuLazer
         {
             library.Save(ThreeKinds("music", "example"));
             Dictionary<Guid, string> known = KnownFrom(Read());
-            Assert.That(known, Has.Count.EqualTo(3));
+            Assert.That(known, Has.Count.EqualTo(2));
 
             foreach (string leftOut in new[] { "example", "another" })
             {
@@ -118,7 +135,7 @@ namespace OpenRT.Tests.OsuLazer
                 LazerSongs songs = Read(known);
 
                 Assert.That(songs.Changed, Is.Empty, "what is left out changes nothing either");
-                Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((3, 0, 1)));
+                Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((2, 0, 1)));
             }
         }
 
@@ -127,26 +144,29 @@ namespace OpenRT.Tests.OsuLazer
         {
             MadeSet good = LazerTestLibrary.Example(1);
             string hash = good.Charts[0].Hash!;
+            (string, string?)[] tooMany = [.. Enumerable.Range(0, LazerRules.MaxFilesPerSet + 1).Select(i => ($"{i}.wav", (string?)hash))];
             library.Save(
                 good with
                 {
+                    Offset = 40_000,
                     Charts = [good.Charts[0] with { Md5 = "example", Keys = 4.5f, Difficulty = "a\nb" }, good.Charts[1] with { Md5 = null, Keys = null },
                         good.Charts[1] with { Hash = "../example" }, good.Charts[1] with { Hash = null }, good.Charts[1] with { Ruleset = null }],
                     Files = [good.Files[0], ("../a.osu", hash), ("/etc/example", hash), ("C:/example", hash), ("a\\b", hash), ("a\u0001b", hash), ("", hash),
                         (new string('a', 1_001), hash), ("audio.mp3", "example"), ("video.mp4", null)]
                 },
-                LazerTestLibrary.Example(2) with { Charts = [], Files = [] },
-                LazerTestLibrary.Example(3) with { Files = [.. Enumerable.Range(0, LazerRules.MaxFilesPerSet + 1).Select(i => ($"{i}.wav", (string?)hash))] },
+                WithoutMania(2) with { Files = tooMany },
+                LazerTestLibrary.Example(3) with { Files = tooMany },
                 LazerTestLibrary.Example(4));
 
             LazerSongs songs = Read(new Dictionary<Guid, string> { [LazerTestLibrary.IdOf(3)] = LazerTestLibrary.Sha("before") });
 
             LazerSet cleaned = LazerTestLibrary.Expected(1) with
             {
+                OnlineOffset = 0,
                 Charts = [new LazerChart(hash, null, "", null), new LazerChart(good.Charts[1].Hash!, null, good.Charts[1].Difficulty, null)],
                 Files = [new LazerFile(good.Files[0].Name, hash)]
             };
-            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([cleaned, LazerTestLibrary.Expected(2) with { Charts = [], Files = [] }, LazerTestLibrary.Expected(4)])));
+            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([cleaned, LazerTestLibrary.Expected(4)])));
             Assert.That(songs.LeftOut, Is.EqualTo(2 + 9 + 1), "two charts, nine files and the set with too many files");
             Assert.That(songs.Gone, Is.EqualTo(new[] { LazerTestLibrary.IdOf(3) }));
         }
@@ -163,14 +183,16 @@ namespace OpenRT.Tests.OsuLazer
         }
 
         [Test]
-        public void ALibraryWithoutMd5AndKeysIsRead()
+        public void ALibraryWithoutMd5KeysAndOffsetIsRead()
         {
+            library.SchemaVersion = 52;
+            library.Classes["BeatmapSet"].RemoveAll(field => field.Name == "OnlineOffset");
             library.Classes["Beatmap"].RemoveAll(field => field.Name is "MD5Hash" or "Difficulty");
             library.Classes.Remove("BeatmapDifficulty");
             library.Save(LazerTestLibrary.Example(1));
 
             LazerSet expected = LazerTestLibrary.Expected(1);
-            expected = expected with { Charts = [.. expected.Charts.Select(chart => chart with { Md5 = null, Keys = null })] };
+            expected = expected with { OnlineOffset = 0, Charts = [.. expected.Charts.Select(chart => chart with { Md5 = null, Keys = null })] };
             Assert.That(Texts(Read().Changed), Is.EqualTo(Texts([expected])));
         }
 

@@ -10,7 +10,7 @@ namespace OpenRT.Tests.OsuLazer
     internal sealed record MadeChart(string Difficulty, string? Hash, string? Md5, string? Ruleset = "mania", float? Keys = 4);
 
     /// <summary>One set as a test writes it. <see cref="Hash"/> is osu!'s own, of the charts alone. A file's hash null leaves the link empty.</summary>
-    internal sealed record MadeSet(int Number, string? Hash, MadeChart[] Charts, (string Name, string? Hash)[] Files, bool Deleted = false, bool Protected = false)
+    internal sealed record MadeSet(int Number, string? Hash, MadeChart[] Charts, (string Name, string? Hash)[] Files, int Offset = 0, bool Deleted = false, bool Protected = false)
     {
         public Guid Id => LazerTestLibrary.IdOf(Number);
     }
@@ -53,7 +53,8 @@ namespace OpenRT.Tests.OsuLazer
                 Property.ObjectList("Files", "RealmNamedFileUsage"),
                 Property.Primitive("DeletePending", RealmValueType.Bool),
                 Property.Primitive("Hash", RealmValueType.String, isNullable: true),
-                Property.Primitive("Protected", RealmValueType.Bool)
+                Property.Primitive("Protected", RealmValueType.Bool),
+                Property.Primitive("OnlineOffset", RealmValueType.Int)
             ],
             ["Beatmap"] =
             [
@@ -87,20 +88,20 @@ namespace OpenRT.Tests.OsuLazer
                 [
                     ($"Example Artist - Example {number} [Easy].osu", easy), ($"Example Artist - Example {number} [Hard].osu", hard),
                     ($"Example Artist - Example {number} [Circles].osu", circles), ("audio.mp3", Sha($"audio {number}")), ("art/cover.png", Sha($"cover {number}"))
-                ]);
+                ], Offset: 3 - number);
         }
 
         /// <summary>What a reader has to find of <see cref="Example"/>.</summary>
         public static LazerSet Expected(int number, int revision = 0)
         {
             MadeSet made = Example(number, revision);
-            return new LazerSet(made.Id, number, Added,
+            return new LazerSet(made.Id, number, (short)made.Offset, Added,
                 [.. made.Charts.Where(c => c.Ruleset == "mania").Select(c => new LazerChart(c.Hash!, c.Md5, c.Difficulty, (int?)c.Keys))],
                 [.. made.Files.Select(f => new LazerFile(f.Name, f.Hash!))]);
         }
 
         public static string Text(LazerSet set) =>
-            $"{set.Id} {set.OnlineId} {set.Added:O}\n{string.Join('\n', set.Charts)}\n{string.Join('\n', set.Files)}";
+            $"{set.Id} {set.OnlineId} {set.OnlineOffset} {set.Added:O}\n{string.Join('\n', set.Charts)}\n{string.Join('\n', set.Files)}";
 
         public RealmConfiguration Configuration()
         {
@@ -151,6 +152,7 @@ namespace OpenRT.Tests.OsuLazer
             made.DynamicApi.Set("Hash", set.Hash);
             made.DynamicApi.Set("DeletePending", set.Deleted);
             made.DynamicApi.Set("Protected", set.Protected);
+            if (Has("BeatmapSet", "OnlineOffset")) made.DynamicApi.Set("OnlineOffset", set.Offset);
 
             IList<IRealmObjectBase> charts = made.DynamicApi.GetList<IRealmObjectBase>("Beatmaps");
             foreach (MadeChart chart in set.Charts)

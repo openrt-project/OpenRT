@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 
 namespace OpenRT.Library.OsuLazer
@@ -11,7 +12,7 @@ namespace OpenRT.Library.OsuLazer
     /// </summary>
     internal static class LazerList
     {
-        public const long MaxBytes = 256L * 1024 * 1024;
+        public const long MaxBytes = 1024L * 1024 * 1024;
 
         private static readonly JsonSerializerOptions Options = new()
         {
@@ -63,6 +64,8 @@ namespace OpenRT.Library.OsuLazer
             foreach (string text in File.ReadLines(path))
             {
                 if (end != null) throw new InvalidDataException("the list goes on after its end");
+                // The writer escapes every other letter, so one that stands here is a damaged byte.
+                if (!Ascii.IsValid(text)) throw new InvalidDataException("a line of the list is damaged");
                 Line? line;
                 try
                 {
@@ -74,12 +77,13 @@ namespace OpenRT.Library.OsuLazer
                 }
 
                 end = line?.End;
-                if (end != null) continue;
-                if (line?.Set is not { } set || !LazerRules.IsProper(set) || !ids.Add(set.Id)) throw new InvalidDataException("a line of the list is no set");
+                if (end != null && line!.Set == null) continue;
+                if (end != null || line?.Set is not { } set || !LazerRules.IsProper(set) || !ids.Add(set.Id))
+                    throw new InvalidDataException("a line of the list is no set");
                 sets.Add(set);
             }
 
-            if (end == null || end.Written != sets.Count || end.Total < sets.Count) throw new InvalidDataException("the list is cut off");
+            if (end == null || end.Written != sets.Count || end.Total < sets.Count || end.LeftOut < 0) throw new InvalidDataException("the list is cut off");
             return new LazerSongs(sets, end.Gone, end.Total, end.LeftOut);
         }
     }
