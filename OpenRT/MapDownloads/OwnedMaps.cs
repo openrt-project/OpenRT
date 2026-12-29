@@ -11,10 +11,10 @@ namespace OpenRT.MapDownloads
     {
         Absent,
 
-        /// <summary>All its charts are in the library, or this version of it was downloaded.</summary>
+        /// <summary>This version of it was downloaded or a later one, or, when none was, all its charts are in the library.</summary>
         Present,
 
-        /// <summary>An earlier version of it was downloaded, and its charts differ.</summary>
+        /// <summary>An earlier version of it was downloaded, even when its charts have the same notes.</summary>
         Outdated
     }
 
@@ -25,7 +25,7 @@ namespace OpenRT.MapDownloads
     /// </summary>
     internal sealed class OwnedMaps
     {
-        // Chart identities of archives are filled in by background work, so the index is made again from time to time.
+        // A chart that is opened takes the identity of the notes its file has by then, so the index is made again from time to time.
         private static readonly TimeSpan Age = TimeSpan.FromSeconds(5);
 
         private readonly DownloadStore store;
@@ -88,9 +88,10 @@ namespace OpenRT.MapDownloads
         public MapPresence Presence(ListedMap map)
         {
             Look();
-            if (HasCharts(map)) return MapPresence.Present;
-            if (store.Present(map.Number) is not { } record) return MapPresence.Absent;
-            return record.Version >= map.Version ? MapPresence.Present : MapPresence.Outdated;
+            // The version comes first: an update of the tempo or the overall difficulty alone leaves every chart its identity.
+            if (store.Present(map.Number) is { } record)
+                return record.Version >= map.Version ? MapPresence.Present : MapPresence.Outdated;
+            return HasCharts(map) ? MapPresence.Present : MapPresence.Absent;
         }
 
         /// <summary>
@@ -99,10 +100,12 @@ namespace OpenRT.MapDownloads
         /// </summary>
         public BeatmapSet? SetOf(ListedMap map)
         {
-            if (SetWithCharts(map) is { } found) return found;
-            if (FileOf(map.Number) is not { } path) return null;
+            // The downloaded file first: another song can hold the same notes at another tempo.
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            return library.FirstOrDefault(s => s.Difficulties.Count > 0 && string.Equals(s.ArchivePath, path, comparison));
+            return (FileOf(map.Number) is { } path
+                    ? library.FirstOrDefault(s => s.Difficulties.Count > 0 && string.Equals(s.ArchivePath, path, comparison))
+                    : null)
+                ?? SetWithCharts(map);
         }
 
         /// <summary>The file a download of the map left; null when there is none.</summary>

@@ -121,5 +121,29 @@ namespace OpenRT.Tests.MapDownloads
             }, "the index of the same charts to be taken");
             Assert.That(service.PresenceVersion(), Is.EqualTo(settled));
         }
+
+        [Test]
+        public void AnUpdateThatKeepsTheNotesIsOffered()
+        {
+            world.Add(DownloadWorld.RhythmTyper());
+            world.Finish();
+            world.Library = world.ReadLibrary();
+            world.Step();
+            var service = world.Service;
+            // The same notes in a map that was never downloaded: once it counts as there, the library has been indexed.
+            var copy = world.Listed(DownloadWorld.RhythmTyper(number: 5, mapsetId: "another-set"));
+            HangGuard.Until(() => service.Presence(copy) == MapPresence.Present, "the index");
+
+            var harder = DownloadWorld.RhythmTyper(version: 2, od: 9);
+            var listed = world.Listed(harder);
+
+            Assert.That(listed.Difficulties[0].Hash, Is.EqualTo(copy.Difficulties[0].Hash));
+            Assert.That(service.Presence(listed), Is.EqualTo(MapPresence.Outdated));
+            world.Service.Downloads.ClearFinished();
+            world.Add(harder);
+            Assert.That((world.Finish() as DownloadState.Done)?.Outcome, Is.EqualTo(DownloadOutcome.Installed));
+            Assert.That(service.Presence(listed), Is.EqualTo(MapPresence.Present));
+            Assert.That(world.ReadLibrary().Single().Difficulties[0].OverallDifficulty, Is.EqualTo(9.0));
+        }
     }
 }
