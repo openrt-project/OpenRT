@@ -446,7 +446,14 @@ namespace OpenRT.Storage
                 }
 
                 // A replay that reads but cannot be evaluated keeps the row it has, which still follows its file.
-                var record = TryEvaluate(read, relativePath, fileLength, writeTicks, charts);
+                PlayRecord? existingRow = null;
+                var record = TryEvaluate(
+                    read,
+                    relativePath,
+                    fileLength,
+                    writeTicks,
+                    charts,
+                    existingRowLookup: savedAs != null ? () => existingRow ??= store.GetByReplayPath(savedAs) : null);
                 if (record == null && (savedAs == null || savedAs == relativePath))
                     continue;
 
@@ -514,16 +521,30 @@ namespace OpenRT.Storage
                     string fullPath = ReplayPath.ResolveFullPath(dataRoot, play.ReplayPath);
                     var info = new FileInfo(fullPath);
                     // The file is looked for first: a play without one must not have its chart read on every pass.
-                    if (info.Exists && ResolveChart(play.ChartHash, play.ChartName, charts).Difficulty is { IsLoaded: true })
+                    if (info.Exists)
                     {
-                        var read = TryRead(fullPath, play.ReplayPath, out _, out _);
-                        // A file exchanged since the walk holds another play; the next pass sorts the two out.
-                        bool sameReplay = read != null && (play.ReplaySha256.Length == 0
-                            || string.Equals(read.ReplaySha256, play.ReplaySha256, StringComparison.OrdinalIgnoreCase));
-                        if (sameReplay)
-                            record = TryEvaluate(read!, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, charts);
-                        // The chart is there and the file holds the play, so what stops the play is its judging.
-                        judgingFailed = sameReplay && (record == null || record.R7Version < R7Evaluator.Version);
+                        var libraryChart = ResolveLibraryChart(play.ChartHash, play.ChartName, charts);
+                        bool hasChart = libraryChart.Difficulty is { IsLoaded: true };
+                        bool hasKeptNotes = !hasChart && store.ChartNotes.HasNotes(play.ChartHash);
+                        if (hasChart || hasKeptNotes)
+                        {
+                            var read = TryRead(fullPath, play.ReplayPath, out _, out _);
+                            // A file exchanged since the walk holds another play; the next pass sorts the two out.
+                            bool sameReplay = read != null && (play.ReplaySha256.Length == 0
+                                || string.Equals(read.ReplaySha256, play.ReplaySha256, StringComparison.OrdinalIgnoreCase));
+                            if (sameReplay)
+                            {
+                                ResolvedReplayChart target = hasChart
+                                    ? libraryChart
+                                    : ResolveKeptNotesChart(read!.Replay, play.FirstTicks, play.OverallDifficulty);
+                                if (target.Difficulty is { IsLoaded: true })
+                                {
+                                    record = TryEvaluateWithChart(read!, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, target, charts);
+                                    // The chart is there and the file holds the play, so what stops the play is its judging.
+                                    judgingFailed = record == null || record.R7Version < R7Evaluator.Version;
+                                }
+                            }
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
@@ -575,12 +596,42 @@ namespace OpenRT.Storage
 
         // Null for a replay that cannot be evaluated.
         private PlayRecord? TryEvaluate(
-            OrtrReadResult read, string relativePath, long fileLength, long writeTicks, PassCache charts)
+            OrtrReadResult read,
+            string relativePath,
+            long fileLength,
+            long writeTicks,
+            PassCache charts,
+            Func<PlayRecord?>? existingRowLookup = null)
         {
             try
             {
                 string? chartHash = read.Replay.ChartHashHex;
-                var resolved = ResolveChart(chartHash, read.Replay.ChartName, charts);
+                var resolved = ResolveLibraryChart(chartHash, read.Replay.ChartName, charts);
+                if (resolved.Difficulty is not { IsLoaded: true } && store.ChartNotes.HasNotes(chartHash))
+                {
+                    PlayRecord? existing = existingRowLookup?.Invoke();
+                    resolved = ResolveKeptNotesChart(read.Replay, existing?.FirstTicks, existing?.OverallDifficulty);
+                }
+                return TryEvaluateWithChart(read, relativePath, fileLength, writeTicks, resolved, charts);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                SafeReport($"[WARN] ERR_REPLAY_REPAIR_EVAL_FAILED: {relativePath}: {ex.Message}");
+                return null;
+            }
+        }
+
+        private PlayRecord? TryEvaluateWithChart(
+            OrtrReadResult read,
+            string relativePath,
+            long fileLength,
+            long writeTicks,
+            ResolvedReplayChart resolved,
+            PassCache charts)
+        {
+            try
+            {
+                string? chartHash = read.Replay.ChartHashHex;
                 RatingResult? typingRating = read.Replay.IsVsrgRuleset
                     ? null
                     : ResolveRating(chartHash, read.Replay.RatePermille, resolved, charts.TypingRatings);
@@ -608,7 +659,24 @@ namespace OpenRT.Storage
             }
         }
 
-        private ResolvedReplayChart ResolveChart(string? chartHash, string? chartName, PassCache charts)
+        private ResolvedReplayChart ResolveKeptNotesChart(OrtrReplay replay, long? existingFirstTicks, double? existingOd)
+        {
+            string? chartHash = replay.ChartHashHex;
+            long? firstTicks = replay.FirstTicks ?? existingFirstTicks;
+            if (string.IsNullOrEmpty(chartHash) || firstTicks is not long ft)
+                return default;
+
+            double fallbackOd = existingOd is double od && double.IsFinite(od) && od >= 0.0 && od <= 20.0 ? od : 5.0;
+            double effectiveOd = OrtrPackage.OdPlayed(replay, fallbackOd);
+            BeatmapDifficulty? kept = store.ChartNotes.LoadDifficulty(
+                chartHash,
+                firstTicks: ft,
+                overallDifficulty: effectiveOd,
+                name: replay.ChartName);
+            return kept != null ? new ResolvedReplayChart(null, kept) : default;
+        }
+
+        private ResolvedReplayChart ResolveLibraryChart(string? chartHash, string? chartName, PassCache charts)
         {
             if (string.IsNullOrEmpty(chartHash) || charts.Missing.Contains(chartHash))
                 return default;
@@ -640,15 +708,8 @@ namespace OpenRT.Storage
             }
             else
             {
-                BeatmapDifficulty? kept = store.ChartNotes.LoadDifficulty(chartHash, name: chartName);
-                if (kept != null)
-                    resolved = new ResolvedReplayChart(null, kept);
-            }
-
-            if (resolved.Difficulty == null)
-            {
                 charts.Missing.Add(chartHash);
-                return resolved;
+                return default;
             }
 
             if (charts.Charts.Count >= ChartsKept)

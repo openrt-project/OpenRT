@@ -173,6 +173,15 @@ namespace OpenRT.Storage
             if (string.IsNullOrEmpty(replaySha256))
                 replaySha256 = OrtrPackage.ComputeReplaySha256(OrtrPackage.EncodeReplayCbor(replay));
             long? firstTicks = replay.FirstTicks;
+            string? replayHash = replay.ChartHashHex;
+            if (difficulty != null
+                && !string.IsNullOrEmpty(replayHash)
+                && !string.IsNullOrEmpty(difficulty.ChartHash)
+                && !string.Equals(replayHash, difficulty.ChartHash, StringComparison.OrdinalIgnoreCase))
+            {
+                // Defense-in-depth: never judge a replay against a chart with a different notes identity.
+                difficulty = null;
+            }
             if (difficulty != null) replay = replay.MovedTo(difficulty.ChartHash, difficulty.FirstTicks);
 
             PlayEvaluation played = EvaluateAsPlayed(

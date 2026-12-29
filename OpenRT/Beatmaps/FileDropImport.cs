@@ -550,7 +550,9 @@ namespace OpenRT.Beatmaps
             var sources = new HashSet<(string, string)>();
             foreach (var diff in set.Difficulties)
             {
-                if (!string.IsNullOrEmpty(diff.ChartHash))
+                bool hasPlayableContent = diff.NoteCount > 0 || diff.TypingSectionCount > 0
+                    || diff.Notes.Count > 0 || diff.TypingSections.Count > 0;
+                if (hasPlayableContent && !string.IsNullOrEmpty(diff.ChartHash))
                     hashes.Add(diff.ChartHash);
                 if (!string.IsNullOrEmpty(diff.SourceFileSha256))
                     sources.Add((diff.SourceFileSha256.ToLowerInvariant(), diff.SourceChart ?? ""));
@@ -564,7 +566,8 @@ namespace OpenRT.Beatmaps
             var sources = new HashSet<(string, string)>();
             foreach (var chart in map.Charts)
             {
-                if (!string.IsNullOrEmpty(chart.ChartHash))
+                bool hasPlayableContent = chart.Notes.Count > 0 || chart.TypingSections.Count > 0;
+                if (hasPlayableContent && !string.IsNullOrEmpty(chart.ChartHash))
                     hashes.Add(chart.ChartHash);
                 if (!string.IsNullOrEmpty(chart.SourceFileSha256))
                     sources.Add((chart.SourceFileSha256.ToLowerInvariant(), chart.SourceChart ?? ""));
@@ -644,8 +647,11 @@ namespace OpenRT.Beatmaps
                 if (entriesA.Count != entriesB.Count)
                     return false;
 
+                byte[] buffer = new byte[81920];
                 byte[] hashA = new byte[SHA256.HashSizeInBytes];
                 byte[] hashB = new byte[SHA256.HashSizeInBytes];
+                long remainingA = PackageArchive.MaxUnpackedBytes;
+                long remainingB = PackageArchive.MaxUnpackedBytes;
                 for (int i = 0; i < entriesA.Count; i++)
                 {
                     var a = entriesA[i];
@@ -653,12 +659,12 @@ namespace OpenRT.Beatmaps
                     if (!string.Equals(a.FullName, b.FullName, StringComparison.Ordinal) || a.Length != b.Length)
                         return false;
 
-                    using (var sa = a.Open())
-                        SHA256.HashData(sa, hashA);
-                    using (var sb = b.Open())
-                        SHA256.HashData(sb, hashB);
-                    if (!hashA.AsSpan().SequenceEqual(hashB))
+                    if (!TryHashBoundedEntry(a, buffer, ref remainingA, hashA)
+                        || !TryHashBoundedEntry(b, buffer, ref remainingB, hashB)
+                        || !hashA.AsSpan().SequenceEqual(hashB))
+                    {
                         return false;
+                    }
                 }
                 return true;
             }
@@ -666,6 +672,21 @@ namespace OpenRT.Beatmaps
             {
                 return false;
             }
+        }
+
+        private static bool TryHashBoundedEntry(ZipArchiveEntry entry, byte[] buffer, ref long remainingBytes, byte[] destination)
+        {
+            using var stream = entry.Open();
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (read > remainingBytes)
+                    return false;
+                remainingBytes -= read;
+                hasher.AppendData(buffer, 0, read);
+            }
+            return hasher.TryGetHashAndReset(destination, out _);
         }
 
         /// <summary>Why a skin archive cannot be used, or null. Validates <c>.orts</c> packages with <see cref="OrtsPackage.Read"/> and checks <c>.rts</c> archives for a root <c>skin.json</c> and the limits of <see cref="SkinArchive"/>.</summary>

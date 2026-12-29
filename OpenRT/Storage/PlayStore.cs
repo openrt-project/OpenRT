@@ -108,7 +108,7 @@ namespace OpenRT.Storage
             " WHERE replay_path = $from_path;";
 
         private const string SelectPlaysWithoutR7Sql =
-            "SELECT replay_path, chart_hash, chart_name, replay_sha256 FROM plays WHERE r7_version < $version AND r7_version != -$version" +
+            "SELECT replay_path, chart_hash, chart_name, replay_sha256, first_ticks, overall_difficulty FROM plays WHERE r7_version < $version AND r7_version != -$version" +
             " ORDER BY chart_hash, rate_permille, replay_path;";
 
         // The version negated: this version has tried the play, and another one tries it again.
@@ -181,8 +181,8 @@ namespace OpenRT.Storage
                 visual_offset_ms = excluded.visual_offset_ms,
                 release_offset_ms = excluded.release_offset_ms,
                 storyboard_visuals = excluded.storyboard_visuals,
-                rhythm_score = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rhythm_score ELSE excluded.rhythm_score END,
-                pp = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.pp ELSE excluded.pp END,
+                rhythm_score = CASE WHEN (excluded.r7_version = 0 OR excluded.rhythm_score IS NULL) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rhythm_score ELSE excluded.rhythm_score END,
+                pp = CASE WHEN (excluded.r7_version = 0 OR excluded.pp IS NULL) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.pp ELSE excluded.pp END,
                 mean_error_ms = excluded.mean_error_ms,
                 unstable_rate = excluded.unstable_rate,
                 r7_score = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_score ELSE excluded.r7_score END,
@@ -201,8 +201,8 @@ namespace OpenRT.Storage
                 r7_version = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_version ELSE excluded.r7_version END,
                 rhythm_judge_level = excluded.rhythm_judge_level,
                 halves = excluded.halves,
-                first_ticks = excluded.first_ticks,
-                rating_hash = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rating_hash ELSE excluded.rating_hash END,
+                first_ticks = CASE WHEN excluded.first_ticks IS NULL AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.first_ticks ELSE excluded.first_ticks END,
+                rating_hash = CASE WHEN (excluded.r7_version = 0 OR excluded.rating_hash = '') AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rating_hash ELSE excluded.rating_hash END,
                 source_file_sha256 = CASE WHEN excluded.source_file_sha256 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.source_file_sha256 ELSE excluded.source_file_sha256 END,
                 reading_version = CASE WHEN excluded.reading_version = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.reading_version ELSE excluded.reading_version END,
                 source_chart = CASE WHEN excluded.source_file_sha256 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.source_chart ELSE excluded.source_chart END;
@@ -541,7 +541,15 @@ namespace OpenRT.Storage
             cmd.Parameters.AddWithValue("$version", R7Evaluator.Version);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-                plays.Add(new PlayWithoutR7(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3)));
+            {
+                plays.Add(new PlayWithoutR7(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2),
+                    reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetInt64(4),
+                    reader.IsDBNull(5) ? 5.0 : reader.GetDouble(5)));
+            }
             return plays;
         }
 

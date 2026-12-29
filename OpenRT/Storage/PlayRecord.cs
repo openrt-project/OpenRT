@@ -5,7 +5,13 @@ using OpenRT.Formats;
 namespace OpenRT.Storage
 {
     /// <summary>An indexed play that has not been judged at R7 yet.</summary>
-    public readonly record struct PlayWithoutR7(string ReplayPath, string ChartHash, string? ChartName, string ReplaySha256);
+    public readonly record struct PlayWithoutR7(
+        string ReplayPath,
+        string ChartHash,
+        string? ChartName,
+        string ReplaySha256,
+        long? FirstTicks = null,
+        double OverallDifficulty = 5.0);
 
     /// <summary>
     /// Cached file size and UTC write timestamp for an indexed <c>.ortr</c> replay, and the hash of the replay itself.
@@ -50,8 +56,9 @@ namespace OpenRT.Storage
         /// </summary>
         public bool IsEarlierReadingOf(string? currentChartHash) =>
             !string.IsNullOrEmpty(ChartHash)
-            && !string.IsNullOrEmpty(currentChartHash)
-            && !string.Equals(ChartHash, currentChartHash, StringComparison.OrdinalIgnoreCase);
+            && (!string.IsNullOrEmpty(currentChartHash)
+                ? !string.Equals(ChartHash, currentChartHash, StringComparison.OrdinalIgnoreCase)
+                : !string.IsNullOrEmpty(SourceFileSha256));
         public GameMode Mode { get; init; } = GameMode.Typing;
         public int KeyCount { get; init; } = FormatKeys.KeyCount;
         public ulong ScratchMask { get; init; }

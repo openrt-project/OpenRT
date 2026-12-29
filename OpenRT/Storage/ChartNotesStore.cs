@@ -65,7 +65,7 @@ namespace OpenRT.Storage
                 return Task.CompletedTask;
 
             string hash = NotesIdentity.HashOf(text);
-            byte[] compressed = Compress(Encoding.ASCII.GetBytes(text));
+            byte[] compressed = Compress(Encoding.UTF8.GetBytes(text));
             ulong scratchMask = difficulty.Mode == GameMode.Vsrg ? difficulty.ScratchMask : 0UL;
             bool twoHalves = difficulty.Mode == GameMode.Vsrg && difficulty.TwoHalves;
             return SaveCompressedAsync(hash, compressed, scratchMask, twoHalves, cancellationToken);
@@ -82,7 +82,7 @@ namespace OpenRT.Storage
                     return false;
 
                 string hash = NotesIdentity.HashOf(text);
-                byte[] compressed = Compress(Encoding.ASCII.GetBytes(text));
+                byte[] compressed = Compress(Encoding.UTF8.GetBytes(text));
                 ulong scratchMask = difficulty.Mode == GameMode.Vsrg ? difficulty.ScratchMask : 0UL;
                 bool twoHalves = difficulty.Mode == GameMode.Vsrg && difficulty.TwoHalves;
                 SaveCompressedAsync(hash, compressed, scratchMask, twoHalves).GetAwaiter().GetResult();
