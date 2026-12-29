@@ -377,13 +377,32 @@ namespace OpenRT.Tests.OsuLazer
             {
                 using Process process = LazerStandIn.HangingBelow(library.WorkFolder);
                 game.Kill();
-                HangGuard.Wait("the reading process to end with the game", game.WaitForExitAsync(), process.WaitForExitAsync());
+                HangGuard.Until(() => game.HasExited && HasEnded(process), "the reading process to end with the game");
             }
             Assert.That(Directory.GetFiles(library.WorkFolder, LazerReadCommand.CopyName, SearchOption.AllDirectories), Has.Length.EqualTo(1));
 
             Assert.That(Reader().Read(library.Folder, Nothing).Outcome, Is.EqualTo(LazerOutcome.Read));
 
             Assert.That(Directory.GetFileSystemEntries(library.WorkFolder).Select(Path.GetFileName), Is.EquivalentTo(others));
+        }
+
+        /// <summary>
+        /// Whether a process has ended that this one did not start. On Linux it stays listed, in state Z, until the process that took
+        /// it over asks for it, which in some containers never happens.
+        /// </summary>
+        private static bool HasEnded(Process process)
+        {
+            if (process.HasExited) return true;
+            if (!OperatingSystem.IsLinux()) return false;
+            try
+            {
+                return File.ReadAllText($"/proc/{process.Id}/stat").Contains(") Z ");
+            }
+            catch (IOException)
+            {
+                // It is gone since the first question.
+                return true;
+            }
         }
 
         [Test]
