@@ -96,6 +96,62 @@ namespace OpenRT.Tests
             Assert.That((player.CurrentKey, player.Deck), Is.EqualTo(("Bravo", MusicDeck.Playing)));
         }
 
+        [Test]
+        public void WithoutAnOutputNoSongCountsAsOneThatCannotBePlayed()
+        {
+            var sets = library.Songs("Alpha", "Bravo");
+            var player = library.Loaded(sets);
+            library.HasOutput = false;
+            MusicTestLibrary.Play(player, sets, "Alpha");
+
+            Assert.That((player.OutputMissing, player.CannotBeHeard, player.CannotPlay("Alpha"), player.SkippingBroken),
+                Is.EqualTo((true, true, false, false)));
+            for (int i = 1; i <= 4; i++) player.Update(MusicPlayer.BrokenSkipMs * i);
+            Assert.That(player.CurrentKey, Is.EqualTo("Alpha"), "it stays with the song");
+            player.Next();
+            player.Update(MusicPlayer.BrokenSkipMs * 5);
+            Assert.That((player.CurrentKey, player.CannotPlay("Alpha")), Is.EqualTo(("Bravo", false)));
+
+            library.HasOutput = true;
+            player.Update(MusicPlayer.BrokenSkipMs * 6);
+            player.Update(MusicPlayer.BrokenSkipMs * 6 + 1);
+
+            library.RequireLoaded();
+            Assert.That((player.CurrentKey, player.Deck, player.CannotBeHeard), Is.EqualTo(("Bravo", MusicDeck.Playing, false)));
+        }
+
+        [Test]
+        public void ASongThatDidNotOpenBecauseAnOutputWasMissingIsOpenedAgain([Values] bool missingFromTheStart)
+        {
+            var sets = library.Songs("Alpha");
+            var work = new Queue<Action>();
+            bool output = true;
+            int loads = 0;
+            using var player = new MusicPlayer(new MusicPlayerEnvironment
+            {
+                Load = set => loads++ == 0 ? null : library.Audio.LoadTrack(set.AudioFilePath!),
+                HasOutput = () => output,
+                Background = work.Enqueue
+            });
+            player.LibraryLoaded(sets, everyFolderPresent: true);
+            work.Dequeue()();
+            player.Update(0);
+
+            output = !missingFromTheStart;
+            player.Play("Alpha", MusicTestLibrary.Keys(sets), MusicSource.All);
+            output = false;
+            player.Update(1);
+            work.Dequeue()();
+            // The output is back before the result is looked at.
+            output = true;
+            player.Update(2);
+
+            Assert.That((player.Deck, player.CannotPlay("Alpha"), work.Count), Is.EqualTo((MusicDeck.Loading, false, 1)));
+            work.Dequeue()();
+            player.Update(3);
+            Assert.That((player.Deck, loads), Is.EqualTo((library.Audio.IsInitialized ? MusicDeck.Playing : MusicDeck.Broken, 2)));
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         [NonParallelizable] // The line is read from the console.

@@ -9,8 +9,8 @@ namespace OpenRT.Input
     /// the play under it; it must be answered, so a press outside the card does nothing. Up, Down and Tab move the focus
     /// (wrapping), Enter or Space press the focused button, Esc resumes, and Ctrl+O opens the settings panel over it. Auto-repeats
     /// are swallowed: the Esc that opened the menu is usually still down and must not close it again. A menu for lost music
-    /// (<see cref="PauseMenu.MusicLost"/>) has nothing to resume: Esc leaves, and it and Enter answer only after
-    /// <see cref="PauseMenu.KeyDelayMs"/>.
+    /// (<see cref="PauseMenu.MusicLost"/>) has nothing to resume: Esc leaves. In a menu that opened by itself, Esc and Enter
+    /// answer only after <see cref="PauseMenu.KeyDelayMs"/>.
     /// </summary>
     public sealed class PauseInputLayer : InputLayer
     {
@@ -39,8 +39,9 @@ namespace OpenRT.Input
             var menu = host.PauseMenu;
             if (e.Key == Key.Escape)
             {
-                if (!menu.MusicLost) host.ResumePlay();
-                else if (menu.AnswersKeysAt(e.TimestampMs)) host.ReturnToSongSelect();
+                if (!menu.AnswersKeysAt(e.TimestampMs)) return true;
+                if (menu.MusicLost) host.ReturnToSongSelect();
+                else host.ResumePlay();
                 return true;
             }
             if (e.Key == Key.Up)

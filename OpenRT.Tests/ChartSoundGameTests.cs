@@ -225,6 +225,65 @@ namespace OpenRT.Tests
         }
 
         [Test, NonParallelizable]
+        public void AChartOfSoundsWhoseOutputGoesWhileTheyLoadGetsItsMusicAfterAPause()
+        {
+            Start();
+            HangGuard.Until(() =>
+            {
+                Sounds.Update();
+                return Sounds.IsReady;
+            }, "the sounds to be made");
+            using var slow = new SlowOutput(library.Audio);
+            Bass.CurrentDevice = library.Audio.Device;
+            Assert.That(Bass.Pause(), Is.True);
+            try
+            {
+                Call("WatchSoundOutput", 1000.0);
+                slow.WaitForAttempt();
+                Call("ResumePlay");
+                Call("UpdateChartSounds");
+                Assert.That((Waiting, LeadIn!.Paused, Track), Is.EqualTo((false, false, (AudioTrack?)null)), "the play goes on in silence");
+
+                Call("PausePlay");
+                slow.LetGo();
+                Call("WatchSoundOutput", 1001.0);
+                Assert.That(library.Audio.HasOutput, Is.True);
+                Call("ResumePlay");
+
+                Assert.That(Track, Is.Not.Null);
+                Assert.That(Track!.Length, Is.EqualTo(MixLengthMs).Within(1.0));
+            }
+            finally
+            {
+                Bass.Start();
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void AMixThatDidNotOpenWithoutAnOutputIsOpenedWhenOneIsBack()
+        {
+            byte[] header = MakeAMixThatCannotBeOpened();
+            Call("UpdateChartSounds");
+            Assert.That(Track, Is.Null);
+            header.CopyTo(Sounds.Music!, 0);
+            Bass.CurrentDevice = library.Audio.Device;
+            Assert.That(Bass.Pause(), Is.True);
+
+            Call("WatchSoundOutput", 1000.0);
+            SlowOutput.WaitForTheEnd(library.Audio);
+            Call("WatchSoundOutput", 1001.0);
+            Assert.That(library.Audio.HasOutput, Is.True);
+            HangGuard.Until(() =>
+            {
+                Call("UpdatePreview", Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency + 10_000);
+                return Applied(bms);
+            }, "the selection to be applied again");
+            Call("UpdateChartSounds");
+
+            Assert.That(Track, Is.Not.Null);
+        }
+
+        [Test, NonParallelizable]
         public void ARetryFallingBlackIsNotPausedByAStoppedOutput()
         {
             Start();

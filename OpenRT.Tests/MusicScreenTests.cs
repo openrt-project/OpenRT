@@ -504,6 +504,39 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void WithoutAnOutputTheScreenNamesThatAndNotTheFile([Values] bool openedBefore)
+        {
+            string? Warning() => ((MusicNowView)typeof(MusicScreen)
+                .GetMethod("NowView", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(screen, null)!).Warning;
+            library.HasOutput = openedBefore;
+            Press(Key.Enter);
+            library.HasOutput = false;
+
+            Assert.That(Warning(), Is.EqualTo(Texts.Music.OutputMissing()));
+            Assert.That(screen.FocusOrder(), Does.Not.Contain(MusicFocus.Seek));
+        }
+
+        // Every half second the screen is published whatever changed, so one step alone could be right by chance.
+        [Test]
+        public void TheNextPublishedScreenSaysWhenTheOutputGoesAndComes()
+        {
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            string? Published()
+            {
+                object shot = typeof(MusicScreen).GetField("published", flags)!.GetValue(screen)!;
+                return ((MusicViewModel)shot.GetType().GetProperty("Model")!.GetValue(shot)!).Now!.Warning;
+            }
+            Press(Key.Enter);
+
+            for (int i = 0; i < 20; i++)
+            {
+                library.HasOutput = i % 2 != 0;
+                screen.Publish();
+                Assert.That(Published(), Is.EqualTo(library.HasOutput ? null : Texts.Music.OutputMissing()));
+            }
+        }
+
+        [Test]
         public void TheRailIsWalkedWithUpAndDown()
         {
             TabTo(MusicFocus.Rail);

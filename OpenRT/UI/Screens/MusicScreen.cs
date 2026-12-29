@@ -106,7 +106,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
-            (int Player, MusicLibraryState Library, ShownRows? Rows, float[]? Density, float Volume, bool Muted, MenuRailStyle Rail) Game,
+            (int Player, MusicLibraryState Library, ShownRows? Rows, float[]? Density, float Volume, bool Muted, bool OutputMissing, MenuRailStyle Rail) Game,
             (MusicSet Set, MusicSort? Sort, string Query, MusicFocus Focus, int Row, int Column, int QueueRow) List,
             (int QueueColumn, int RailEntry, int NamedRailEntry, float ListScroll, float QueueScroll, Vector2? Hover, double? DragSeek, (int From, int To) Drag) Pointer,
             long Clock);
@@ -248,10 +248,10 @@ namespace OpenRT.UI.Screens
             Clamp();
             System.Threading.Volatile.Write(ref position, player.PositionMs);
 
-            // A tick that changes nothing shown builds nothing. The player's version counts its changes; the clock is here for
-            // the player's pill, whose rating arrives from a worker.
+            // A tick that changes nothing shown builds nothing. The player's version counts its changes, not those of the sound
+            // output; the clock is here for the player's pill, whose rating arrives from a worker.
             var stamp = new Stamp(
-                (player.Version, state, shown, density, environment.Volume(), environment.Muted(), environment.RailStyle()),
+                (player.Version, state, shown, density, environment.Volume(), environment.Muted(), player.OutputMissing, environment.RailStyle()),
                 (set, sort, query, focus, row, column, queueRow),
                 (queueColumn, railEntry, NamedRailEntry(), listScroll, queueScroll, hover, dragSeek, Drag()),
                 now / PillRefreshMs);
@@ -430,8 +430,8 @@ namespace OpenRT.UI.Screens
         private MusicNowView? NowView()
         {
             if (player.CurrentKey is not { } key) return null;
-            bool broken = player.IsListening && player.Deck == MusicDeck.Broken;
-            string? warning = !broken ? null
+            string? warning = !player.CannotBeHeard ? null
+                : player.OutputMissing ? Texts.Music.OutputMissing()
                 : player.SkippingBroken ? Texts.Music.AudioUnreadableSkipping()
                 : Texts.Music.AudioUnreadable();
             return new MusicNowView(key, player.Library?.Find(key), player.IsListening && player.IsPlaying,
@@ -609,8 +609,8 @@ namespace OpenRT.UI.Screens
             {
                 MusicFocus.Import => false,
                 MusicFocus.PlayMap or MusicFocus.Like => player.CurrentSong != null,
-                // The box that says the song cannot be played stands where the seek bar was.
-                MusicFocus.Seek => player.CurrentSong != null && !(player.IsListening && player.Deck == MusicDeck.Broken),
+                // The box that says why the song is not heard stands where the seek bar was.
+                MusicFocus.Seek => player.CurrentSong != null && !player.CannotBeHeard,
                 MusicFocus.Clear or MusicFocus.Queue => player.Queue.UpNext.Count > 0,
                 _ => true
             };

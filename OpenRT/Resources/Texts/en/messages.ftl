@@ -113,6 +113,16 @@ messages-song-notice-title = Song
 # Room: wraps, about 45 letters a line
 messages-song-unreadable = This song's file can't be read. Check that it is still there.
 
+# Where: title of a warning toast, at the start of the game or when headphones or speakers go away in the menus
+# Means: the game cannot be heard
+# Room: about 45 letters, one line
+messages-sound-notice-title = No sound
+
+# Where: body under messages-sound-notice-title
+# Means: the computer has no headphones or speakers at the moment; the sound begins by itself once there are some
+# Room: wraps, about 45 letters a line
+messages-sound-output-missing = No headphones or speakers found. Sound starts automatically once you connect them.
+
 ## Music screen
 
 # Where: warning toast under common-music-screen, after the heart button of the Music screen or the header player

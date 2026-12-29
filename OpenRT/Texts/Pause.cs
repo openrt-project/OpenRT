@@ -39,6 +39,34 @@ namespace OpenRT
             /// Room: about 34 letters, one line
             /// </summary>
             public static partial string MusicLostCause();
+
+            /// <summary>
+            /// Where: pause menu, large heading, while there is nothing the sound could come from
+            /// Means: the headphones or speakers have gone away; the song can go on without sound
+            /// Room: about 18 letters, one line
+            /// </summary>
+            public static partial string SoundGoneHeading();
+
+            /// <summary>
+            /// Where: pause menu, line under pause-sound-gone-heading
+            /// Means: the computer has no headphones or speakers at the moment; once there are some, pause-sound-returned stands here
+            /// Room: about 38 letters, one line
+            /// </summary>
+            public static partial string SoundGoneCause();
+
+            /// <summary>
+            /// Where: pause menu, line under pause-halted-heading
+            /// Means: the sound had stopped, which is why the song is paused, and it works again
+            /// Room: about 38 letters, one line
+            /// </summary>
+            public static partial string SoundReturned();
+
+            /// <summary>
+            /// Where: pause menu, first button in place of pause-continue-song, under pause-sound-gone-cause
+            /// Means: closes the menu and the song goes on without any sound
+            /// Room: about 35 letters, one line
+            /// </summary>
+            public static partial string ContinueSilently();
         }
     }
 }

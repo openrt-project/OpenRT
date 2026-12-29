@@ -25,6 +25,9 @@ namespace OpenRT.Tests
         /// <summary>Sets whose music fails to open.</summary>
         public HashSet<string> Broken { get; } = new();
 
+        /// <summary>Whether anything takes sound; without it no music opens.</summary>
+        public bool HasOutput { get; set; } = true;
+
         /// <summary>How often a song's music was opened.</summary>
         public int Loads { get; private set; }
 
@@ -53,8 +56,9 @@ namespace OpenRT.Tests
                 Load = set =>
                 {
                     Loads++;
-                    return LastLoaded = Broken.Contains(set.SetKey) ? null : Audio.LoadTrack(set.AudioFilePath!);
+                    return LastLoaded = !HasOutput || Broken.Contains(set.SetKey) ? null : Audio.LoadTrack(set.AudioFilePath!);
                 },
+                HasOutput = () => HasOutput,
                 Store = store,
                 Background = work => work(),
                 TakingOver = takingOver,
@@ -126,6 +130,8 @@ namespace OpenRT.Tests
         public void Dispose()
         {
             foreach (var player in players) player.Dispose();
+            // While an output is being started the manager frees nothing, and the folder would keep open files.
+            SlowOutput.WaitForTheEnd(Audio);
             Audio.Dispose();
             if (Directory.Exists(Root)) Directory.Delete(Root, true);
         }

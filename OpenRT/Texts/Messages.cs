@@ -157,6 +157,20 @@ namespace OpenRT
             /// </summary>
             public static partial string SongUnreadable();
 
+            /// <summary>
+            /// Where: title of a warning toast, at the start of the game or when headphones or speakers go away in the menus
+            /// Means: the game cannot be heard
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string SoundNoticeTitle();
+
+            /// <summary>
+            /// Where: body under messages-sound-notice-title
+            /// Means: the computer has no headphones or speakers at the moment; the sound begins by itself once there are some
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string SoundOutputMissing();
+
             // ---------------------------------------------------------------- Music screen
 
             /// <summary>

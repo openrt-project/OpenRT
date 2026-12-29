@@ -96,6 +96,18 @@ namespace OpenRT
             return true;
         }
 
+        /// <summary>Whether closing left the sound output and all sounds to the end of the process: a driver was still opening it.</summary>
+        internal bool SoundLeftBehind { get; private set; }
+
+        // Freeing a track, or waiting for a worker that loads one, can last as long as the driver that is opening an output.
+        private bool LeaveSoundToTheProcessEnd()
+        {
+            if (audioManager?.IsOpeningOutput != true) return false;
+            SoundLeftBehind = true;
+            Console.WriteLine("[INFO] a sound output was still being opened; the sounds are left to the end of the process");
+            return true;
+        }
+
         // A driver can stop answering with drawing already stopped, and then the device's wait for it never returns.
         private void ReleaseGraphics()
         {

@@ -228,6 +228,13 @@ namespace OpenRT
             public static partial string AudioUnreadableSkipping();
 
             /// <summary>
+            /// Where: Music screen, the same red box as music-audio-unreadable
+            /// Means: the computer has no headphones or speakers at the moment, so no song can be heard; the song itself is fine
+            /// Room: about 70 letters, one line; longer text is cut
+            /// </summary>
+            public static partial string OutputMissing();
+
+            /// <summary>
             /// Where: small rounded label under the current song on the Music screen
             /// Means: the song's tempo in beats per minute
             /// Room: about 8 letters

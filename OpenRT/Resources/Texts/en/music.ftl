@@ -174,6 +174,11 @@ music-audio-unreadable = This song's music file can't be played.
 # Room: about 70 letters, one line; longer text is cut
 music-audio-unreadable-skipping = This song's music file can't be played. Skipping to the next one.
 
+# Where: Music screen, the same red box as music-audio-unreadable
+# Means: the computer has no headphones or speakers at the moment, so no song can be heard; the song itself is fine
+# Room: about 70 letters, one line; longer text is cut
+music-output-missing = No headphones or speakers found.
+
 # Where: small rounded label under the current song on the Music screen
 # Means: the song's tempo in beats per minute
 # Room: about 8 letters

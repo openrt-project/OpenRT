@@ -47,6 +47,7 @@ namespace OpenRT
                 LoadPlays = playStore.LoadChartPlays,
                 DateAddedOf = dateAdded.Get,
                 ModeLists = () => vsrgSettings.Lists,
+                HasOutput = () => audioManager.HasOutput,
                 TakingOver = MakeWayForMusicPlayer,
                 NotSaved = message => notificationOverlay.Post(Texts.Common.MusicScreen(), message, ToastType.Warning)
             });

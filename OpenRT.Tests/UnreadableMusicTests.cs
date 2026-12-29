@@ -1027,6 +1027,7 @@ namespace OpenRT.Tests
                     return Paused;
                 }, "the play to be paused");
                 Assert.That(Menu.MusicLost, Is.False);
+                TickUntil(() => !Menu.NoOutput, "the menu to say that the output is back");
 
                 Press(Key.Escape);
                 for (int i = 0; i < 5; i++) Rig.Tick();
@@ -1155,7 +1156,7 @@ namespace OpenRT.Tests
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var menu = new PauseMenu();
-            menu.Reset(lost: true);
+            menu.Reset(PauseCause.MusicLost);
             var (audit, texts) = canvas.DrawAndRecord("play-music-lost", r =>
             {
                 r.SetVirtualViewport(PauseMenu.CanvasWidth, PauseMenu.CanvasHeight);

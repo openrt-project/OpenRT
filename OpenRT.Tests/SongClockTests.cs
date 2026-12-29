@@ -422,6 +422,77 @@ namespace OpenRT.Tests
             Assert.That((clock.MusicLost, clock.IsRunning, clock.CurrentTime, clock.MusicEnded), Is.EqualTo((false, false, 0.0, false)));
         }
 
+        [TestCase(1.0)]
+        [TestCase(1.5)]
+        public void WithoutSoundTheClockGoesOnFromItsPlaceAndTheMusicFollowsOnceItIsBack(double rate)
+        {
+            var track = Track(60.0, rate);
+            bool gone = false;
+            var clock = new SongClock(track, 1.0, () => wall, withoutSound: () => gone);
+            clock.Seek(0.0);
+            Until(() => clock.CurrentTime > 100.0);
+            clock.Pause();
+            double held = clock.CurrentTime;
+
+            gone = true;
+            wall += 30_000.0;
+            clock.Resume();
+            Assert.That(clock.CurrentTime, Is.EqualTo(held), "the pause is no time played");
+            wall += 5000.0;
+
+            Assert.That(clock.CurrentTime, Is.EqualTo(held + 5000.0 * rate).Within(1e-6));
+            Assert.That((clock.IsRunning, clock.Rate, clock.MusicEnded, track.IsPlaying), Is.EqualTo((true, rate, false, false)));
+
+            clock.Pause();
+            gone = false;
+            wall += 30_000.0;
+            clock.Resume();
+
+            Assert.That((clock.IsRunning, track.IsPlaying), Is.EqualTo((true, true)));
+            Assert.That(track.CurrentTime, Is.GreaterThan(held + 5000.0 * rate - 1.0), "the music is where the notes are");
+            Assert.That(clock.CurrentTime, Is.InRange(held + 5000.0 * rate, held + 20_000.0 * rate));
+        }
+
+        [Test]
+        public void MusicThatEndsWhileNothingIsHeardStaysOver()
+        {
+            var track = Track(2.0);
+            bool gone = true;
+            var clock = new SongClock(track, 1.0, () => wall, withoutSound: () => gone);
+            clock.Seek(0.0);
+            Assert.That(clock.MusicEnded, Is.False);
+
+            wall += 2500.0;
+            Assert.That((clock.CurrentTime, clock.MusicEnded, clock.IsRunning), Is.EqualTo((2500.0, true, true)));
+            clock.Pause();
+            gone = false;
+            clock.Resume();
+
+            Assert.That((track.IsPlaying, clock.MusicEnded), Is.EqualTo((false, true)));
+            wall += 1000.0;
+            Assert.That(clock.CurrentTime, Is.EqualTo(3500.0).Within(1e-6));
+        }
+
+        [Test]
+        public void MusicHandedOverLaterSetsInWhereTheClockIs()
+        {
+            bool gone = true;
+            var clock = new SongClock(null, 1.0, () => wall, withoutSound: () => gone);
+            clock.Seek(0.0);
+            wall += 4000.0;
+            clock.Pause();
+
+            var track = Track(60.0);
+            gone = false;
+            clock.Attach(track);
+            Assert.That((clock.CurrentTime, track.IsPlaying), Is.EqualTo((4000.0, false)));
+            clock.Resume();
+
+            Assert.That(track.IsPlaying, Is.True);
+            Assert.That(track.CurrentTime, Is.GreaterThan(3999.0));
+            Assert.That(clock.CurrentTime, Is.InRange(4000.0, 20_000.0));
+        }
+
         [Test]
         public void ADeviceThatIsGoneAfterTheTrackEndedStopsTheClock()
         {

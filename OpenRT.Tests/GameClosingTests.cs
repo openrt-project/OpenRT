@@ -6,8 +6,10 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using ManagedBass;
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
+using OpenRT.Audio;
 using OpenRT.Configuration;
 using OpenRT.Framework.Bindables;
 using OpenRT.Graphics;
@@ -440,6 +442,55 @@ namespace OpenRT.Tests
             {
                 release.Set();
                 if (closing.IsAlive) closing.Join(TimeSpan.FromSeconds(30));
+            }
+        }
+
+        [Test]
+        public void ASoundOutputThatIsBeingOpenedDoesNotKeepTheGameOpen([Values] bool firstOutput)
+        {
+            var defaultDevice = AudioManager.DefaultDevice;
+            // No computer has as many devices.
+            if (firstOutput) AudioManager.DefaultDevice = 99;
+            var audio = new AudioManager();
+            AudioManager.DefaultDevice = defaultDevice;
+            if (!firstOutput && !audio.IsInitialized) Assert.Ignore("BASS is not available in this test environment");
+            using var slow = new SlowOutput(audio);
+            var track = firstOutput ? null : audio.LoadTrack(PcmAudio.NewWave(44100, 1, 44100));
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary));
+            bool ended = false;
+            game.EndStuckProcess = () => Volatile.Write(ref ended, true);
+            Set(game, "audioManager", audio);
+            Set(game, "currentTrack", track!);
+            SaveOnClose(game);
+            var closing = new Thread(game.Dispose) { IsBackground = true };
+            try
+            {
+                if (!firstOutput)
+                {
+                    audio.UseDevice();
+                    Assert.That(Bass.Pause(), Is.True);
+                    Assert.That(audio.FollowOutput(), Is.True);
+                }
+                audio.RestoreOutput(0);
+                slow.WaitForAttempt();
+
+                closing.Start();
+                HangGuard.Until(() => !closing.IsAlive, "the game to close");
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That((audio.IsOpeningOutput, game.SoundLeftBehind), Is.EqualTo((true, true)), "closing waited for the driver");
+                    Assert.That(SavedRows(), Is.EqualTo(1), "what waited to be saved is saved");
+                    Assert.That(ended, Is.False, "nothing had to end the process by force");
+                    if (track != null) Assert.That(Bass.ChannelGetInfo(track.ChannelHandle, out _), Is.True, "the output still has its track");
+                });
+            }
+            finally
+            {
+                slow.LetGo();
+                audio.UseDevice();
+                Bass.Start();
+                audio.Dispose();
             }
         }
 

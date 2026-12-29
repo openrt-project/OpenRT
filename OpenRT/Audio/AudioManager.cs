@@ -17,11 +17,19 @@ namespace OpenRT.Audio
         private readonly int playbackStream;
         public int ChannelHandle => playbackStream;
 
-        public bool IsPlaying => Bass.ChannelIsActive(playbackStream) == PlaybackState.Playing;
+        // The output of the manager that adopted the track, and whether it is being opened or started: BASS is then asked nothing.
+        private OutputAttempt? output;
+        private bool OutputBusy => output?.UnderWay == true;
+        // Where the track stands while the output is busy.
+        private double heldPosition;
+        // The track played when its output stopped, so it plays on once there is one again.
+        private bool playsOn;
+
+        public bool IsPlaying => !OutputBusy && Bass.ChannelIsActive(playbackStream) == PlaybackState.Playing;
         public bool IsRunning => IsPlaying;
 
         /// <summary>Whether the stream has stopped, at its end or on a failure; a paused or waiting stream has not.</summary>
-        public bool IsStopped => Bass.ChannelIsActive(playbackStream) == PlaybackState.Stopped;
+        public bool IsStopped => !OutputBusy && Bass.ChannelIsActive(playbackStream) == PlaybackState.Stopped;
 
         /// <summary>
         /// Whether the music has played to its end, wherever its file ends: the stream has stopped and the decoder under it has
@@ -47,10 +55,10 @@ namespace OpenRT.Audio
         /// nothing since the song was started, and keeps asking for more.
         /// </summary>
         public bool IsLost =>
-            ReadFailed && Bass.ChannelIsActive(playbackStream) is PlaybackState.Stopped or PlaybackState.Stalled;
+            ReadFailed && !OutputBusy && Bass.ChannelIsActive(playbackStream) is PlaybackState.Stopped or PlaybackState.Stalled;
 
         /// <summary>Whether the device the track plays on is still there.</summary>
-        public bool HasDevice => Bass.GetDeviceInfo(Bass.ChannelGetDevice(playbackStream), out DeviceInfo info) && info.IsEnabled;
+        public bool HasDevice => !OutputBusy && Bass.GetDeviceInfo(Bass.ChannelGetDevice(playbackStream), out DeviceInfo info) && info.IsEnabled;
 
         /// <summary>The length in milliseconds; 0 for a file without sound.</summary>
         public double Length { get; }
@@ -66,6 +74,7 @@ namespace OpenRT.Audio
             get
             {
                 if (playbackStream == 0) return 0;
+                if (OutputBusy) return Volatile.Read(ref heldPosition);
                 long bytePos = Bass.ChannelGetPosition(playbackStream);
                 if (bytePos < 0) return 0;
                 return Bass.ChannelBytes2Seconds(playbackStream, bytePos) * 1000.0;
@@ -73,8 +82,45 @@ namespace OpenRT.Audio
             set => MoveTo(value);
         }
 
-        private bool MoveTo(double timeMs) => playbackStream != 0
-            && Bass.ChannelSetPosition(playbackStream, Bass.ChannelSeconds2Bytes(playbackStream, timeMs / 1000.0));
+        private bool MoveTo(double timeMs)
+        {
+            if (playbackStream == 0) return false;
+            if (!OutputBusy) return Place(timeMs);
+            Volatile.Write(ref heldPosition, timeMs);
+            output!.Do(() => Place(timeMs));
+            return true;
+        }
+
+        private bool Place(double timeMs) =>
+            Bass.ChannelSetPosition(playbackStream, Bass.ChannelSeconds2Bytes(playbackStream, timeMs / 1000.0));
+
+        /// <summary>
+        /// Follows <paramref name="attempt"/>: while one is under way, what the track is told waits for its end, and
+        /// what it is asked is answered from what it knew before.
+        /// </summary>
+        internal void Follow(OutputAttempt attempt) => output = attempt;
+
+        /// <summary>
+        /// Called before an attempt to start the output again. The track is paused, so that nothing is heard before the result
+        /// is taken over: BASS lets everything that played go on as soon as a device starts.
+        /// </summary>
+        internal void HoldForOutput()
+        {
+            Volatile.Write(ref heldPosition, CurrentTime);
+            if (Bass.ChannelIsActive(playbackStream) is PlaybackState.Stopped or PlaybackState.Paused) return;
+            playsOn = true;
+            Bass.ChannelPause(playbackStream);
+        }
+
+        /// <summary>
+        /// Called once the attempt's result is taken over. A track that played before goes on, if the output takes sound again.
+        /// </summary>
+        internal void ReleaseFromOutput()
+        {
+            if (disposed) return;
+            Volume = mixGain * fade;
+            if (playsOn) Play();
+        }
 
         /// <summary>
         /// Holds the track at <paramref name="timeMs"/>, from where <see cref="Play"/> runs on. False when it did not get there,
@@ -95,13 +141,14 @@ namespace OpenRT.Audio
         {
             get
             {
+                if (OutputBusy) return mixGain * fade;
                 Bass.ChannelGetAttribute(playbackStream, ChannelAttribute.Volume, out float vol);
                 return vol;
             }
             private set
             {
                 // A freed handle number can be reused by a newer stream, which this write would then change.
-                if (disposed) return;
+                if (disposed || OutputBusy) return;
                 Bass.ChannelSetAttribute(playbackStream, ChannelAttribute.Volume, Math.Clamp(value, 0f, 1f));
             }
         }
@@ -158,26 +205,42 @@ namespace OpenRT.Audio
         }
 
         /// <summary>Starts or resumes the track. False when BASS refuses, as it does while the output is stopped.</summary>
-        public bool Play(bool restart = false) =>
-            playbackStream != 0 && Bass.ChannelPlay(playbackStream, restart);
+        public bool Play(bool restart = false)
+        {
+            if (playbackStream == 0 || OutputBusy || !Bass.ChannelPlay(playbackStream, restart)) return false;
+            playsOn = false;
+            return true;
+        }
 
         public void Pause()
         {
-            if (playbackStream != 0)
+            playsOn = false;
+            // A track is held paused while its output is busy.
+            if (playbackStream != 0 && !OutputBusy)
                 Bass.ChannelPause(playbackStream);
         }
 
         public void Stop()
         {
+            playsOn = false;
             if (playbackStream != 0)
-                Bass.ChannelStop(playbackStream);
+                Call(() => Bass.ChannelStop(playbackStream));
+        }
+
+        private void Call(Action call)
+        {
+            if (output == null) call();
+            else output.Do(call);
         }
 
         public void SetRate(double rate, bool preservePitch = true)
         {
             Rate = Math.Clamp(rate, 0.25, 4.0);
-            if (playbackStream == 0) return;
+            if (playbackStream != 0) Call(() => ApplyRate(preservePitch));
+        }
 
+        private void ApplyRate(bool preservePitch)
+        {
             if (preservePitch)
             {
                 Bass.ChannelGetInfo(playbackStream, out var info);
@@ -206,9 +269,12 @@ namespace OpenRT.Audio
             disposed = true;
             // The mixer lets go before the stream is freed, so no slider change can reach a freed handle.
             Disposed?.Invoke(this);
-            if (playbackStream != 0)
-                Bass.StreamFree(playbackStream);
-            memory?.Dispose();
+            Call(() =>
+            {
+                if (playbackStream != 0)
+                    Bass.StreamFree(playbackStream);
+                memory?.Dispose();
+            });
         }
     }
 
@@ -257,7 +323,9 @@ namespace OpenRT.Audio
         // Tracks load on worker threads while sliders change on the update thread; the lock keeps a track that is just being
         // adopted from taking a level that a slider or mute change has already replaced.
         private readonly object mixLock = new();
-        public bool IsInitialized { get; private set; }
+        // Tracks load on worker threads, which ask while the update thread takes over a device that came later.
+        private volatile bool initialized;
+        public bool IsInitialized => initialized;
 
         /// <summary>BASS's request for the system's default output device.</summary>
         public const int SystemDefaultDevice = -1;
@@ -287,7 +355,7 @@ namespace OpenRT.Audio
             MusicVolume.ValueChanged += _ => ApplyMusicVolume();
             Muted.ValueChanged += _ => ApplyMusicVolume();
 
-            int requested = device ?? DefaultDevice;
+            requestedDevice = device;
             try
             {
                 // An MP3 that does not state its encoder's delay starts where the file's own sound starts. BASS otherwise takes
@@ -295,57 +363,168 @@ namespace OpenRT.Audio
                 // such as osu!'s, are timed to the file as it is (https://github.com/ppy/osu-framework sets the same option,
                 // BASS_CONFIG_MP3_OLDGAPS). A file with a LAME header starts the same either way.
                 Bass.Configure((ManagedBass.Configuration)68, true);
-                IsInitialized = AudioOutput.Open(requested);
-
-                if (IsInitialized)
-                {
-                    // BASS initialization is process-wide, and the current device belongs to each thread. Another manager (a
-                    // test fixture's, a second device) may have changed it, so this manager names its own device explicitly.
-                    if (requested != SystemDefaultDevice) Bass.CurrentDevice = requested;
-                    Device = Bass.CurrentDevice;
-                    if (Bass.GetDeviceInfo(Device, out DeviceInfo info)) DeviceName = info.Name ?? "";
-                }
-                else
-                {
-                    Console.WriteLine($"[WARN] ERR_AUDIO_INIT_FAILED: Bass.Init failed with error {Bass.LastError}. Audio playback may be unavailable.");
-                }
+                var opened = OpenDevice(again: false);
+                if (opened.Ok) UseOpened(opened);
+                else Console.WriteLine($"[WARN] ERR_AUDIO_INIT_FAILED: Bass.Init failed with error {opened.Reason}. Audio playback may be unavailable.");
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"[WARN] ERR_AUDIO_INIT_EXCEPTION: exception initializing BASS audio: {ex.Message}");
+                // Without the library there is no device to look for later either.
+                outputTriedMs = double.PositiveInfinity;
             }
         }
 
-        // How often the device is asked whether it still takes sound.
-        private const double OutputCheckMs = 500.0;
-        private double outputAskedMs = double.NegativeInfinity;
-        private bool outputLost;
+        private readonly int? requestedDevice;
+
+        // Opens the device on the calling thread and changes nothing of the manager.
+        private OutputAttempt.Result OpenDevice(bool again)
+        {
+            int requested = requestedDevice ?? DefaultDevice;
+            if (!OpenNewDevice(requested, again)) return new OutputAttempt.Result(false, Bass.LastError.ToString());
+
+            // BASS initialization is process-wide, and the current device belongs to each thread. Another manager (a
+            // test fixture's, a second device) may have changed it, so this manager names its own device explicitly.
+            if (requested != SystemDefaultDevice) Bass.CurrentDevice = requested;
+            int device = Bass.CurrentDevice;
+            string name = Bass.GetDeviceInfo(device, out DeviceInfo info) ? info.Name ?? "" : "";
+            return new OutputAttempt.Result(true, Device: device, DeviceName: name);
+        }
+
+        private void UseOpened(OutputAttempt.Result opened)
+        {
+            Device = opened.Device;
+            DeviceName = opened.DeviceName;
+            initialized = true;
+        }
+
+        // How often a device that stopped is started again, and how often one is looked for when there was none.
+        private const double RestartEveryMs = 500.0;
+        private const double OpenEveryMs = 2000.0;
+        private double outputTriedMs = double.NegativeInfinity;
+        private volatile bool outputLost;
+        private bool failureLogged;
+        private readonly OutputAttempt attempt = new();
 
         /// <summary>
-        /// Looks whether the device still takes sound and, when it has stopped, as BASS stops one that goes away, starts it
-        /// again; the streams and samples are kept. Returns true when it was found stopped, started again or not. Call it
-        /// regularly from one thread.
+        /// Whether there is a device that takes sound, as of the last <see cref="FollowOutput"/>. False when none could be
+        /// opened, and from the moment one stopped until it was seen running again.
         /// </summary>
-        /// <param name="nowMs">Wall-clock time in milliseconds; the device is asked twice a second.</param>
-        public bool RestoreOutput(double nowMs)
+        public bool HasOutput => initialized && !outputLost;
+
+        /// <summary>
+        /// Whether a device is being opened or started in the background, or was and is not taken over yet. Nothing plays and
+        /// no track opens meanwhile.
+        /// </summary>
+        public bool OutputBusy => attempt.UnderWay;
+
+        /// <summary>
+        /// Whether the background is still inside BASS, for as long as a driver likes. Whoever closes the game then leaves
+        /// every track, every sound and the device to the end of the process.
+        /// </summary>
+        public bool IsOpeningOutput => attempt.Runs;
+
+        /// <summary>Whether a track or sample can be made now.</summary>
+        internal bool CanLoad => initialized && !attempt.UnderWay;
+
+        /// <summary>Opens a device that was not open yet; a test puts one that takes its time in its place.</summary>
+        internal Func<int, bool, bool> OpenNewDevice { get; set; } = (device, again) => AudioOutput.Open(device, again: again);
+
+        /// <summary>Starts a device that stopped; a test puts one that stays away in its place.</summary>
+        internal Func<int, bool> RestartDevice { get; set; } = device => AudioOutput.Restart(device);
+
+        /// <summary>Makes <paramref name="call"/>, which belongs to the output, now or once the output is not busy any more.</summary>
+        internal void WhenOutputIsFree(Action call) => attempt.Do(call);
+
+        /// <summary>
+        /// Takes over what the background has opened or started, and looks whether the device still takes sound. It waits for
+        /// nothing. Returns true when a device was found stopped that took sound until then, as BASS stops one that goes away.
+        /// Call it regularly from one thread, the one that also calls <see cref="RestoreOutput"/>.
+        /// </summary>
+        /// <param name="join">
+        /// Whether a finished attempt may be taken over now. A play that goes on in silence keeps it waiting, so that no sound
+        /// sets in under it.
+        /// </param>
+        public bool FollowOutput(bool join = true)
         {
-            if (!IsInitialized || nowMs - outputAskedMs < OutputCheckMs) return false;
-            outputAskedMs = nowMs;
+            bool started = false;
+            if (attempt.UnderWay)
+            {
+                if (!join || attempt.Take() is not { } result) return false;
+                started = TakeOver(result);
+            }
+            if (!initialized) return false;
+
             UseDevice();
             if (AudioOutput.IsStarted)
             {
+                if (started) Console.WriteLine("[INFO] audio output started again");
+                // A device can also start by itself, and what was held for an attempt before goes on then as well.
+                if (outputLost) ReleaseTracks();
                 outputLost = false;
                 return false;
             }
-
-            bool restarted = AudioOutput.Restart(Device);
-            // A device that stays away is asked again and again, and logged once.
-            if (restarted)
-                Console.WriteLine("[INFO] audio output stopped and was started again");
-            else if (!outputLost)
-                Console.WriteLine($"[WARN] ERR_AUDIO_OUTPUT_LOST: the audio output stopped and does not start: {Bass.LastError}");
-            outputLost = !restarted;
+            if (outputLost) return false;
+            outputLost = true;
+            failureLogged = false;
             return true;
+        }
+
+        // Whether a device that had stopped was started. It counts as an output once it is seen running.
+        private bool TakeOver(OutputAttempt.Result result)
+        {
+            if (!initialized)
+            {
+                if (!result.Ok) return false;
+                UseOpened(result);
+                outputLost = true;
+                Console.WriteLine("[INFO] audio output found");
+                return false;
+            }
+
+            // A device that stays away is tried again and again, and logged once.
+            if (!result.Ok && !failureLogged)
+            {
+                failureLogged = true;
+                Console.WriteLine($"[WARN] ERR_AUDIO_OUTPUT_LOST: the audio output stopped and does not start: {result.Reason}");
+            }
+            ReleaseTracks();
+            return result.Ok;
+        }
+
+        private void ReleaseTracks()
+        {
+            lock (mixLock)
+            {
+                foreach (var track in adoptedTracks.Keys) track.ReleaseFromOutput();
+            }
+        }
+
+        /// <summary>
+        /// Begins to start the device that stopped, or to look for one when there was none, in the background, unless that is
+        /// under way or was tried a moment ago. The streams and samples are kept. <see cref="FollowOutput"/> takes the result over.
+        /// </summary>
+        /// <param name="nowMs">Wall-clock time in milliseconds.</param>
+        public void RestoreOutput(double nowMs)
+        {
+            if (HasOutput || attempt.UnderWay || nowMs - outputTriedMs < (initialized ? RestartEveryMs : OpenEveryMs)) return;
+            outputTriedMs = nowMs;
+            if (!initialized)
+            {
+                attempt.Begin(() => OpenDevice(again: true));
+                return;
+            }
+
+            int device = Device;
+            var restart = RestartDevice;
+            // A worker that sets the level of a new track under this lock either has done so, or finds the output busy.
+            lock (mixLock)
+            {
+                foreach (var track in adoptedTracks.Keys) track.HoldForOutput();
+                attempt.Begin(() => restart(device)
+                    ? new OutputAttempt.Result(true)
+                    : new OutputAttempt.Result(false, Bass.LastError.ToString()));
+            }
         }
 
         /// <summary>
@@ -370,14 +549,14 @@ namespace OpenRT.Audio
         /// The first call for a set may read the set's files.
         /// </summary>
         public AudioTrack? LoadMusic(BeatmapSet set) =>
-            !IsInitialized || string.IsNullOrEmpty(set.AudioFilePath) ? null : LoadTrack(set.AudioFilePath, AudioReaders.Of(set));
+            !CanLoad || string.IsNullOrEmpty(set.AudioFilePath) ? null : LoadTrack(set.AudioFilePath, AudioReaders.Of(set));
 
         /// <summary>Opens the files songs are read from; a test puts one that fails in their place.</summary>
         internal Func<string, Stream> OpenSong { get; set; } = SongFiles.OpenShared;
 
         public AudioTrack? LoadTrack(string filePath, AudioReader reader = AudioReader.Default)
         {
-            if (!IsInitialized || !File.Exists(filePath)) return null;
+            if (!CanLoad || !File.Exists(filePath)) return null;
             UseDevice();
             var reads = new FileReads();
 
@@ -580,7 +759,7 @@ namespace OpenRT.Audio
         /// </summary>
         public AudioTrack? LoadTrack(byte[] file)
         {
-            if (!IsInitialized) return null;
+            if (!CanLoad) return null;
             UseDevice();
 
             AudioTrack? track = OpenMemoryTrack(file, BassFlags.Default, out Errors error);
@@ -629,6 +808,7 @@ namespace OpenRT.Audio
             {
                 if (adoptedTracks.TryAdd(track, 0))
                 {
+                    track.Follow(attempt);
                     track.Disposed += Release;
                     track.MixGain = GetEffectiveMusicVolume();
                 }
@@ -652,7 +832,7 @@ namespace OpenRT.Audio
 
         public SampleChannel? LoadSample(string key, string filePath)
         {
-            if (!IsInitialized || !File.Exists(filePath)) return null;
+            if (!CanLoad || !File.Exists(filePath)) return null;
 
             if (sampleCache.TryGetValue(key, out var existing))
                 return existing;
@@ -670,8 +850,12 @@ namespace OpenRT.Audio
             return channel;
         }
 
+        /// <summary>Whether a sample is loaded as <paramref name="key"/>.</summary>
+        internal bool HasSample(string key) => sampleCache.ContainsKey(key);
+
         public void PlaySample(string key, float volumeScale = 1.0f)
         {
+            if (attempt.UnderWay) return;
             if (sampleCache.TryGetValue(key, out var channel))
             {
                 float baseVol = key switch
@@ -714,8 +898,15 @@ namespace OpenRT.Audio
         public float GetEffectiveHitsoundVolume() => Muted.Value ? 0f : Gain(MasterVolume.Value, HitsoundVolume.Value);
         public float GetEffectiveButtonVolume() => Muted.Value ? 0f : Gain(MasterVolume.Value, ButtonVolume.Value);
 
+        /// <summary>
+        /// Frees every track, every sample and the device, or nothing while the background is still inside BASS
+        /// (<see cref="IsOpeningOutput"/>).
+        /// </summary>
         public void Dispose()
         {
+            if (attempt.Runs) return;
+            if (attempt.Take() is { Ok: true } result && !initialized) UseOpened(result);
+
             foreach (var track in adoptedTracks.Keys)
                 track.Dispose();
             adoptedTracks.Clear();
