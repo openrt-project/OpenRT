@@ -632,20 +632,60 @@ namespace OpenRT.Tests
             Assert.That((State, starts.FirstOrDefault()), Is.EqualTo((ScreenState.Gameplay, "Bravo")));
         }
 
+        // The list changes while the button is held, and another chart then lies under the pointer.
         [Test]
         public void AClickActsOnTheRowPressedThoughTheListChangedUnderIt()
         {
-            Choose("Bravo", mouse: false);
+            Choose("Charlie", mouse: false);
+            Settle();
+            Draw();
+            PointerDown(Row("Bravo"));
+            Call("ApplyLibrary", sets.Where(set => set.Meta.SongName != "Alpha").ToList(), true);
+            Draw();
+            Assert.That(Row("Charlie"), Is.EqualTo(RowRect(1)));
+
+            PointerUp(RowRect(1));
+
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, "Bravo")));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ARowPressedAndNotListedAnyMoreIsNotChosenOnRelease(bool deleted)
+        {
+            Choose("Charlie", mouse: false);
+            Settle();
             Draw();
             PointerDown(Row("Alpha"));
-            // The search runs while the button is held, and another chart now lies under the pointer.
-            Type("li");
+            if (deleted) Call("ApplyLibrary", sets.Where(set => set.Meta.SongName != "Alpha").ToList(), true);
+            else Type("li");
             Search();
             Draw();
+            Assert.That(Listed, Does.Not.Contain("Alpha"));
 
             PointerUp(RowRect(0));
 
-            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, "Alpha")));
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, "Charlie")));
+        }
+
+        // The buttons are still those of the frame before the reload, which has new objects of every song.
+        [Test]
+        public void ADifficultyButtonOfASongReadAnewChoosesNothingUntilItIsDrawnAgain()
+        {
+            var first = ReadLibrary();
+            AddHard(first[0]);
+            Call("ApplyLibrary", first, true);
+            Draw();
+            var second = ReadLibrary();
+            AddHard(second[0]);
+            Call("ApplyLibrary", second, true);
+
+            Click(PillRect(1));
+            Assert.That(List.SelectedDifficulty, Is.SameAs(second[0].Difficulties[0]));
+            Draw();
+            Click(PillRect(1));
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(second[0].Difficulties[1]));
         }
 
         [TestCase(false)]

@@ -7249,8 +7249,9 @@ namespace OpenRT
                 case SongSelectHit.RailAction:
                     OpenFromRail(hit.Index);
                     break;
-                // The chosen chart, not the loaded one: the music follows a choice only after a moment.
-                case SongSelectHit.RowAction when item != null:
+                // The chosen chart, not the loaded one: the music follows a choice only after a moment. A row pressed before
+                // other rows came can be gone when it is released.
+                case SongSelectHit.RowAction when item != null && FindIndex(chartList.Items, item.Difficulty) >= 0:
                     if (ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty))
                     {
                         chartList.ConfirmSelection();
@@ -7463,10 +7464,11 @@ namespace OpenRT
             return double.IsFinite(value) && value > 0.0 ? value : null;
         }
 
-        // Choosing the difficulty already chosen would load its music a second time.
+        // Choosing the difficulty already chosen would load its music a second time. The buttons are those of the last frame,
+        // whose song can be gone since.
         private void ChooseDifficulty(ChartListItem item)
         {
-            if (!ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty)) chartList.Select(item.Set, item.Difficulty);
+            if (loadedBeatmaps.Contains(item.Set) && !ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty)) chartList.Select(item.Set, item.Difficulty);
         }
 
         private bool SelectKeymodeTab(int index)
