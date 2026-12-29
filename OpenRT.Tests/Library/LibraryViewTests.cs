@@ -261,6 +261,45 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
+        public void ASongSavedAgainComesFirstInTheOrderOfDatesOnceItIsRead()
+        {
+            string pack = Path.GetRelativePath(Path.GetTempPath(), Path.Combine(root, "pack"));
+            var written = Enumerable.Range(1, 3).Select(day => new DateTime(2020, 1, day, 12, 0, 0, DateTimeKind.Utc)).ToArray();
+            var source = new InventedSource(songs: 3, charts: 1, pack) { Copy = number => ($"saved-{number}", written[number]) };
+            void Save(int number, DateTime when)
+            {
+                written[number] = when;
+                string song = Directory.CreateDirectory(Path.Combine(source.Root, $"song-{number:D5}")).FullName;
+                Directory.SetLastWriteTimeUtc(song, when);
+            }
+            for (int i = 0; i < written.Length; i++) Save(i, written[i]);
+            rig.Set("songLibrary", new SongLibrary(root, rig.Store) { Sources = () => new SongSource[] { source } });
+            rig.Set("searchSort", SortMode.DateAdded);
+            // Without ticks in between, so that no search can put a wrong order right.
+            string[] Read()
+            {
+                rig.Call("DiscoverBeatmaps");
+                HangGuard.Until(() =>
+                {
+                    if (rig.Get<object?>("pendingLibrary") is { } ready)
+                    {
+                        rig.Set("pendingLibrary", null);
+                        rig.Call("ShowLibrary", ready);
+                    }
+                    return !rig.Get<bool>("libraryLoading");
+                }, "the songs to be read");
+                return List.Items.Select(row => row.Set.SetKey).ToArray();
+            }
+            Assert.That(Read(), Is.EqualTo(new[] { "saved-2", "saved-1", "saved-0" }));
+            // The list is searched once more in this order, which asks for the dates of before.
+            rig.Call("ApplyActiveKeymodeSwitch");
+
+            Save(0, written[2].AddDays(1));
+
+            Assert.That(Read(), Is.EqualTo(new[] { "saved-0", "saved-2", "saved-1" }));
+        }
+
+        [Test]
         public void AScanStartedAnewMidwayListsTheSongsOfBothAndKeepsTheChoice()
         {
             using var go = new ManualResetEventSlim();

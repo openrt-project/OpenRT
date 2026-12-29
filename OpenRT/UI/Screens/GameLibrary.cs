@@ -109,6 +109,8 @@ namespace OpenRT
                     // would look renamed or gone.
                     if (stop.IsCancellationRequested || songLibrary.Stopped) return;
                     Console.WriteLine($"[INFO] chart library: {sets.Count} sets, {sets.Sum(s => s.Difficulties.Count)} difficulties in {watch.Elapsed.TotalSeconds:F1} s");
+                    // Before the rows are made, which can be in the order of these dates.
+                    dateAdded.Clear();
                     // Likes follow renamed songs only when the list holds every song there is.
                     Hand(PrepareLibrary(scan, sets, final: true, songLibrary.LastScanWhole && SongFoldersPresent()));
                     if (scan == Volatile.Read(ref libraryScan)) libraryReading = new LibraryReading(latest, null, startedMs, Running: false);
@@ -240,7 +242,6 @@ namespace OpenRT
                 if (CanSavePlays) replayRepairScanner.Start();
                 // Songs remembered by reference are gone when a library was read into new objects.
                 if (!kept) shuffle.Clear();
-                dateAdded.Clear();
             }
 
             var shownBefore = keymodeTabs.ActiveKeymode;
