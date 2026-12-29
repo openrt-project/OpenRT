@@ -32,7 +32,8 @@ namespace OpenRT.Audio
         {
             get
             {
-                if (disposed || ReadFailed || !IsStopped) return false;
+                // The state is asked first: a stream that stops for a failing read was marked as failed before it stopped.
+                if (disposed || !IsStopped || ReadFailed) return false;
                 int decoder = BassFx.TempoGetSource(playbackStream);
                 // A stream without a tempo stream over it decodes for itself, and is stopped before its start as well.
                 return decoder != 0
