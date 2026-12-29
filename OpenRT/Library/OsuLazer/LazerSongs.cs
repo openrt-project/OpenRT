@@ -67,7 +67,10 @@ namespace OpenRT.Library.OsuLazer
 
     /// <summary>What one reading of the library found. Sets that osu! deletes or hides, or that have no osu!mania chart, are not part of it.</summary>
     /// <param name="Changed">The sets that are new or have another mark than the caller knew.</param>
-    /// <param name="Gone">The IDs the caller knew that are no longer in the library.</param>
+    /// <param name="Gone">
+    /// The IDs the caller knew that are no longer listed. Such a set can still be in osu!'s library: hidden, without an osu!mania
+    /// chart, or left out.
+    /// </param>
     /// <param name="Total">How many sets with an osu!mania chart the library holds, changed or not.</param>
     /// <param name="LeftOut">Sets, charts and files left out because no song can have what the library says of them.</param>
     public sealed record LazerSongs(IReadOnlyList<LazerSet> Changed, IReadOnlyList<Guid> Gone, int Total, int LeftOut);
