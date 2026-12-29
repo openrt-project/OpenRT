@@ -210,6 +210,8 @@ namespace OpenRT.UI.Screens
             float room = SideWidth - 2f * SideInset - 2f * Pad;
             var lines = Balanced(p, Texts.GetMaps.CancelAllDetail(), room, 15f);
             var card = new RectangleF(SideLeft + SideInset, top + 10f, SideWidth - 2f * SideInset, 16f + 26f + 3f + lines.Count * LineHeight + 14f + KeyHeight + 20f);
+            // No half line of the list shows above the card or at its upper corners.
+            p.Fill(new RectangleF(under.X, top, under.Width, card.Y + 14f - top), c.Surface);
             p.Panel(card, raised: true);
             float x = card.X + Pad, y = card.Y + 16f;
             Line(p, question, room, x, y + 13f, 19f, c.Text, FontFace.Text, FontWeight.Bold, role: UiTextRole.RowLabel);
