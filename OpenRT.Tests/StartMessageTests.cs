@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using NUnit.Framework;
+using OpenRT.Storage;
 using OpenRT.UI.Preview;
 
 namespace OpenRT.Tests
@@ -55,13 +56,37 @@ namespace OpenRT.Tests
         // The window is open by then and fills the screen for whoever has chosen nothing else. A desktop keeps a box above it only
         // when the box says that it belongs to it.
         [Test]
-        public void TheMessageThatScoresStartAgainBelongsToTheWindowOfTheGame()
+        public void TheMessageThatScoresStartAgainBelongsToTheWindowOfTheGame() => WhileItIsShown((display, box, _, _) =>
+        {
+            Assert.That(XGetTransientForHint(display, box, out UIntPtr owner), Is.Not.Zero, "the message belongs to no window");
+            Assert.That(TitleOf(display, owner), Is.EqualTo("OpenRT"));
+        });
+
+        // The message names the folder, and whoever looks there finds an empty file of the new version.
+        [Test]
+        public void TheGameGoesOnWithoutTheNewFileThatWentWhileTheMessageWasShown([Values] bool withItsFolder) => WhileItIsShown((display, box, game, data) =>
+        {
+            string moved = data + "-moved";
+            if (withItsFolder) Directory.Move(data, moved);
+            else File.Delete(OpenRtDatabase.PathIn(data));
+            X11CloseButton.PressOn(box);
+
+            // The log stays open, so it goes with the folder.
+            string log = Path.Combine(withItsFolder ? moved : data, "Logs", "openrt.log");
+            HangGuard.Until(() => game.HasExited || Find(display, XDefaultRootWindow(display), Texts.Messages.StartFailedTitle(), out _)
+                || ReadOpenFile(log).Contains("first frame drawn"), "the first frame");
+            Assert.That(ReadOpenFile(log), Does.Contain("first frame drawn"), "the player was kept out");
+            Assert.That(new FileInfo(OpenRtDatabase.PathIn(data)), Has.Length.GreaterThan(0), "the new database is where the next start looks for it");
+        });
+
+        private static void WhileItIsShown(Action<IntPtr, UIntPtr, Process, string> then)
         {
             if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("OPENRT_TESTS_DRAW") != "1"
                 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
                 Assert.Ignore("Needs a Linux display and OPENRT_TESTS_DRAW=1.");
 
-            string data = Directory.CreateTempSubdirectory("openrt-start-message-").FullName;
+            string root = Directory.CreateTempSubdirectory("openrt-start-message-").FullName;
+            string data = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
             File.WriteAllText(Path.Combine(data, "openrt.db"), "scores of an earlier version");
             // A window can go between two questions about it, and Xlib ends the process for that unless told otherwise.
             ErrorHandler ignore = (_, _) => 0;
@@ -79,8 +104,7 @@ namespace OpenRT.Tests
                     || (File.Exists(log) && ReadOpenFile(log).Contains("first frame drawn")), "the message");
                 Assert.That(box, Is.Not.EqualTo(default(UIntPtr)), "the game went on or ended without the message");
 
-                Assert.That(XGetTransientForHint(display, box, out UIntPtr owner), Is.Not.Zero, "the message belongs to no window");
-                Assert.That(TitleOf(display, owner), Is.EqualTo("OpenRT"));
+                then(display, box, game, data);
             }
             finally
             {
@@ -90,7 +114,7 @@ namespace OpenRT.Tests
                 if (display != IntPtr.Zero) XCloseDisplay(display);
                 XSetErrorHandler(handlerBefore);
                 GC.KeepAlive(ignore);
-                Directory.Delete(data, recursive: true);
+                Directory.Delete(root, recursive: true);
             }
         }
 

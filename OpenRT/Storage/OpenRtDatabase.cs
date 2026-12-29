@@ -65,14 +65,14 @@ namespace OpenRT.Storage
         /// <summary>
         /// <see cref="Open(string, bool)"/> with the tables given, so that tests have an earlier version to upgrade.
         /// <paramref name="beforeTables"/> runs before the tables are made on the disk, so not where they are there already and
-        /// not when the database is only read. It may take as long as a player needs to read a message.
+        /// not when the database is only read. It may take as long as a player needs to read a message: nothing is open meanwhile, and
+        /// what lies in the folder afterwards is opened afresh.
         /// </summary>
         internal static OpenRtDatabase Open(string dataRoot, bool writable, DatabaseSchema schema, Action? beforeTables = null)
         {
             string dbPath = PathIn(dataRoot);
             if (writable)
             {
-                Directory.CreateDirectory(dataRoot);
                 string connStr = BuildFileConnectionString(dbPath, SqliteOpenMode.ReadWriteCreate);
                 var db = new OpenRtDatabase(dbPath, connStr, isWritable: true, schema);
                 try
@@ -187,6 +187,8 @@ namespace OpenRT.Storage
             int attempt = 0;
             while (true)
             {
+                // In every round, because the folder can go while beforeTables runs.
+                Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
                 var connection = new SqliteConnection(connectionString);
                 try
                 {
@@ -198,10 +200,14 @@ namespace OpenRT.Storage
                         // Asked of what is in the file: a start that ended early can leave an empty or half-written one.
                         if (beforeTables != null && schema.Judge(version) == StoredDatabase.Nothing)
                         {
+                            // A connection left open would go on with a file that was deleted or replaced meanwhile, and SQLite
+                            // would delete the log of a database put in its place.
+                            connection.Dispose();
                             beforeTables();
-                            // Another try does not say it again, and has as long as the first.
+                            // The next round does not say it again, and has as long as the first.
                             beforeTables = null;
                             deadline = Environment.TickCount64 + BusyTimeoutMs;
+                            continue;
                         }
                         MigrateSchema(connection, schema, BackUpBeforeUpgrade);
                     }

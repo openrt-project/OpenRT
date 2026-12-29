@@ -16,6 +16,7 @@ namespace OpenRT.Tests.Storage
     {
         private string root = null!, data = null!, elsewhere = null!;
         private readonly List<string> told = new();
+        private Action whileShown = null!;
 
         [SetUp]
         public void SetUp()
@@ -24,6 +25,7 @@ namespace OpenRT.Tests.Storage
             data = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
             elsewhere = Path.Combine(root, "elsewhere");
             told.Clear();
+            whileShown = () => { };
         }
 
         [TearDown]
@@ -58,10 +60,11 @@ namespace OpenRT.Tests.Storage
 
         private OpenRtDatabase Start() => Game.OpenDatabase(data, writable: true, (_, message) => Assert.Fail(message), note: (_, message) =>
         {
-            using var made = Connect(OpenRtDatabase.PathIn(data));
-            using var count = Command(made, "SELECT COUNT(*) FROM sqlite_master;");
-            Assert.That(count.ExecuteScalar(), Is.Zero, "said before the tables are made");
+            using (var made = Connect(OpenRtDatabase.PathIn(data)))
+            using (var count = Command(made, "SELECT COUNT(*) FROM sqlite_master;"))
+                Assert.That(count.ExecuteScalar(), Is.Zero, "said before the tables are made");
             told.Add(message);
+            whileShown();
         });
 
         private async Task<PlaySaveOutcome> StartAndPlay(int seed)
@@ -127,6 +130,63 @@ namespace OpenRT.Tests.Storage
             Start().Dispose();
             Start().Dispose();
             Assert.That(told, Has.Count.EqualTo(1));
+        }
+
+        // The message names the folder, where a player finds an empty file. Windows moves and deletes only what no game has open.
+        [Test]
+        public async Task TheNewFileMayGoWhileTheMessageIsShown([Values] bool withItsFolder)
+        {
+            await FilesOfAnEarlierBuild(data);
+            whileShown = () =>
+            {
+                if (withItsFolder) Directory.Move(data, elsewhere);
+                else File.Delete(OpenRtDatabase.PathIn(data));
+            };
+
+            Assert.That(await StartAndPlay(1), Is.EqualTo(PlaySaveOutcome.Saved));
+            Assert.That(await StartAndPlay(2), Is.EqualTo(PlaySaveOutcome.Saved));
+            Assert.That(told, Has.Count.EqualTo(1));
+        }
+
+        // As a program that keeps two folders alike puts it there: under another name first, and then renamed.
+        [Test]
+        public async Task ADatabasePutInPlaceWhileTheMessageIsShownKeepsItsPlays([Values] bool theyAreInItsLogAlone)
+        {
+            // The same play twice: in the log beside a copy, and in a file that was closed, which has no log.
+            await FilesOfAnEarlierBuild(elsewhere);
+            File.WriteAllText(Path.Combine(data, "openrt.db"), "scores of an earlier version");
+            string another = theyAreInItsLogAlone ? Path.Combine(elsewhere, "openrt.db") : OpenRtDatabase.PathIn(Path.Combine(root, "earlier"));
+            Assert.That(File.Exists(another + "-wal"), Is.EqualTo(theyAreInItsLogAlone));
+            whileShown = () =>
+            {
+                foreach (string log in theyAreInItsLogAlone ? new[] { "", "-wal" } : [""])
+                    File.Move(another + log, OpenRtDatabase.PathIn(data) + log, overwrite: true);
+            };
+
+            for (int start = 0; start < 2; start++)
+            {
+                using var database = Start();
+                Assert.That(new PlayStore(database).CountPlays(), Is.EqualTo(1));
+            }
+            Assert.That(told, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ADatabaseOfANewerGamePutInPlaceWhileTheMessageIsShownIsRefused()
+        {
+            await FilesOfAnEarlierBuild(data);
+            string path = OpenRtDatabase.PathIn(data);
+            OpenRtDatabase.Open(elsewhere, writable: true, TestSchemas.Later).Dispose();
+            byte[] newer = File.ReadAllBytes(OpenRtDatabase.PathIn(elsewhere));
+
+            Assert.That(() => Game.OpenDatabase(data, writable: true, (_, message) => told.Add(message), TestSchemas.Earlier, (_, message) =>
+            {
+                told.Add(message);
+                File.Move(OpenRtDatabase.PathIn(elsewhere), path, overwrite: true);
+            }), Throws.InvalidOperationException);
+
+            Assert.That(told, Is.EqualTo(new[] { Texts.Messages.ScoresStartAgain(data), Texts.Messages.DatabaseNewer() }));
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(newer));
         }
 
         [Test]

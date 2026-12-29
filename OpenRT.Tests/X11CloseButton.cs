@@ -57,17 +57,22 @@ namespace OpenRT.Tests
             Assert.That(Sdl2Native.LoadFunction<GetWindowInfo>("SDL_GetWindowWMInfo")(sdlWindow, ref info), Is.EqualTo(1), "SDL names no window");
             const int x11 = 2;
             Assert.That(info.System, Is.EqualTo(x11), "the window is not one of X11");
+            PressOn(info.Window);
+        }
 
+        /// <summary>The same for a window known by its X11 number, which may belong to another process.</summary>
+        public static void PressOn(UIntPtr window)
+        {
             IntPtr display = XOpenDisplay(IntPtr.Zero);
             Assert.That(display, Is.Not.EqualTo(IntPtr.Zero), "no X11 display");
             try
             {
                 var message = new Message
                 {
-                    Type = ClientMessage, Window = info.Window, MessageType = XInternAtom(display, "WM_PROTOCOLS", 0),
+                    Type = ClientMessage, Window = window, MessageType = XInternAtom(display, "WM_PROTOCOLS", 0),
                     Format = 32, Protocol = XInternAtom(display, "WM_DELETE_WINDOW", 0)
                 };
-                Assert.That(XSendEvent(display, info.Window, 0, IntPtr.Zero, ref message), Is.Not.EqualTo(0));
+                Assert.That(XSendEvent(display, window, 0, IntPtr.Zero, ref message), Is.Not.EqualTo(0));
             }
             finally
             {
