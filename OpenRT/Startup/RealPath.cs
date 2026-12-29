@@ -39,6 +39,13 @@ namespace OpenRT.Startup
             }
         }
 
+        /// <summary>Whether the system gets anywhere from <paramref name="path"/>; .NET says that a broken link exists. Not for Windows.</summary>
+        public static bool LeadsSomewhere(string path)
+        {
+            const int Exists = 0;
+            return Access(path, Exists) == 0;
+        }
+
         private static string? OnUnix(string folder)
         {
             IntPtr real = Resolve(folder, IntPtr.Zero);

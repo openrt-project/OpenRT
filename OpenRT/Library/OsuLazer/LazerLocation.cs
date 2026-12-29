@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using OpenRT.Startup;
 
 namespace OpenRT.Library.OsuLazer
 {
@@ -106,11 +107,12 @@ namespace OpenRT.Library.OsuLazer
             && !LeadsNowhere(new FileInfo(Path.Combine(folder, DatabaseName)));
 
         /// <summary>
-        /// Whether this is a link whose goal is not there, as when its drive is unplugged. Asked for the link itself, one system
-        /// says that it exists and another that it does not.
+        /// Whether this is a link whose goal is not there, as when its drive is unplugged. Except on Windows, the system is asked,
+        /// because .NET misses a relative goal below a linked folder.
         /// </summary>
         private static bool LeadsNowhere(FileSystemInfo link) =>
-            link.LinkTarget != null && link.ResolveLinkTarget(returnFinalTarget: true) is not { Exists: true };
+            link.LinkTarget != null
+            && (OperatingSystem.IsWindows() ? link.ResolveLinkTarget(returnFinalTarget: true) is not { Exists: true } : !RealPath.LeadsSomewhere(link.FullName));
 
         /// <summary>The folder osu!'s settings file names, read as osu! reads it, or null when there is no file or it names none.</summary>
         private static string? MovedTo(string pointer)

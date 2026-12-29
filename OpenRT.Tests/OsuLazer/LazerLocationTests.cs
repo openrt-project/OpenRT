@@ -178,6 +178,36 @@ namespace OpenRT.Tests.OsuLazer
         }
 
         [Test]
+        public void ADatabaseBehindARelativeLinkInALinkedFolderIsFound()
+        {
+            Library("drive", "database");
+            string onDrive = Folder("drive", "osu"), usual = Path.Combine(Folder(".local", "share"), "osu");
+            Link(() =>
+            {
+                File.CreateSymbolicLink(Path.Combine(onDrive, "client.realm"), Path.Combine("..", "database", "client.realm"));
+                Directory.CreateSymbolicLink(usual, onDrive);
+            });
+
+            Assert.That(Find(), Is.EqualTo(Found(usual)));
+            Assert.That(LazerLocation.In(usual), Is.EqualTo(Found(usual)));
+        }
+
+        [Test]
+        public void AnEmptyFolderBehindARelativeLinkIsPassedOver()
+        {
+            string flatpak = Library(".var", "app", "sh.ppy.osu", "data", "osu"), data = Folder("drive", "data");
+            Folder("drive", "osu");
+            Folder(".local");
+            Link(() =>
+            {
+                Directory.CreateSymbolicLink(Path.Combine(data, "osu"), Path.Combine("..", "osu"));
+                Directory.CreateSymbolicLink(Path.Combine(home.FullName, ".local", "share"), data);
+            });
+
+            Assert.That(Find(), Is.EqualTo(Found(flatpak)));
+        }
+
+        [Test]
         public void ARelativeFolderIsAnsweredWithItsFullPath()
         {
             string chosen = Library("chosen");
