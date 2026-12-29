@@ -115,11 +115,11 @@ namespace OpenRT.Tests.OsuLazer
             string usual = Library(".local", "share", "osu");
             Point(usual, new string('#', 70_000));
 
+            string chosen = Path.Combine(home.FullName, "chosen");
             Assert.That(Find(), Is.EqualTo(Away(null)));
-            Assert.That(Find(known: "/example"), Is.EqualTo(Away("/example")));
+            Assert.That(Find(known: chosen), Is.EqualTo(Away(chosen)));
             Assert.That(LazerLocation.In(usual), Is.EqualTo(Away(usual)));
 
-            string chosen = Path.Combine(home.FullName, "chosen");
             Assert.That(Find(known: Path.GetRelativePath(Environment.CurrentDirectory, chosen)), Is.EqualTo(Away(chosen)));
             Assert.That(Find(known: Library("chosen") + Path.DirectorySeparatorChar), Is.EqualTo(Found(chosen)));
         }
