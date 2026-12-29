@@ -97,6 +97,51 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(() => LiveDatabase.Copy(library.Database, copy, default, () => { }), Throws.TypeOf<FileNotFoundException>());
         }
 
+        [TestCase("missing/copy.realm")]
+        [TestCase("/dev/full")]
+        public void ACopyThatCannotBeWrittenIsTriedOnce(string to)
+        {
+            if (to == "/dev/full" && !OperatingSystem.IsLinux()) Assert.Ignore("only Linux has a drive that is always full");
+            library.Save(LazerTestLibrary.Example(1));
+            int tries = 1;
+
+            Assert.That(() => LiveDatabase.Copy(library.Database, Path.Combine(library.WorkFolder, to), default, () => tries++), Throws.InstanceOf<IOException>());
+
+            Assert.That(tries, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ACopyOfADatabaseThatShrankHoldsNothingOfTheTryBefore()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            byte[] small = File.ReadAllBytes(library.Database);
+            library.Save([.. Enumerable.Range(2, 50).Select(number => LazerTestLibrary.Example(number))]);
+            Assert.That(new FileInfo(library.Database).Length, Is.GreaterThan(small.Length));
+            int tries = 1;
+
+            LiveDatabase.Copy(library.Database, copy, default, () => tries++, _ =>
+            {
+                if (tries == 1) File.WriteAllBytes(library.Database, small);
+            });
+
+            Assert.That(tries, Is.EqualTo(2));
+            Assert.That(File.ReadAllBytes(copy), Is.EqualTo(small));
+        }
+
+        /// <summary>osu! makes its file anew: the length is asked while it is empty, and the header read when it is not.</summary>
+        [Test]
+        public void AFileThatGrowsWhileItIsLookedAtHasAMark()
+        {
+            var bytes = new byte[64];
+            bytes[0] = bytes[8] = 1;
+            bytes[7] = bytes[15] = 0x80;
+            File.WriteAllBytes(library.Database, bytes);
+            using FileStream file = File.OpenRead(library.Database);
+
+            for (int length = 0; length <= bytes.Length; length++)
+                Assert.That(LiveDatabase.Mark(file.SafeFileHandle, length).Text, Does.StartWith($"{length}-").And.EndsWith("-"));
+        }
+
         [Test]
         public void ATidiedDatabaseHasAMarkOfItsOwn()
         {

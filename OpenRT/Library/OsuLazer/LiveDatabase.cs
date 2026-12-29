@@ -57,23 +57,26 @@ namespace OpenRT.Library.OsuLazer
         public static LazerMark? Copy(string database, string copy, CancellationToken cancel, Action? pause = null, Action<long>? copied = null)
         {
             pause ??= () => cancel.WaitHandle.WaitOne(PauseMs);
+            using var target = new FileStream(copy, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 0);
+            bool writing = false;
             for (int attempt = 1; ; attempt++)
             {
                 cancel.ThrowIfCancellationRequested();
                 try
                 {
-                    if (CopyOnce(database, copy, copied, cancel) is { } mark) return mark;
+                    if (CopyOnce(database, target, copied, ref writing, cancel) is { } mark) return mark;
                     if (attempt == MaxTries) return null;
                 }
-                // osu! replaces the file when it tidies it up, and for a moment there is none.
-                catch (Exception ex) when (attempt < MaxTries && (ex is IOException || ex is UnauthorizedAccessException))
+                // osu! replaces the file when it tidies it up, and for a moment there is none. A full drive does not pass so soon.
+                catch (Exception ex) when (!writing && attempt < MaxTries && (ex is IOException || ex is UnauthorizedAccessException))
                 {
                 }
                 pause();
             }
         }
 
-        private static LazerMark? CopyOnce(string database, string copy, Action<long>? copied, CancellationToken cancel)
+        /// <param name="writing">Left true when it is the copy that failed, not the database.</param>
+        private static LazerMark? CopyOnce(string database, FileStream target, Action<long>? copied, ref bool writing, CancellationToken cancel)
         {
             LazerMark before;
             using (FileStream source = SongFiles.OpenShared(database))
@@ -83,24 +86,29 @@ namespace OpenRT.Library.OsuLazer
                 if (length > MaxBytes) throw new InvalidDataException("ERR_OSU_LAZER_TOO_LARGE: the database is larger than any library");
                 before = Mark(handle, length);
 
-                using var target = new FileStream(copy, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 0);
+                target.Position = 0;
                 var block = new byte[BlockBytes];
                 for (long at = 0; at < length;)
                 {
                     cancel.ThrowIfCancellationRequested();
                     int read = RandomAccess.Read(handle, block.AsSpan(0, (int)Math.Min(BlockBytes, length - at)), at);
                     if (read == 0) return null;
+                    writing = true;
                     target.Write(block, 0, read);
+                    writing = false;
                     at += read;
                     copied?.Invoke(at);
                 }
+                // An earlier try can have written more.
+                target.SetLength(length);
             }
 
             // Opened by its name again, because a tidied database is another file with the same name.
             return Mark(database) == before ? before : null;
         }
 
-        private static LazerMark Mark(SafeFileHandle file, long length)
+        /// <param name="length">The length of the file a moment ago; it may have grown or shrunk since.</param>
+        internal static LazerMark Mark(SafeFileHandle file, long length)
         {
             Span<byte> header = stackalloc byte[HeaderBytes];
             header = header[..RandomAccess.Read(file, header, 0)];
@@ -110,7 +118,7 @@ namespace OpenRT.Library.OsuLazer
         /// <summary>The array with the number of the last save, or nothing when the file is no database.</summary>
         private static byte[] Newest(SafeFileHandle file, ReadOnlySpan<byte> header, long length)
         {
-            if (header.Length < HeaderBytes) return [];
+            if (header.Length < HeaderBytes || length < HeaderBytes) return [];
             ulong position = BinaryPrimitives.ReadUInt64LittleEndian(header[((header[23] & 1) * 8)..]);
             if (position == ulong.MaxValue && length >= HeaderBytes + 16)
             {
@@ -119,7 +127,7 @@ namespace OpenRT.Library.OsuLazer
                 if (RandomAccess.Read(file, end, length - 16) < end.Length) return [];
                 position = BinaryPrimitives.ReadUInt64LittleEndian(end);
             }
-            if (position == 0 || position > (ulong)length - 8) return [];
+            if (position == 0 || position > (ulong)(length - 8)) return [];
 
             Span<byte> array = stackalloc byte[MaxNewestBytes];
             array = array[..RandomAccess.Read(file, array, (long)position)];
