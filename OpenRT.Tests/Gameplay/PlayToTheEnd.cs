@@ -102,9 +102,10 @@ namespace OpenRT.Tests.Gameplay
 
         /// <summary>
         /// An archive of Rhythm Typer with one chart of eight taps, in which <paramref name="oddNote"/> is one more note as its
-        /// file writes it and <paramref name="bpm"/> the tempo. Its charts are not read yet, as the library lists them.
+        /// file writes it, <paramref name="bpm"/> the tempo and <paramref name="od"/> the overall difficulty. Its charts are
+        /// not read yet, as the library lists them.
         /// </summary>
-        public BeatmapSet Archive(string oddNote, double bpm = 120.0)
+        public BeatmapSet Archive(string oddNote, double bpm = 120.0, int od = 5)
         {
             string path = Path.Combine(root, Guid.NewGuid().ToString("N") + ".rtm");
             using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
@@ -121,9 +122,9 @@ namespace OpenRT.Tests.Gameplay
                 Entry("meta.json", Encoding.UTF8.GetBytes($$"""
                     {"mapsetId":"made-up","songName":"Paper Satellites","artistName":"Test","mapper":"Test","bpm":120,"offset":0,
                      "audioFile":"song.wav","timingPoints":[{"time":0,"bpm":{{tempo}},"timeSignature":[4,4]}],
-                     "difficulties":[{"diffId":"one","name":"Hard","filename":"hard.json","overallDifficulty":5}]}
+                     "difficulties":[{"diffId":"one","name":"Hard","filename":"hard.json","overallDifficulty":{{od}}}]}
                     """));
-                Entry("hard.json", Encoding.UTF8.GetBytes($$"""{"diffId":"one","name":"Hard","overallDifficulty":5,"notes":[{{notes}}]}"""));
+                Entry("hard.json", Encoding.UTF8.GetBytes($$"""{"diffId":"one","name":"Hard","overallDifficulty":{{od}},"notes":[{{notes}}]}"""));
                 Entry("song.wav", Silence());
             }
             return RtmParser.ReadArchive(path)!;

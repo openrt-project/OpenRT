@@ -57,6 +57,8 @@ namespace OpenRT.Tests
             public Func<CancellationToken, Task<IReadOnlyList<ProfileModeTab>>> ModeTabs = _ => Task.FromResult<IReadOnlyList<ProfileModeTab>>(
                 new[] { new ProfileModeTab(Four, 20), new ProfileModeTab(Seven, 3) });
             // Work asked of a worker runs at once, unless a test holds it back to run it later.
+            /// <summary>The names of the difficulties that were asked for with the plays opened and the charts chosen.</summary>
+            public readonly List<string?> Names = new();
             public Action<Action> Background = work => work();
             public readonly ProfileScreen Screen;
             public readonly ProfileInputLayer Layer;
@@ -77,8 +79,16 @@ namespace OpenRT.Tests
                     OpenRail = entry => Calls.Add($"rail {MenuRail.Entries[entry].Label}"),
                     ChangePicture = () => Calls.Add("picture"),
                     FindChart = keymode => Calls.Add($"find {TextNames.Mode(keymode)}"),
-                    OpenPlay = (replay, _, watch) => Calls.Add($"{(watch ? "watch" : "open")} {replay}"),
-                    PlayChart = (hash, keymode) => Calls.Add($"chart {hash} {TextNames.Mode(keymode)}"),
+                    OpenPlay = (replay, _, name, watch) =>
+                    {
+                        Calls.Add($"{(watch ? "watch" : "open")} {replay}");
+                        Names.Add(name);
+                    },
+                    PlayChart = (hash, name, keymode) =>
+                    {
+                        Calls.Add($"chart {hash} {TextNames.Mode(keymode)}");
+                        Names.Add(name);
+                    },
                     Closed = () => Calls.Add("closed")
                 });
                 Layer = new ProfileInputLayer(QuietHost.Create(), Screen);
@@ -537,6 +547,7 @@ namespace OpenRT.Tests
             page.Key(Key.Right);
             page.Key(Key.Enter);
             Assert.That(page.Calls, Is.EqualTo(new[] { $"open {play.ReplayPath}", $"watch {play.ReplayPath}", $"chart {play.ChartHash} {TextNames.Mode(Four)}" }));
+            Assert.That(page.Names, Is.All.EqualTo(play.ChartName).And.None.Null, "charts with the same notes are told apart by the name");
             page.Key(Key.End);
             Assert.That((page.Screen.SelectedRow, page.Screen.ListScroll > 0f),
                 Is.EqualTo((page.Screen.Shown!.Listed.Count - 1, true)));

@@ -54,19 +54,14 @@ namespace OpenRT
 
         // Titles and difficulties of played charts come from the library as it is when the page is read; the ratings are
         // the ones already worked out, so nothing is rated here.
-        private Func<string, double, ProfileChartInfo?> ProfileChartLookup()
+        private Func<string, string?, double, ProfileChartInfo?> ProfileChartLookup()
         {
-            var byHash = new Dictionary<string, (BeatmapSet Set, BeatmapDifficulty Difficulty)>(StringComparer.OrdinalIgnoreCase);
-            foreach (var set in Volatile.Read(ref loadedBeatmaps))
+            // ChartsOfPlay for many plays: the library is passed over once.
+            var byHash = LibraryCharts(diff => !string.IsNullOrEmpty(diff.ChartHash))
+                .ToLookup(chart => chart.Difficulty.ChartHash, StringComparer.OrdinalIgnoreCase);
+            return (hash, name, rate) =>
             {
-                foreach (var difficulty in set.Difficulties)
-                {
-                    if (!string.IsNullOrEmpty(difficulty.ChartHash)) byHash.TryAdd(difficulty.ChartHash, (set, difficulty));
-                }
-            }
-            return (hash, rate) =>
-            {
-                if (!byHash.TryGetValue(hash, out var chart)) return null;
+                if (NamedFirst(byHash[hash], name).FirstOrDefault() is not { } chart) return null;
                 var rating = ratingCache?.RatingAt(chart.Difficulty, rate);
                 double? difficulty = rating is { RrStatus: RatingStatus.Rated, Rr: double value } ? value : null;
                 bool otherSpeed = !RatingCache.Rates.Any(rated => Math.Abs(rated - rate) < ChartRatings.RateTolerance);
@@ -147,23 +142,10 @@ namespace OpenRT
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }
 
-        private (BeatmapSet Set, BeatmapDifficulty Difficulty)? ChartOfHash(string chartHash)
-        {
-            if (string.IsNullOrEmpty(chartHash)) return null;
-            foreach (var set in loadedBeatmaps)
-            {
-                foreach (var difficulty in set.Difficulties)
-                {
-                    if (string.Equals(difficulty.ChartHash, chartHash, StringComparison.OrdinalIgnoreCase)) return (set, difficulty);
-                }
-            }
-            return null;
-        }
-
         /// <summary>Shows a saved play's results as song select's score cards do, or starts its replay.</summary>
-        private void OpenPlayFromProfile(string replayPath, string chartHash, bool watch)
+        private void OpenPlayFromProfile(string replayPath, string chartHash, string? chartName, bool watch)
         {
-            if (ChartOfHash(chartHash) is not { } chart)
+            if (ChartsOfPlay(chartHash, chartName).FirstOrDefault() is not { } chart)
             {
                 notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
                 return;
@@ -193,9 +175,9 @@ namespace OpenRT
             if (watch && playResult?.CanWatchReplay == true) PerformResultsAction(PlayResult.WatchReplayAction);
         }
 
-        private void PlayChartFromProfile(string chartHash, KeymodeKey keymode)
+        private void PlayChartFromProfile(string chartHash, string? chartName, KeymodeKey keymode)
         {
-            if (ChartOfHash(chartHash) is not { } chart)
+            if (ChartsOfPlay(chartHash, chartName).FirstOrDefault() is not { } chart)
             {
                 notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
                 return;

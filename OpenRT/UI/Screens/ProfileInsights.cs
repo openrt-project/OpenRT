@@ -14,6 +14,13 @@ namespace OpenRT.UI.Screens
     {
         public long Id { get; init; }
         public string ChartHash { get; init; } = "";
+
+        /// <summary>
+        /// The name of the difficulty as the play stores it, or null when it stores none. Charts with the same notes share
+        /// <see cref="ChartHash"/>, and this name says which of them was played.
+        /// </summary>
+        public string? ChartName { get; init; }
+
         private readonly string title = "";
 
         /// <summary>The song's name, or the words for a play that carries none, chosen as it is read.</summary>

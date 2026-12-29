@@ -286,8 +286,8 @@ namespace OpenRT.UI.Screens
             selectedColumn = column;
             var keymode = ActiveKeymodeUnlocked();
             return column == 2
-                ? () => environment.PlayChart(play.ChartHash, keymode)
-                : () => environment.OpenPlay(play.ReplayPath, play.ChartHash, column == 1);
+                ? () => environment.PlayChart(play.ChartHash, play.ChartName, keymode)
+                : () => environment.OpenPlay(play.ReplayPath, play.ChartHash, play.ChartName, column == 1);
         }
 
         private Action? OpenTopPlayUnlocked(int index)
@@ -295,7 +295,7 @@ namespace OpenRT.UI.Screens
             if (insights == null || index < 0 || index >= insights.Top.Count) return null;
             selectedPlay = index;
             var play = insights.Top[index];
-            return () => environment.OpenPlay(play.ReplayPath, play.ChartHash, false);
+            return () => environment.OpenPlay(play.ReplayPath, play.ChartHash, play.ChartName, false);
         }
 
         /// <summary>

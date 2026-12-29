@@ -5,6 +5,7 @@ using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Scoring;
 using OpenRT.Storage;
 using OpenRT.UI.Preview;
 
@@ -129,14 +130,56 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(OrtrPackage.Read(game.ReplayFiles.Single()).Replay.ChartHashHex, Is.EqualTo(replaced));
         }
 
+        [Test]
+        public void TheResultsOfAnOldPlayAreNotJudgedOnTheNotesOfAReplacedFile([Values] bool replaced)
+        {
+            var game = Open();
+            BeatmapSet set = game.Archive(LateTap);
+            Finish(game, set);
+            PlayRecord record = game.Plays(set).Single();
+            // Listed as after a restart, with the notes that were played.
+            BeatmapSet listed = RtmParser.ReadArchive(set.ArchivePath!)!;
+            if (replaced) File.Copy(game.Archive("""{"key":"s","time":3750,"type":"tap"}""").ArchivePath!, set.ArchivePath!, overwrite: true);
+
+            game.Rig.Set("playResult", Game.BuildPastPlayResult(record, preferR7: false, canExport: true, DateTimeOffset.UtcNow));
+            game.Rig.Call("HydratePastPlayTiming", game.Rig.Get<int>("resultsGeneration"), record, listed, listed.Difficulties[0]);
+
+            PlayResult shown = game.Result!;
+            Assert.That((shown.HitErrors.Count > 0, shown.TimingStatusText, shown.Score),
+                Is.EqualTo((!replaced, replaced ? Texts.Results.ErrorGraphMissing() : null, record.Score)));
+        }
+
+        [TestCase(null, 9.0)]
+        [TestCase(3.0, 3.0)]
+        public void APlayOnAReplacedFileIsJudgedByTheOverallDifficultyItHasNow(double? chosen, double judged)
+        {
+            var game = Open();
+            game.Rig.Skins.ShowOfficialRatings.Value = true;
+            game.Rig.Mods.OfficialMode = true;
+            if (chosen is double own)
+            {
+                game.Rig.Mods.SetOd(own);
+                game.Rig.Mods.SetOdEnabled(true);
+            }
+            BeatmapSet set = game.Archive("", od: 5);
+            File.Copy(game.Archive("", od: 9).ArchivePath!, set.ArchivePath!, overwrite: true);
+
+            game.Play(set);
+            game.ShowResults();
+            game.Saved();
+
+            TickJudgeWindows windows = TickJudgeWindows.FromScoreProcessor(new ScoreProcessor { OverallDifficulty = judged });
+            Assert.That(OrtrPackage.Read(game.ReplayFiles.Single()).Replay.WindowsTicks,
+                Is.EqualTo(new[] { windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, windows.Miss }));
+        }
+
         // The identity the chart has once its map is converted, which every build gives.
         private string Listed(BeatmapSet set)
         {
             string package = Path.Combine(root, Guid.NewGuid().ToString("N") + ".ortm");
             Assert.That(OrtmConverter.ConvertRtmToOrtm(set.ArchivePath!, package).Succeeded, Is.True);
             string identity = OrtmPackage.Read(package).Map.Charts[0].ChartHash!;
-            // As the background conversion leaves it on a listed chart.
-            set.Difficulties[0].ChartHash = identity;
+            Assert.That(set.Difficulties[0].ChartHash, Is.EqualTo(identity), "the listed chart has it already");
             return identity;
         }
 

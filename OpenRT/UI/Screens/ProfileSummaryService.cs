@@ -108,7 +108,7 @@ namespace OpenRT.UI.Screens
         private readonly IProfileSkillsetProvider? skillsetProvider;
         private readonly Func<DateTimeOffset> clock;
         private readonly Func<string, string?>? chartTitleResolver;
-        private readonly Func<Func<string, double, ProfileChartInfo?>>? chartLookup;
+        private readonly Func<Func<string, string?, double, ProfileChartInfo?>>? chartLookup;
         private readonly Func<bool> splitByLayout;
         private readonly Func<KeymodeKey, KeymodeKey> groupOf;
 
@@ -121,7 +121,7 @@ namespace OpenRT.UI.Screens
             IProfileSkillsetProvider? skillsetProvider = null,
             Func<DateTimeOffset>? clock = null,
             Func<string, string?>? chartTitleResolver = null,
-            Func<Func<string, double, ProfileChartInfo?>>? chartLookup = null,
+            Func<Func<string, string?, double, ProfileChartInfo?>>? chartLookup = null,
             Func<bool>? splitByLayout = null,
             Func<KeymodeKey, KeymodeKey>? groupOf = null)
         {
@@ -354,7 +354,7 @@ namespace OpenRT.UI.Screens
 
             var lookup = chartLookup?.Invoke();
             // A chart is looked up once for each speed it was played at, however often it was played.
-            var charts = new Dictionary<(string, double), ProfileChartInfo?>();
+            var charts = new Dictionary<(string, string?, double), ProfileChartInfo?>();
             var plays = new List<ProfilePlay>();
 
             using var conn = playStore.Database.CreateConnection();
@@ -366,13 +366,13 @@ namespace OpenRT.UI.Screens
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string hash = reader.GetString(1);
+                string? name = reader.IsDBNull(2) ? null : reader.GetString(2);
                 double rate = reader.GetDouble(8);
                 rate = double.IsFinite(rate) && rate > 0.0 ? rate : 1.0;
                 ProfileChartInfo? chart = null;
-                if (hash.Length > 0 && lookup != null && !charts.TryGetValue((hash, rate), out chart))
-                    charts[(hash, rate)] = chart = lookup(hash, rate);
+                if (hash.Length > 0 && lookup != null && !charts.TryGetValue((hash, name, rate), out chart))
+                    charts[(hash, name, rate)] = chart = lookup(hash, name, rate);
 
-                string saved = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
                 double? rating = reader.IsDBNull(11) ? null : reader.GetDouble(11);
                 _ = DateTimeOffset.TryParse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var played);
                 // What the game's own rules for a saved play read, so that the page shows and names a play as song select does.
@@ -404,7 +404,8 @@ namespace OpenRT.UI.Screens
                 {
                     Id = reader.GetInt64(0),
                     ChartHash = hash,
-                    Title = chart?.Title is { Length: > 0 } title ? title : saved,
+                    ChartName = name,
+                    Title = chart?.Title is { Length: > 0 } title ? title : name?.Trim() ?? "",
                     Level = chart?.Level ?? "",
                     Difficulty = chart?.Difficulty,
                     OtherSpeed = chart?.OtherSpeed ?? false,

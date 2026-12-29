@@ -5003,8 +5003,21 @@ namespace OpenRT
         private void LoadChartData(BeatmapSet set, BeatmapDifficulty diff)
         {
             RtmParser.ExtractMedia(set, ChartLibrary.MediaDirectory(dataRoot));
+            LoadNotes(diff);
+        }
+
+        // Reads a chart's notes (any thread). The file can differ from what was listed, and a chart that is rated by something
+        // else from now on has to be asked for again.
+        private void LoadNotes(BeatmapDifficulty diff)
+        {
             // Two previews of one difficulty can overlap when the selection returns to it; the notes are read once.
-            lock (diff) RtmParser.LoadDifficulty(diff);
+            lock (diff)
+            {
+                var listed = (diff.ChartHash, diff.RatingHash);
+                RtmParser.LoadDifficulty(diff);
+                if ((diff.ChartHash, diff.RatingHash) == listed) return;
+            }
+            Interlocked.Increment(ref chartsRatedAnew);
         }
 
         /// <summary>
@@ -5513,7 +5526,6 @@ namespace OpenRT
             }
 
             activeGameMode = typingGameMode;
-            scoreProcessor.OverallDifficulty = playOdOverride ?? diff.OverallDifficulty;
             // Only the override goes past OD 10; a chart's own OD stops there, as in the original game.
             scoreProcessor.MaxOverallDifficulty = playOdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
             scoreProcessor.JudgeLevel = null;
@@ -5528,6 +5540,8 @@ namespace OpenRT
 
             SwitchBeatmap(set, diff, true, start);
             if (LeaveUnreadable(diff)) return;
+            // Only now, because the file can have another overall difficulty than when it was listed.
+            scoreProcessor.OverallDifficulty = playOdOverride ?? diff.OverallDifficulty;
             ResetPlayEnd(diff);
 
             // Recorded even when it cannot be saved: the results judge the play again from its inputs.
@@ -7135,7 +7149,7 @@ namespace OpenRT
             }
 
             // Read first, because the file can hold other notes than when it was listed.
-            lock (diff) RtmParser.LoadDifficulty(diff);
+            LoadNotes(diff);
             var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.FirstTicks);
             if (!loaded.Succeeded || loaded.Player == null || loaded.NormalizedRelativePath == null)
             {
@@ -7178,7 +7192,7 @@ namespace OpenRT
             activeReplayPlayer = player;
             activeReplayPath = replayRelativePath;
 
-            lock (diff) RtmParser.LoadDifficulty(diff);
+            LoadNotes(diff);
 
             playAudioOffsetMs = (int)player.Replay.AudioOffsetMs;
             playReleaseOffsetMs = (int)player.Replay.ReleaseOffsetMs;
@@ -8441,6 +8455,9 @@ namespace OpenRT
                 var readResult = OrtrPackage.Read(fullPath);
                 if (Volatile.Read(ref resultsGeneration) != generation) return;
                 BeatmapDifficulty? evalDiff = diff.IsLoaded ? diff : RtmParser.ReadDetached(diff);
+                // The file can hold other notes by now, and a play is judged on none but its own: its stored results stay.
+                string playedOn = readResult.Replay.ChartHashHex ?? record.ChartHash;
+                if (playedOn.Length > 0 && !string.Equals(evalDiff?.ChartHash, playedOn, StringComparison.OrdinalIgnoreCase)) evalDiff = null;
                 var info = new FileInfo(fullPath);
                 var eval = PlayEvaluator.EvaluateDetailed(
                     readResult.Replay,
@@ -9451,17 +9468,27 @@ namespace OpenRT
         // The scanner opens no chart while one is played; false once it has been stopped.
         private bool WaitToOpenCharts() => replayRepairScanner?.WaitWhilePaused() != false;
 
+        /// <summary>
+        /// The charts of the library that a play can have been made on: those with the identity it names, and first the one with
+        /// the name of its difficulty. Charts with the same notes share their identity and differ in the rest, as in their
+        /// rating, their overall difficulty and their scroll speeds.
+        /// </summary>
+        private IEnumerable<ChartListItem> ChartsOfPlay(string chartHash, string? chartName) =>
+            string.IsNullOrEmpty(chartHash)
+                ? Array.Empty<ChartListItem>()
+                : NamedFirst(LibraryCharts(diff => string.Equals(diff.ChartHash, chartHash, StringComparison.OrdinalIgnoreCase)), chartName);
+
+        // Asked before an item is made for a chart, because a large library has a hundred thousand of them.
+        private IEnumerable<ChartListItem> LibraryCharts(Func<BeatmapDifficulty, bool> wanted) =>
+            Volatile.Read(ref loadedBeatmaps).SelectMany(set => set.Difficulties.Where(wanted).Select(diff => new ChartListItem(set, diff)));
+
+        // Of charts with one name the order of the library stays.
+        private static IEnumerable<ChartListItem> NamedFirst(IEnumerable<ChartListItem> charts, string? chartName) =>
+            charts.OrderByDescending(chart => string.Equals(chart.Difficulty.Name, chartName, StringComparison.Ordinal));
+
         private ResolvedReplayChart ResolveReplayChart(string chartHash, string? chartName)
         {
-            if (string.IsNullOrEmpty(chartHash))
-                return default;
-
-            // Charts with the same notes can differ in what a rating reads, so the one that the play names comes first.
-            var charts = Volatile.Read(ref loadedBeatmaps)
-                .SelectMany(set => set.Difficulties, (set, diff) => (Set: set, Difficulty: diff))
-                .Where(chart => string.Equals(chart.Difficulty.ChartHash, chartHash, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(chart => string.Equals(chart.Difficulty.Name, chartName, StringComparison.Ordinal));
-            foreach (var (set, diff) in charts)
+            foreach (var (set, diff) in ChartsOfPlay(chartHash, chartName))
             {
                 if (!WaitToOpenCharts()) return default;
                 // A file edited while the game runs keeps its place in the library, and a play must not be judged on the
@@ -9479,6 +9506,9 @@ namespace OpenRT
         private IReadOnlyList<ChartListItem>? ratedViewItems;
         private int ratedViewFirst, ratedViewCount;
         private BeatmapSet? ratedViewSet;
+        // Goes up when a loaded chart turns out to be rated by something else than the listed one (any thread).
+        private int chartsRatedAnew;
+        private int ratedViewAnew;
         private int ratingsShownProgress;
         // Goes up with every change seen in the shown ratings, so that rows made ready before one are searched again.
         private int ratingChanges;
@@ -9495,12 +9525,15 @@ namespace OpenRT
             if (snapshotDirectory == null)
             {
                 var (items, first, count, selected) = songSelectScreen.ViewedRows;
-                if (!ReferenceEquals(items, ratedViewItems) || first != ratedViewFirst || count != ratedViewCount || !ReferenceEquals(selected, ratedViewSet))
+                int anew = Volatile.Read(ref chartsRatedAnew);
+                if (!ReferenceEquals(items, ratedViewItems) || first != ratedViewFirst || count != ratedViewCount || !ReferenceEquals(selected, ratedViewSet)
+                    || anew != ratedViewAnew)
                 {
                     ratedViewItems = items;
                     ratedViewFirst = first;
                     ratedViewCount = count;
                     ratedViewSet = selected;
+                    ratedViewAnew = anew;
                     var order = RatingPriority.Order(items, first, count, selected);
                     // A queue that is being rebuilt is asked again at the next tick instead of being waited for.
                     bool taken = ratingCache.TryPrioritize(order);

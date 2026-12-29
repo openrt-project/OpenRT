@@ -173,13 +173,13 @@ namespace OpenRT.Tests
         }
 
         // The replay file of a play of a chart, which nothing has indexed yet.
-        private ReplayWriteResult Written(int chart, ulong playedAt = 1_784_116_800UL)
+        private ReplayWriteResult Written(int chart, ulong playedAt = 1_784_116_800UL, string chartName = "Invented")
         {
             var replay = new OrtrReplay
             {
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(Hash(chart)),
-                ChartName = "Invented",
+                ChartName = chartName,
                 Player = "Mira",
                 PlayedAtUnixSeconds = playedAt,
                 GameVersion = "0.1.0",
@@ -194,13 +194,14 @@ namespace OpenRT.Tests
         }
 
         // A saved play of a chart, with the replay file that lets it be watched.
-        private async Task<string> Saved(int chart)
+        private async Task<string> Saved(int chart, string chartName = "Invented")
         {
-            var written = Written(chart);
+            var written = Written(chart, chartName: chartName);
             await plays.UpsertAsync(new PlayRecord
             {
                 ReplayPath = written.RelativePath,
                 ChartHash = Hash(chart),
+                ChartName = chartName,
                 Mode = sets[chart].Difficulties[0].Mode,
                 KeyCount = sets[chart].Difficulties[0].KeyCount,
                 PlayedAtUtc = "2026-12-01T10:00:00Z",
@@ -217,12 +218,12 @@ namespace OpenRT.Tests
             return written.RelativePath;
         }
 
-        private void OpenFromProfile(string replay, int chart, bool watch = false)
+        private void OpenFromProfile(string replay, int chart, bool watch = false, string chartName = "Invented")
         {
             Call("OpenProfile");
             Assert.That(Profile.IsOpen, Is.True);
             WaitFor(() => Profile.LoadState != ProfileLoadState.Loading, "the page to load");
-            Call("OpenPlayFromProfile", replay, Hash(chart), watch);
+            Call("OpenPlayFromProfile", replay, Hash(chart), chartName, watch);
             Assert.That(Profile.IsOpen, Is.False);
             // The replay is read on a worker for the results, which must be over before the folder can be deleted.
             if (!watch) WaitFor(() => Get<PlayResult?>("playResult")?.TimingStatusText != Texts.Results.ErrorGraphPending(), "the replay to be read");
@@ -414,7 +415,7 @@ namespace OpenRT.Tests
             Call("OpenProfile");
             WaitFor(() => Profile.LoadState != ProfileLoadState.Loading, "the page to load");
 
-            Call("OpenPlayFromProfile", replay, Hash(1), true);
+            Call("OpenPlayFromProfile", replay, Hash(1), "Invented", true);
 
             Assert.That((Screen, Profile.IsOpen, game.IsWatchingReplay), Is.EqualTo((ScreenState.SongSelect, true, false)));
         }
@@ -438,15 +439,62 @@ namespace OpenRT.Tests
             Assert.That((Screen, ReplaysWritten()), Is.EqualTo((ScreenState.Results, notes)));
         }
 
+        // A song with two charts of the same notes, rated differently, as with another overall difficulty.
+        private (BeatmapDifficulty First, BeatmapDifficulty Second) TwoOfOneIdentity()
+        {
+            BeatmapDifficulty first = sets[1].Difficulties[0];
+            var second = new BeatmapDifficulty
+            {
+                Name = "Harder", EntryName = "harder.json", Mode = first.Mode, KeyCount = first.KeyCount,
+                ChartHash = first.ChartHash, RatingHash = "harder", ParentSet = sets[1], IsLoaded = true
+            };
+            sets[1].Difficulties.Add(second);
+            var ratings = new RatingCache(Path.Combine(data, "two-ratings.json"), persist: false, rater: chart => new ChartRatings
+            {
+                At = { new RateRating { Rate = 1.0, Rr = chart.Name == "Harder" ? 9.0 : 5.0, RrStatus = RatingStatus.Rated } }
+            });
+            ratings.RateNow(first);
+            ratings.RateNow(second);
+            Set("ratingCache", ratings);
+            return (first, second);
+        }
+
+        [TestCase("Harder", "Harder", 9.0)]
+        [TestCase("Normal", "Normal", 5.0)]
+        [TestCase("renamed since", "Normal", 5.0)]
+        public async Task ThePageListsAPlayUnderTheChartItNames(string played, string shown, double rating)
+        {
+            TwoOfOneIdentity();
+            await Saved(1, played);
+            var lookup = (Func<string, string?, double, ProfileChartInfo?>)Call("ProfileChartLookup")!;
+
+            ProfilePlay play = new ProfileSummaryService(plays, chartLookup: () => lookup).GetHistory(KeymodeKey.Typing).Single();
+
+            Assert.That((play.ChartName, play.Level, play.Difficulty), Is.EqualTo((played, shown, (double?)rating)));
+        }
+
+        [Test]
+        public async Task APlayIsOpenedAndWatchedOnTheChartItNames([Values] bool second, [Values] bool watch)
+        {
+            var charts = TwoOfOneIdentity();
+            BeatmapDifficulty chart = second ? charts.Second : charts.First;
+            string replay = await Saved(1, chart.Name);
+
+            OpenFromProfile(replay, 1, watch, chart.Name);
+
+            Assert.That((Screen, game.IsWatchingReplay), Is.EqualTo((watch ? ScreenState.Gameplay : ScreenState.Results, watch)));
+            Assert.That(Get<BeatmapDifficulty>("currentDifficulty"), Is.SameAs(chart));
+        }
+
         [Test]
         public void APlayAtASpeedChartsAreNotRatedAtHasNoDifficulty()
         {
             var ratings = Get<RatingCache>("ratingCache");
             ratings.RateNow(sets[0].Difficulties[0]);
-            var lookup = (Func<string, double, ProfileChartInfo?>)Call("ProfileChartLookup")!;
+            var lookup = (Func<string, string?, double, ProfileChartInfo?>)Call("ProfileChartLookup")!;
 
-            var other = lookup(Hash(0), 1.1)!;
-            var rated = lookup(Hash(0), 1.5)!;
+            var other = lookup(Hash(0), null, 1.1)!;
+            var rated = lookup(Hash(0), null, 1.5)!;
 
             Assert.That((other.Difficulty, other.OtherSpeed), Is.EqualTo(((double?)null, true)));
             Assert.That((rated.Difficulty, rated.OtherSpeed), Is.EqualTo(((double?)7.0, false)));

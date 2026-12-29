@@ -478,7 +478,7 @@ namespace OpenRT.Tests
                     Record("c.ortr", "other-mode", 7, "2026-11-01T10:00:00Z", 9.0, null)
                 });
                 var service = new ProfileSummaryService(store,
-                    chartLookup: () => (hash, rate) => hash == "listed" ? new ProfileChartInfo("Library Song", "Another", 4.5 * rate) : null);
+                    chartLookup: () => (hash, _, rate) => hash == "listed" ? new ProfileChartInfo("Library Song", "Another", 4.5 * rate) : null);
 
                 var history = await service.GetHistoryAsync(KeymodeKey.Vsrg(4));
 

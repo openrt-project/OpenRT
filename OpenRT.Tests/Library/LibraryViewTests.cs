@@ -215,6 +215,47 @@ namespace OpenRT.Tests.Library
             UntilRows(speedChanged ? new[] { "view-2", "view-0", "view-1" } : new[] { "view-2", "view-1", "view-0" });
         }
 
+        [Test]
+        public void AChartWhoseFileChangedSinceItWasListedIsRatedAnewWithoutScrolling()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            string songs = Path.Combine(root, "songs"), folder = Path.Combine(songs, "set");
+            Directory.CreateDirectory(folder);
+            void Write(int od) => File.WriteAllText(Path.Combine(folder, "chart.osu"),
+                "osu file format v14\n\n[General]\nAudioFilename: virtual\nMode: 3\n\n[Metadata]\nTitle:Made Up\nVersion:4K\n\n"
+                + $"[Difficulty]\nCircleSize:4\nOverallDifficulty:{od}\n\n[TimingPoints]\n0,500,4,1,0,100,1,0\n\n[HitObjects]\n"
+                + "64,192,1000,1,0,0:0:0:0:\n192,192,2000,1,0,0:0:0:0:\n");
+            Write(8);
+            var cache = new RatingCache(Path.Combine(root, "anew-ratings.json"), persist: false);
+            rig.Set("ratingCache", cache);
+            rig.Set("shownRatings", new ShownRatings(cache));
+            List<BeatmapSet> sets = new OpenRT.Formats.ExternalFolderChartSource(songs).ScanSets().ToList();
+            BeatmapDifficulty chart = sets.Single().Difficulties.Single();
+            rig.Call("ApplyLibrary", sets, true);
+            Frame();
+            void AskForTheRowsInView()
+            {
+                // The question is put again while the queue is busy, as the game does with its next tick.
+                HangGuard.Until(() =>
+                {
+                    rig.Call("UpdateRatings");
+                    return rig.Get<object?>("ratedViewItems") != null;
+                }, "the rows in view to be asked for");
+                HangGuard.Until(() => !cache.Busy, "the ratings");
+            }
+            AskForTheRowsInView();
+            Assert.That(cache.TryGet(chart, out _), Is.True, "rated as it is listed");
+            string listed = chart.RatingHash;
+
+            Write(5);
+            rig.Call("LoadChartData", sets[0], chart);
+            Assert.That(chart.RatingHash, Is.Not.EqualTo(listed));
+            Assert.That(cache.TryGet(chart, out _), Is.False, "it is rated by something else now");
+            AskForTheRowsInView();
+
+            Assert.That(cache.TryGet(chart, out _), Is.True);
+        }
+
         // Songs of two modes, more charts than the update thread passes over itself.
         private int ShowALargeLibrary()
         {

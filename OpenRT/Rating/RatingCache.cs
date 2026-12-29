@@ -183,7 +183,7 @@ namespace OpenRT.Rating
         /// <summary>The ratings of <paramref name="difficulty"/> when they are known (cheap: one lookup, safe on any thread).</summary>
         public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings) =>
             entries.TryGetValue(KeyOf(difficulty), out ratings!)
-            // A chart can get its identity after it was rated, when its package is made in the background.
+            // A rating of a file that was replaced since it was listed is kept by the place alone (KeyFor).
             || (!string.IsNullOrEmpty(difficulty.ChartHash) && entries.TryGetValue(PlaceKeyOf(difficulty), out ratings!));
 
         /// <summary>
@@ -334,9 +334,8 @@ namespace OpenRT.Rating
         }
 
         // A rating of notes that may not be the listed chart's belongs to the place only, and the next Start replaces it:
-        // notes that name themselves otherwise, or an archive that is no longer the file that was listed. Call it after
-        // the read, so that a file replaced while it was read counts too. A .rtm names no notes of its own, and a hash
-        // worked out from them does not always equal the one its package gives, so the file is what gets compared.
+        // notes or rating inputs other than the listed ones, or an archive that is no longer the file that was listed.
+        // Call it after the read, so that a file replaced while it was read counts too.
         private static string KeyFor(BeatmapDifficulty difficulty, string key, ChartRatings ratings)
         {
             bool otherNotes = !string.IsNullOrEmpty(ratings.ChartHash) && !string.IsNullOrEmpty(difficulty.ChartHash)
@@ -610,7 +609,7 @@ namespace OpenRT.Rating
             return (null, "", 0);
         }
 
-        // The key is taken once here: a chart can get its identity while it is rated.
+        // The key is taken once here: the identity of a chart changes when its replaced file is loaded while it is rated.
         private bool Claim(BeatmapDifficulty difficulty, out string key, out int generation)
         {
             key = KeyOf(difficulty);
