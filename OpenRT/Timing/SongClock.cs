@@ -7,15 +7,11 @@ namespace OpenRT.Timing
     /// <summary>
     /// A play's song time: the track's position while the track plays, and wall-clock time at the track's speed once it has
     /// played to its end, so that notes after the music are still reached. Without a track it is wall-clock time from the
-    /// start. A track that stops short of its end, or whose device is gone, stops the clock: the objects after that point are
-    /// never reached, so such a play never counts as finished. Call everything from the update thread.
+    /// start. A track whose file can no longer be read, or whose device is gone, stops the clock: the objects after that point
+    /// are never reached, so such a play never counts as finished. Call everything from the update thread.
     /// </summary>
     public sealed class SongClock : IClock
     {
-        // The rule by which song select tells a song that ran out from one that stopped midway. A track that has played out
-        // reports a position a little short of its length: a few milliseconds, more at high speed.
-        private const double EndToleranceMs = MusicTiming.EndToleranceMs;
-
         // Once the music is over the clock asks about the device at this interval: a play reads it several times a tick.
         private const double DeviceCheckMs = 250.0;
 
@@ -31,6 +27,8 @@ namespace OpenRT.Timing
         private bool paused;
         // BASS refused to start the music, as it does while the output is stopped; it still stands where it was sent.
         private bool startOwed;
+        // The file could not be read through when it was opened, so the track may end early and look whole.
+        private readonly bool incomplete;
 
         /// <param name="track">The song's music, or null when it has none. The caller keeps and disposes it.</param>
         /// <param name="rateWithoutTrack">The speed of a clock without a track; a track brings its own.</param>
@@ -44,6 +42,7 @@ namespace OpenRT.Timing
             this.hasDevice = hasDevice ?? (() => track?.HasDevice != false);
             lastWallMs = this.wallMs();
             onWall = track == null;
+            incomplete = track?.ReadFailed == true;
         }
 
         public double Rate => track?.Rate ?? rateWithoutTrack;
@@ -61,8 +60,18 @@ namespace OpenRT.Timing
             }
         }
 
-        /// <summary>Whether a track has played to its end (or was sought past it), as of the last reading.</summary>
+        /// <summary>
+        /// Whether a track has played to its end (or was sought past it), as of the last reading. The end can come before the
+        /// track's length, as in a file that is shorter than it says.
+        /// </summary>
         public bool MusicEnded => track != null && onWall;
+
+        /// <summary>
+        /// Whether the music does not reach its end because its file could not be read: once nothing more comes, or from the
+        /// start when the file could not be read through as it was opened. Music that has played to its end is never lost,
+        /// whatever became of the file since, and neither is music that waits for a slow file or whose output has stopped.
+        /// </summary>
+        public bool MusicLost => !paused && (incomplete || (!onWall && track!.IsLost));
 
         /// <summary>Moves to <paramref name="timeMs"/> and runs from there, ending any pause.</summary>
         public void Seek(double timeMs)
@@ -73,15 +82,20 @@ namespace OpenRT.Timing
             startOwed = false;
             // Within the tolerance of the end the music counts as over and only wall-clock time is left. BASS also refuses a
             // position at or past the end and would play from where it stands. The start is always the track's, however short.
-            onWall = track == null || (timeMs > 0 && timeMs >= track.Length - EndToleranceMs);
+            onWall = track == null || (timeMs > 0 && timeMs >= track.Length - MusicTiming.EndToleranceMs);
             if (track == null) return;
             if (onWall)
             {
                 track.Pause();
                 return;
             }
-            track.CurrentTime = timeMs;
-            startOwed = !track.Play();
+            bool there = track.HoldAt(timeMs);
+            startOwed = there && !track.Play();
+            if (there) return;
+            // Music that did not get there must not play on from anywhere else. Without a failing read it counts as ended, and the
+            // play goes on in silence.
+            track.Stop();
+            onWall = !track.ReadFailed;
         }
 
         /// <summary>Stops the clock and the music where they are. Pausing a paused clock changes nothing.</summary>
@@ -110,11 +124,11 @@ namespace OpenRT.Timing
             if (!onWall)
             {
                 // The state is asked first: a position read after a stop is the stream's last one.
-                bool stopped = track!.IsStopped;
+                bool ended = track!.HasEnded;
                 // A stream that is draining or has stopped can report less than it did before.
                 position = Math.Max(position, track.CurrentTime);
                 // The wall clock takes over from the last position, not from the length, so the time does not jump.
-                onWall = stopped && position >= track.Length - EndToleranceMs && DevicePresent(now);
+                onWall = ended && DevicePresent(now);
             }
             else if (DevicePresent(now))
             {

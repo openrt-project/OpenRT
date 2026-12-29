@@ -14,3 +14,13 @@ pause-continue-song = Resume
 # Means: gives up this play and goes to the list where songs are chosen
 # Room: about 35 letters, one line
 pause-leave-song = Back to song select
+
+# Where: pause menu, large heading, when the song's file can no longer be read during a play
+# Means: the music is gone, so the play was stopped
+# Room: about 18 letters, one line
+pause-music-lost-heading = Music stopped
+
+# Where: pause menu, line under pause-music-lost-heading
+# Means: the file of the song could not be read, for example because its drive was unplugged
+# Room: about 34 letters, one line
+pause-music-lost-cause = The music file can't be read.

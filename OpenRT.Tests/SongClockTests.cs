@@ -277,30 +277,8 @@ namespace OpenRT.Tests
             Assert.That(clock.CurrentTime, Is.EqualTo(track.Length + 320.0).Within(1e-6));
         }
 
-        [TestCase(180.0, true)]
-        [TestCase(400.0, false)]
-        public void AStopCloseToTheEndCountsAsTheEnd(double shortMs, bool counts)
-        {
-            var track = Track(20.0);
-            var clock = Clock(track);
-            clock.Seek(0.0);
-            clock.Pause();
-            track.CurrentTime = track.Length - shortMs;
-            track.Stop();
-            Assert.That(track.IsStopped, Is.True);
-            Assert.That(track.CurrentTime, Is.EqualTo(track.Length - shortMs).Within(5.0), "the stream stands where the case wants it");
-
-            clock.Resume();
-            double reached = clock.CurrentTime;
-            wall += 1000.0;
-
-            Assert.That(clock.MusicEnded, Is.EqualTo(counts));
-            Assert.That(clock.IsRunning, Is.EqualTo(counts));
-            Assert.That(clock.CurrentTime, Is.EqualTo(counts ? reached + 1000.0 : reached).Within(5.0));
-        }
-
         [Test]
-        public void ATrackThatStopsShortOfItsEndStopsTheClockForGood()
+        public void ATrackThatIsStoppedOnItsWayStopsTheClockForGood()
         {
             var track = Track(20.0);
             var clock = Clock(track);
@@ -316,7 +294,7 @@ namespace OpenRT.Tests
             // A stopped stream's position can still settle by a fraction of a millisecond; wall time adds nothing to it.
             Assert.That(clock.CurrentTime, Is.EqualTo(held).Within(50.0));
             Assert.That(clock.IsRunning, Is.False);
-            Assert.That(clock.MusicEnded, Is.False);
+            Assert.That((clock.MusicEnded, clock.MusicLost), Is.EqualTo((false, false)), "neither its end nor its file stopped it");
             clock.Pause();
             clock.Resume();
             Assert.That(track.IsPlaying, Is.False, "the music does not start over");
@@ -337,7 +315,7 @@ namespace OpenRT.Tests
 
             Assert.That(clock.CurrentTime, Is.GreaterThanOrEqualTo(reached).And.LessThan(20_000.0));
             Assert.That(clock.IsRunning, Is.False);
-            Assert.That(clock.MusicEnded, Is.False);
+            Assert.That((clock.MusicEnded, clock.MusicLost), Is.EqualTo((false, false)), "its device is gone, not its file");
         }
 
         [Test, NonParallelizable]
@@ -351,6 +329,7 @@ namespace OpenRT.Tests
             {
                 clock.Seek(5_000.0);
                 Assert.That(clock.IsRunning, Is.False, "BASS starts nothing on a stopped output");
+                Assert.That(clock.MusicLost, Is.False);
                 Bass.Start();
 
                 clock.Pause();
@@ -389,14 +368,14 @@ namespace OpenRT.Tests
         }
 
         [Test, NonParallelizable]
-        public void APausedDeviceHoldsTheClock()
+        public void AStoppedOutputHoldsTheClock([Values] bool pausesItsMusic)
         {
             var track = Track(20.0);
             var clock = Clock(track);
             clock.Seek(0.0);
             Until(() => clock.CurrentTime > 100.0);
             Bass.CurrentDevice = audio.Device;
-            Assert.That(Bass.Pause(), Is.True);
+            Assert.That(pausesItsMusic ? Bass.Pause() : Bass.Stop(), Is.True);
             try
             {
                 double held = clock.CurrentTime;
@@ -404,12 +383,43 @@ namespace OpenRT.Tests
 
                 Assert.That(clock.CurrentTime, Is.EqualTo(held).Within(50.0));
                 Assert.That(clock.IsRunning, Is.False);
-                Assert.That(clock.MusicEnded, Is.False);
+                Assert.That((clock.MusicEnded, clock.MusicLost), Is.EqualTo((false, false)));
+
+                Bass.Start();
+                Assert.That((clock.IsRunning, clock.MusicEnded, clock.MusicLost), Is.EqualTo((pausesItsMusic, false, false)));
             }
             finally
             {
                 Bass.Start();
             }
+        }
+
+        [Test]
+        public void ADeviceThatGoesJustAfterItWasAskedForLosesAndEndsNothing()
+        {
+            var track = Track(20.0);
+            bool present = true;
+            var clock = new SongClock(track, 1.0, () => wall, () => present);
+            clock.Seek(25_000.0);
+            _ = clock.CurrentTime;
+            clock.Seek(500.0);
+
+            present = false;
+            wall += 100.0;
+            track.Stop();
+            _ = clock.CurrentTime;
+
+            Assert.That((clock.MusicEnded, clock.MusicLost), Is.EqualTo((false, false)));
+        }
+
+        [TestCase(20.0)]
+        [TestCase(0.1)]
+        public void MusicThatHasNotStartedYetIsNeitherLostNorOver(double seconds)
+        {
+            var clock = Clock(Track(seconds));
+            wall += 60_000.0;
+
+            Assert.That((clock.MusicLost, clock.IsRunning, clock.CurrentTime, clock.MusicEnded), Is.EqualTo((false, false, 0.0, false)));
         }
 
         [Test]

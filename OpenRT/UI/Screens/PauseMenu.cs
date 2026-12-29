@@ -23,6 +23,10 @@ namespace OpenRT.UI.Screens
     /// on the 1920x1080 canvas and draws it. The buttons' places are plain arithmetic, so a click can be placed without a frame
     /// having been drawn.
     /// <para>
+    /// A play whose music can no longer be read gets the same card with its cause written where Resume stands, and Play again
+    /// to begin with.
+    /// </para>
+    /// <para>
     /// The update thread changes the focus and the pointer and the draw thread paints, so the state is behind a lock.
     /// </para>
     /// </summary>
@@ -53,10 +57,34 @@ namespace OpenRT.UI.Screens
         };
 
         private static readonly (string Key, Func<string> Label)[] Hints = { ("Esc", Texts.Pause.ContinueSong), ("Enter", Texts.Common.PickHighlighted) };
+        private static readonly (string Key, Func<string> Label)[] LostHints = { ("Esc", Texts.Pause.LeaveSong), ("Enter", Texts.Common.PickHighlighted) };
+
+        /// <summary>
+        /// How long a menu that opened by itself ignores the keys that answer it: the player is still pressing keys for the
+        /// song, and Space or Enter among them would answer before anything was read.
+        /// </summary>
+        public const double KeyDelayMs = 700.0;
 
         private readonly object sync = new();
         private int focus;
         private Vector2? hover;
+        private bool musicLost;
+        private double keysFromMs;
+
+        /// <summary>Whether the menu stands for a play whose music can no longer be read, which has no Resume.</summary>
+        public bool MusicLost
+        {
+            get
+            {
+                lock (sync) return musicLost;
+            }
+        }
+
+        /// <summary>Whether a key pressed at <paramref name="timestampMs"/> may answer the menu (<see cref="KeyDelayMs"/>).</summary>
+        public bool AnswersKeysAt(double timestampMs)
+        {
+            lock (sync) return !musicLost || timestampMs >= keysFromMs;
+        }
 
         /// <summary>The buttons from top to bottom.</summary>
         public static IReadOnlyList<PauseAction> Actions { get; } = Array.ConvertAll(Buttons, b => b.Action);
@@ -70,12 +98,16 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Puts the focus back on Resume and forgets the pointer, for a menu that opens anew.</summary>
-        public void Reset()
+        /// <summary>Puts the focus on the first button and forgets the pointer, for a menu that opens anew.</summary>
+        /// <param name="lost">The play's music can no longer be read.</param>
+        /// <param name="nowMs">When the menu opens, on the clock of the key presses.</param>
+        public void Reset(bool lost = false, double nowMs = 0.0)
         {
             lock (sync)
             {
-                focus = 0;
+                musicLost = lost;
+                keysFromMs = nowMs + KeyDelayMs;
+                focus = lost ? 1 : 0;
                 hover = null;
             }
         }
@@ -83,13 +115,21 @@ namespace OpenRT.UI.Screens
         /// <summary>Moves the focus down (<paramref name="direction"/> above zero) or up one button, wrapping at both ends.</summary>
         public void MoveFocus(int direction)
         {
-            lock (sync) focus = FocusNavigator.Step(Buttons.Length, focus, direction);
+            lock (sync)
+            {
+                int first = musicLost ? 1 : 0;
+                focus = first + FocusNavigator.Step(Buttons.Length - first, focus - first, direction);
+            }
         }
 
         /// <summary>Moves the focus to <paramref name="action"/>, as a click on that button does.</summary>
         public void SetFocus(PauseAction action)
         {
-            lock (sync) focus = Array.FindIndex(Buttons, b => b.Action == action);
+            lock (sync)
+            {
+                if (musicLost && action == PauseAction.Resume) return;
+                focus = Array.FindIndex(Buttons, b => b.Action == action);
+            }
         }
 
         /// <summary>The pointer moved to <paramref name="canvasPoint"/>; the button under it gets the hover wash.</summary>
@@ -142,11 +182,18 @@ namespace OpenRT.UI.Screens
             var card = Card;
             p.Panel(card);
 
+            bool lost = MusicLost;
             float y = card.Y + CardPadding;
-            p.Text(Texts.Pause.HaltedHeading(), card.X + card.Width / 2f, y, 34f, c.Text, p.Skin.Type.TitleFace, FontWeight.Bold, TextAlign.Centre);
+            string heading = lost ? Texts.Pause.MusicLostHeading() : Texts.Pause.HaltedHeading();
+            p.Text(heading, card.X + card.Width / 2f, y, 34f, c.Text, p.Skin.Type.TitleFace, FontWeight.Bold, TextAlign.Centre);
+            if (lost)
+            {
+                var slot = ButtonRect(0);
+                p.Text(Texts.Pause.MusicLostCause(), card.X + card.Width / 2f, slot.Y + 16f, 20f, c.Text, align: TextAlign.Centre);
+            }
 
             var targets = new LookTargets();
-            for (int i = 0; i < Buttons.Length; i++)
+            for (int i = lost ? 1 : 0; i < Buttons.Length; i++)
             {
                 var rect = ButtonRect(i);
                 p.Button(rect, Buttons[i].Label());
@@ -165,10 +212,11 @@ namespace OpenRT.UI.Screens
             targets.Paint(p, focused, ringVisible, pointer);
 
             float hintsY = ButtonRect(Buttons.Length - 1).Bottom + HintGap + HintHeight / 2f;
+            var hints = lost ? LostHints : Hints;
             float total = -HintSpacing;
-            foreach (var (key, label) in Hints) total += p.KeyHintWidth(key, label()) + HintSpacing;
+            foreach (var (key, label) in hints) total += p.KeyHintWidth(key, label()) + HintSpacing;
             float x = card.X + (card.Width - total) / 2f;
-            foreach (var (key, label) in Hints) x += p.KeyHint(x, hintsY, key, label()) + HintSpacing;
+            foreach (var (key, label) in hints) x += p.KeyHint(x, hintsY, key, label()) + HintSpacing;
         }
     }
 }
