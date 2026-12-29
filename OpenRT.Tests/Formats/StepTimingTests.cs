@@ -113,6 +113,8 @@ namespace OpenRT.Tests.Formats
         [TestCase("#FAKES:1=2;\n#STOPS:1=1;", "0 2440 2920 3400 3880 4360")]
         [TestCase("#FAKES:1=2;\n#DELAYS:2=1;", "0 2440 2920 3400 3880 4360")]
         [TestCase("#FAKES:1=5,2=1;", "0 1440 1920 2400 2880 3360")]
+        // Two rows from row -1.5 on, which counts as -2: the first beat is behind them.
+        [TestCase("#FAKES:-0.03125=0.0416666667;", AsWritten)]
         public void NotesOfAFakeStretchAreLeftOut(string timing, string expected)
         {
             Assert.That(Times(Ssc("#BPMS:0=125;\n" + timing)), Is.EqualTo(expected));
@@ -145,6 +147,8 @@ namespace OpenRT.Tests.Formats
         [TestCase("#BPMS:0=125;\n#STOPS:2=-0.48,2.5=1;", "0 480 1960 2440 2920 3400 3880", TestName = "a longer stop ends a warp and holds back for its rest")]
         // A beat gains 480 of 960 ms and the stop 240. The other 240 take half a beat.
         [TestCase("#BPMS:0=125;\n#STOPS:2=-0.96,3=0.24;", "0 480 1200 1680 2160 2640", TestName = "a shorter stop shortens a warp")]
+        // 0.6875 of 0.9375 seconds are left for the tempo: 49.5 rows, halves up, of which each lasts 1/72 of a second.
+        [TestCase("#BPMS:0=90;\n#STOPS:2=-0.9375,3=0.25;", "0 666.6667 1972.2222 2638.8889 3305.5556 3972.2222", TestName = "a stop in a warp rounds nothing")]
         [TestCase("#BPMS:0=125;\n#STOPS:2=-0.48,2.5=-0.48;", "0 480 960 1440 1920 2400", TestName = "two stops below 0 add up")]
         // A beat at 125 BPM gains 480 of 960 ms, and the other 480 take two beats at 250 BPM.
         [TestCase("#BPMS:0=125,3=250;\n#STOPS:2=-0.96;", "0 480 960 1200 1440", TestName = "a new tempo in a warp makes up in its own time")]
@@ -404,6 +408,16 @@ namespace OpenRT.Tests.Formats
         public void AStretchWithoutARowCountsWhenItIsTheFirst(string stretches, string expected)
         {
             Assert.That(Times(Ssc("#BPMS:0=125;\n" + stretches)), Is.EqualTo(expected));
+        }
+
+        // The timing of a chart is gone through once more by row. The short warp is no longer the first then, and goes.
+        [Test]
+        public void AStretchWithoutARowBehindAnotherIsNoneInTheTimingOfAChart()
+        {
+            OrtmChart chart = Charts("chart.ssc", "#VERSION:0.83;\n#TITLE:Song;\n#ARTIST:Artist;\n#OFFSET:0;\n"
+                + SscChart("#BPMS:0=125;\n#WARPS:6=0.005,4=3;")).Single();
+
+            Assert.That(Times(chart), Is.EqualTo("0 480 960 1440 1920"));
         }
 
         // Four lines of a measure are 480 ms apart at 125 BPM.
