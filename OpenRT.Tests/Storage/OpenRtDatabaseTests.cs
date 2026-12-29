@@ -392,7 +392,7 @@ namespace OpenRT.Tests.Storage
             cmd.ExecuteNonQuery();
         }
 
-        private static void InsertPlay(SqliteConnection conn, SqliteTransaction tx, string replayPath, string chartHash, long score, double j4Accuracy)
+        private static void InsertPlay(SqliteConnection conn, SqliteTransaction tx, string replayPath, string chartHash, long score, double r7Accuracy)
         {
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
@@ -404,13 +404,13 @@ namespace OpenRT.Tests.Storage
                 ) VALUES (
                     $replayPath, $chartHash, '2026-01-01T00:00:00Z', $score, 98.5, 500, 'S',
                     400, 90, 8, 2, 0, 0, 7.0,
-                    380, 100, 15, 5, 0, 0, $j4Accuracy
+                    380, 100, 15, 5, 0, 0, $r7Accuracy
                 );
                 """;
             cmd.Parameters.AddWithValue("$replayPath", replayPath);
             cmd.Parameters.AddWithValue("$chartHash", chartHash);
             cmd.Parameters.AddWithValue("$score", score);
-            cmd.Parameters.AddWithValue("$j4Accuracy", j4Accuracy);
+            cmd.Parameters.AddWithValue("$r7Accuracy", r7Accuracy);
             cmd.ExecuteNonQuery();
         }
 
