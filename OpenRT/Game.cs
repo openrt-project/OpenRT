@@ -6536,12 +6536,6 @@ namespace OpenRT
                     RulesetPicker = resultsRescoreSession.BuildPickerView(false),
                     IsEarlierReading = wasEarlierReading
                 };
-                resultsChart = null;
-                resultsButtons = null;
-                Volatile.Write(ref resultsShownMs, NowMs());
-                resultsControls.Reset();
-                DisposeActiveStoryboard();
-                currentScreen = ScreenState.Results;
                 if (restoredOrigin is { } vsrgOrigin)
                 {
                     currentBeatmapSet = vsrgOrigin.Set;
@@ -6549,6 +6543,12 @@ namespace OpenRT
                     wallpaperPath = vsrgOrigin.Diff.BackgroundFilePath ?? vsrgOrigin.Set.BackgroundFilePath;
                     replayOriginChart = null;
                 }
+                resultsChart = null;
+                resultsButtons = null;
+                Volatile.Write(ref resultsShownMs, NowMs());
+                resultsControls.Reset();
+                DisposeActiveStoryboard();
+                currentScreen = ScreenState.Results;
 
                 // The Rhythm Score compares plays across rules, so it reads the accuracy at R7.
                 bool vsrgPreferR7 = skinManager.StandardizeR7Scores.Value;
@@ -6691,13 +6691,6 @@ namespace OpenRT
                 IsOfficialRt: officialRtPlay,
                 RulesetPicker: resultsRescoreSession.BuildPickerView(false),
                 IsEarlierReading: wasEarlierReading);
-            playResult = result;
-            resultsChart = null;
-            resultsButtons = null;
-            Volatile.Write(ref resultsShownMs, NowMs());
-            resultsControls.Reset();
-            DisposeActiveStoryboard();
-            currentScreen = ScreenState.Results;
             if (restoredOrigin is { } typingOrigin)
             {
                 currentBeatmapSet = typingOrigin.Set;
@@ -6705,6 +6698,13 @@ namespace OpenRT
                 wallpaperPath = typingOrigin.Diff.BackgroundFilePath ?? typingOrigin.Set.BackgroundFilePath;
                 replayOriginChart = null;
             }
+            playResult = result;
+            resultsChart = null;
+            resultsButtons = null;
+            Volatile.Write(ref resultsShownMs, NowMs());
+            resultsControls.Reset();
+            DisposeActiveStoryboard();
+            currentScreen = ScreenState.Results;
 
             // The Rhythm Score needs the chart's Rhythm Rating, and the pp its notes, which takes a fraction of a second to work
             // out. Both use OpenRT's accuracy and judgments until the Rhythm Typer ruleset is in, so they are close to the
@@ -6790,8 +6790,9 @@ namespace OpenRT
         /// </summary>
         private void RetryPlay()
         {
-            EndRecording();
             if (currentBeatmapSet == null || currentDifficulty == null) return;
+            if (viewingSyntheticChart && activeReplayPlayer == null) return;
+            EndRecording();
             bool hadMusic = currentTrack != null || pauseMenu.MusicLost;
             if (activeReplayPlayer is { } player)
                 BeginReplayGameplay(player, activeReplayPath, currentBeatmapSet, currentDifficulty, PlayStart.Retry);
@@ -7237,7 +7238,18 @@ namespace OpenRT
                     null, null, UsedKeptNotes: false, IsEarlierReading: false);
             }
 
-            var movedPlayer = new ReplayPlayer(replay.MovedTo(keptDiff.ChartHash, keptDiff.FirstTicks));
+            ReplayPlayer movedPlayer;
+            try
+            {
+                movedPlayer = new ReplayPlayer(replay.MovedTo(keptDiff.ChartHash, keptDiff.FirstTicks));
+            }
+            catch (InvalidDataException ex)
+            {
+                Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_LOAD_FAILED: {replayRelativePath}: {ex.Message}");
+                return new ReplayPlaybackTarget(
+                    ReplayPlaybackLoadResult.Fail("ERR_REPLAY_LOAD_FAILED", Texts.Results.ReplayReadFailed()),
+                    null, null, UsedKeptNotes: false, IsEarlierReading: false);
+            }
             BeatmapSet replaySet = set ?? SyntheticSetForKeptPlay(
                 new PlayRecord { ChartHash = keptDiff.ChartHash, ChartName = replay.ChartName },
                 keptDiff);

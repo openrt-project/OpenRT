@@ -38,6 +38,7 @@ namespace OpenRT
         private void RequestRetry(bool fromHold = false)
         {
             if (retryPending || currentBeatmapSet == null || currentDifficulty == null) return;
+            if (viewingSyntheticChart && activeReplayPlayer == null) return;
             retryPending = true;
             // Before the screen starts to fall, so that no frame shows the results getting lighter under it.
             Volatile.Write(ref resultsStillMs, NowMs());

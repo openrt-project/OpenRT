@@ -1992,16 +1992,8 @@ namespace OpenRT.UI.Preview
                 {
                     float x = r.X;
                     float h = r.Height - p.PanelDepth(true);
-                    var actions = new List<(string Label, bool Primary)>
-                    {
-                        (result.PrimaryActionLabel, true)
-                    };
-                    if (result.CanSaveAgain)
-                        actions.Add((PlayResult.SaveAgainAction, false));
-                    if (result.CanWatchReplay)
-                        actions.Add((PlayResult.WatchReplayAction, false));
-                    if (result.CanExportReplay)
-                        actions.Add((PlayResult.ExportReplayAction, false));
+                    bool primaryIsDone = string.Equals(result.PrimaryActionLabel, PlayResult.DoneAction, StringComparison.Ordinal);
+                    var actions = BuildResultsLeftActions(result);
 
                     foreach (var (label, primary) in actions)
                     {
@@ -2074,7 +2066,7 @@ namespace OpenRT.UI.Preview
                                 buttons.Add((PlayResult.RescoreResetAction, rrRect));
                         }
                     }
-                    p.Button(done, PlayResult.ActionText(PlayResult.DoneAction));
+                    p.Button(done, PlayResult.ActionText(PlayResult.DoneAction), primary: primaryIsDone);
                     buttons.Add((PlayResult.DoneAction, done));
                 }),
             };

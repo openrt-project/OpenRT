@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
@@ -567,19 +569,19 @@ namespace OpenRT.Tests.Formats
                 IsLoaded = true
             };
 
-            // Blocking #2: earlier play on a HasNoIdentity chart is marked earlier-reading and cache-matches on source metadata.
+            // An earlier play on a HasNoIdentity chart is marked earlier-reading and matches the cache by source metadata.
             Assert.That(v1Record.IsEarlierReadingOf(v2Diff.ChartHash), Is.True);
             Assert.That((v1Record with { SourceFileSha256 = "" }).IsEarlierReadingOf(""), Is.False);
             Assert.That(Game.ScoreCacheMatchesChart("", sourceSha, "0", v2Diff), Is.True);
             Assert.That(Game.ScoreCacheMatchesChart("", sourceSha, "1", v2Diff), Is.False);
             Assert.That(Game.ScoreCacheMatchesChart("", "", "", new BeatmapDifficulty { ChartHash = "", SourceFileSha256 = "" }), Is.False);
 
-            // Blocking #1: without kept notes, ResolveReplayPlaybackTarget MUST fail instead of playing v1 on v2Diff.
+            // Without kept notes, replay resolution fails instead of running an earlier replay on a HasNoIdentity chart.
             var missingTarget = Game.ResolveReplayPlaybackTarget(root, written.RelativePath, v2Set, v2Diff, playStore.ChartNotes);
             Assert.That(missingTarget.LoadResult.Succeeded, Is.False);
             Assert.That(missingTarget.LoadResult.ErrorCode, Is.EqualTo("ERR_REPLAY_KEPT_NOTES_MISSING"));
 
-            // With kept notes saved, ResolveReplayPlaybackTarget resolves keptDiff (never v2Diff) and marks IsEarlierReading.
+            // With kept notes saved, replay resolution loads kept notes instead of v2Diff and marks earlier reading.
             playStore.ChartNotes.SaveAsync(v1Diff).GetAwaiter().GetResult();
             var keptTarget = Game.ResolveReplayPlaybackTarget(root, written.RelativePath, v2Set, v2Diff, playStore.ChartNotes);
             Assert.That(keptTarget.LoadResult.Succeeded, Is.True);
@@ -588,9 +590,11 @@ namespace OpenRT.Tests.Formats
             Assert.That(keptTarget.Difficulty, Is.Not.SameAs(v2Diff));
             Assert.That(keptTarget.Difficulty!.ChartHash, Is.EqualTo(v1Diff.ChartHash));
 
-            // Blocking #3 & PlayEvaluator defense-in-depth: synthetic results use DoneAction, and mismatched diff is never judged.
+            // Synthetic results expose DoneAction, and PlayEvaluator never re-judges against HasNoIdentity or mismatched notes.
             var syntheticResult = Game.BuildPastPlayResult(v1Record, preferR7: false, canExport: true, DateTimeOffset.UtcNow, isEarlierReading: false, primaryActionLabel: PlayResult.DoneAction);
             Assert.That(syntheticResult.PrimaryActionLabel, Is.EqualTo(PlayResult.DoneAction));
+            var noIdentityEval = PlayEvaluator.EvaluateDetailed(v1Replay, written.RelativePath, written.ReplaySha256, written.FileLength, written.WriteTicks, v2Set, v2Diff);
+            Assert.That(noIdentityEval.Rejudged, Is.False);
 
             var wrongDiff = new BeatmapDifficulty
             {
@@ -782,9 +786,9 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void SongSelectEarlierReadingTagNeverVanishesAndDefensiveGuardsHold()
+        public void SongSelectEarlierReadingTagNeverVanishesAndGuardsHold()
         {
-            // Blocking #5: narrow (<460px), medium crowded (~580px with Mods+Judge), and wide cards.
+            // Narrow (<460px), medium crowded (~580px with Mods+Judge), and wide cards preserve the earlier-reading tag.
             Assert.That(PreviewScreens.EarlierReadingChipFits(cardWidth: 420f, chipRight: 280f, textX: 86f, earlierChipWidth: 110f), Is.False);
             Assert.That(PreviewScreens.EarlierReadingChipFits(cardWidth: 580f, chipRight: 270f, textX: 86f, earlierChipWidth: 110f), Is.False);
             Assert.That(PreviewScreens.EarlierReadingChipFits(cardWidth: 900f, chipRight: 520f, textX: 86f, earlierChipWidth: 110f), Is.True);
@@ -793,7 +797,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(PreviewScreens.FormatScoreCardWhenText("2d ago", isEarlierReading: true, drewEarlierChip: true), Is.EqualTo("2d ago"));
             Assert.That(PreviewScreens.FormatScoreCardWhenText("2d ago", isEarlierReading: false, drewEarlierChip: false), Is.EqualTo("2d ago"));
 
-            // Defensive: unrelated empty stub .rtm archives do not collide on empty ChartHash.
+            // Unrelated empty stub .rtm archives do not collide on empty ChartHash.
             string charts = Path.Combine(root, "BeatmapsStub");
             string skins = Path.Combine(root, "SkinsStub");
             string drops = Path.Combine(root, "DropsStub");
@@ -811,7 +815,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(resB.Outcome, Is.EqualTo(DropOutcome.Added));
             Assert.That(Directory.GetFiles(charts, "*.rtm"), Has.Length.EqualTo(2));
 
-            // Defensive: ProfileSummaryService.GetHistory skips chartLookup when sourceChartLookup is supplied.
+            // ProfileSummaryService.GetHistory skips chartLookup when sourceChartLookup is supplied.
             using var db = OpenRtDatabase.Open(root);
             var playStore = new PlayStore(db);
             int legacyLookupCalls = 0;
@@ -821,6 +825,164 @@ namespace OpenRT.Tests.Formats
                 sourceChartLookup: () => (_, _, _, _, _) => null);
             svc.GetHistory(new KeymodeKey(GameMode.Vsrg, 4));
             Assert.That(legacyLookupCalls, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void SyntheticChartResultsIgnoresRetryAndDrawsSingleDoneButtonWithValidFocusOrder()
+        {
+            // Pressing R / RequestRetry / RetryPlay on a synthetic-chart Results screen is a no-op and preserves state.
+            var game = (Game)RuntimeHelpers.GetUninitializedObject(typeof(Game));
+            const BindingFlags Priv = BindingFlags.Instance | BindingFlags.NonPublic;
+            var originSet = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Origin" } };
+            var originDiff = new BeatmapDifficulty { ParentSet = originSet, Name = "Current" };
+            var syntheticSet = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Removed" } };
+            var syntheticDiff = new BeatmapDifficulty { ParentSet = syntheticSet, Name = "Kept" };
+
+            typeof(Game).GetField("currentBeatmapSet", Priv)!.SetValue(game, syntheticSet);
+            typeof(Game).GetField("currentDifficulty", Priv)!.SetValue(game, syntheticDiff);
+            typeof(Game).GetField("viewingSyntheticChart", Priv)!.SetValue(game, true);
+            typeof(Game).GetField("replayOriginChart", Priv)!.SetValue(game, ((BeatmapSet, BeatmapDifficulty)?)(originSet, originDiff));
+            typeof(Game).GetField("activeReplayPlayer", Priv)!.SetValue(game, null);
+            typeof(Game).GetField("retryPending", Priv)!.SetValue(game, false);
+
+            typeof(Game).GetMethod("RequestRetry", Priv)!.Invoke(game, new object[] { false });
+            typeof(Game).GetMethod("RetryPlay", Priv)!.Invoke(game, Array.Empty<object>());
+
+            Assert.That((bool)typeof(Game).GetField("retryPending", Priv)!.GetValue(game)!, Is.False);
+            Assert.That((bool)typeof(Game).GetField("viewingSyntheticChart", Priv)!.GetValue(game)!, Is.True);
+            Assert.That(typeof(Game).GetField("replayOriginChart", Priv)!.GetValue(game), Is.Not.Null);
+            Assert.That(typeof(Game).GetField("currentBeatmapSet", Priv)!.GetValue(game), Is.SameAs(syntheticSet));
+
+            // Synthetic results keep a single Done button and cycle Tab / Shift+Tab cleanly across all controls.
+            var record = new PlayRecord
+            {
+                ReplayPath = "Replays/2026-07/synth.ortr",
+                ChartHash = new string('a', 64),
+                Ruleset = (int)OrtrReplay.RulesetOpenRt,
+                RulesVersion = (int)OrtrPackage.SupportedOpenRtRulesVersion,
+                Score = 950_000,
+                Accuracy = 98.5,
+                Grade = "S",
+                R7Grade = "S",
+                R7Score = 950_000,
+                R7Accuracy = 98.5,
+                R7AccuracyE5 = 9_850_000
+            };
+            var synthResult = Game.BuildPastPlayResult(
+                record, preferR7: false, canExport: true, DateTimeOffset.UtcNow,
+                isEarlierReading: false, primaryActionLabel: PlayResult.DoneAction);
+
+            var leftActions = PreviewScreens.BuildResultsLeftActions(synthResult);
+            Assert.That(leftActions.Any(a => a.Label == PlayResult.DoneAction), Is.False);
+            Assert.That(leftActions.Select(a => a.Label).ToArray(),
+                Is.EqualTo(new[] { PlayResult.WatchReplayAction, PlayResult.ExportReplayAction }));
+
+            var tabOrder = new List<string>(leftActions.Select(a => a.Label))
+            {
+                PlayResult.PlayedModeAction,
+                PlayResult.R7ModeAction,
+                PlayResult.DoneAction
+            };
+            Assert.That(tabOrder.Count(a => a == PlayResult.DoneAction), Is.EqualTo(1));
+
+            var controls = new ResultsControls();
+            Assert.That(controls.FocusedAction, Is.EqualTo(PlayResult.DoneAction));
+            var visitedForward = new List<string>();
+            for (int i = 0; i < tabOrder.Count; i++)
+            {
+                controls.MoveFocus(tabOrder, +1);
+                visitedForward.Add(controls.FocusedAction);
+            }
+            Assert.That(visitedForward, Is.EqualTo(tabOrder));
+
+            controls.MoveFocus(tabOrder, -1);
+            Assert.That(controls.FocusedAction, Is.EqualTo(PlayResult.R7ModeAction));
+        }
+
+        [Test]
+        public void ProfileKeptDifficultyRefusesUnknownFirstTicksAndRecoversFromReplayFile()
+        {
+            using var db = OpenRtDatabase.Open(root);
+            var playStore = new PlayStore(db);
+
+            long extremeFirst = -(1L << 60);
+            long extremeLast = 1L << 60;
+            var extremeDiff = new BeatmapDifficulty
+            {
+                Name = "ExtremeProfile",
+                Mode = GameMode.Vsrg,
+                KeyCount = 4,
+                OverallDifficulty = 7.0,
+                Notes =
+                {
+                    new HitNote { Column = 0, Time = TimeSpan.FromTicks(extremeFirst), TypeString = "tap" },
+                    new HitNote { Column = 1, Time = TimeSpan.FromTicks(extremeLast), TypeString = "tap" }
+                },
+                TimingPoints = { new TimingPoint { Time = TimeSpan.Zero, Bpm = 120.0 } },
+                IsLoaded = true
+            };
+            extremeDiff.Summarize();
+            NotesIdentity.Give(extremeDiff);
+            playStore.ChartNotes.SaveAsync(extremeDiff).GetAwaiter().GetResult();
+
+            var pressW = RhythmJudgeRules.PressWindows(7, 1000);
+            var relW = RhythmJudgeRules.ReleaseWindows(7, 1000);
+
+            // Both record.FirstTicks and replay.FirstTicks null -> returns null instead of fabricating 0-based kept notes.
+            var nullFirstReplay = new OrtrReplay
+            {
+                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = Convert.FromHexString(extremeDiff.ChartHash),
+                FirstTicks = null,
+                ChartName = extremeDiff.Name,
+                Player = "Tester",
+                PlayedAtUnixSeconds = 1_784_116_800UL,
+                GameVersion = "0.1.0",
+                Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
+                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                KeyCount = 4,
+                RatePermille = 1000,
+                RhythmJudgeLevel = 7,
+                WindowsTicks = new[] { pressW.Marvelous, pressW.Perfect, pressW.Great, pressW.Good, pressW.Bad, pressW.Miss },
+                ReleaseWindowsTicks = new[] { relW.Marvelous, relW.Perfect, relW.Great, relW.Good, relW.Bad, relW.Miss }
+            };
+            var nullWritten = ReplayPath.WriteAtomic(root, nullFirstReplay, "ExtremeNull");
+            var nullRecord = new PlayRecord
+            {
+                ReplayPath = nullWritten.RelativePath,
+                ChartHash = extremeDiff.ChartHash,
+                FirstTicks = null,
+                OverallDifficulty = 7.0,
+                ChartName = extremeDiff.Name
+            };
+            Assert.That(Game.TryLoadKeptDifficultyForProfilePlay(nullRecord, extremeDiff.Name, root, playStore.ChartNotes), Is.Null);
+
+            // Record lacks FirstTicks in SQLite, but replay file carries extremeFirst -> recovers and loads kept notes cleanly.
+            var knownFirstReplay = new OrtrReplay
+            {
+                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = Convert.FromHexString(extremeDiff.ChartHash),
+                FirstTicks = extremeFirst,
+                ChartName = extremeDiff.Name,
+                Player = "Tester",
+                PlayedAtUnixSeconds = 1_784_116_900UL,
+                GameVersion = "0.1.0",
+                Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
+                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                KeyCount = 4,
+                RatePermille = 1000,
+                RhythmJudgeLevel = 7,
+                WindowsTicks = new[] { pressW.Marvelous, pressW.Perfect, pressW.Great, pressW.Good, pressW.Bad, pressW.Miss },
+                ReleaseWindowsTicks = new[] { relW.Marvelous, relW.Perfect, relW.Great, relW.Good, relW.Bad, relW.Miss }
+            };
+            var knownWritten = ReplayPath.WriteAtomic(root, knownFirstReplay, "ExtremeKnown");
+            var recoveredRecord = nullRecord with { ReplayPath = knownWritten.RelativePath };
+            BeatmapDifficulty? recovered = Game.TryLoadKeptDifficultyForProfilePlay(recoveredRecord, extremeDiff.Name, root, playStore.ChartNotes);
+            Assert.That(recovered, Is.Not.Null);
+            Assert.That(recovered!.FirstTicks, Is.EqualTo(extremeFirst));
+            Assert.That(recovered.ChartHash, Is.EqualTo(extremeDiff.ChartHash));
         }
     }
 }

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Rating;
 using OpenRT.Storage;
 using OpenRT.UI.Notifications;
@@ -191,11 +192,7 @@ namespace OpenRT
                 SelectInSongSelect(chart.Set, chart.Difficulty);
                 ShowPastPlay(record, chart.Set, chart.Difficulty);
             }
-            else if (playStore.ChartNotes.LoadDifficulty(
-                record.ChartHash,
-                firstTicks: record.FirstTicks ?? 0L,
-                overallDifficulty: record.OverallDifficulty,
-                name: record.ChartName ?? chartName) is { } keptDiff)
+            else if (TryLoadKeptDifficultyForProfilePlay(record, chartName, dataRoot, playStore.ChartNotes) is { } keptDiff)
             {
                 var syntheticSet = SyntheticSetForKeptPlay(record, keptDiff);
                 ShowPastPlay(record, syntheticSet, keptDiff, isSyntheticChart: true);
@@ -210,6 +207,40 @@ namespace OpenRT
             CloseProfile();
             returnToProfile = true;
             if (watch && playResult?.CanWatchReplay == true) PerformResultsAction(PlayResult.WatchReplayAction);
+        }
+
+        internal static BeatmapDifficulty? TryLoadKeptDifficultyForProfilePlay(
+            PlayRecord record,
+            string? chartName,
+            string dataRoot,
+            ChartNotesStore chartNotes)
+        {
+            long? keptFirstTicks = record.FirstTicks;
+            double keptOd = record.OverallDifficulty;
+            if (keptFirstTicks == null
+                && !string.IsNullOrWhiteSpace(record.ReplayPath)
+                && TryResolveReplayFile(dataRoot, record.ReplayPath, out _, out string resolvedFullPath, out _))
+            {
+                try
+                {
+                    OrtrReplay replay = OrtrPackage.Read(resolvedFullPath).Replay;
+                    keptFirstTicks = replay.FirstTicks;
+                    keptOd = OrtrPackage.OdPlayed(replay, keptOd);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+                {
+                    Console.WriteLine($"[WARN] ERR_PROFILE_REPLAY_READ_FAILED: {record.ReplayPath}: {ex.Message}");
+                }
+            }
+
+            if (keptFirstTicks is not long ft)
+                return null;
+
+            return chartNotes.LoadDifficulty(
+                record.ChartHash,
+                firstTicks: ft,
+                overallDifficulty: keptOd,
+                name: record.ChartName ?? chartName);
         }
 
         private void PlayChartFromProfile(string chartHash, string? chartName, KeymodeKey keymode)
