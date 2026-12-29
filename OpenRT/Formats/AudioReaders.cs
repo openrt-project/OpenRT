@@ -35,7 +35,7 @@ namespace OpenRT.Formats
             }
         }
 
-        // Null when the folder shows no charts, as while its drive is away: that says nothing about the music.
+        // Null when no importer knows the folder's charts, as while its drive is away or for an extracted Rhythm Typer song.
         private static AudioReader? Find(BeatmapSet set)
         {
             if (set.ArchivePath is { } archive)
