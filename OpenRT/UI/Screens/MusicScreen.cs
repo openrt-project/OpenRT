@@ -150,8 +150,9 @@ namespace OpenRT.UI.Screens
         private Shown? wanted;
         private ShownRows? shown;
         private ShownRows? arrived;
-        // How long the songs of the summarised library last together; the summary's words are chosen as the model is built.
-        private TimeSpan songsLength;
+        // How long the songs of the summarised library last together, in seconds; summed in double so extreme
+        // chart lengths cannot overflow TimeSpan. The summary's words are chosen as the model is built.
+        private double songsLengthSeconds;
         private MusicSongList? summarised;
         private string[] upNext = Array.Empty<string>();
         private long[] upNextEntries = Array.Empty<long>();
@@ -273,17 +274,20 @@ namespace OpenRT.UI.Screens
             if (!ReferenceEquals(library, summarised))
             {
                 summarised = library;
-                songsLength = TimeSpan.Zero;
+                songsLengthSeconds = 0.0;
                 if (library != null)
                 {
-                    foreach (var song in library.Songs) songsLength += song.Length;
+                    foreach (var song in library.Songs)
+                    {
+                        if (song.Length > TimeSpan.Zero) songsLengthSeconds += song.Length.TotalSeconds;
+                    }
                 }
             }
 
             var model = new MusicViewModel
             {
                 Library = state,
-                Summary = library == null ? "" : SummaryOf(library.Songs.Count, songsLength),
+                Summary = library == null ? "" : SummaryOf(library.Songs.Count, songsLengthSeconds),
                 Set = set,
                 SortLabel = SortLabel(),
                 Query = query,
@@ -312,9 +316,19 @@ namespace OpenRT.UI.Screens
             published = new Snapshot(model, shown, upNextEntries, focus, row, column, queueRow, queueColumn, railEntry, set, hover, dragSeek);
         }
 
-        private static string SummaryOf(int songs, TimeSpan total) => total.TotalHours >= 1.5
-            ? Texts.Music.SongsTotalHours(songs, (int)Math.Round(total.TotalHours))
-            : Texts.Music.SongsTotalMinutes(songs, Math.Max(1, (int)Math.Round(total.TotalMinutes)));
+        private static string SummaryOf(int songs, double totalSeconds)
+        {
+            double clampedSeconds = double.IsFinite(totalSeconds) && totalSeconds > 0.0 ? totalSeconds : 0.0;
+            double totalHours = clampedSeconds / 3600.0;
+            if (totalHours >= 1.5)
+            {
+                int hours = (int)Math.Clamp(Math.Round(totalHours), 1.0, int.MaxValue);
+                return Texts.Music.SongsTotalHours(songs, hours);
+            }
+
+            int minutes = (int)Math.Clamp(Math.Round(clampedSeconds / 60.0), 1.0, 90.0);
+            return Texts.Music.SongsTotalMinutes(songs, minutes);
+        }
 
         private void UpdateRows(MusicSongList? library)
         {
@@ -409,7 +423,7 @@ namespace OpenRT.UI.Screens
         private void UpdateDensity()
         {
             (string, BeatmapSet, long)? now = player.CurrentSong is { } song
-                ? (song.Key, song.Set, (long)player.LengthMs)
+                ? (song.Key, song.Set, ClampMilliseconds(player.LengthMs))
                 : null;
             if (now != densityFor)
             {
@@ -425,6 +439,12 @@ namespace OpenRT.UI.Screens
                 else Console.WriteLine($"[WARN] ERR_MUSIC_DENSITY_FAILED: {done.Exception?.GetBaseException().Message}");
                 densityTask = null;
             }
+        }
+
+        private static long ClampMilliseconds(double ms)
+        {
+            if (!double.IsFinite(ms) || ms <= 0.0) return 0L;
+            return ms >= long.MaxValue ? long.MaxValue : (long)ms;
         }
 
         private MusicNowView? NowView()

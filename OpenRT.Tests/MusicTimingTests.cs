@@ -120,9 +120,23 @@ namespace OpenRT.Tests
         [TestCase(3_723_000.0, "1:02:03")]
         [TestCase(-5000.0, "0:00")]
         [TestCase(double.NaN, "0:00")]
+        [TestCase(double.PositiveInfinity, "0:00")]
+        [TestCase(double.NegativeInfinity, "0:00")]
         public void TimesReadAsMinutesAndSeconds(double ms, string expected)
         {
             Assert.That(MusicTiming.FormatTime(ms), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void HugeFiniteDurationsFormatWithoutOverflowingNegative()
+        {
+            double maxChartMs = OpenRT.Beatmaps.ChartTime.MaxMagnitude.TotalMilliseconds;
+            foreach (double ms in new[] { maxChartMs, double.MaxValue })
+            {
+                string formatted = MusicTiming.FormatTime(ms);
+                Assert.That(formatted, Does.Not.Contain("-"));
+                Assert.That(MusicTiming.TimeLabelLength(ms), Is.EqualTo(formatted.Length));
+            }
         }
     }
 }

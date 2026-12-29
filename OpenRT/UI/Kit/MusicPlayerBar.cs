@@ -354,7 +354,7 @@ namespace OpenRT.UI.Kit
 
         private string ElapsedLabel(double positionMs)
         {
-            long second = positionMs < 0.0 || double.IsNaN(positionMs) ? 0 : (long)(positionMs / 1000.0);
+            long second = MusicTiming.WholeSeconds(positionMs);
             if (second != elapsedSecond)
             {
                 elapsedSecond = second;
