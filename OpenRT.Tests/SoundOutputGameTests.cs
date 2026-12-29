@@ -65,8 +65,11 @@ namespace OpenRT.Tests
             slow?.Dispose();
             SlowOutput.WaitForTheEnd(audio);
             AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
-            Bass.CurrentDevice = AudioManager.NoSoundDevice;
-            Bass.Start();
+            if (audio.IsInitialized)
+            {
+                Bass.CurrentDevice = AudioManager.NoSoundDevice;
+                Bass.Start();
+            }
             // A device that is not there leaves BASS's own buffer behind.
             Bass.Configure(ManagedBass.Configuration.DeviceBufferLength, AudioOutput.BufferMs);
             game?.Dispose();
@@ -91,6 +94,7 @@ namespace OpenRT.Tests
         // A game that found no output when it started.
         private BeatmapSet NewGameWithoutOutput(GameMode mode = GameMode.Vsrg)
         {
+            if (canvas == null) Assert.Ignore("no Vulkan device to draw with");
             audio.Dispose();
             AudioManager.DefaultDevice = NoSuchDevice;
             audio = new AudioManager();
