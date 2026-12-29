@@ -6,6 +6,7 @@ using OpenRT.Graphics;
 using OpenRT.Input;
 using OpenRT.MapDownloads;
 using OpenRT.UI.Kit;
+using OpenRT.Updates;
 using Veldrid;
 
 namespace OpenRT.UI.Screens
@@ -166,7 +167,7 @@ namespace OpenRT.UI.Screens
             return true;
         }
 
-        private bool IsUnavailable => !SignInShows && page is GetMapsPage.Offline or GetMapsPage.Closed or GetMapsPage.Unreachable;
+        private bool IsUnavailable => !SignInShows && GetMapsView.IsUnavailable(page);
 
         private bool HasList => !SignInShows && page is GetMapsPage.Results or GetMapsPage.CloseMatches && cards.Count > 0;
 
@@ -347,8 +348,7 @@ namespace OpenRT.UI.Screens
                     ClearFilters();
                     break;
                 case GetMapsFocus.Banner:
-                    Press(GetMapsView.OffersFolder(BannerOf(service.Search.State)) && focusIndex == 0
-                        ? GetMapsButton.OpenFolder : GetMapsButton.Retry);
+                    Press(GetMapsView.LineButton(BannerOf(service.Search.State), focusIndex));
                     break;
                 case GetMapsFocus.State:
                     Press(GetMapsView.StateButton(page, focusIndex));
@@ -624,6 +624,9 @@ namespace OpenRT.UI.Screens
                     break;
                 case GetMapsButton.DownloadChosen:
                     DownloadChosen();
+                    break;
+                case GetMapsButton.OpenReleases:
+                    environment.OpenPage(UpdateRules.AllReleasesPage);
                     break;
             }
             changes++;

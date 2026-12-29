@@ -1,0 +1,82 @@
+{
+  "answers": [
+    {
+      "about": "an account in a state the game knows",
+      "call": "account",
+      "status": 200,
+      "body": { "name": "Invented_Player", "state": "active", "downloads": { "today": 3, "allowance": 100 } },
+      "result": "Invented_Player, Active, 97 left"
+    },
+    {
+      "about": "an account in a state from later",
+      "call": "account",
+      "status": 200,
+      "body": { "name": "Invented_Player", "state": "resting", "downloads": { "today": 3, "allowance": 100 } },
+      "result": "Invented_Player, Unknown, 97 left"
+    },
+    {
+      "about": "members from later, in the answer and inside a member",
+      "call": "account",
+      "status": 200,
+      "body": {
+        "name": "Invented_Player",
+        "state": "active",
+        "downloads": { "today": 3, "allowance": 100, "from_later": [1, 2] },
+        "from_later": { "state": "suspended" }
+      },
+      "result": "Invented_Player, Active, 97 left"
+    },
+    {
+      "about": "a sign-in with a member from later",
+      "call": "sign-in",
+      "status": 201,
+      "body": { "token": "ortg_invented", "account": { "name": "Invented_Player", "from_later": true }, "from_later": 1 },
+      "result": "Invented_Player"
+    },
+    {
+      "about": "a mode and a game from later",
+      "call": "counts",
+      "status": 200,
+      "body": {
+        "modes": [{ "mode": "30k", "maps": 2 }, { "mode": "spinning", "maps": 1 }],
+        "games": [{ "game": "rhythmtyper", "maps": 2 }, { "game": "from_later", "maps": 1, "from_later": null }]
+      },
+      "result": "30k 2, spinning 1, rhythmtyper 2, from_later 1"
+    },
+    {
+      "about": "a game that is too old",
+      "call": "account",
+      "status": 400,
+      "body": { "type": "about:blank", "title": "Bad Request", "status": 400, "code": "ERR_API_VERSION_TOO_OLD" },
+      "result": "GameTooOld"
+    },
+    {
+      "about": "a game that is too old, at a sign-in",
+      "call": "sign-in",
+      "status": 400,
+      "body": { "type": "about:blank", "title": "Bad Request", "status": 400, "code": "ERR_API_VERSION_TOO_OLD" },
+      "result": "GameTooOld"
+    },
+    {
+      "about": "a game that is too old, at a list",
+      "call": "counts",
+      "status": 400,
+      "body": { "type": "about:blank", "title": "Bad Request", "status": 400, "code": "ERR_API_VERSION_TOO_OLD" },
+      "result": "GameTooOld"
+    },
+    {
+      "about": "a refusal with a code from later",
+      "call": "counts",
+      "status": 400,
+      "body": { "type": "about:blank", "title": "Bad Request", "status": 400, "code": "ERR_FROM_LATER" },
+      "result": "Refused"
+    },
+    {
+      "about": "a server that is closed, with a code from later",
+      "call": "counts",
+      "status": 503,
+      "body": { "type": "about:blank", "title": "Service Unavailable", "status": 503, "code": "ERR_FROM_LATER" },
+      "result": "Closed"
+    }
+  ]
+}

@@ -137,6 +137,38 @@ namespace OpenRT.Tests.Accounts
         }
 
         [Test]
+        public void ADownloadStoppedBecauseTheGameIsTooOldGoesOnAfterAnUpdate()
+        {
+            SignIn(stay: true);
+            // Before it is kept, the next start would have no session.
+            world.Until(() => Account.StaysSignedIn, "the token to be kept");
+            var held = new TaskCompletionSource();
+            Server.Hold = (1024, held.Task);
+            world.Add(DownloadWorld.RhythmTyper());
+            world.Until(() => world.Service.Downloads.Items.Single().ReceivedBytes > 0, "the first bytes");
+
+            // The next file finds its address over, and asking for new ones finds the game too old.
+            Server.Intercept = request => request.RequestUri!.AbsolutePath.EndsWith("/files", StringComparison.Ordinal)
+                ? FakeMapServer.TooOld()
+                : null;
+            Server.ExpireAddresses();
+            held.SetResult();
+
+            Assert.That(world.Finish(), Is.EqualTo(new DownloadState.Failed(DownloadFailure.GameTooOld)));
+            Assert.That(world.Service.Downloads.Items.Single().ReceivedBytes, Is.GreaterThan(0), "what was brought stays");
+            Assert.That(Account.State, Is.InstanceOf<AccountState.SignedIn>());
+            var first = Server.FileRequests[0].Address.AbsolutePath;
+
+            // As a newer game starts, on a server that takes it.
+            Server.Intercept = null;
+            int before = Server.FileRequests.Count;
+            world.Restart();
+
+            Assert.That(world.Finish(), Is.EqualTo(new DownloadState.Done(DownloadOutcome.Installed)), "without a press");
+            Assert.That(Server.FileRequests.Skip(before).Select(a => a.Address.AbsolutePath), Has.None.EqualTo(first));
+        }
+
+        [Test]
         public void ACoverRefusedForWantOfASessionIsAskedAgainAfterTheSignIn()
         {
             byte[] picture = { 1, 2, 3 };

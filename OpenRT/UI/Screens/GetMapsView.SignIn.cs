@@ -40,7 +40,9 @@ namespace OpenRT.UI.Screens
             switch (card.Stage)
             {
                 case SignInStage.Form:
-                    CardHints(p, left, card.Locked ? null : Texts.Signin.Button(), Texts.Common.LeaveScreen());
+                    string enter = card.Notice == SignInNotice.GameTooOld && m.Focus == GetMapsFocus.SignInSubmit
+                        ? Texts.Common.OpenReleases() : Texts.Signin.Button();
+                    CardHints(p, left, card.Locked ? null : enter, Texts.Common.LeaveScreen());
                     break;
                 case SignInStage.Checking:
                     CardHints(p, left, null, Texts.Signin.Cancel());
@@ -86,9 +88,13 @@ namespace OpenRT.UI.Screens
                 ? new FormButton(Texts.Signin.Cancel())
                 : new FormButton(Texts.Signin.NoAccount(), Outside: true);
             var second = new FormButton(
-                checking ? Texts.Signin.CheckingTitle()
-                    : notice == SignInNotice.ServerAway ? Texts.Signin.Retry() : Texts.Signin.Button(),
-                Primary: !card.Locked, Enabled: !card.Locked);
+                checking ? Texts.Signin.CheckingTitle() : notice switch
+                {
+                    SignInNotice.ServerAway => Texts.Signin.Retry(),
+                    SignInNotice.GameTooOld => Texts.Common.OpenReleases(),
+                    _ => Texts.Signin.Button()
+                },
+                Primary: !card.Locked, Enabled: !card.Locked, Outside: !checking && notice == SignInNotice.GameTooOld);
             form.Buttons(first, second, out var quiet, out var main);
             // While it checks, the quiet button is the one that gives the sign-in up.
             if (checking)
@@ -120,6 +126,9 @@ namespace OpenRT.UI.Screens
                     break;
                 case SignInNotice.ServerAway:
                     form.Message(Texts.Signin.NoAnswer(), Texts.Signin.NoAnswerDetail(), warning: true);
+                    break;
+                case SignInNotice.GameTooOld:
+                    form.Message(Texts.Common.GameTooOld(), Texts.Common.GameTooOldHint(), warning: true);
                     break;
                 case SignInNotice.SignedOutByServer:
                     form.Message(Texts.Signin.SignedOut(), Texts.Signin.SignedOutDetail(), warning: false);
@@ -184,7 +193,8 @@ namespace OpenRT.UI.Screens
             {
                 p.TextMiddle(p.Fit(name, width - 60f, 18f, FontFace.Text, FontWeight.Bold, UiTextRole.RowLabel), x + 48f, y + 24f, 18f,
                     c.Text, FontFace.Text, FontWeight.Bold);
-                p.TextMiddle(p.Fit(Texts.Account.SignedIn(), width - 60f, 14f), x + 48f, y + 48f, 14f, c.Muted);
+                string standing = account.StandingUnknown ? Texts.Account.StandingUnknown() : Texts.Account.SignedIn();
+                p.TextMiddle(p.Fit(standing, width - 60f, 14f), x + 48f, y + 48f, 14f, c.Muted);
             }
             else
             {

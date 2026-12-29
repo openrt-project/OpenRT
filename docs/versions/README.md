@@ -1,8 +1,9 @@
 # Versions of formats and rules
 
 Every format the game stores or exchanges, and every rule that gives a result, has its own version: file formats, the
-database, caches, mode judging, ratings and chart IDs. Its version is the UTC date it was settled (`2027-02-03`, or
-`2027-02-03.2` for a second that day, never `.1`). It never expires, and the game never compares it with the clock.
+database, caches, the interface of the map server, mode judging, ratings and chart IDs. Its version is the UTC date it
+was settled (`2027-02-03`, or `2027-02-03.2` for a second that day, never `.1`). It never expires, and the game never
+compares it with the clock.
 
 Each format or rule gets one page here with its first dated version, named with lowercase letters, digits and
 hyphens (such as `tea-rules.md`), with entries newest first. Anything still numbered `1`, `2`, `3` has no page.

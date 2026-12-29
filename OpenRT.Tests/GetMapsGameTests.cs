@@ -302,6 +302,17 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void APreviewThatAGameTooOldCannotHaveSaysWhereTheUpdateIs()
+        {
+            var rig = Rig();
+
+            rig.Call("PreviewFailed", (MapFault?)MapFault.GameTooOld);
+
+            var notices = (List<NotificationToast>)ScreenRig.Peek(rig.Toasts, "activeToasts")!;
+            Assert.That(notices.Select(n => n.Description), Is.EqualTo(new[] { Texts.Common.GameTooOldNotice() }));
+        }
+
+        [Test]
         public void AQuitDuringAPreviewEndsItAfterTheUpdateThread()
         {
             server.Intercept = request => PreviewMusicFiles.Answer(request, PreviewMusicFiles.SilentMp3(30));

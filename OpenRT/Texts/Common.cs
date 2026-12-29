@@ -88,6 +88,36 @@ namespace OpenRT
             /// </summary>
             public static partial string TakeBackChange();
 
+            // ---------------------------------------------------------------- a game that is too old for the map server
+
+            /// <summary>
+            /// Where: Get Maps screen, large heading in the middle of the screen or a warning line above the list; sign-in card, warning above the fields
+            /// Means: the map server no longer works with this version of the game; only a newer version of the game helps
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string GameTooOld();
+
+            /// <summary>
+            /// Where: small line under common-game-too-old, on the Get Maps screen and on the sign-in card
+            /// Means: the player has to update the game, and the address of the page that has the new version
+            /// Room: about 65 letters, one line
+            /// </summary>
+            public static partial string GameTooOldHint();
+
+            /// <summary>
+            /// Where: button beside or under common-game-too-old, on the Get Maps screen and on the sign-in card
+            /// Means: opens the page that has every version of the game, with its downloads, in the web browser
+            /// Room: about 16 letters, one line
+            /// </summary>
+            public static partial string OpenReleases();
+
+            /// <summary>
+            /// Where: notice after a press to hear part of a song, or after signing out everywhere did not work
+            /// Means: the map server no longer works with this version of the game, and the address of the page that has the new one
+            /// Room: about 90 letters; a longer line breaks
+            /// </summary>
+            public static partial string GameTooOldNotice();
+
             // ---------------------------------------------------------------- key hints used by several screens
 
             /// <summary>

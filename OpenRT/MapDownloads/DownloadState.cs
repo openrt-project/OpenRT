@@ -59,7 +59,10 @@ namespace OpenRT.MapDownloads
         NotImportable,
 
         /// <summary>The downloads of the day are used up; another try works after midnight (UTC).</summary>
-        DailyLimit
+        DailyLimit,
+
+        /// <summary>The server no longer takes this version of the game. The next start, which can be a newer one, tries again.</summary>
+        GameTooOld
     }
 
     /// <summary>How a finished download left the library.</summary>

@@ -251,6 +251,7 @@ namespace OpenRT.UI.Screens
             covers.ForgetFailures();
             System.Threading.Volatile.Write(ref isOpen, true);
             cardUp = false;
+            if (Account?.State is AccountState.ServerAway { StillSignedIn: true, Fault: MapFault.GameTooOld }) Account.Check();
             TakeAccount(updatedAtMs);
             TakeCard();
             Account?.AskDownloads();
@@ -333,7 +334,8 @@ namespace OpenRT.UI.Screens
         // A further page and a sign-in that the lost connection left open are asked for again, not only at a press.
         private void AskAgain(double now)
         {
-            if (Account is { State: AccountState.ServerAway { StillSignedIn: true } } account)
+            // Asking again does not make the game newer, so a game that is too old asks once each time the page opens.
+            if (Account is { State: AccountState.ServerAway { StillSignedIn: true, Fault: not MapFault.GameTooOld } } account)
             {
                 checkDueMs ??= now + AskAgainMs;
                 if (now >= checkDueMs)
@@ -584,6 +586,7 @@ namespace OpenRT.UI.Screens
                 {
                     MapFault.Offline => GetMapsPage.Offline,
                     MapFault.Closed => GetMapsPage.Closed,
+                    MapFault.GameTooOld => GetMapsPage.GameTooOld,
                     // The session has just ended, which the account says at the next step.
                     MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing
                         when Account is { Session.Token: null } => GetMapsPage.Loading,
@@ -650,7 +653,7 @@ namespace OpenRT.UI.Screens
             var next = new List<MapJob>(items.Count);
             bool moved = items.Count != queue.Count;
             int done = 0, left = 0, held = 0;
-            bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false, refused = false;
+            bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false, refused = false, old = false;
             for (int i = 0; i < items.Count; i++)
             {
                 var item = items[i];
@@ -670,6 +673,7 @@ namespace OpenRT.UI.Screens
                         closed |= reason == DownloadFailure.Closed;
                         elsewhere |= reason == DownloadFailure.UsedByAnotherWindow;
                         refused |= reason == DownloadFailure.DailyLimit;
+                        old |= reason == DownloadFailure.GameTooOld;
                         break;
                     case DownloadState.Waiting { Reason: var wait }:
                         closed |= wait == WaitReason.Closed;
@@ -683,7 +687,9 @@ namespace OpenRT.UI.Screens
             paused = held;
             connectionWaits = offline;
             limited = refused;
-            jobBanner = full ? GetMapsBanner.DriveFull
+            // Nothing else that is mended lets a game that is too old download.
+            jobBanner = old ? GetMapsBanner.GameTooOld
+                : full ? GetMapsBanner.DriveFull
                 : unwritable ? GetMapsBanner.CannotSave
                 : elsewhere ? GetMapsBanner.AnotherWindow
                 : closed ? GetMapsBanner.DownloadsClosed
@@ -759,6 +765,7 @@ namespace OpenRT.UI.Screens
                 {
                     MapFault.Closed => GetMapsBanner.ServerClosed,
                     MapFault.Offline => GetMapsBanner.ConnectionLost,
+                    MapFault.GameTooOld => GetMapsBanner.GameTooOld,
                     _ => GetMapsBanner.ServerUnreachable
                 };
             }

@@ -9,7 +9,10 @@ namespace OpenRT.Updates
         /// <summary>The least time between two questions, restarts of the game included.</summary>
         public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
 
-        private const string ReleasePages = "https://github.com/openrt-project/OpenRT/releases/tag/v";
+        /// <summary>The page that lists every release, for a game that has to be updated and knows no newer version.</summary>
+        public const string AllReleasesPage = "https://github.com/openrt-project/OpenRT/releases";
+
+        private const string ReleasePages = AllReleasesPage + "/tag/v";
 
         /// <summary>Whether <paramref name="runningVersion"/> is a build between releases.</summary>
         public static bool IsDevelopmentBuild(string runningVersion) => runningVersion.EndsWith(".dev", StringComparison.Ordinal);

@@ -102,6 +102,7 @@ namespace OpenRT.Tests.Accounts
         [TestCase(HttpStatusCode.TooManyRequests, "ERR_SERVER_BUSY", MapFault.TooManyRequests)]
         [TestCase(HttpStatusCode.InternalServerError, null, MapFault.Unreachable)]
         [TestCase(HttpStatusCode.Created, null, MapFault.Unreadable)]
+        [TestCase(HttpStatusCode.BadRequest, "ERR_API_VERSION_TOO_OLD", MapFault.GameTooOld)]
         public void AServerThatCannotAnswerIsAway(HttpStatusCode status, string? code, MapFault fault)
         {
             Server.Intercept = _ => FakeMapServer.Status(status, code: code);
@@ -352,6 +353,22 @@ namespace OpenRT.Tests.Accounts
 
             Assert.That(Account.State, Is.EqualTo(new AccountState.Refused(reason, null)));
             Assert.That(Account.Session.Token, Is.Null);
+        }
+
+        [Test]
+        public void AnAccountInAStateFromLaterStaysSignedInAndIsNotTakenForAnActiveOne()
+        {
+            world.Keyring.Kept[FakeMapServer.Address] = Server.OpenSession();
+            Server.Standing = "resting";
+
+            Await<AccountState.SignedIn>();
+            Assert.That(Account.State, Is.EqualTo(new AccountState.SignedIn(Name, StandingUnknown: true)));
+            Assert.That((Account.Session.Token != null, Account.StaysSignedIn), Is.EqualTo((true, true)));
+
+            // A question behind the page tells of a change too.
+            Server.Standing = "active";
+            Account.AskDownloads();
+            world.Until(() => Account.State == new AccountState.SignedIn(Name), "the state the game knows");
         }
 
         [Test]
