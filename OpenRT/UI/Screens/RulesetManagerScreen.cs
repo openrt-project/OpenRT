@@ -298,6 +298,7 @@ namespace OpenRT.UI.Screens
             if (string.IsNullOrWhiteSpace(id)) return false;
             try
             {
+                MenuClick.Ask();
                 bool nowPinned = env.Library.TogglePinned(id);
                 lock (sync)
                 {
@@ -376,6 +377,7 @@ namespace OpenRT.UI.Screens
             {
                 var selected = CurrentSelectedUnlocked();
                 if (selected == null || !RulesetLibrary.JudgesPlays(selected.Id)) return false;
+                MenuClick.Ask();
                 targetMode = ResolveTargetModeUnlocked(selected);
                 id = ActivationIdUnlocked(selected, previewLevelLabel);
                 var inspected = BuildInspectedDefinitionUnlocked(selected, previewLevelLabel)!;
@@ -399,6 +401,7 @@ namespace OpenRT.UI.Screens
             RulesetEntry? selected;
             lock (sync) selected = CurrentSelectedUnlocked();
             if (selected == null || RefuseCopy(selected)) return null;
+            MenuClick.Ask();
 
             try
             {
@@ -435,6 +438,7 @@ namespace OpenRT.UI.Screens
             RulesetEntry? selected;
             lock (sync) selected = CurrentSelectedUnlocked();
             if (selected == null || RefuseCopy(selected)) return null;
+            MenuClick.Ask();
 
             RulesetEntry? editable = selected.IsBuiltIn ? CloneSelected() : selected;
             if (editable != null) env.OpenEditor?.Invoke(editable);
@@ -468,6 +472,7 @@ namespace OpenRT.UI.Screens
                     }
                     return false;
                 }
+                MenuClick.Ask();
                 pendingDelete = selected;
                 dialogButton = 0; // Default keyboard focus on Cancel so accidental Enter never deletes.
                 return true;
@@ -552,6 +557,7 @@ namespace OpenRT.UI.Screens
                 noticeIsError = false;
             }
 
+            MenuClick.Ask();
             // PickFile does not invoke its callback when cancelled, so importing state begins only once a path is chosen.
             env.PickFile(
                 new FilePickRequest(Texts.Import.RulesetWindowTitle(), Texts.Import.RulesetFileKind(), RulesetFilePatterns),
@@ -595,6 +601,7 @@ namespace OpenRT.UI.Screens
             try
             {
                 string dir = env.Library.EnsureDirectory();
+                MenuClick.Ask();
                 env.OpenFolder?.Invoke(dir);
                 lock (sync)
                 {
@@ -627,6 +634,7 @@ namespace OpenRT.UI.Screens
                 right = visibleEntries.FirstOrDefault(e => !string.Equals(e.Id, left.Id, StringComparison.OrdinalIgnoreCase))
                     ?? allEntries.FirstOrDefault(e => !string.Equals(e.Id, left.Id, StringComparison.OrdinalIgnoreCase));
             }
+            MenuClick.Ask();
             env.OpenCompare?.Invoke(left, right);
             return true;
         }
@@ -661,6 +669,7 @@ namespace OpenRT.UI.Screens
                 case Key.Escape:
                     pendingDelete = null;
                     dialogButton = 0;
+                    MenuClick.Ask();
                     return true;
                 case Key.Left:
                 case Key.Right:
@@ -672,6 +681,7 @@ namespace OpenRT.UI.Screens
                 case Key.Space:
                     if (dialogButton == 1) deferred = () => ConfirmDelete();
                     else { pendingDelete = null; dialogButton = 0; }
+                    MenuClick.Ask();
                     return true;
                 default:
                     return true;
@@ -713,6 +723,7 @@ namespace OpenRT.UI.Screens
                     isSearching = false;
                     if (searchQuery.Length > 0)
                     {
+                        MenuClick.Ask();
                         searchQuery = "";
                         scroll = 0f;
                         ApplyFilterUnlocked(CurrentSelectedIdUnlocked());
@@ -720,6 +731,7 @@ namespace OpenRT.UI.Screens
                     focus = FocusList;
                     return true;
                 }
+                MenuClick.Ask();
                 deferred = Close;
                 return true;
             }
@@ -753,9 +765,11 @@ namespace OpenRT.UI.Screens
             {
                 case FocusCommand.NextSection:
                     CycleFilterUnlocked(1);
+                    MenuClick.Ask();
                     return true;
                 case FocusCommand.PreviousSection:
                     CycleFilterUnlocked(-1);
+                    MenuClick.Ask();
                     return true;
                 case FocusCommand.NextStop:
                     isSearching = false;
@@ -772,6 +786,8 @@ namespace OpenRT.UI.Screens
                         return true;
                     }
                     deferred = ActivateFocusedUnlocked();
+                    // The other buttons ask where they act, since some rulesets refuse them.
+                    MenuClick.AskIf(focus == FocusBack);
                     return true;
             }
 
@@ -853,17 +869,19 @@ namespace OpenRT.UI.Screens
             {
                 if (frame.Hits.DialogButtons.Count >= 1 && frame.Hits.DialogButtons[0].Contains(point))
                 {
+                    MenuClick.Ask();
                     pendingDelete = null;
                     dialogButton = 0;
                 }
                 else if (frame.Hits.DialogButtons.Count >= 2 && frame.Hits.DialogButtons[1].Contains(point))
                 {
+                    MenuClick.Ask();
                     return () => ConfirmDelete();
                 }
                 return null;
             }
 
-            if (frame.Hits.Back.Contains(point)) return Close;
+            if (MenuClick.AskIf(frame.Hits.Back.Contains(point))) return Close;
             if (frame.Hits.Actions.Count >= 1 && frame.Hits.Actions[0].Contains(point)) return () => RequestImport();
             if (frame.Hits.Actions.Count >= 2 && frame.Hits.Actions[1].Contains(point)) return () => OpenRulesetsFolder();
             if (frame.Hits.Actions.Count >= 3 && frame.Hits.Actions[2].Contains(point)) return () => OpenCompareSelected();
@@ -881,6 +899,7 @@ namespace OpenRT.UI.Screens
             for (int i = 0; i < frame.Hits.FilterTabs.Count && i < RulesetEditorView.ModeFilters.Length; i++)
             {
                 if (!frame.Hits.FilterTabs[i].Contains(point)) continue;
+                MenuClick.AskIf(modeFilter != RulesetEditorView.ModeFilters[i].Filter);
                 modeFilter = RulesetEditorView.ModeFilters[i].Filter;
                 scroll = 0f;
                 ApplyFilterUnlocked(CurrentSelectedIdUnlocked());
@@ -903,6 +922,7 @@ namespace OpenRT.UI.Screens
                     int idx = visibleEntries.FindIndex(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
                     if (idx >= 0)
                     {
+                        MenuClick.AskIf(idx != selectedIndex);
                         selectedIndex = idx;
                         SyncPreviewLevelUnlocked();
                     }
@@ -915,6 +935,7 @@ namespace OpenRT.UI.Screens
             {
                 var (lvlLabel, chipRect) = frame.Hits.LevelChips[i];
                 if (!chipRect.Contains(point)) continue;
+                MenuClick.AskIf(!string.Equals(previewLevelLabel, lvlLabel, StringComparison.Ordinal));
                 previewLevelLabel = lvlLabel;
                 return null;
             }

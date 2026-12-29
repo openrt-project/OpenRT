@@ -302,6 +302,7 @@ namespace OpenRT.UI.Screens
                     noticeIsError = true;
                     return false;
                 }
+                MenuClick.Ask();
                 id = editingId;
                 toSave = workingDefinition.Clone();
             }
@@ -1386,6 +1387,7 @@ namespace OpenRT.UI.Screens
                 case Key.Escape:
                     discardDialogOpen = false;
                     dialogButton = 0;
+                    MenuClick.Ask();
                     return true;
                 case Key.Left:
                 case Key.Right:
@@ -1397,6 +1399,7 @@ namespace OpenRT.UI.Screens
                 case Key.Space:
                     if (dialogButton == 1) deferred = Close;
                     else { discardDialogOpen = false; dialogButton = 0; }
+                    MenuClick.Ask();
                     return true;
                 default:
                     return true;
@@ -1411,6 +1414,7 @@ namespace OpenRT.UI.Screens
             {
                 case Key.Escape:
                     openDropdown = null;
+                    MenuClick.Ask();
                     return true;
                 case Key.Up:
                     if (count > 0) dropdownHighlight = Math.Max(0, dropdownHighlight - 1);
@@ -1424,6 +1428,7 @@ namespace OpenRT.UI.Screens
                     if (dropdown != null && dropdownHighlight >= 0 && dropdownHighlight < count)
                         dropdown.Select(dropdownHighlight);
                     openDropdown = null;
+                    MenuClick.Ask();
                     return true;
                 default:
                     return true;
@@ -1441,6 +1446,7 @@ namespace OpenRT.UI.Screens
             if (key == Key.Escape)
             {
                 deferred = RequestClose;
+                MenuClick.Ask();
                 return true;
             }
 
@@ -1448,9 +1454,11 @@ namespace OpenRT.UI.Screens
             {
                 case FocusCommand.NextSection:
                     StepSpokeUnlocked(1);
+                    MenuClick.Ask();
                     return true;
                 case FocusCommand.PreviousSection:
                     StepSpokeUnlocked(-1);
+                    MenuClick.Ask();
                     return true;
                 case FocusCommand.NextStop:
                     focus = FocusNavigator.Next(FocusOrderUnlocked(), focus ?? FocusBack, 1);
@@ -1486,6 +1494,8 @@ namespace OpenRT.UI.Screens
 
         private bool ActivateFocusedUnlocked(ref Action? deferred)
         {
+            // Save asks once the rules are known to be valid.
+            MenuClick.AskIf(focus is FocusBack or FocusRevert);
             switch (focus)
             {
                 case FocusBack:
@@ -1503,6 +1513,7 @@ namespace OpenRT.UI.Screens
             }
 
             if (FindRowUnlocked(focus) is not { Enabled: true } row) return false;
+            MenuClick.AskIf(row is DropdownRow or ColourFieldRow);
             switch (row)
             {
                 case DropdownRow dropdown:
@@ -1612,9 +1623,11 @@ namespace OpenRT.UI.Screens
                 {
                     discardDialogOpen = false;
                     dialogButton = 0;
+                    MenuClick.Ask();
                 }
                 else if (frame.Hits.DialogButtons.Count >= 2 && frame.Hits.DialogButtons[1].Contains(point))
                 {
+                    MenuClick.Ask();
                     return Close;
                 }
                 return null;
@@ -1628,13 +1641,14 @@ namespace OpenRT.UI.Screens
 
             numbers.Commit();
 
-            if (frame.Hits.Back.Contains(point)) return RequestClose;
-            if (frame.Hits.Revert.Width > 0f && frame.Hits.Revert.Contains(point)) return Revert;
+            if (MenuClick.AskIf(frame.Hits.Back.Contains(point))) return RequestClose;
+            if (MenuClick.AskIf(frame.Hits.Revert.Width > 0f && frame.Hits.Revert.Contains(point))) return Revert;
             if (frame.Hits.Save.Width > 0f && frame.Hits.Save.Contains(point)) return () => TrySave(out _);
 
             for (int i = 0; i < frame.Hits.Tabs.Count && i < RulesetEditorView.Spokes.Length; i++)
             {
                 if (!frame.Hits.Tabs[i].Contains(point)) continue;
+                MenuClick.AskIf(spoke != RulesetEditorView.Spokes[i].Spoke);
                 spoke = RulesetEditorView.Spokes[i].Spoke;
                 scroll = 0f;
                 RebuildRowsUnlocked();
@@ -1655,17 +1669,20 @@ namespace OpenRT.UI.Screens
                 {
                     if (FindRowUnlocked(openDropdown) is DropdownRow dropdown) dropdown.Select(hit.Sub);
                     openDropdown = null;
+                    MenuClick.Ask();
                     return;
                 }
                 if (hit.Part == HitPart.DropdownList && hit.Rect.Contains(point)) return;
             }
             openDropdown = null;
+            MenuClick.Ask();
         }
 
         private bool PressSpokeHeaderUnlocked(RulesetEditorHits hits, Vector2 point)
         {
             if (hits.LevelBaseChip.Width > 0f && hits.LevelBaseChip.Contains(point))
             {
+                MenuClick.AskIf(selectedLevelIndex != -1);
                 selectedLevelIndex = -1;
                 RebuildRowsUnlocked();
                 return true;
@@ -1673,24 +1690,26 @@ namespace OpenRT.UI.Screens
             for (int i = 0; i < hits.LevelChips.Count; i++)
             {
                 if (!hits.LevelChips[i].Contains(point)) continue;
+                MenuClick.AskIf(selectedLevelIndex != i);
                 selectedLevelIndex = i;
                 RebuildRowsUnlocked();
                 return true;
             }
             if (hits.LevelAdd.Width > 0f && hits.LevelAdd.Contains(point))
             {
-                AddLevelUnlocked(null, null);
+                MenuClick.AskIf(AddLevelUnlocked(null, null));
                 return true;
             }
             if (hits.LevelDelete.Width > 0f && hits.LevelDelete.Contains(point))
             {
-                RemoveSelectedLevelUnlocked();
+                MenuClick.AskIf(RemoveSelectedLevelUnlocked());
                 return true;
             }
 
             for (int i = 0; i < hits.SpokeCards.Count; i++)
             {
                 if (!hits.SpokeCards[i].Contains(point)) continue;
+                MenuClick.Ask();
                 spoke = (RulesetEditorSpoke)(i + 1);
                 scroll = 0f;
                 RebuildRowsUnlocked();
@@ -1701,31 +1720,33 @@ namespace OpenRT.UI.Screens
             for (int i = 0; i < hits.TierChips.Count; i++)
             {
                 if (!hits.TierChips[i].Contains(point)) continue;
+                MenuClick.AskIf(selectedTierIndex != i);
                 selectedTierIndex = i;
                 RebuildRowsUnlocked();
                 return true;
             }
             if (hits.TierDuplicate.Width > 0f && hits.TierDuplicate.Contains(point))
             {
-                DuplicateSelectedTier();
+                MenuClick.AskIf(DuplicateSelectedTier());
                 return true;
             }
             if (hits.TierDelete.Width > 0f && hits.TierDelete.Contains(point))
             {
-                DeleteSelectedTier();
+                MenuClick.AskIf(DeleteSelectedTier());
                 return true;
             }
 
             for (int i = 0; i < hits.GradeChips.Count; i++)
             {
                 if (!hits.GradeChips[i].Contains(point)) continue;
+                MenuClick.AskIf(selectedGradeIndex != i);
                 selectedGradeIndex = i;
                 RebuildRowsUnlocked();
                 return true;
             }
-            if (hits.GradeAdd.Width > 0f && hits.GradeAdd.Contains(point)) { MutateInLock(d => { d.Grades.Add(new CustomGradeThreshold { Name = "S", MinAccuracy = 95.0, ColorHex = DefaultColours.Marvelous }); selectedGradeIndex = d.Grades.Count - 1; }); return true; }
-            if (hits.GradeDelete.Width > 0f && hits.GradeDelete.Contains(point)) { DeleteSelectedGrade(); return true; }
-            if (hits.SortGradesLamps.Width > 0f && hits.SortGradesLamps.Contains(point))
+            if (MenuClick.AskIf(hits.GradeAdd.Width > 0f && hits.GradeAdd.Contains(point))) { MutateInLock(d => { d.Grades.Add(new CustomGradeThreshold { Name = "S", MinAccuracy = 95.0, ColorHex = DefaultColours.Marvelous }); selectedGradeIndex = d.Grades.Count - 1; }); return true; }
+            if (MenuClick.AskIf(hits.GradeDelete.Width > 0f && hits.GradeDelete.Contains(point))) { DeleteSelectedGrade(); return true; }
+            if (MenuClick.AskIf(hits.SortGradesLamps.Width > 0f && hits.SortGradesLamps.Contains(point)))
             {
                 SortGradesAndLamps();
                 return true;
@@ -1734,12 +1755,13 @@ namespace OpenRT.UI.Screens
             for (int i = 0; i < hits.LampChips.Count; i++)
             {
                 if (!hits.LampChips[i].Contains(point)) continue;
+                MenuClick.AskIf(selectedLampIndex != i);
                 selectedLampIndex = i;
                 RebuildRowsUnlocked();
                 return true;
             }
-            if (hits.LampAdd.Width > 0f && hits.LampAdd.Contains(point)) { MutateInLock(d => { d.Lamps.Add(new CustomLampRule { Name = "FC", ColorHex = DefaultColours.Good, Kind = LampRuleKind.ComboBreaksAtMost, Threshold = 0, JudgementIndex = 0 }); selectedLampIndex = d.Lamps.Count - 1; }); return true; }
-            if (hits.LampDelete.Width > 0f && hits.LampDelete.Contains(point)) { DeleteSelectedLamp(); return true; }
+            if (MenuClick.AskIf(hits.LampAdd.Width > 0f && hits.LampAdd.Contains(point))) { MutateInLock(d => { d.Lamps.Add(new CustomLampRule { Name = "FC", ColorHex = DefaultColours.Good, Kind = LampRuleKind.ComboBreaksAtMost, Threshold = 0, JudgementIndex = 0 }); selectedLampIndex = d.Lamps.Count - 1; }); return true; }
+            if (MenuClick.AskIf(hits.LampDelete.Width > 0f && hits.LampDelete.Contains(point))) { DeleteSelectedLamp(); return true; }
 
             return false;
         }
@@ -1764,6 +1786,7 @@ namespace OpenRT.UI.Screens
                         openDropdown = dropdown.Label;
                         dropdownHighlight = Math.Max(0, dropdown.Selected);
                         dropdownFirst = 0;
+                        MenuClick.Ask();
                         break;
                     case HitPart.Slider:
                         numbers.ClearNote(liveRow.Label);
@@ -1782,6 +1805,7 @@ namespace OpenRT.UI.Screens
                         break;
                     case HitPart.ColourSwatch when liveRow is ColourFieldRow colour:
                         OpenColourPickerUnlocked(colour, editHex: false);
+                        MenuClick.Ask();
                         break;
                 }
                 return;

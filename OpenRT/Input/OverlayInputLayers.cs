@@ -43,6 +43,7 @@ namespace OpenRT.Input
             if (e.Key == Key.F1)
             {
                 screen.Close();
+                MenuClick.Ask();
                 return true;
             }
             if (InputShortcuts.IsRepeatedActivation(e)) return true;
@@ -141,6 +142,7 @@ namespace OpenRT.Input
             if (InputShortcuts.IsSettingsToggle(e))
             {
                 CloseSidebar();
+                MenuClick.Ask();
                 return true;
             }
             if (InputShortcuts.IsEscHeldFromPlay(host, e)) return true;
@@ -329,6 +331,7 @@ namespace OpenRT.Input
                 // A number field's text is not in its setting until committed; closing the screen must not lose it.
                 screen.CommitNumberEdit();
                 host.CloseSettings();
+                MenuClick.Ask();
                 return true;
             }
             if (InputShortcuts.IsEscHeldFromPlay(host, e)) return true;
@@ -478,6 +481,7 @@ namespace OpenRT.Input
             {
                 Screen.CommitNumberEdit();
                 host.CloseSettings();
+                MenuClick.Ask();
                 return true;
             }
             if (InputShortcuts.IsRepeatedActivation(e)) return true;
@@ -604,8 +608,14 @@ namespace OpenRT.Input
 
         public override bool HandleKeyDown(in TimestampedKeyEvent e)
         {
+            // Not left to the stack, which would click: giving up what is typed is part of typing.
+            if (e.Key == Key.Escape)
+            {
+                Close();
+                return true;
+            }
             // Ctrl+O leaves the settings without touching the colour being typed.
-            if (e.Key == Key.Escape || InputShortcuts.IsSettingsToggle(e)) return false;
+            if (InputShortcuts.IsSettingsToggle(e)) return false;
             return host.SkinEditor.HandleHexKey(e.Key, e.Modifiers);
         }
 

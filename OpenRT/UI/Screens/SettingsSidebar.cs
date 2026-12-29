@@ -221,6 +221,7 @@ namespace OpenRT.UI.Screens
         private void CycleModeFilterLocked()
         {
             if (!hasModeFilter) return;
+            MenuClick.Ask();
             GameMode? next = modeFilter switch
             {
                 GameMode.Typing => GameMode.Vsrg,
@@ -815,6 +816,7 @@ namespace OpenRT.UI.Screens
         // The shown section holds the focus' row; another section ends a field in the one before and the search.
         private void GoToSection(int index)
         {
+            MenuClick.AskIf(index != sectionIndex || query.Length > 0);
             numbers.Commit();
             numbers.ClearNotes();
             sectionIndex = index;
@@ -975,7 +977,9 @@ namespace OpenRT.UI.Screens
             if (WaitingRow() is not { } waiting) return;
             bool onButton = frame.Hits.Any(h => h.Part == HitPart.Button && h.Rect.Contains(point) && h.Index >= 0 && h.Index < frame.Rows.Count
                                                 && ReferenceEquals(frame.Rows[h.Index], waiting));
-            if (!onButton) waiting.Cancel();
+            if (onButton) return;
+            MenuClick.Ask();
+            waiting.Cancel();
         }
 
         /// <summary>
@@ -1047,6 +1051,7 @@ namespace OpenRT.UI.Screens
                         else
                         {
                             spaceActivated = key == Key.Space;
+                            if (zone is SidebarFocus.OpenPage or SidebarFocus.Close) MenuClick.Ask();
                             if (zone == SidebarFocus.OpenPage) page = PageTarget(key == Key.Space);
                             else if (zone == SidebarFocus.Close) leave = true;
                             else ActivateFocused(rows, at, searching);
@@ -1060,6 +1065,7 @@ namespace OpenRT.UI.Screens
                                 undoToast = true;
                                 break;
                             case Key.Escape:
+                                MenuClick.Ask();
                                 if (query.Length > 0)
                                 {
                                     query = "";
@@ -1139,6 +1145,7 @@ namespace OpenRT.UI.Screens
             {
                 case Key.Escape:
                     openDropdown = null;
+                    MenuClick.Ask();
                     break;
                 case Key.Up:
                     highlight = Math.Max(0, highlight - 1);
@@ -1149,6 +1156,7 @@ namespace OpenRT.UI.Screens
                 case Key.Enter:
                 case Key.KeypadEnter:
                 case Key.Space:
+                    MenuClick.Ask();
                     row.Select(highlight);
                     openDropdown = null;
                     break;
@@ -1170,11 +1178,13 @@ namespace OpenRT.UI.Screens
                 openDropdown = row.Label;
                 highlight = Math.Max(0, dropdown.Selected);
                 dropdownFirst = 0;
+                MenuClick.Ask();
                 return;
             }
             if (row is ColourFieldRow colour)
             {
                 OpenPicker(colour, editHex: true);
+                MenuClick.Ask();
                 return;
             }
             if (row is TextFieldRow textField)
@@ -1325,6 +1335,7 @@ namespace OpenRT.UI.Screens
                     if (frame.Hits.LastOrDefault(h => h.Part == HitPart.Option && h.Rect.Contains(canvasPoint)) is { Part: HitPart.Option } option
                         && FindRow(openDropdown) is DropdownRow row)
                     {
+                        MenuClick.Ask();
                         row.Select(option.Sub);
                         openDropdown = null;
                     }
@@ -1341,11 +1352,13 @@ namespace OpenRT.UI.Screens
                 if (frame.Close.Contains(canvasPoint))
                 {
                     leave = true;
+                    MenuClick.Ask();
                 }
                 else if (frame.OpenPage.Contains(canvasPoint))
                 {
                     zone = SidebarFocus.OpenPage;
                     page = PageTarget(false);
+                    MenuClick.Ask();
                 }
                 else if (tab >= 0)
                 {
@@ -1395,6 +1408,7 @@ namespace OpenRT.UI.Screens
                         openDropdown = row.Label;
                         highlight = Math.Max(0, dropdown.Selected);
                         dropdownFirst = 0;
+                        MenuClick.Ask();
                         break;
                     case HitPart.Slider:
                         numbers.ClearNote(row.Label);
@@ -1412,6 +1426,7 @@ namespace OpenRT.UI.Screens
                         break;
                     case HitPart.ColourSwatch when row is ColourFieldRow colour:
                         OpenPicker(colour, editHex: false);
+                        MenuClick.Ask();
                         break;
                 }
                 return;

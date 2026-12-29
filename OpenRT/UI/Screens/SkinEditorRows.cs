@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay;
+using OpenRT.Input;
 using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
@@ -27,7 +28,11 @@ namespace OpenRT.UI.Screens
 
         public override Control Display() => new ToggleControl(get());
 
-        public override void Activate() => set(!get());
+        public override void Activate()
+        {
+            MenuClick.Ask();
+            set(!get());
+        }
     }
 
     /// <summary>A colour edited as hex text: the row shows the colour, and <see cref="TryApply"/> sets it from typed text.</summary>
@@ -108,7 +113,11 @@ namespace OpenRT.UI.Screens
 
         public override Control Display() => new ButtonControl(text());
 
-        public override void Activate() => run?.Invoke();
+        public override void Activate()
+        {
+            MenuClick.AskIf(run != null);
+            run?.Invoke();
+        }
     }
 
     /// <summary>The snap colour table as a row of swatches; one swatch is chosen at a time and edited as hex text.</summary>
