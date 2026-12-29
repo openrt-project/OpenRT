@@ -584,6 +584,31 @@ namespace OpenRT.Tests
             Assert.That((Chosen, Track?.ReadFailed), Is.EqualTo(("Bravo", (bool?)false)));
         }
 
+        // A track whose file failed to read is opened again after a reading even while it is paused or still playing.
+        [Test]
+        public void ASongWhoseMusicFailedToReadIsOpenedAgainBeforeItStops([Values] bool paused)
+        {
+            byte[] content = UnreadableMusicTests.SilentMp3(20);
+            library.Audio.OpenSong = _ =>
+            {
+                var file = new UnreadableMusicTests.DyingFile(content) { FailuresFrom = content.Length / 2 };
+                file.Fail(1);
+                return file;
+            };
+            Choose("Bravo", mouse: false);
+            Settle();
+            if (paused) Call("TogglePlayerPause");
+            var before = Track!;
+            Assert.That((before.ReadFailed, before.IsLost, before.IsPlaying), Is.EqualTo((true, false, !paused)));
+
+            library.Audio.OpenSong = path => new MemoryStream(File.ReadAllBytes(path));
+            Call("ApplyLibrary", sets.ToList(), true);
+            Settle();
+
+            Assert.That(Track, Is.Not.Null.And.Not.SameAs(before));
+            Assert.That((Chosen, Track!.ReadFailed), Is.EqualTo(("Bravo", false)));
+        }
+
         // The music of an archive is unpacked elsewhere, so it can play while the notes cannot be read.
         [Test]
         public void NotesThatCouldNotBeReadAreReadOnceTheLibraryIsReadAndTheMusicPlaysOn()

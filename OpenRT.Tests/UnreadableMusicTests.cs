@@ -175,7 +175,7 @@ namespace OpenRT.Tests
         }
 
         // Silent MPEG-1 layer III frames of 128 kbit/s at 44.1 kHz.
-        private static byte[] SilentMp3(int seconds)
+        internal static byte[] SilentMp3(int seconds)
         {
             const int frameBytes = 417;
             var file = new byte[seconds * 44100 / 1152 * frameBytes];

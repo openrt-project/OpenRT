@@ -333,7 +333,7 @@ namespace OpenRT
             // The first mix is number 1, so this lets one that could not be opened be opened again.
             if (soundsTrack == null) soundsTrackVersion = 0;
             if (kept && !SelectionPending && !musicPlayer.IsListening && currentBeatmapSet is { } set && currentDifficulty is { } diff
-                && (!diff.IsLoaded || (!diff.PlaysNoMusic && currentTrack is null or { IsLost: true })))
+                && (!diff.IsLoaded || (!diff.PlaysNoMusic && currentTrack is null or { ReadFailed: true })))
             {
                 RequestPreview(set, diff);
             }
