@@ -31,20 +31,26 @@ namespace OpenRT.Library.OsuLazer
         private static readonly LazerLocation Nowhere = new(LazerPresence.None, null);
 
         /// <summary>The library where osu! puts it on this system, or where its settings there say it was moved to.</summary>
-        /// <param name="known">The folder it was in before: when nothing is found any more, the library there is away.</param>
+        /// <param name="known">
+        /// The folder it was in before. It is looked at first, and when it is not there the library is away, unless osu!'s settings
+        /// say that it was moved. A library found in a usual place instead could be another, older one.
+        /// </param>
         public static LazerLocation Find(string? known = null) =>
             Find(Environment.GetEnvironmentVariable, OperatingSystem.IsWindows(),
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), known);
 
         internal static LazerLocation Find(Func<string, string?> environment, bool windows, string home, string? known = null)
         {
+            LazerLocation before = known == null ? Nowhere : In(known, known: true);
+            if (before.Presence == LazerPresence.Found) return before;
             foreach (string folder in UsualFolders(environment, windows, home))
             {
                 // A library that was moved to a drive that is away counts too: the next place may hold another, older one.
                 LazerLocation there = Look(folder);
-                if (there.Presence != LazerPresence.None) return there with { Folder = there.Folder ?? known };
+                if (there.Presence == LazerPresence.None || (known != null && there == new LazerLocation(LazerPresence.Found, folder))) continue;
+                return there with { Folder = there.Folder ?? known };
             }
-            return known == null ? Nowhere : new LazerLocation(LazerPresence.Away, known);
+            return before;
         }
 
         /// <summary>The library in a folder the player named, or where osu!'s settings in that folder say it was moved to.</summary>
@@ -52,6 +58,8 @@ namespace OpenRT.Library.OsuLazer
         public static LazerLocation In(string folder, bool known = false)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+            // With a separator at its end, a link would be taken for the folder it leads to.
+            folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
             LazerLocation there = Look(folder);
             return there.Presence == LazerPresence.None && (known || !Directory.Exists(folder))
                 ? new LazerLocation(LazerPresence.Away, folder)
@@ -78,23 +86,31 @@ namespace OpenRT.Library.OsuLazer
 
         private static LazerLocation Look(string folder)
         {
-            string? moved;
             try
             {
-                moved = MovedTo(Path.Combine(folder, PointerName));
+                string? moved = MovedTo(Path.Combine(folder, PointerName));
+                if (HoldsLibrary(moved ?? folder)) return new LazerLocation(LazerPresence.Found, moved ?? folder);
+                return moved == null && !LeadsNowhere(new DirectoryInfo(folder)) && !LeadsNowhere(new FileInfo(Path.Combine(folder, DatabaseName)))
+                    ? Nowhere
+                    : new LazerLocation(LazerPresence.Away, moved ?? folder);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
                 // The library may be somewhere else, so one in this folder could be the wrong one.
                 return new LazerLocation(LazerPresence.Away, null);
             }
-
-            if (HoldsLibrary(moved ?? folder)) return new LazerLocation(LazerPresence.Found, moved ?? folder);
-            return moved == null ? Nowhere : new LazerLocation(LazerPresence.Away, moved);
         }
 
         private static bool HoldsLibrary(string folder) =>
-            Path.IsPathFullyQualified(folder) && File.Exists(Path.Combine(folder, DatabaseName));
+            Path.IsPathFullyQualified(folder) && File.Exists(Path.Combine(folder, DatabaseName))
+            && !LeadsNowhere(new FileInfo(Path.Combine(folder, DatabaseName)));
+
+        /// <summary>
+        /// Whether this is a link whose goal is not there, as when its drive is unplugged. Asked for the link itself, one system
+        /// says that it exists and another that it does not.
+        /// </summary>
+        private static bool LeadsNowhere(FileSystemInfo link) =>
+            link.LinkTarget != null && link.ResolveLinkTarget(returnFinalTarget: true) is not { Exists: true };
 
         /// <summary>The folder osu!'s settings file names, read as osu! reads it, or null when there is no file or it names none.</summary>
         private static string? MovedTo(string pointer)

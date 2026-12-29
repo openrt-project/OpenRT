@@ -31,6 +31,19 @@ namespace OpenRT.Tests.OsuLazer
 
         private static LazerLocation Away(string? folder) => new(LazerPresence.Away, folder);
 
+        // Windows lets only some accounts make links.
+        private static void Link(Action make)
+        {
+            try
+            {
+                make();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Assert.Ignore("this account cannot make links: " + ex.Message);
+            }
+        }
+
         private static readonly LazerLocation None = new(LazerPresence.None, null);
 
         [Test]
@@ -111,7 +124,7 @@ namespace OpenRT.Tests.OsuLazer
         public void ALibraryThatWasThereBeforeIsAway()
         {
             string chosen = Library("chosen");
-            Assert.That(Find(known: chosen), Is.EqualTo(Away(chosen)), "osu! has nothing in its usual place");
+            Assert.That(Find(known: chosen), Is.EqualTo(Found(chosen)), "osu! has nothing in its usual place");
             Assert.That(LazerLocation.In(chosen), Is.EqualTo(Found(chosen)));
 
             File.Delete(Path.Combine(chosen, "client.realm"));
@@ -120,6 +133,59 @@ namespace OpenRT.Tests.OsuLazer
 
             Directory.Delete(chosen);
             Assert.That(LazerLocation.In(chosen), Is.EqualTo(Away(chosen)));
+            Assert.That(Find(known: chosen), Is.EqualTo(Away(chosen)));
+        }
+
+        [Test]
+        public void AnotherLibraryNeverStandsInForTheKnownOne()
+        {
+            string usual = Library(".local", "share", "osu");
+            string chosen = Library("chosen");
+            Assert.That(Find(known: chosen), Is.EqualTo(Found(chosen)), "both are there");
+
+            Directory.Delete(chosen, recursive: true);
+            Assert.That(Find(known: chosen), Is.EqualTo(Away(chosen)));
+            Assert.That(Find(), Is.EqualTo(Found(usual)));
+
+            string moved = Library("moved");
+            Point(usual, $"FullPath = {moved}\n");
+            Assert.That(Find(known: chosen), Is.EqualTo(Found(moved)), "osu! says where it is now");
+        }
+
+        /// <summary>The usual folder, or only the database in it, is a link to a drive, beside an older library of the Flatpak.</summary>
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void ALibraryBehindALinkToADriveThatIsAwayIsAway(bool onlyTheDatabase, bool another)
+        {
+            string drive = Library("drive", "osu");
+            string usual = Path.Combine(Folder(".local", "share"), "osu");
+            if (another) Library(".var", "app", "sh.ppy.osu", "data", "osu");
+            Link(() =>
+            {
+                if (onlyTheDatabase) File.CreateSymbolicLink(Path.Combine(Folder(".local", "share", "osu"), "client.realm"), Path.Combine(drive, "client.realm"));
+                else Directory.CreateSymbolicLink(usual, drive);
+            });
+            Assert.That(Find(), Is.EqualTo(Found(usual)));
+            Assert.That(LazerLocation.In(usual), Is.EqualTo(Found(usual)));
+
+            Directory.Delete(Path.GetDirectoryName(drive)!, recursive: true);
+
+            foreach (string? known in new[] { null, usual }) Assert.That(Find(known: known), Is.EqualTo(Away(usual)));
+            Assert.That(LazerLocation.In(usual), Is.EqualTo(Away(usual)));
+            Assert.That(LazerLocation.In(usual + Path.DirectorySeparatorChar), Is.EqualTo(Away(usual)));
+        }
+
+        [Test]
+        public void ARelativeFolderIsAnsweredWithItsFullPath()
+        {
+            string chosen = Library("chosen");
+            string relative = Path.GetRelativePath(Environment.CurrentDirectory, chosen);
+
+            Assert.That(LazerLocation.In(relative), Is.EqualTo(Found(chosen)));
+            Assert.That(Find(known: relative), Is.EqualTo(Found(chosen)));
+            Assert.That(LazerLocation.In(relative + "-missing"), Is.EqualTo(Away(chosen + "-missing")));
         }
 
         [Test]
