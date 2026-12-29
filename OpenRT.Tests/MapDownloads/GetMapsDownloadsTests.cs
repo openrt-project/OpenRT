@@ -257,6 +257,62 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That((maps.Model.Side, maps.Model.Focus), Is.EqualTo((GetMapsSide.Map, (GetMapsFocus?)GetMapsFocus.List)));
         }
 
+        [Test]
+        public void APressMeantForPauseDoesNotCancelAMapThatIsPutIntoTheLibrary()
+        {
+            maps.OpenWith(Map(1));
+            // While a play goes on, what has arrived waits to be put into the library.
+            void StepDuringAPlay()
+            {
+                maps.Now += 20.0;
+                maps.World.Step(playing: true);
+                maps.Screen.Update();
+            }
+            StepDuringAPlay();
+            Queue.Add(maps.World.Listed(Map(1)));
+            HangGuard.Until(() =>
+            {
+                StepDuringAPlay();
+                return maps.Model.Queue.SingleOrDefault()?.Item.State is DownloadState.Installing;
+            }, "the files to be here");
+            maps.Screen.HandleKey(Key.J, ModifierKeys.Control);
+            StepDuringAPlay();
+            Assert.That((Focused, Button), Is.EqualTo(((long?)1, DownloadButton.Main)));
+
+            maps.Screen.HandleKey(Key.Enter, ModifierKeys.None);
+            StepDuringAPlay();
+            Assert.That(Order, Is.EqualTo(new long[] { 1 }));
+
+            maps.Screen.HandleKey(Key.Right, ModifierKeys.None);
+            StepDuringAPlay();
+            Assert.That(Button, Is.EqualTo(DownloadButton.Cancel), "it can still be cancelled");
+            maps.Screen.HandleKey(Key.Enter, ModifierKeys.None);
+            Assert.That(Order, Is.Empty);
+        }
+
+        [Test]
+        public void DownloadsAddedWhileThePointerRestsOnTheEmptyTabStandInOrder()
+        {
+            maps.World.Server.Hold = (0, release.Task);
+            maps.OpenWith(Enumerable.Range(1, 5).Select(i => Map(i)).ToArray());
+            maps.Focus(GetMapsFocus.SideTabs);
+            maps.Press(Key.Right);
+            maps.Press(Key.Enter);
+            var area = GetMapsView.DownloadsArea;
+            maps.Screen.PointerMoved(new Vector2(area.X + 40f, area.Y + 200f));
+            maps.Step();
+            maps.Focus(GetMapsFocus.List);
+
+            for (int number = 1; number <= 5; number++)
+            {
+                Queue.Add(maps.World.Listed(Map(number)));
+                maps.Step();
+            }
+
+            Assert.That((Of(DownloadGroup.Running), Of(DownloadGroup.Waiting)), Is.EqualTo((new long[] { 1, 2, 3 }, new long[] { 4, 5 })));
+            Assert.That(maps.Model.Downloads.HasTools, Is.True);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void WhatFinishesKeepsItsPlaceWhileThePlayerIsAtTheList(bool pointer)
@@ -406,6 +462,8 @@ namespace OpenRT.Tests.MapDownloads
 
             foreach (var key in new[] { Key.Delete, Key.BackSpace, Key.PageDown, Key.End }) maps.Press(key);
             maps.Press(Key.Home, ModifierKeys.Control);
+            maps.Press(Key.J, ModifierKeys.Control);
+            maps.Type("n");
 
             Assert.That((maps.Model.Panel, maps.Screen.Query), Is.EqualTo((GetMapsPanel.CancelAll, "invented")));
             Assert.That(Order, Is.EqualTo(new long[] { 1, 2, 3, 4, 5, 6 }));
@@ -427,6 +485,8 @@ namespace OpenRT.Tests.MapDownloads
 
             Assert.That((maps.Model.Panel, maps.Model.CancelQuestion), Is.EqualTo((GetMapsPanel.None, (object?)null)));
             Assert.That(maps.Model.Queue.Count, Is.EqualTo(3));
+            maps.Press(Key.Enter);
+            Assert.That((maps.PlayedOwn, maps.Played.Count, maps.Screen.IsOpen), Is.EqualTo((0, 0, true)), "a press meant for the question starts no song");
         }
 
         [Test]

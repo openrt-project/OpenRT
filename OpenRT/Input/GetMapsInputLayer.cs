@@ -51,6 +51,9 @@ namespace OpenRT.Input
                 return true;
             }
             if (InputShortcuts.IsRepeatedActivation(e)) return true;
+            // Held down, Delete would cancel one download after the other, and Ctrl+J would go to and fro.
+            if (e.Repeat && !screen.TypesInACardField && (e.Key == Key.Delete
+                || (e.Key == Key.J && e.Modifiers.HasFlag(ModifierKeys.Control) && !e.Modifiers.HasFlag(ModifierKeys.Alt)))) return true;
             return screen.HandleKey(e.Key, e.Modifiers);
         }
 

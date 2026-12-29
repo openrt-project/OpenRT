@@ -716,8 +716,12 @@ namespace OpenRT.UI.Screens
                 places = numbers;
             }
             if (moved || regrouped) UpdateList();
-            // With nothing left to cancel there is nothing to ask.
-            if (panel == GetMapsPanel.CancelAll && summary.Unfinished == 0) panel = GetMapsPanel.None;
+            // With nothing left to cancel there is nothing to ask. A late press of Enter then does nothing on the tab.
+            if (panel == GetMapsPanel.CancelAll && summary.Unfinished == 0)
+            {
+                panel = GetMapsPanel.None;
+                FocusTabs(GetMapsSide.Downloads);
+            }
             if (!moved) return;
             if (chosen.RemoveAll(card => !Choosable(card)) > 0) ChoiceChanged();
             CountChoosable();

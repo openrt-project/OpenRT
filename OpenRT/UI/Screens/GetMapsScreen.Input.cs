@@ -52,7 +52,7 @@ namespace OpenRT.UI.Screens
             bool control = modifiers.HasFlag(ModifierKeys.Control), shift = modifiers.HasFlag(ModifierKeys.Shift);
             if (key == Key.Escape) return Back();
             // AltGr, which types letters on some keyboards, is Control and Alt together.
-            if (key == Key.J && control && !modifiers.HasFlag(ModifierKeys.Alt))
+            if (key == Key.J && control && !modifiers.HasFlag(ModifierKeys.Alt) && panel != GetMapsPanel.CancelAll)
             {
                 if (IsInDownloads) LeaveDownloads();
                 else if (!IsUnavailable) EnterDownloads();
@@ -148,7 +148,7 @@ namespace OpenRT.UI.Screens
                 CardText(character);
                 return;
             }
-            if (char.IsControl(character) || IsUnavailable || text.Length >= MapQuery.MaxTextRunes) return;
+            if (char.IsControl(character) || IsUnavailable || panel == GetMapsPanel.CancelAll || text.Length >= MapQuery.MaxTextRunes) return;
             // A space elsewhere plays a preview or presses the focused control.
             if (character == ' ' && focus != GetMapsFocus.Search) return;
             focus = GetMapsFocus.Search;

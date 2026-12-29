@@ -313,11 +313,11 @@ namespace OpenRT.UI.Screens
             p.Renderer.PushScissor(area);
             var clear = area;
             var shown = (DownloadGroup)(-1);
-            for (int i = 0; i < rows.Count; i++)
+            for (int i = DownloadList.FirstVisible(rows, scroll); i < rows.Count; i++)
             {
                 var row = rows[i];
                 float top = row.Top - scroll;
-                if (row.IsHeading || top + row.Height <= 0f) continue;
+                if (row.IsHeading) continue;
                 if (top >= area.Height) break;
                 if (row.Group != shown)
                 {
@@ -569,7 +569,9 @@ namespace OpenRT.UI.Screens
             if (m.Focus == GetMapsFocus.Queue && m.FocusedJob >= 0 && m.FocusedJob < m.Queue.Count)
             {
                 var job = m.Queue[m.FocusedJob];
-                Hint("Enter", LabelOf(job, (DownloadButton)m.FocusIndex));
+                // One that is being put into the library has no main button.
+                if (job.Item.State is not DownloadState.Installing || m.FocusIndex != (int)DownloadButton.Main)
+                    Hint("Enter", LabelOf(job, (DownloadButton)m.FocusIndex));
                 if (!job.Finished) Hint("←→", Texts.GetMaps.ButtonsHint());
                 if (job.Waits) Hint("Ctrl+Home", Texts.GetMaps.DownloadNext());
                 if (!job.Finished) Hint("Del", Texts.GetMaps.CancelDownload());

@@ -164,16 +164,22 @@ namespace OpenRT.UI.Screens
             var groups = NewGroups();
             foreach (var job in queue) groups[(int)GroupOf(job.Item.State)].Add(job.Item.Number);
             var refused = queue.Where(job => job.Refused).Select(job => job.Item.Number).ToHashSet();
-            return new DownloadList(groups, refused, queue.Count > 1 && queue.Any(job => !job.Finished), queue, places);
+            return new DownloadList(groups, refused, NeedsTools(queue), queue, places);
         }
+
+        // One download alone has its buttons and its size on its own line, and so has a failed one that is the last left.
+        private static bool NeedsTools(IReadOnlyList<MapJob> queue) =>
+            queue.Count > 1 && (queue.Any(job => job.Active) || queue.Count(job => job.Failed) > 1);
 
         /// <summary>
         /// The same list with what has become of its downloads: each keeps its line, also one that has started, failed or
-        /// finished since. Only those that wait change places with each other when their order did, new ones come last among
-        /// them, and what has left the queue is gone.
+        /// finished since. Only those that wait change places with each other when their order did, and what has left the queue
+        /// is gone. New ones come last among those that wait, or last among those that run while no other line is below them.
+        /// A list without a download has no lines to keep.
         /// </summary>
         public DownloadList Kept(IReadOnlyList<MapJob> queue, IReadOnlyDictionary<long, int> places)
         {
+            if (Open.Count == 0 && Finished.Count == 0) return Sorted(queue, places);
             var next = NewGroups();
             for (int i = 0; i < groups.Length; i++) next[i].AddRange(groups[i].Where(places.ContainsKey));
 
@@ -183,11 +189,28 @@ namespace OpenRT.UI.Screens
             for (int i = 0; i < lines.Count; i++) waiting[lines[i]] = inOrder[i];
 
             var known = next.SelectMany(numbers => numbers).ToHashSet();
+            bool more = false;
             foreach (var job in queue)
             {
-                if (!known.Contains(job.Item.Number)) next[(int)(job.Finished ? DownloadGroup.Finished : DownloadGroup.Waiting)].Add(job.Item.Number);
+                if (known.Contains(job.Item.Number)) continue;
+                more = true;
+                bool runs = GroupOf(job.Item.State) == DownloadGroup.Running && waiting.Count == 0 && next[(int)DownloadGroup.Failed].Count == 0;
+                next[(int)(job.Finished ? DownloadGroup.Finished : runs ? DownloadGroup.Running : DownloadGroup.Waiting)].Add(job.Item.Number);
             }
-            return new DownloadList(next, refused, HasTools, queue, places);
+            return new DownloadList(next, refused, HasTools || (more && NeedsTools(queue)), queue, places);
+        }
+
+        /// <summary>The first of these lines, from the top, that ends below this scroll; their count when none does.</summary>
+        public static int FirstVisible(IReadOnlyList<DownloadRow> rows, float scroll)
+        {
+            int low = 0, high = rows.Count;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (rows[middle].Top + rows[middle].Height <= scroll) low = middle + 1;
+                else high = middle;
+            }
+            return low;
         }
 
         private static List<long>[] NewGroups() => new List<long>[] { new(), new(), new(), new() };
@@ -243,11 +266,12 @@ namespace OpenRT.UI.Screens
             _ => !job.Finished
         };
 
-        /// <summary>The button itself where the download has it, else the one in its place.</summary>
+        /// <summary>
+        /// The button itself where the download has it, else the main one. That one does nothing while the map is put into the
+        /// library, so that a press meant for "Pause" never cancels what has just arrived.
+        /// </summary>
         public DownloadButton Nearest(DownloadRow row, MapJob job, DownloadButton button) =>
-            Offers(row, job, button) ? button
-            : Offers(row, job, DownloadButton.Main) ? DownloadButton.Main
-            : DownloadButton.Cancel;
+            Offers(row, job, button) ? button : DownloadButton.Main;
     }
 
     /// <summary>How far the downloads are together.</summary>

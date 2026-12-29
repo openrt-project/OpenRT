@@ -13,6 +13,7 @@ using OpenRT.Graphics;
 using OpenRT.Input;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.Tests.MapDownloads;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
 using OpenRT.UI.Screens;
@@ -3955,6 +3956,34 @@ namespace OpenRT.Tests
             Assert.That(fullStack.KeyDown(new TimestampedKeyEvent(Key.Escape, true, ModifierKeys.None, 10.0)), Is.True);
             Assert.That(manager.IsOpen, Is.False);
             Assert.That(host.Calls, Does.Contain("CloseManager"));
+        }
+
+        [Test]
+        public void AHeldKeyCancelsOneDownloadAndChangesTheTabOnce()
+        {
+            using var maps = new GetMapsWorld();
+            var hold = new System.Threading.Tasks.TaskCompletionSource();
+            maps.World.Server.Hold = (0, hold.Task);
+            var listed = Enumerable.Range(1, 5).Select(i => DownloadWorld.RhythmTyper(i, mapsetId: "set-" + i)).ToArray();
+            maps.OpenWith(listed);
+            foreach (var map in listed) maps.World.Service.Downloads.Add(maps.World.Listed(map));
+            maps.Until(() => maps.Model.Queue.Count == 5, "the downloads");
+            var stack = GameInputLayout.Create(host, settings, sidebar, modSelect, visibility, maps: maps.Screen);
+            void Hold(Key key, ModifierKeys modifiers)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    Assert.That(stack.KeyDown(new TimestampedKeyEvent(key, true, modifiers, i * 30.0, repeat: i > 0)), Is.True);
+                    maps.Step();
+                }
+            }
+
+            Hold(Key.J, ModifierKeys.Control);
+            Assert.That((maps.Model.Side, maps.Model.Focus), Is.EqualTo((GetMapsSide.Downloads, (GetMapsFocus?)GetMapsFocus.Queue)));
+            Hold(Key.Delete, ModifierKeys.None);
+
+            Assert.That(maps.World.Service.Downloads.Items.Select(i => i.Number), Is.EqualTo(new long[] { 2, 3, 4, 5 }));
+            hold.SetResult();
         }
 
         [Test]

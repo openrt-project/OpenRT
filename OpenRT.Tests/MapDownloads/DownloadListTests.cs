@@ -95,6 +95,53 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void AKeptListWithoutADownloadTakesNewOnesInTheirOwnOrder()
+        {
+            var queue = Queue(Queued, Running, Broken, Broken);
+
+            var kept = Kept(Sorted(), queue);
+
+            Assert.That(kept.Open, Is.EqualTo(Sorted(queue).Open));
+            Assert.That(kept.HasTools, Is.True);
+        }
+
+        [Test]
+        public void NewOnesThatRunJoinTheRunningOnesWhileNoOtherLineIsBelowThem()
+        {
+            var alone = Kept(Sorted(Queue(Running)), Queue(Running, Running, Queued));
+            Assert.That((Of(alone, DownloadGroup.Running), Of(alone, DownloadGroup.Waiting)), Is.EqualTo((new long[] { 1, 2 }, new long[] { 3 })));
+            Assert.That(alone.HasTools, Is.True, "with a second download the buttons for all of them are there");
+
+            var before = Sorted(Queue(Running, Paused));
+            var others = Kept(before, Queue(Running, Paused, Running));
+            Assert.That(Of(others, DownloadGroup.Waiting), Is.EqualTo(new long[] { 2, 3 }));
+            Assert.That(others.RowOf(2)!.Value.Top, Is.EqualTo(before.RowOf(2)!.Value.Top), "what waited stays where it was");
+        }
+
+        [Test]
+        public void TheLineOverTheListIsThereOnlyWhenItSaysOrDoesSomething()
+        {
+            Assert.That(Sorted(Queue(Running)).HasTools, Is.False);
+            Assert.That(Sorted(Queue(Done, Done)).HasTools, Is.False);
+            Assert.That(Sorted(Queue(Broken, Done)).HasTools, Is.False, "one that failed has its button on its own line");
+            Assert.That(Sorted(Queue(Broken, Broken)).HasTools, Is.True);
+            Assert.That(Sorted(Queue(Running, Done)).HasTools, Is.True);
+        }
+
+        [Test]
+        public void TheFirstLineInViewIsFoundInAListOfAnyLength()
+        {
+            Assert.That(DownloadList.FirstVisible(Sorted().Open, 0f), Is.Zero);
+            var rows = Sorted(Queue(Enumerable.Range(0, 200).Select(i => i % 7 == 0 ? Running : i % 5 == 0 ? Broken : Queued).ToArray())).Open;
+            for (float scroll = 0f; scroll < rows[^1].Top + rows[^1].Height + 50f; scroll += 13f)
+            {
+                int expected = 0;
+                while (expected < rows.Count && rows[expected].Top + rows[expected].Height <= scroll) expected++;
+                Assert.That(DownloadList.FirstVisible(rows, scroll), Is.EqualTo(expected), $"scrolled by {scroll}");
+            }
+        }
+
+        [Test]
         public void TheHeadingNamesTheDailyLimitOnlyWhenNothingElseFailed()
         {
             Assert.That(Sorted(Queue(Refused, Refused)).AllRefused, Is.True);
@@ -121,7 +168,8 @@ namespace OpenRT.Tests.MapDownloads
                 Assert.That(Buttons(5), Is.EqualTo("Main Cancel"));
                 Assert.That(Buttons(6), Is.EqualTo("Main"));
                 Assert.That(list.Nearest(list.RowOf(1)!.Value, queue[0], DownloadButton.First), Is.EqualTo(DownloadButton.Main));
-                Assert.That(list.Nearest(list.RowOf(2)!.Value, queue[1], DownloadButton.First), Is.EqualTo(DownloadButton.Cancel));
+                Assert.That(list.Nearest(list.RowOf(2)!.Value, queue[1], DownloadButton.Main), Is.EqualTo(DownloadButton.Main), "a press meant for \"Pause\" never cancels");
+                Assert.That(list.Nearest(list.RowOf(2)!.Value, queue[1], DownloadButton.Cancel), Is.EqualTo(DownloadButton.Cancel));
                 Assert.That(list.Nearest(list.RowOf(6)!.Value, queue[5], DownloadButton.Cancel), Is.EqualTo(DownloadButton.Main));
             });
         }

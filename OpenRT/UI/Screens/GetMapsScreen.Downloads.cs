@@ -65,7 +65,7 @@ namespace OpenRT.UI.Screens
         // The list keeps its lines while the pointer or the focus is on it, and puts itself in order when both have left.
         private void UpdateHold(double now)
         {
-            bool at = side == GetMapsSide.Downloads && !SignInShows
+            bool at = side == GetMapsSide.Downloads && !SignInShows && queue.Count > 0
                 && ((hover is { } point && GetMapsView.DownloadsArea.Contains(point))
                     || focus is GetMapsFocus.QueueHeader or GetMapsFocus.Queue or GetMapsFocus.QueueDone);
             if (at)
@@ -94,6 +94,8 @@ namespace OpenRT.UI.Screens
             var before = list;
             list = held && !settling ? list.Kept(queue, places) : DownloadList.Sorted(queue, places);
             if (focus == GetMapsFocus.Queue && !IsLine(focusedMap)) FocusNearest(before);
+            // With nothing else in the list the line of the finished ones has only its second button.
+            if (focus == GetMapsFocus.QueueDone && list.Open.Count == 0) focusIndex = 1;
         }
 
         private void UpdateScroll()
@@ -214,7 +216,7 @@ namespace OpenRT.UI.Screens
         // Back to the maps, and to the facts about the marked one if they were there before.
         private void LeaveDownloads()
         {
-            if (panel == GetMapsPanel.CancelAll) panel = GetMapsPanel.None;
+            if (panel != GetMapsPanel.None) ClosePanel();
             if (cameFromMap) side = GetMapsSide.Map;
             cameFromMap = false;
             focus = DefaultFocus();
@@ -391,7 +393,7 @@ namespace OpenRT.UI.Screens
             changes++;
         }
 
-        // Every other key waits until the question is answered.
+        // Every other key waits until the question is answered; Esc keeps the downloads.
         private void QuestionKey(Key key, FocusCommand command)
         {
             if (command == FocusCommand.Activate && panelCursor == 0) KeepDownloads();
@@ -460,9 +462,9 @@ namespace OpenRT.UI.Screens
 
             void Want(IReadOnlyList<DownloadRow> rows, float scroll, RectangleF area)
             {
-                for (int i = 0; i < rows.Count && rows[i].Top < scroll + area.Height; i++)
+                for (int i = DownloadList.FirstVisible(rows, scroll); i < rows.Count && rows[i].Top < scroll + area.Height; i++)
                 {
-                    if (!rows[i].IsHeading && rows[i].Top + rows[i].Height > scroll && queue[rows[i].Place].Cover is { } hash) wantedCovers.Add(hash);
+                    if (!rows[i].IsHeading && queue[rows[i].Place].Cover is { } hash) wantedCovers.Add(hash);
                 }
             }
         }
