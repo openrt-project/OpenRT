@@ -97,14 +97,7 @@ namespace OpenRT.UI.Preview
         private static MapJob Job(MapCard card, DownloadState state, double share) =>
             MapJob.Of(new MapDownload(card.Number, 1, card.Title, card.Artist, state, (long)(card.Map.TotalBytes * share), card.Map.TotalBytes), card);
 
-        private static GetMapsViewModel WithDownloads(GetMapsViewModel model, params MapJob[] jobs)
-        {
-            var places = jobs.Select((job, at) => (job.Item.Number, at)).ToDictionary(p => p.Number, p => p.at);
-            return model with
-            {
-                Queue = jobs, JobPlaces = places, Downloads = DownloadList.Sorted(jobs, places), Summary = DownloadSummary.Of(jobs)
-            };
-        }
+        private static GetMapsViewModel WithDownloads(GetMapsViewModel model, params MapJob[] jobs) => GetMapsDownloadScenes.With(model, jobs);
 
         public static GetMapsViewModel Downloading()
         {
@@ -365,7 +358,7 @@ namespace OpenRT.UI.Preview
                     Account = new AccountPanel(StandInWords.Say("fennel_42"), false, false, StandingUnknown: true)
                 }),
                 ("account-sign-out", AccountOpen(asking: true))
-            }.Concat(SignInStates()).ToArray();
+            }.Concat(GetMapsDownloadScenes.All()).Concat(SignInStates()).ToArray();
         }
     }
 }

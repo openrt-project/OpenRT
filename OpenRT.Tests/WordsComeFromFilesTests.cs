@@ -86,7 +86,8 @@ namespace OpenRT.Tests
             {
                 data = data.Concat(GetMapsScenes.Maps().SelectMany(m => m.Difficulties.Select(d => d.Name)
                     .Concat(m.Credits.Select(c => c.Name))
-                    .Concat(new[] { m.Title, m.Artist, m.Author, m.Source, m.Language })));
+                    .Concat(new[] { m.Title, m.Artist, m.Author, m.Source, m.Language })))
+                    .Concat(GetMapsDownloadScenes.Words());
             }
             if (scene.Contains("ruleset"))
             {
