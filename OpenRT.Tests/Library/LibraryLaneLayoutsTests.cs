@@ -415,7 +415,7 @@ namespace OpenRT.Tests.Library
             Assert.That(rig.Get<VsrgGameMode>("vsrgGameMode").Keymode, Is.EqualTo(EightK), "Try again plays as before");
 
             rig.Game.ReturnToSongSelect();
-            TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "the read library");
+            TickUntil(rig, () => !ReferenceEquals(Loaded(rig), shown), "the read library");
             rig.Tick();
 
             Assert.That((Loaded(rig).Count, Tabs(rig).ActiveKeymode, List(rig).SelectedDifficulty),
