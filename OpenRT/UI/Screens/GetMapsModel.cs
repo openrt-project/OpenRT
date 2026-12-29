@@ -104,10 +104,20 @@ namespace OpenRT.UI.Screens
         ChooseAll,
         ClearChosen,
         DownloadChosen,
+
+        /// <summary>The tabs of the column at the right.</summary>
+        SideTabs,
         Preview,
         Action,
+
+        /// <summary>The buttons for all downloads.</summary>
         QueueHeader,
+
+        /// <summary>The list of downloads.</summary>
         Queue,
+
+        /// <summary>The line of the finished downloads.</summary>
+        QueueDone,
 
         /// <summary>The line of the day's limit of downloads, which has nothing to press and is explained while it has the focus.</summary>
         DownloadLimit,
@@ -140,6 +150,12 @@ namespace OpenRT.UI.Screens
         /// <summary>Search further down the list for maps the player does not have.</summary>
         LookFurther,
         PauseAll,
+
+        /// <summary>Try all failed downloads again.</summary>
+        RetryAll,
+
+        /// <summary>Unfold the finished downloads, or fold them again.</summary>
+        ShowFinished,
         ClearFinished,
         ChooseAll,
         ClearChosen,
@@ -409,12 +425,15 @@ namespace OpenRT.UI.Screens
     }
 
     /// <summary>One download as the list of downloads and the maps show it.</summary>
-    public sealed record MapJob(MapDownload Item, string Title, string? Cover, uint Seed, float Fraction,
-        TextBuilt<string> Detail, TextBuilt<string> Progress)
+    public sealed record MapJob(MapDownload Item, string Title, string Artist, string? Cover, uint Seed, float Fraction,
+        TextBuilt<string> Detail, TextBuilt<string> Progress, TextBuilt<string> Percent, TextBuilt<string> Size)
     {
         public bool Finished => Item.State is DownloadState.Done;
         public bool Failed => Item.State is DownloadState.Failed;
         public bool Paused => Item.State is DownloadState.Paused;
+
+        /// <summary>Has not started, or is paused, so that its place in the line can be changed.</summary>
+        public bool Waits => Item.State is DownloadState.Queued or DownloadState.Paused;
 
         /// <summary>Failed because the downloads of the day were used up, so that the map can be chosen again.</summary>
         public bool Refused => Item.State is DownloadState.Failed { Reason: DownloadFailure.DailyLimit };
@@ -429,9 +448,12 @@ namespace OpenRT.UI.Screens
             var state = item.State;
             long received = item.ReceivedBytes, total = item.TotalBytes;
             string title = card?.Title ?? MapCard.Clean(item.Title, MapCard.MaxNameLength);
-            return new MapJob(item, title, card?.Cover, card?.Seed ?? ArtPlaceholder.SeedOf(title, ""), fraction,
+            string artist = card?.Artist ?? MapCard.Clean(item.Artist, MapCard.MaxNameLength);
+            return new MapJob(item, title, artist, card?.Cover, card?.Seed ?? ArtPlaceholder.SeedOf(title, ""), fraction,
                 new TextBuilt<string>(() => DetailOf(state, received, total)),
-                new TextBuilt<string>(() => ProgressOf(state, percent)));
+                new TextBuilt<string>(() => ProgressOf(state, percent)),
+                new TextBuilt<string>(() => Texts.Common.PercentValue(percent)),
+                new TextBuilt<string>(() => MapCard.SizeOf(total)));
         }
 
         private static string DetailOf(DownloadState state, long received, long total) => state switch
@@ -502,7 +524,25 @@ namespace OpenRT.UI.Screens
         /// <summary>The downloads in the order of the queue.</summary>
         public IReadOnlyList<MapJob> Queue { get; init; } = Array.Empty<MapJob>();
 
+        /// <summary>What the column at the right shows.</summary>
+        public GetMapsSide Side { get; init; }
+
+        /// <summary>The downloads as the page lists them.</summary>
+        public DownloadList Downloads { get; init; } = DownloadList.Empty;
+
+        /// <summary>How far the downloads are together.</summary>
+        public DownloadSummary Summary { get; init; } = DownloadSummary.None;
+
+        /// <summary>How long they still take; null while that cannot be told.</summary>
+        public TextBuilt<string>? TimeLeft { get; init; }
+
+        /// <summary>Whether the player has unfolded the finished downloads.</summary>
+        public bool ShowFinished { get; init; }
+
+        /// <summary>How far the downloads are scrolled, and the finished ones in their own list, in pixels.</summary>
         public float QueueScroll { get; init; }
+
+        public float FinishedScroll { get; init; }
 
         /// <summary>The download of the map with this number; null when there is none.</summary>
         public MapJob? JobOf(long number) => JobPlaces.TryGetValue(number, out int at) && at < Queue.Count ? Queue[at] : null;
@@ -562,15 +602,12 @@ namespace OpenRT.UI.Screens
         public TextBuilt<string>? ShortLine { get; init; }
         public TextBuilt<string>? ChooseAllLine { get; init; }
         public TextBuilt<string>? DownloadChosenLine { get; init; }
-        public TextBuilt<string>? LeftLine { get; init; }
         public TextBuilt<string>? FreeLine { get; init; }
 
         /// <summary>The day's limit of downloads; null while it is not known or a warning says that it is used up.</summary>
         public DownloadLimitLine? DownloadLimit { get; init; }
 
-        public bool AllPaused { get; init; }
-        public bool AnyFinished { get; init; }
-        public bool AnyActive { get; init; }
+        public bool AllPaused => Summary.AllPaused;
 
         /// <summary>The map whose music is being fetched or played.</summary>
         public long? Preview { get; init; }
@@ -578,8 +615,11 @@ namespace OpenRT.UI.Screens
         /// <summary>The control that has the keyboard focus; null while the focus waits for the line above the list to come back.</summary>
         public GetMapsFocus? Focus { get; init; } = GetMapsFocus.List;
 
-        /// <summary>Which button of the focused control has the focus.</summary>
+        /// <summary>Which button of the focused control has the focus; in the list of downloads a <see cref="DownloadButton"/>.</summary>
         public int FocusIndex { get; init; }
+
+        /// <summary>The place in <see cref="Queue"/> of the download that has the focus; -1 for the heading of the failed ones.</summary>
+        public int FocusedJob { get; init; } = -1;
 
         /// <summary>The pointer, on the canvas.</summary>
         public System.Numerics.Vector2? Hover { get; init; }

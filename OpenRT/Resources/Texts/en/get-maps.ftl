@@ -295,7 +295,7 @@ get-maps-download-progress = { $done } of { $total }
 # Room: about 26 letters, one line
 get-maps-download-failed = Download failed
 
-# Where: Get Maps screen, second line of a download in the list
+# Where: Get Maps screen, second line of a download in the list, or the heading over all that failed for this reason
 # Means: the account has had as many downloads as a day allows; it can be tried again after midnight (UTC)
 # Room: about 26 letters, one line
 get-maps-download-daily-limit = Daily limit reached
@@ -325,16 +325,48 @@ get-maps-download-withdrawn = No longer available
 # Room: about 26 letters, one line
 get-maps-download-kept-copy = Kept your own copy
 
-# Where: Get Maps screen, heading of the list of downloads at the bottom right
+# Where: Get Maps screen, second tab of the column at the right, and the label beside the Ctrl+J key
 # Means: the maps being downloaded or just downloaded
 # Room: about 14 letters, one line
 get-maps-downloads-heading = Downloads
 
-# Where: Get Maps screen, right of the heading of the list of downloads
+# Where: Get Maps screen, first tab of the column at the right, beside get-maps-downloads-heading
+# Means: shows the facts about the marked map
+# Room: about 8 letters, one line
+get-maps-map-tab = Map
+
+# Where: Get Maps screen, on the tab get-maps-downloads-heading, at its right end
 # Means: how many downloads are not finished
 # Room: about 12 letters, one line
 # $count: such as 1 or 12
 get-maps-downloads-left = { $count } left
+
+# Where: Get Maps screen, on the tab get-maps-downloads-heading, in red
+# Means: how many downloads failed
+# Room: about 10 letters, one line
+# $count: such as 1 or 12
+get-maps-downloads-failed-count = { $count ->
+    [one] { $count } failed
+   *[other] { $count } failed
+}
+
+# Where: Get Maps screen, line under the list of downloads; also on the tab get-maps-downloads-heading when all are finished
+# Means: how many downloads are finished
+# Room: about 12 letters, one line
+# $count: such as 1 or 12
+get-maps-downloads-done-count = { $count ->
+    [one] { $count } done
+   *[other] { $count } done
+}
+
+# Where: Get Maps screen, above the list of downloads, over the size of all of them
+# Means: how long the downloads still take, roughly
+# Room: about 14 letters, one line
+# $minutes: a whole number, at least 1
+get-maps-time-left = { $minutes ->
+    [one] About { $minutes } min
+   *[other] About { $minutes } min
+}
 
 # Where: Get Maps screen, small button above the list of downloads
 # Means: stops every download until it is resumed
@@ -346,10 +378,60 @@ get-maps-pause-all = Pause all
 # Room: about 14 letters, one line
 get-maps-resume-all = Resume all
 
-# Where: Get Maps screen, small button above the list of downloads
+# Where: Get Maps screen, small button beside get-maps-failed-heading, or above the list when every open download failed
+# Means: tries every failed download again
+# Room: about 16 letters, one line
+get-maps-try-all-again = Try all again
+
+# Where: Get Maps screen, heading in the list of downloads, with a number after it
+# Means: the downloads below failed
+# Room: about 14 letters, one line
+get-maps-failed-heading = Failed
+
+# Where: Get Maps screen, box over the arrow button of a waiting download; also the label beside the Ctrl+Home key
+# Means: moves the download to the front, so that it starts before the others
+# Room: about 18 letters, one line
+get-maps-download-next = Download next
+
+# Where: Get Maps screen, box over a button of a download; also the label beside the Enter key
+# Means: stops this download until it is resumed
+# Room: about 12 letters, one line
+get-maps-pause-download = Pause
+
+# Where: Get Maps screen, box over a button of a download; also the label beside the Enter key
+# Means: continues this stopped download
+# Room: about 12 letters, one line
+get-maps-resume-download = Resume
+
+# Where: Get Maps screen, box over a button of a download; also the label beside the Del key
+# Means: takes this download off the list and deletes what has arrived
+# Room: about 12 letters, one line
+get-maps-cancel-download = Cancel
+
+# Where: Get Maps screen, button in the line of the finished downloads
+# Means: lists the finished downloads
+# Room: about 7 letters, one line
+get-maps-show-finished = Show
+
+# Where: Get Maps screen, the same button as get-maps-show-finished, while they are listed
+# Means: folds the finished downloads into one line again
+# Room: about 7 letters, one line
+get-maps-hide-finished = Hide
+
+# Where: Get Maps screen, button in the line of the finished downloads, right of get-maps-show-finished
 # Means: takes the finished downloads off the list; the maps stay
 # Room: about 16 letters, one line
-get-maps-clear-finished = Clear done
+get-maps-clear-finished = Dismiss
+
+# Where: Get Maps screen, middle of the tab get-maps-downloads-heading while there are no downloads
+# Means: nothing has been downloaded yet
+# Room: about 24 letters, one line
+get-maps-no-downloads-heading = No downloads yet
+
+# Where: Get Maps screen, under get-maps-no-downloads-heading
+# Means: what this tab is for
+# Room: about 45 letters, one line
+get-maps-no-downloads-hint = Maps you download show up here.
 
 # Where: Get Maps screen, bottom right, with a size at its right
 # Means: how much room is left on the drive the maps go to
@@ -596,3 +678,13 @@ get-maps-choose-hint = Select
 # Means: the key downloads all chosen maps
 # Room: about 18 letters, one line
 get-maps-download-chosen-hint = Download selected
+
+# Where: row of key hints at the bottom, after the left and right arrow keys, while the downloads have the focus
+# Means: the keys go from one button to the next
+# Room: about 10 letters, one line
+get-maps-buttons-hint = Buttons
+
+# Where: row of key hints at the bottom, after the Esc key cap, while the downloads have the focus
+# Means: the key goes back to the list of maps
+# Room: about 8 letters, one line
+get-maps-maps-hint = Maps
