@@ -28,8 +28,18 @@ namespace OpenRT.Audio
         /// nothing left. A stream that was stopped on the way still has sound to decode, and one whose device stops by itself is
         /// paused, not stopped (https://www.un4seen.com/doc/bass/BASS_ChannelIsActive.html).
         /// </summary>
-        public bool HasEnded => IsStopped && !ReadFailed
-            && Bass.ChannelIsActive(BassFx.TempoGetSource(playbackStream)) == PlaybackState.Stopped;
+        public bool HasEnded
+        {
+            get
+            {
+                if (disposed || ReadFailed || !IsStopped) return false;
+                int decoder = BassFx.TempoGetSource(playbackStream);
+                // A stream without a tempo stream over it decodes for itself, and is stopped before its start as well.
+                return decoder != 0
+                    ? Bass.ChannelIsActive(decoder) == PlaybackState.Stopped
+                    : CurrentTime > Math.Max(0.0, Length - MusicTiming.EndToleranceMs);
+            }
+        }
 
         /// <summary>
         /// Whether no more music comes because its file could not be read. BASS never stops an OGG stream whose file gave
@@ -131,7 +141,7 @@ namespace OpenRT.Audio
         private readonly IDisposable? memory;
         private readonly FileReads? reads;
 
-        /// <summary>Whether the track's file could no longer be read, so that the stream ends before the song does.</summary>
+        /// <summary>Whether the track's file could not be read, so that the stream may end before the song does.</summary>
         public bool ReadFailed => reads?.Failed == true;
 
         public AudioTrack(int handle) : this(handle, null) { }
@@ -439,6 +449,11 @@ namespace OpenRT.Audio
             HeldFiles.TryRemove(file, out _);
         }
 
+        // What a file throws that cannot be read. .NET closes a file whose handle the system calls invalid, as after a dropped
+        // network connection, and has an exception of its own for a read that the system cancels.
+        private static bool IsReadFailure(Exception ex) =>
+            ex is IOException or UnauthorizedAccessException or ObjectDisposedException or OperationCanceledException;
+
         // BASS calls these from its own threads. An exception must not cross back into it, which would end the game, so a
         // file that stops being readable, such as one on a drive that is unplugged, ends the song instead.
         internal static FileProcedures ReadThrough(Stream file, FileReads? reads = null)
@@ -446,6 +461,10 @@ namespace OpenRT.Audio
             var went = reads ?? new FileReads();
             int failureLogged = 0;
             long length = 0;
+            // Where the next read begins. The file itself cannot tell once it is closed.
+            long place = 0;
+            // BASS is done with the file, so nothing that fails from now on is a fault of the song.
+            bool released = false;
 
             // The longest the file has been. BASS asks before its first read, and after a read that gave nothing: a drive that
             // does not answer, or a file that is being written again, must not look like the end of the song then.
@@ -456,7 +475,7 @@ namespace OpenRT.Audio
                 {
                     length = Math.Max(length, file.Length);
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ObjectDisposedException)
+                catch (Exception ex) when (IsReadFailure(ex))
                 {
                     // The length it had stands.
                 }
@@ -466,16 +485,23 @@ namespace OpenRT.Audio
             // BASS makes no stream of an empty file, so a drive that fails to answer once is asked twice.
             LongestLength();
 
-            // BASS may ask again after a failure, so only the first is logged.
+            // BASS may ask again after a failure, so only the first is logged. That a file is closed says nothing: the failure
+            // that closed it came before.
             int NotRead(Exception failure, long began)
             {
-                if (Interlocked.Exchange(ref failureLogged, 1) == 0) LogReadFailure(file, failure);
+                if (Volatile.Read(ref released)) return -1;
+                if (failure is not ObjectDisposedException && Interlocked.Exchange(ref failureLogged, 1) == 0)
+                    LogReadFailure(file, failure);
                 return went.NotRead(Stopwatch.GetElapsedTime(began));
             }
 
             return new FileProcedures
             {
-                Close = _ => Close(file),
+                Close = _ =>
+                {
+                    Volatile.Write(ref released, true);
+                    Close(file);
+                },
                 Length = _ => LongestLength(),
                 // -1 is the end of an unbuffered stream; 0 makes BASS ask again.
                 Read = (buffer, count, _) =>
@@ -489,21 +515,18 @@ namespace OpenRT.Audio
                         {
                             read = file.Read(new Span<byte>((void*)buffer, count));
                         }
+                        place += read;
 
                         // A file that is being written again gives nothing where the song was.
-                        if (read == 0 && count > 0 && file.Position < length)
+                        if (read == 0 && count > 0 && place < length)
                             return NotRead(new IOException("the file has become shorter"), began);
                         went.Succeeded();
                         return read;
                     }
-                    catch (ObjectDisposedException)
-                    {
-                        return -1;
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    catch (Exception ex) when (IsReadFailure(ex))
                     {
                         // A song that has been read whole misses nothing.
-                        return length > 0 && file.Position >= length ? -1 : NotRead(ex, began);
+                        return length > 0 && place >= length ? -1 : NotRead(ex, began);
                     }
                 },
                 Seek = (offset, _) =>
@@ -516,13 +539,10 @@ namespace OpenRT.Audio
                         // read, so only a place past the length it had needs the question.
                         if (offset < 0 || (offset > length && offset > LongestLength())) return false;
                         file.Position = offset;
+                        place = offset;
                         return true;
                     }
-                    catch (ObjectDisposedException)
-                    {
-                        return false;
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    catch (Exception ex) when (IsReadFailure(ex))
                     {
                         NotRead(ex, began);
                         return false;

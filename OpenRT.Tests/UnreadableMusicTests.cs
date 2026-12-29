@@ -61,27 +61,38 @@ namespace OpenRT.Tests
 
             public bool ReadToItsEnd => Position == base.Length;
 
-            /// <summary>Whether a failure is a refusal, as of a network folder that no longer takes the player.</summary>
-            public bool Refuses { get; init; }
+            /// <summary>What a failure throws.</summary>
+            public Type Throws { get; init; } = typeof(IOException);
+
+            /// <summary>The first failing read closes the file, as .NET does when the system calls its handle invalid.</summary>
+            public bool ClosesItself { get; init; }
+
+            /// <summary>Whether the file does not tell where it stands.</summary>
+            public bool HidesItsPlace { get; init; }
 
             /// <summary>How many of the next questions for the length fail.</summary>
             public int LengthFailures { get; set; }
 
-            private Exception Failure() =>
-                Refuses ? new UnauthorizedAccessException("access denied") : new IOException("the drive did not answer");
+            private Exception Failure() => (Exception)Activator.CreateInstance(Throws, "the drive did not answer")!;
+
+            private Exception FailingRead()
+            {
+                if (ClosesItself) Dispose();
+                return Failure();
+            }
 
             public override long Length
             {
                 get
                 {
-                    if (Gone || (Position >= FailuresFrom && FailuresLeft > 0) || LengthFailures-- > 0) throw Failure();
+                    if (Gone || (base.Position >= FailuresFrom && FailuresLeft > 0) || LengthFailures-- > 0) throw Failure();
                     return Math.Min(base.Length, Volatile.Read(ref shrunkTo));
                 }
             }
 
             public override long Position
             {
-                get => base.Position;
+                get => HidesItsPlace ? throw Failure() : base.Position;
                 set
                 {
                     if (StuckInPlace) throw Failure();
@@ -95,15 +106,16 @@ namespace OpenRT.Tests
             {
                 // An exception of the test must not reach BASS, whose thread this is.
                 Answers?.Wait(HangGuard.Limit);
+                ObjectDisposedException.ThrowIf(!CanRead, this);
                 if (Gone)
                 {
                     Interlocked.Increment(ref readsInVain);
                     Thread.Sleep(MsToFail);
                 }
-                if (Gone || Position >= GoneFrom) throw Failure();
-                if (Position >= FailuresFrom && Volatile.Read(ref failures) > 0 && Interlocked.Decrement(ref failures) >= 0)
-                    throw Failure();
-                long left = Math.Min(GoneFrom, Volatile.Read(ref shrunkTo)) - Position;
+                if (Gone || base.Position >= GoneFrom) throw FailingRead();
+                if (base.Position >= FailuresFrom && Volatile.Read(ref failures) > 0 && Interlocked.Decrement(ref failures) >= 0)
+                    throw FailingRead();
+                long left = Math.Min(GoneFrom, Volatile.Read(ref shrunkTo)) - base.Position;
                 return left <= 0 ? 0 : base.Read(buffer[..(int)Math.Min(buffer.Length, left)]);
             }
         }
@@ -236,12 +248,13 @@ namespace OpenRT.Tests
             var (track, file, clock) = Playing(Wave(20), rate);
 
             file.Gone = true;
-            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+            // The tempo stream may still hold a last bit of sound when the reads are given up.
+            HangGuard.Until(() => clock.MusicLost && track.IsStopped, "the music to be lost and silent");
 
             double held = clock.CurrentTime;
             wall += 60_000.0;
             // A stopped stream's position can still settle by a fraction of a millisecond.
-            Assert.That(clock.CurrentTime, Is.EqualTo(held).Within(50.0));
+            Assert.That(clock.CurrentTime, Is.EqualTo(held).Within(1.0));
             Assert.That(held, Is.LessThan(track.Length - MusicTiming.EndToleranceMs));
             Assert.That((clock.IsRunning, clock.MusicEnded), Is.EqualTo((false, false)));
         }
@@ -309,9 +322,63 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ARefusedAccessIsAFailingReadWhateverWasAsked()
+        public void AFileThatClosesOnAFailingReadIsGivenUpAndLogsThatRead()
         {
-            var file = new DyingFile(Wave(2)) { Refuses = true };
+            var file = new DyingFile(Wave(2)) { ClosesItself = true };
+            var reads = new FileReads();
+            var asks = AudioManager.ReadThrough(file, reads);
+            reads.Opened();
+            file.Gone = true;
+
+            string[] lines = ConsoleLog.LinesWith("ERR_AUDIO_READ_FAILED", () =>
+            {
+                Assert.That(asks.Read(IntPtr.Zero, 0, IntPtr.Zero), Is.Zero, "it is tried again");
+                while (asks.Read(IntPtr.Zero, 0, IntPtr.Zero) == 0) { }
+            });
+
+            Assert.That((file.CanRead, file.ReadsInVain, reads.GivenUp), Is.EqualTo((false, 1, true)));
+            Assert.That(lines, Has.Length.EqualTo(1));
+            Assert.That(lines[0], Does.EndWith("the drive did not answer"));
+        }
+
+        [Test]
+        public void AFileThatDoesNotTellItsPlaceFailsLikeAnyOther()
+        {
+            var file = new DyingFile(Wave(2)) { HidesItsPlace = true };
+            var reads = new FileReads();
+            var asks = AudioManager.ReadThrough(file, reads);
+            reads.Opened();
+
+            file.Gone = true;
+
+            Assert.That((asks.Read(IntPtr.Zero, 0, IntPtr.Zero), reads.Failed), Is.EqualTo((0, false)));
+        }
+
+        [Test]
+        public void AFileThatBassIsDoneWithNeitherFailsNorLogs()
+        {
+            var reads = new FileReads();
+            var asks = AudioManager.ReadThrough(new DyingFile(Wave(2)), reads);
+            reads.Opened();
+
+            string[] lines = ConsoleLog.LinesWith("ERR_AUDIO_READ_FAILED", () =>
+            {
+                asks.Close(IntPtr.Zero);
+                Assert.That(asks.Read(IntPtr.Zero, 0, IntPtr.Zero), Is.EqualTo(-1));
+                reads.BeginSeek();
+                Assert.That(asks.Seek(100, IntPtr.Zero), Is.False);
+            });
+
+            Assert.That((reads.Failed, lines.Length), Is.EqualTo((false, 0)));
+        }
+
+        // The system refuses the access, cancels the read, or closed the file before.
+        [TestCase(typeof(UnauthorizedAccessException))]
+        [TestCase(typeof(OperationCanceledException))]
+        [TestCase(typeof(ObjectDisposedException))]
+        public void EveryFailureOfTheFileIsAFailingReadWhateverWasAsked(Type failure)
+        {
+            var file = new DyingFile(Wave(2)) { Throws = failure };
             var reads = new FileReads();
             var asks = AudioManager.ReadThrough(file, reads);
             reads.Opened();
@@ -324,7 +391,7 @@ namespace OpenRT.Tests
             reads.BeginSeek();
             Assert.That((asks.Seek(100, IntPtr.Zero), reads.Failed), Is.EqualTo((false, true)));
 
-            Assert.DoesNotThrow(() => AudioManager.ReadThrough(new DyingFile(Wave(2)) { Refuses = true, Gone = true }));
+            Assert.DoesNotThrow(() => AudioManager.ReadThrough(new DyingFile(Wave(2)) { Throws = failure, Gone = true }));
         }
 
         [Test]
@@ -563,6 +630,90 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AFailureOfTheOpeningGivesNothingUp()
+        {
+            var reads = new FileReads();
+            Assert.That(reads.NotRead(TimeSpan.Zero), Is.EqualTo(-1));
+
+            reads.Opened();
+
+            Assert.That((reads.Failed, reads.GivenUp), Is.EqualTo((true, false)));
+            Assert.That((reads.NotRead(TimeSpan.Zero), reads.GivenUp), Is.EqualTo((0, false)), "a later fault can still pass");
+        }
+
+        [Test]
+        public void ASongWhoseOpeningFailedOncePlaysWhatItHas()
+        {
+            byte[] content = SilentMp3(20);
+            var file = new DyingFile(content) { FailuresFrom = content.Length / 2 };
+            file.Fail(1);
+            var track = Open(file, ".mp3");
+            Assert.That((file.FailuresLeft, track.ReadFailed), Is.EqualTo((0, true)));
+
+            track.Play();
+
+            HangGuard.Until(() => track.CurrentTime > 500.0, "the song to play");
+        }
+
+        [Test]
+        public void ASongWhoseOpeningFailedOnceDoesNotHoldUpTheQueue()
+        {
+            using var library = new MusicTestLibrary();
+            var sets = library.Songs("Alpha", "Bravo");
+            var player = library.Loaded(sets);
+            byte[] content = SilentMp3(3);
+            int failures = 1;
+            library.Audio.OpenSong = _ =>
+            {
+                var file = new DyingFile(content) { FailuresFrom = content.Length / 2 };
+                file.Fail(failures);
+                failures = 0;
+                return file;
+            };
+            MusicTestLibrary.Play(player, sets, "Alpha", Environment.TickCount64);
+            Assert.That(library.RequireLoaded().ReadFailed, Is.True);
+
+            HangGuard.Until(() =>
+            {
+                player.Update(Environment.TickCount64);
+                return player.CurrentKey == "Bravo";
+            }, "the next song");
+        }
+
+        // The game plays the file's own stream when BASS makes no tempo stream over it. The second song is shorter than the
+        // tolerance at the end.
+        [TestCase(1.0)]
+        [TestCase(0.2)]
+        public void AStreamWithoutTempoEndsAtItsEndAndNotBeforeItsStart(double seconds)
+        {
+            audio.UseDevice();
+            var reads = new FileReads();
+            int stream = AudioManager.OpenStream(new DyingFile(Wave(seconds)), BassFlags.Default, reads);
+            reads.Opened();
+            using var track = new AudioTrack(stream, null, reads);
+            Assert.That(BassFx.TempoGetSource(stream), Is.Zero);
+            var clock = new SongClock(track, 1.0, () => wall);
+            Assert.That((HasEnded(clock), clock.MusicLost), Is.EqualTo((false, false)));
+
+            clock.Seek(0.0);
+
+            AssertRunsOnFrom(PlayOut(clock), clock);
+        }
+
+        [Test]
+        public void ATrackThatIsGoneHasNotEnded()
+        {
+            var track = Open(new DyingFile(Wave(20)));
+            var clock = new SongClock(track, 1.0, () => wall, () => true);
+            clock.Seek(0.0);
+
+            track.Dispose();
+
+            Assert.That((HasEnded(clock), clock.MusicLost), Is.EqualTo((false, false)));
+            Assert.That(new AudioTrack(0).HasEnded, Is.False);
+        }
+
+        [Test]
         public void ASongShorterThanItsHeaderSaysPlaysOnPastItsEnd()
         {
             var (_, _, clock) = Playing(Wave(2, claimed: 8));
@@ -696,6 +847,20 @@ namespace OpenRT.Tests
             Assert.That((Rig.Screen, Paused, Menu.MusicLost), Is.EqualTo((ScreenState.SongSelect, false, false)));
             TickUntil(() => Rig.Track is { ReadFailed: false }, "song select to open the song afresh");
             Assert.That(openedOn, Is.Not.EqualTo(Environment.CurrentManagedThreadId), "a slow drive must not hold up the game");
+            AssertNothingSaved(set);
+        }
+
+        [Test]
+        public void APlayWhoseFileClosesOnAFailingReadIsLostToo()
+        {
+            var set = NewGame();
+            audio.OpenSong = _ => song = new DyingFile(Wave(8)) { ClosesItself = true };
+            StartPlaying(set);
+
+            song!.Gone = true;
+            TickUntil(() => Paused || Rig.Get<SongClock>("songClock").MusicEnded, "the music to be over");
+
+            Assert.That((song.CanRead, Paused, Menu.MusicLost), Is.EqualTo((false, true, true)));
             AssertNothingSaved(set);
         }
 

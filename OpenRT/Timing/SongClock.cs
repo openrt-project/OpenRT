@@ -27,7 +27,7 @@ namespace OpenRT.Timing
         private bool paused;
         // BASS refused to start the music, as it does while the output is stopped; it still stands where it was sent.
         private bool startOwed;
-        // The file could not be read through when it was opened, so the track ends early and looks whole.
+        // The file could not be read through when it was opened, so the track may end early and look whole.
         private readonly bool incomplete;
 
         /// <param name="track">The song's music, or null when it has none. The caller keeps and disposes it.</param>
