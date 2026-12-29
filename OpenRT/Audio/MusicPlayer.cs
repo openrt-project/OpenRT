@@ -126,6 +126,8 @@ namespace OpenRT.Audio
         private int brokenInARow;
         // The song did not open for want of an output, so it starts once there is one.
         private bool awaitsOutput;
+        // There was no output at some moment since the load under way began.
+        private bool loadMissedOutput;
         // The song whose playthrough the listen counter is counting.
         private string? countedKey;
         // The queue's version when its rows were last written.
@@ -660,6 +662,7 @@ namespace OpenRT.Audio
             Deck = MusicDeck.Loading;
             loadStartMs = Math.Max(0.0, startMs);
             loadPaused = paused;
+            loadMissedOutput = OutputMissing;
             int generation = Interlocked.Increment(ref loadGeneration);
             Touch(save: true);
             environment.Background(() => Load(generation, key, song.Set));
@@ -719,7 +722,8 @@ namespace OpenRT.Audio
             {
                 Deck = MusicDeck.Broken;
                 brokenSinceMs = nowMs;
-                awaitsOutput = OutputMissing;
+                // One that is there by now says nothing about the file, so the song is opened once more.
+                awaitsOutput = loadMissedOutput;
                 if (!awaitsOutput) brokenInARow++;
                 brokenSkips = !awaitsOutput && !loadPaused && deckKey == Queue.Current && brokenInARow < MaxBrokenInARow;
                 Touch();
@@ -754,6 +758,7 @@ namespace OpenRT.Audio
             nowMs = now;
             long tick = now - lastTickMs;
             lastTickMs = now;
+            if (Deck == MusicDeck.Loading && OutputMissing) loadMissedOutput = true;
             TakeBuiltLibrary();
             TakeLoadedTrack();
             TakeSettledLikes();

@@ -120,6 +120,38 @@ namespace OpenRT.Tests
             Assert.That((player.CurrentKey, player.Deck, player.CannotBeHeard), Is.EqualTo(("Bravo", MusicDeck.Playing, false)));
         }
 
+        [Test]
+        public void ASongThatDidNotOpenBecauseAnOutputWasMissingIsOpenedAgain([Values] bool missingFromTheStart)
+        {
+            var sets = library.Songs("Alpha");
+            var work = new Queue<Action>();
+            bool output = true;
+            int loads = 0;
+            using var player = new MusicPlayer(new MusicPlayerEnvironment
+            {
+                Load = set => loads++ == 0 ? null : library.Audio.LoadTrack(set.AudioFilePath!),
+                HasOutput = () => output,
+                Background = work.Enqueue
+            });
+            player.LibraryLoaded(sets, everyFolderPresent: true);
+            work.Dequeue()();
+            player.Update(0);
+
+            output = !missingFromTheStart;
+            player.Play("Alpha", MusicTestLibrary.Keys(sets), MusicSource.All);
+            output = false;
+            player.Update(1);
+            work.Dequeue()();
+            // The output is back before the result is looked at.
+            output = true;
+            player.Update(2);
+
+            Assert.That((player.Deck, player.CannotPlay("Alpha"), work.Count), Is.EqualTo((MusicDeck.Loading, false, 1)));
+            work.Dequeue()();
+            player.Update(3);
+            Assert.That((player.Deck, loads), Is.EqualTo((library.Audio.IsInitialized ? MusicDeck.Playing : MusicDeck.Broken, 2)));
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         [NonParallelizable] // The line is read from the console.

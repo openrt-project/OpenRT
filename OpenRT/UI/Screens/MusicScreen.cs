@@ -106,7 +106,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
-            (int Player, MusicLibraryState Library, ShownRows? Rows, float[]? Density, float Volume, bool Muted, MenuRailStyle Rail) Game,
+            (int Player, MusicLibraryState Library, ShownRows? Rows, float[]? Density, float Volume, bool Muted, bool OutputMissing, MenuRailStyle Rail) Game,
             (MusicSet Set, MusicSort? Sort, string Query, MusicFocus Focus, int Row, int Column, int QueueRow) List,
             (int QueueColumn, int RailEntry, int NamedRailEntry, float ListScroll, float QueueScroll, Vector2? Hover, double? DragSeek, (int From, int To) Drag) Pointer,
             long Clock);
@@ -248,10 +248,10 @@ namespace OpenRT.UI.Screens
             Clamp();
             System.Threading.Volatile.Write(ref position, player.PositionMs);
 
-            // A tick that changes nothing shown builds nothing. The player's version counts its changes; the clock is here for
-            // the player's pill, whose rating arrives from a worker.
+            // A tick that changes nothing shown builds nothing. The player's version counts its changes, not those of the sound
+            // output; the clock is here for the player's pill, whose rating arrives from a worker.
             var stamp = new Stamp(
-                (player.Version, state, shown, density, environment.Volume(), environment.Muted(), environment.RailStyle()),
+                (player.Version, state, shown, density, environment.Volume(), environment.Muted(), player.OutputMissing, environment.RailStyle()),
                 (set, sort, query, focus, row, column, queueRow),
                 (queueColumn, railEntry, NamedRailEntry(), listScroll, queueScroll, hover, dragSeek, Drag()),
                 now / PillRefreshMs);
