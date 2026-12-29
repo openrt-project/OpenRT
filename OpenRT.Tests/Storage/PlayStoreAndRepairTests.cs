@@ -450,9 +450,12 @@ namespace OpenRT.Tests.Storage
             Assert.That(logs.Any(m => m.Contains("ERR_REPLAY_REPAIR_CORRUPT", StringComparison.Ordinal)), Is.True);
             File.Delete(tamperedPath);
 
-            // Missing chart still indexes replay cleanly from replay.Results without throwing.
-            var replay3 = SimulateHumanPlay(set, diff, judgeLevel: 4, null, 1.0, 0, 0, 0, ts.AddMinutes(2), "Mira");
-            var writtenMissing = ReplayPath.WriteAtomic(root, replay3, set.Meta.SongName);
+            // Missing chart (neither in library nor in kept chart_notes) still indexes replay cleanly from replay.Results without throwing.
+            var (missingSet, missingDiff) = CreateRatableChart();
+            missingDiff.Notes[0].StartTime = missingDiff.Notes[0].StartTime + ChartTime.FromMilliseconds(25);
+            missingDiff.Summarize();
+            var replay3 = SimulateHumanPlay(missingSet, missingDiff, judgeLevel: 4, null, 1.0, 0, 0, 0, ts.AddMinutes(2), "Mira");
+            var writtenMissing = ReplayPath.WriteAtomic(root, replay3, missingSet.Meta.SongName);
             using var missingChartScanner = new ReplayRepairScanner(root, store, chartResolver: _ => default, persist: true, report: logs.Add);
             var pass6 = missingChartScanner.ScanOnce();
             await queue.FlushAsync();
