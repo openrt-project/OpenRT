@@ -1517,6 +1517,9 @@ namespace OpenRT.Gameplay.Drawables
             float noteHeight,
             in VsrgResolvedSkinStyle style)
         {
+            // A scroll speed can put an end infinitely far away, and nothing can be counted from there.
+            if (!float.IsFinite(geom.HeadY) || !float.IsFinite(geom.TailY)) return;
+
             float spacing = MathF.Max(14f, noteHeight * 0.8f);
             float gap = spacing * 0.4f;
             float towardHead = geom.HeadY >= geom.TailY ? 1f : -1f;
