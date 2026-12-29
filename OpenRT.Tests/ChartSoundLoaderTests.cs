@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -333,6 +334,91 @@ namespace OpenRT.Tests
             }, "the load to be refused");
 
             Assert.That((small.Bank, small.Music), Is.EqualTo(((KeySoundBank?)null, (byte[]?)null)));
+        }
+
+        // The song in an archive of its own, without the folder it was packed from.
+        private BeatmapSet Packed()
+        {
+            BeatmapSet set = BmsTestSong.Write(root);
+            set.ArchivePath = Path.Combine(root, "set.osz");
+            ZipFile.CreateFromDirectory(set.FolderPath, set.ArchivePath);
+            Directory.Delete(set.FolderPath, recursive: true);
+            set.FolderPath = "";
+            return set;
+        }
+
+        private static void AssertNothingHolds(string archive) =>
+            Assert.That(() => new FileStream(archive, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose(), Throws.Nothing,
+                "the archive is still open");
+
+        [Test]
+        public void AnArchiveIsClosedOnceItsSoundsAreLoaded()
+        {
+            BeatmapSet set = Packed();
+
+            Load(Request(set));
+            Assert.That(loader.Bank!.LoadedCount, Is.EqualTo(8));
+            AssertNothingHolds(set.ArchivePath!);
+
+            Load(Request(set, rate: 1.5));
+            Assert.That(loader.Bank!.LoadedCount, Is.EqualTo(8), "another speed reads the archive again");
+            AssertNothingHolds(set.ArchivePath!);
+        }
+
+        [Test]
+        public void AnArchiveIsClosedWhenItsSoundsFailToLoad()
+        {
+            BeatmapSet set = Packed();
+            using var small = new ChartSoundLoader(audio, 1);
+
+            small.Want(Request(set));
+            HangGuard.Until(() =>
+            {
+                small.Update();
+                return small.IsReady;
+            }, "the load to be refused");
+
+            Assert.That(small.Bank, Is.Null);
+            AssertNothingHolds(set.ArchivePath!);
+        }
+
+        [Test]
+        public void AnArchiveIsClosedWhenItsLoadIsStopped()
+        {
+            BeatmapSet set = Packed();
+            using var loaded = new ManualResetEventSlim();
+            using var stopped = new ManualResetEventSlim();
+            KeySoundBank? bank = null;
+            loader.BankLoaded = made =>
+            {
+                bank = made;
+                loaded.Set();
+                HangGuard.Wait(stopped, "the load to be stopped");
+            };
+            loader.Want(Request(set));
+            loader.Update();
+            HangGuard.Wait(loaded, "the sounds to be decoded");
+
+            loader.Want(null);
+            stopped.Set();
+
+            // The sounds nobody takes are freed after the load has ended.
+            HangGuard.Until(() => bank!.SampleHandle(1) == 0, "the stopped load to end");
+            AssertNothingHolds(set.ArchivePath!);
+        }
+
+        [Test]
+        public void AMapsArchiveIsClosedOnceItsHitSoundsAreLoaded()
+        {
+            string map = HitSoundTestKit.Write(root, new[] { HitSoundTestKit.Tap(1000, HitSoundTestKit.Clap) }, true,
+                new Dictionary<string, byte[]> { ["hitsounds/soft-hitclap.wav"] = HitSoundTestKit.Tone(880) });
+            BeatmapSet set = HitSoundTestKit.Read(map);
+            HitSoundPlan plan = HitSoundPlan.Of(set.Difficulties[0], set.Meta.HasCustomHitsounds)!;
+
+            Load(ChartSoundRequest.OfHitSounds(set, set.Difficulties[0], plan));
+
+            Assert.That(loader.Bank!.LoadedCount, Is.EqualTo(1));
+            AssertNothingHolds(map);
         }
 
         [TestCase(0L, 1_000_000_000L)]
