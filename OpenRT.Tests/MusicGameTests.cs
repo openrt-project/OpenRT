@@ -511,6 +511,44 @@ namespace OpenRT.Tests
             Assert.That(Screen.IsOpen, Is.False);
         }
 
+        private MusicLibraryState LibraryShown
+        {
+            get
+            {
+                object published = typeof(MusicScreen).GetField("published", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Screen)!;
+                return ((MusicViewModel)published.GetType().GetProperty("Model")!.GetValue(published)!).Library;
+            }
+        }
+
+        // A player's first song folder is read when the library, still without songs, has long been shown.
+        [TestCase(true, true, MusicLibraryState.Loading)]
+        [TestCase(true, false, MusicLibraryState.Loading)]
+        [TestCase(false, false, MusicLibraryState.Loading)]
+        [TestCase(false, true, MusicLibraryState.Empty)]
+        public void ALibraryWithoutSongsIsEmptyOnlyOnceNothingIsRead(bool reading, bool shownBefore, MusicLibraryState expected)
+        {
+            Player.LibraryLoaded([], everyFolderPresent: true);
+            WaitFor(() => Player.Library!.Songs.Count == 0, "the library without songs to be listed");
+            Set("libraryLoading", reading);
+            Set("libraryApplied", shownBefore);
+
+            Key(Veldrid.Key.M, ModifierKeys.Control);
+            Tick();
+
+            Assert.That(LibraryShown, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void SongsStayListedWhileTheLibraryIsReadAgain()
+        {
+            Set("libraryLoading", true);
+
+            Key(Veldrid.Key.M, ModifierKeys.Control);
+            WaitFor(() => Screen.Rows.Count == 3, "the songs to be listed");
+
+            Assert.That(LibraryShown, Is.EqualTo(MusicLibraryState.Ready));
+        }
+
         [Test]
         public void ClosingTheGameWaitsForAReadOfThePlays()
         {
