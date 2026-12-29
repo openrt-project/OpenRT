@@ -139,7 +139,7 @@ namespace OpenRT.Gameplay.Replay
                 releaseWindows = new TickJudgeWindows(rw[0], rw[1], rw[2], rw[3], rw[4], rw[5]);
                 releaseWindows.Validate();
             }
-            else if (replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping)
+            else if (replay.IsRhythmJudgeRuleset)
             {
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows is required for Rhythm Judge replay.");
             }

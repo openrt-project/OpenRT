@@ -634,7 +634,7 @@ namespace OpenRT.Gameplay.Scoring
             return true;
         }
 
-        private bool LetGoBreaks(int noteIndex, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[noteIndex].EndTicks - windows.Miss;
+        private bool LetGoBreaks(int noteIndex, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[noteIndex].EndTicks - (releaseWindows ?? windows).Miss;
 
         // Under Rhythm Judge, a release from here on can be more than a miss. Later than that it is one, as the hold becomes
         // without a release.

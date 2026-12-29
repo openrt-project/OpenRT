@@ -544,6 +544,21 @@ namespace OpenRT.Tests.Gameplay
             overlappingPauses.Pauses.Add(new OrtrPause(1_500_000, 100, 1, 2));
             Assert.That(() => new ReplayPlayer(overlappingPauses), Throws.TypeOf<InvalidDataException>());
 
+            var rhythmJudgeTypingNoRelease = ValidBase();
+            rhythmJudgeTypingNoRelease.Ruleset = OrtrReplay.RulesetRhythmJudgeTyping;
+            rhythmJudgeTypingNoRelease.RhythmJudgeLevel = RhythmJudgeRules.DefaultLevel;
+            rhythmJudgeTypingNoRelease.ReleaseWindowsTicks = null;
+            Assert.That(() => new ReplayPlayer(rhythmJudgeTypingNoRelease),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contains("ERR_ORTR_FIELD_INVALID"));
+
+            var rhythmJudgeLanesNoRelease = ValidBase();
+            rhythmJudgeLanesNoRelease.Ruleset = OrtrReplay.RulesetRhythmJudgeLanes;
+            rhythmJudgeLanesNoRelease.KeyCount = 4;
+            rhythmJudgeLanesNoRelease.RhythmJudgeLevel = RhythmJudgeRules.DefaultLevel;
+            rhythmJudgeLanesNoRelease.ReleaseWindowsTicks = null;
+            Assert.That(() => new ReplayPlayer(rhythmJudgeLanesNoRelease),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contains("ERR_ORTR_FIELD_INVALID"));
+
             Assert.That(() => sharedScores.SetReplayOverride(new TickJudgeWindows(10, 20, 30, 40, 50, 60), 0), Throws.TypeOf<ArgumentOutOfRangeException>());
         }
 

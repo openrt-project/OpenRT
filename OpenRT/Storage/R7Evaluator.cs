@@ -48,7 +48,11 @@ namespace OpenRT.Storage
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(difficulty);
-            return replay.Ruleset <= OrtrReplay.RulesetRhythmJudgeLanes
+            return replay.Ruleset is OrtrReplay.RulesetOpenRt
+                    or OrtrReplay.RulesetVsrgContinuous
+                    or OrtrReplay.RulesetVsrgTimedOd
+                    or OrtrReplay.RulesetRhythmJudgeTyping
+                    or OrtrReplay.RulesetRhythmJudgeLanes
                 && replay.Origin == OrtrReplay.OriginOpenRt;
         }
 

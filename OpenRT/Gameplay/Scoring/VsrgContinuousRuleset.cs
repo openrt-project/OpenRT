@@ -911,7 +911,7 @@ namespace OpenRT.Gameplay.Scoring
                     notes[slot].NoteIndex,
                     notes[slot].Column,
                     HitResult.Miss,
-                    windows.Miss,
+                    isRollEnd ? windows.Miss : releaseWindows.Miss,
                     IsRelease: true,
                     IsMineHit: false,
                     judgedTicks,

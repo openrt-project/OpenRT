@@ -121,15 +121,32 @@ namespace OpenRT.Tests.Storage
             }
         }
 
-        [Test]
-        public void AnUnknownRulesetPlayStillHasNoR7Result()
+        [TestCase(1UL)]
+        [TestCase(99UL)]
+        public void AnUnknownRulesetPlayStillHasNoR7Result(ulong ruleset)
         {
             (BeatmapSet set, BeatmapDifficulty chart) = R7RatingFixtures.TypingChart(1);
+            chart.IsLoaded = true;
             OrtrReplay replay = R7RatingFixtures.Play(chart, 1);
-            replay.Ruleset = 99;
+
+            var rulesets = new RulesetLibrary(root).ListAll()
+                .Where(r => r.Definition.TargetMode == GameMode.Typing)
+                .ToList();
+            var notes = ResultsLiveRescoreSession.BuildNoteEntries(chart);
+
+            var controlSession = new ResultsLiveRescoreSession();
+            controlSession.Configure(replay, notes, rulesets, RulesetLibrary.IdTypingStandardJ4, "J4", chart);
+            Assert.That(controlSession.IsAvailable, Is.True);
+
+            replay.Ruleset = ruleset;
+            Assert.That(R7Evaluator.CanJudge(replay, chart), Is.False);
             PlayRecord record = Evaluate(replay, set, chart);
 
             Assert.That((record.R7Version, record.R7Grade, record.RhythmScore), Is.EqualTo((R7Evaluator.Version, "", (double?)null)));
+
+            var rejectedSession = new ResultsLiveRescoreSession();
+            rejectedSession.Configure(replay, notes, rulesets, RulesetLibrary.IdTypingStandardJ4, "J4", chart);
+            Assert.That(rejectedSession.IsAvailable, Is.False);
         }
 
         // ---- The scanner. ----
