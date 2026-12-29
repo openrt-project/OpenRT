@@ -425,6 +425,34 @@ namespace OpenRT.Tests.Library
 
         // ---------------------------------------------------------------- the chosen chart
 
+        // The search leaves the 8K chart out of the rows, and it is chosen by its button among the difficulties of its song.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AChartTheListNoLongerHasIsNotPlayed(bool switchedOff)
+        {
+            var songs = new List<BeatmapSet> { Song(0, SevenOne, EightK), Song(1, SevenOne) };
+            Settings(rig).SetShown(SevenOne, EightK, true);
+            Settings(rig).SetShown(FourDouble, SevenOne, true);
+            Portion(rig, songs, final: true);
+            Choose(rig, SevenOne);
+            rig.Set("searchQuery", "7k+1");
+            rig.Call("SearchChanged", true);
+            TickUntil(rig, () => Settled(rig), "the search");
+            var hidden = songs[0].Difficulties[1];
+            Choose(rig, songs[0].Difficulties[0]);
+            rig.Call("ChooseDifficulty", new ChartListItem(songs[0], hidden));
+            Assert.That(List(rig).SelectedDifficulty, Is.SameAs(hidden));
+
+            rig.Call("ChooseMode", switchedOff
+                ? new SongSelectHit(SongSelectHit.ModeToggleAction, 0, default, EightK)
+                : new SongSelectHit(SongSelectHit.ModeChoiceAction, 0, default, FourDouble));
+            TickUntil(rig, () => Settled(rig), "the list");
+            List(rig).ConfirmSelection();
+
+            Assert.That(List(rig).Items.Select(item => item.Difficulty), Is.EquivalentTo(songs.Select(song => song.Difficulties[0])));
+            Assert.That(List(rig).Items.Select(item => item.Difficulty), Does.Contain(rig.Get<VsrgGameMode>("vsrgGameMode").SourceDifficulty));
+        }
+
         // An osu!mania file with the special style, and its copy without the mark, have the same notes and so the same plays.
         [TestCase(true)]
         [TestCase(false)]
