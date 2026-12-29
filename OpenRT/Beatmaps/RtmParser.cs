@@ -6,8 +6,8 @@ using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using OpenRT.Formats;
-using OpenRT.Gameplay.Recording;
 using OpenRT.Library;
+using OpenRT.Rating;
 
 namespace OpenRT.Beatmaps
 {
@@ -99,6 +99,8 @@ namespace OpenRT.Beatmaps
                 // A stable sort: notes at one time keep their file order, which the rating depends on.
                 diff.Notes = diff.Notes.OrderBy(n => n.StartTime).ToList();
                 diff.Summarize();
+                NotesIdentity.Give(diff);
+                diff.RatingHash = RatingHash.Of(diff, set.Meta);
                 set.Difficulties.Add(diff);
             }
 
@@ -190,6 +192,8 @@ namespace OpenRT.Beatmaps
                     diff.EntryName = name;
                     diff.BackgroundEntryName = FindEntry(files, diff.BgFile)?.Name ?? set.BackgroundEntryName;
                     diff.Summarize();
+                    NotesIdentity.Give(diff);
+                    diff.RatingHash = RatingHash.Of(diff, set.Meta);
                     // New lists, since a cleared one keeps room for every note.
                     diff.Notes = new List<HitNote>();
                     diff.TypingSections = new List<TypingSection>();
@@ -232,8 +236,6 @@ namespace OpenRT.Beatmaps
                     diff.ParentSet = set;
                     if (string.IsNullOrEmpty(diff.EntryName))
                         diff.EntryName = $"chart:{i}";
-                    if (i < result.Map.Charts.Count)
-                        diff.ChartHash = result.Map.Charts[i].ChartHash ?? "";
                 }
                 return set;
             }
@@ -266,7 +268,18 @@ namespace OpenRT.Beatmaps
             var full = ReadDetached(difficulty);
             if (full == null) return false;
 
+            // The file can hold another chart than when it was listed, so everything that a play is judged and saved by comes
+            // from what was read now, the identity too.
+            difficulty.ChartHash = full.ChartHash;
+            difficulty.FirstTicks = full.FirstTicks;
+            difficulty.RatingHash = full.RatingHash;
+            difficulty.HasNoIdentity = full.HasNoIdentity;
             difficulty.HasUnknownPlayData = full.HasUnknownPlayData;
+            difficulty.OverallDifficulty = full.OverallDifficulty;
+            difficulty.Mode = full.Mode;
+            difficulty.KeyCount = full.KeyCount;
+            difficulty.ScratchMask = full.ScratchMask;
+            difficulty.TwoHalves = full.TwoHalves;
             difficulty.Notes = full.Notes;
             difficulty.TypingSections = full.TypingSections;
             difficulty.TimingPoints = full.TimingPoints;
@@ -276,9 +289,6 @@ namespace OpenRT.Beatmaps
             difficulty.Sounds = full.Sounds;
             difficulty.BackgroundSounds = full.BackgroundSounds;
             difficulty.PlaysNoMusic = full.PlaysNoMusic;
-            difficulty.EarlierReading = full.EarlierReading;
-            if (!string.IsNullOrEmpty(full.ChartHash))
-                difficulty.ChartHash = full.ChartHash;
             difficulty.Summarize();
             difficulty.IsLoaded = true;
             return true;
@@ -321,6 +331,8 @@ namespace OpenRT.Beatmaps
                 full.EntryName = difficulty.EntryName;
                 full.TimingPoints = new List<TimingPoint>(set.TimingPoints);
                 full.Summarize();
+                NotesIdentity.Give(full);
+                full.RatingHash = RatingHash.Of(full, set.Meta);
                 full.IsLoaded = true;
                 return full;
             }
@@ -347,8 +359,8 @@ namespace OpenRT.Beatmaps
                 return null;
             }
             full.ParentSet = set;
-            // Names the notes just read, so that those of an edited folder are not taken for the listed chart's.
-            if (!string.IsNullOrEmpty(difficulty.ChartHash)) ChartHashResolver.Resolve(set, full);
+            // The rating takes the timing from the set the difficulty was listed in.
+            full.RatingHash = RatingHash.Of(full, set.Meta);
             return full;
         }
 
@@ -373,8 +385,6 @@ namespace OpenRT.Beatmaps
                 full.ParentSet = set;
                 if (string.IsNullOrEmpty(full.EntryName))
                     full.EntryName = difficulty.EntryName ?? $"chart:{chartIndex}";
-                if (string.IsNullOrEmpty(full.ChartHash))
-                    full.ChartHash = difficulty.ChartHash;
                 if (full.TimingPoints.Count == 0 && set.TimingPoints.Count > 0)
                     full.TimingPoints = new List<TimingPoint>(set.TimingPoints);
                 full.Summarize();
@@ -407,7 +417,6 @@ namespace OpenRT.Beatmaps
 
             var full = loadedSet.Difficulties[chartIndex];
             full.ParentSet = set;
-            if (full.EarlierReading is { } earlier) earlier.ParentSet = set;
             full.EntryName = difficulty.EntryName ?? $"chart:{chartIndex}";
             full.IsLoaded = true;
             return full;
@@ -597,6 +606,8 @@ namespace OpenRT.Beatmaps
             difficulty.Notes.RemoveAll(note => note == null);
             difficulty.TypingSections ??= new List<TypingSection>();
             difficulty.TypingSections.RemoveAll(section => section == null);
+            // The value of a file that states none: with NaN or infinity no list and no play could be saved.
+            if (!double.IsFinite(difficulty.OverallDifficulty)) difficulty.OverallDifficulty = 5.0;
             // TODO(#24): the converter does not know mines and takes one for a tap. As long as it does, so does this, or
             // a map would play one way before it is converted and another way after. The keyboard has no rolls at all.
             foreach (HitNote note in difficulty.Notes)

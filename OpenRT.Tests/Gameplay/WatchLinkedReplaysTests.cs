@@ -34,7 +34,7 @@ namespace OpenRT.Tests.Gameplay
         private static OrtrReplay Replay() => new()
         {
             Origin = OrtrReplay.OriginOpenRt,
-            ChartHash = Enumerable.Repeat((byte)0x5E, ChartIdentity.DigestByteLength).ToArray(),
+            ChartHash = Enumerable.Repeat((byte)0x5E, NotesIdentity.DigestByteLength).ToArray(),
             PlayedAtUnixSeconds = 1_767_225_600UL,
             GameVersion = "0.1.0",
             Ruleset = OrtrReplay.RulesetOpenRt,

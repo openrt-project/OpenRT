@@ -309,14 +309,14 @@ namespace OpenRT.Tests.Gameplay
         }
 
         // The stored inputs are as the game recorded them before Rhythm Judge could be chosen: the hash is of the replay's bytes
-        // without its results and without when, by which build and for how long on the wall clock the play was paused. The results
+        // without its results, the chart it names, and when, by which build and for how long on the wall clock it was paused. The results
         // are what judging that recording gives. The rules without a Rhythm Judge level are the chart's OD in the typing mode's
         // official ratings, and Etterna J4 in the lane modes. Shown is grade, score, accuracy, max combo, and the counts from
         // Marvelous to Miss.
         [TestCase(GameMode.Typing, "", "0f8b5e7341c79231704a23b2741b39a27f7555bd60644ca341c00376aff1d92f", "C 2505 77.27273 7: 0 8 0 1 0 2")]
         [TestCase(GameMode.Typing, "double-time", "68b295493280825e7a063f7f24fb9ba297e981858adcfb71d69dce73aefbe35f", "C 2555 79.54545 8: 0 8 0 1 1 1")]
-        [TestCase(GameMode.Vsrg, "", "0e74711834f8a9715658dae080b38b7566460a5350471dcfb849b283d2bcbe71", "F 779078 22.90397 4: 5 0 0 1 0 1")]
-        [TestCase(GameMode.Vsrg, "double-time", "6f57753d82806796b9c477775dbb9ab43b3871e0448335fce2a20293832674c4", "F 804096 32.01682 4: 5 0 1 0 0 1")]
+        [TestCase(GameMode.Vsrg, "", "7150ebb1c3ec47eb26664249abfab31a8548dbd3d3c09ff7f26c306982c069f2", "F 779078 22.90397 4: 5 0 0 1 0 1")]
+        [TestCase(GameMode.Vsrg, "double-time", "06f91f0a1392babf8a5c947c874cf31c8efd3c54698e09db58302da365c93655", "F 804096 32.01682 4: 5 0 1 0 0 1")]
         public void APlayWithoutALevelStoresItsInputsAsBeforeAndItsFileJudgesAsItPlayed(GameMode mode, string mod, string inputs, string results)
         {
             if (mode == GameMode.Typing)
@@ -345,6 +345,8 @@ namespace OpenRT.Tests.Gameplay
                 + $" | {replay.Results!.Score} {replay.Results.Accuracy} {replay.Results.MaxCombo} {string.Join(",", replay.Results.Counts)} {result.Grade}";
 
             replay.Results = null;
+            replay.ChartHash = new byte[32];
+            replay.FirstTicks = null;
             replay.PlayedAtUnixSeconds = 0;
             replay.GameVersion = "any";
             replay.Pauses = replay.Pauses.Select(pause => pause with { DurationMs = 0 }).ToList();

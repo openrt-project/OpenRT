@@ -1,14 +1,14 @@
 # Notes identity
 
-The identity of a chart made only from what is judged. [Notes identity](../formats/notes-identity.md) describes the calculation.
+The identity of a chart, made only from what is judged. [Notes identity](../formats/notes-identity.md) describes the calculation.
 
 In code: `OpenRT/Formats/NotesIdentity.cs`, `Version`
 
 ## draft
 
-- Changed: a chart gets a second identity, the hash of a text that lists its lanes, notes and typing sections.
-- Why: the identity in use also covers tempo, scroll speed and overall difficulty, so the same notes can have several.
+- Changed: the identity of a chart is the hash of a text that lists its lanes, notes and typing sections. It was a hash of the stored bytes of its play map and timing points.
+- Why: the old one also covered tempo, scroll speed and overall difficulty, and the order in which the notes were written, so the same notes could have several.
 - Features: none
-- Old data: nothing stored holds this identity yet, and the identity in use stays as it is.
+- Old data: plays, replays and storyboards that name a chart by the old identity do not find it. Nothing is deleted.
 - Examples: OpenRT.Tests/Fixtures/NotesIdentity/draft/
 - Change: #269

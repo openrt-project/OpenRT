@@ -274,7 +274,7 @@ This is the layout of the file the creator writes. The same layout, without the 
 | 0 | `version` | `[major, minor]` | none | The timeline data version. This page describes `[1, 0]`. |
 | 1 | `apiVersion` | unsigned integer | 1 | The JavaScript API version the scripts were written for. See [Versioning](#versioning). |
 | 2 | `name` | text | none | A display name for the storyboard. |
-| 3 | `charts` | list of 32-byte strings | all charts | The chart identities (as defined in the [map format](ortm.md#chart-identity)) the storyboard applies to. When the played chart is not in the list, the storyboard is not used and its scripts do not run. |
+| 3 | `charts` | list of 32-byte strings | all charts | The chart identities (the [notes identity](notes-identity.md)) the storyboard applies to. When the played chart is not in the list, the storyboard is not used and its scripts do not run. |
 | 4 | `seed` | unsigned integer | 0 | The seed of the random numbers scripts get. |
 | 5 | `assets` | list of asset maps | empty | Files the storyboard uses. |
 | 6 | `scripts` | list of text | empty | Script paths, run in this order. |
@@ -441,7 +441,7 @@ Everything is on one frozen global object, `sb`. Times are in ticks unless a nam
 
 | Member | Holds |
 |---|---|
-| `sb.chart.id` | The chart identity defined in the [map format](ortm.md#chart-identity), as a lowercase hex SHA-256 string. |
+| `sb.chart.id` | The [notes identity](notes-identity.md), as a lowercase hex SHA-256 string. |
 | `sb.chart.notes` | A list sorted by start time of `{ key, type, start, end }`. `key` is 0 to 40, `type` is `"tap"`, `"hold"`, `"catch"` or `"typing"`, `start` and `end` are ticks (equal for every type but a hold). Typing sections are in `sb.chart.typing`. |
 | `sb.chart.timing` | A list of `{ time, bpm, beatsPerBar, beatUnit }` in time order: the timing points. `beatsPerBar` and `beatUnit` are the two numbers of the point's meter (4 and 4 when the point has none). |
 | `sb.chart.typing` | A list sorted by start time of `{ text, start, end }`: the typing sections. The index of an entry is its typing section number. |
@@ -533,7 +533,7 @@ The key is the SHA-256 hash of the following items, each one preceded by its len
 
 1. The storyboard's `apiVersion`, as a 4-byte big-endian unsigned integer.
 2. The timeline's data version as one 4-byte item: the major number then the minor number, each a 2-byte big-endian unsigned integer.
-3. The 32-byte chart identity (defined in the [map format](ortm.md#chart-identity)).
+3. The 32-byte chart identity ([notes identity](notes-identity.md)).
 4. The bytes of `storyboard.cbor`.
 5. The bytes of each script file, in the order of the `scripts` list.
 

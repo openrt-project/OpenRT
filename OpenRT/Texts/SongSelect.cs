@@ -311,13 +311,6 @@ namespace OpenRT
             /// Room: about 60 letters, one line
             /// </summary>
             public static partial string ScoresUnreadable();
-
-            /// <summary>
-            /// Where: Song Select, centre of the results panel
-            /// Means: the game is still preparing this chart in the background, so its results cannot be looked up for a moment
-            /// Room: about 60 letters, one line
-            /// </summary>
-            public static partial string ChartPreparing();
         }
     }
 }

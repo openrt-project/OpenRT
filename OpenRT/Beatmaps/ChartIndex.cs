@@ -34,9 +34,12 @@ namespace OpenRT.Beatmaps
         /// <summary>See <see cref="BeatmapDifficulty.TwoHalves"/>.</summary>
         public bool TwoHalves { get; set; }
         public TimeSpan Length { get; set; }
+        /// <summary>See <see cref="BeatmapDifficulty.ChartHash"/>.</summary>
         public string ChartHash { get; set; } = "";
-        /// <summary>See <see cref="BeatmapDifficulty.EarlierChartHash"/>; charts of song folders and .osz archives can have one.</summary>
-        public string EarlierChartHash { get; set; } = "";
+        /// <summary>See <see cref="BeatmapDifficulty.FirstTicks"/>.</summary>
+        public long FirstTicks { get; set; }
+        /// <summary>See <see cref="BeatmapDifficulty.RatingHash"/>.</summary>
+        public string RatingHash { get; set; } = "";
     }
 
     /// <summary>Whether a song the library remembers can be listed.</summary>
@@ -118,7 +121,8 @@ namespace OpenRT.Beatmaps
                 DiffId = d.DiffId,
                 Name = d.Name,
                 ChartHash = d.ChartHash ?? "",
-                EarlierChartHash = d.EarlierChartHash,
+                FirstTicks = d.FirstTicks,
+                RatingHash = d.RatingHash ?? "",
                 OverallDifficulty = d.OverallDifficulty,
                 StarRating = d.StarRating,
                 StarRatingNC = d.StarRatingNC,
@@ -179,7 +183,9 @@ namespace OpenRT.Beatmaps
                     DiffId = s.DiffId,
                     Name = s.Name,
                     ChartHash = s.ChartHash ?? "",
-                    EarlierChartHash = s.EarlierChartHash,
+                    FirstTicks = s.FirstTicks,
+                    RatingHash = s.RatingHash ?? "",
+                    HasNoIdentity = string.IsNullOrEmpty(s.ChartHash),
                     OverallDifficulty = s.OverallDifficulty,
                     StarRating = s.StarRating,
                     StarRatingNC = s.StarRatingNC,

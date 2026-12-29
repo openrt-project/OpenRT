@@ -40,7 +40,7 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void ChartHashResolverMatchesOrtmConverterBitForBitAndCachesOnDifficulty()
+        public void AChartReadFromAnRtmHasTheIdentityItHasAfterItsConversion()
         {
             string rtmPath = WriteRichRtmArchive(Path.Combine(root, "rich.rtm"), includeTimingPoints: true);
             string ortmPath = Path.Combine(root, "rich.ortm");
@@ -49,23 +49,23 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(converted.Succeeded, Is.True, string.Join("; ", converted.Errors.Select(e => e.Message)));
             var ortmRead = OrtmPackage.Read(ortmPath);
             string expectedHash = ortmRead.Map.Charts[0].ChartHash!;
-            Assert.That(ChartHashResolver.IsValidHex(expectedHash), Is.True);
+            Assert.That(NotesIdentity.IsValidHex(expectedHash), Is.True);
 
             var rtmSet = RtmParser.ReadArchive(rtmPath);
             Assert.That(rtmSet, Is.Not.Null);
             var rtmDiff = rtmSet!.Difficulties[0];
             Assert.That(rtmDiff.IsLoaded, Is.False);
-            Assert.That(ChartHashResolver.Resolve(rtmSet, rtmDiff), Is.Null);
+            Assert.That(rtmDiff.ChartHash, Is.EqualTo(expectedHash), "a chart that is only listed has it too");
 
             Assert.That(RtmParser.LoadDifficulty(rtmDiff), Is.True);
-            string? resolved = ChartHashResolver.Resolve(rtmSet, rtmDiff);
+            string? resolved = NotesIdentity.Resolve(rtmDiff);
             Assert.That(resolved, Is.EqualTo(expectedHash));
             Assert.That(rtmDiff.ChartHash, Is.EqualTo(expectedHash));
 
             // Subsequent calls return the cached hash without recomputing from notes.
             rtmDiff.Notes.Clear();
             rtmDiff.IsLoaded = false;
-            Assert.That(ChartHashResolver.Resolve(rtmSet, rtmDiff), Is.EqualTo(expectedHash));
+            Assert.That(NotesIdentity.Resolve(rtmDiff), Is.EqualTo(expectedHash));
 
             // Fallback timing point (meta.bpm + meta.offset without timingPoints array) also matches bit-for-bit.
             string fallbackRtm = WriteRichRtmArchive(Path.Combine(root, "fallback-tp.rtm"), includeTimingPoints: false);
@@ -77,21 +77,21 @@ namespace OpenRT.Tests.Gameplay
             var fallbackSet = RtmParser.ReadArchive(fallbackRtm)!;
             var fallbackDiff = fallbackSet.Difficulties[0];
             Assert.That(RtmParser.LoadDifficulty(fallbackDiff), Is.True);
-            Assert.That(ChartHashResolver.Resolve(fallbackSet, fallbackDiff), Is.EqualTo(expectedFallbackHash));
+            Assert.That(NotesIdentity.Resolve(fallbackDiff), Is.EqualTo(expectedFallbackHash));
         }
 
         [Test]
-        public void ChartHashResolverReturnsNullCleanlyForOffLayoutKeysAndUnloadedCharts()
+        public void OffLayoutKeysAndUnloadedChartsHaveNoIdentity()
         {
-            Assert.That(ChartHashResolver.IsValidHex(null), Is.False);
-            Assert.That(ChartHashResolver.IsValidHex(""), Is.False);
-            Assert.That(ChartHashResolver.IsValidHex(new string('A', 64)), Is.False);
-            Assert.That(ChartHashResolver.IsValidHex(new string('g', 64)), Is.False);
-            Assert.That(ChartHashResolver.IsValidHex(new string('a', 63)), Is.False);
-            Assert.That(ChartHashResolver.IsValidHex(new string('a', 64)), Is.True);
+            Assert.That(NotesIdentity.IsValidHex(null), Is.False);
+            Assert.That(NotesIdentity.IsValidHex(""), Is.False);
+            Assert.That(NotesIdentity.IsValidHex(new string('A', 64)), Is.False);
+            Assert.That(NotesIdentity.IsValidHex(new string('g', 64)), Is.False);
+            Assert.That(NotesIdentity.IsValidHex(new string('a', 63)), Is.False);
+            Assert.That(NotesIdentity.IsValidHex(new string('a', 64)), Is.True);
 
             var unloaded = new BeatmapDifficulty { Name = "Unloaded", IsLoaded = false };
-            Assert.That(ChartHashResolver.Resolve(null, unloaded), Is.Null);
+            Assert.That(NotesIdentity.Resolve(unloaded), Is.Null);
 
             var offLayout = new BeatmapDifficulty
             {
@@ -103,8 +103,8 @@ namespace OpenRT.Tests.Gameplay
                     new() { Key = "F1", StartTime = ChartTime.FromMilliseconds(2000), TypeString = "tap" }
                 }
             };
-            Assert.That(() => ChartHashResolver.Resolve(null, offLayout), Throws.Nothing);
-            Assert.That(ChartHashResolver.Resolve(null, offLayout), Is.Null);
+            Assert.That(() => NotesIdentity.Resolve(offLayout), Throws.Nothing);
+            Assert.That(NotesIdentity.Resolve(offLayout), Is.Null);
             Assert.That(offLayout.ChartHash, Is.EqualTo(""));
 
             var recorder = new ReplayRecorder();

@@ -433,7 +433,7 @@ namespace OpenRT.Tests.Gameplay
             var replay = new OrtrReplay
             {
                 Origin = origin,
-                ChartHash = origin == OrtrReplay.OriginOpenRt || rng.Next(2) == 0 ? new byte[ChartIdentity.DigestByteLength] : null,
+                ChartHash = origin == OrtrReplay.OriginOpenRt || rng.Next(2) == 0 ? new byte[NotesIdentity.DigestByteLength] : null,
                 Import = origin == OrtrReplay.OriginRhythmTyper ? new OrtrImport() : null,
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
@@ -568,7 +568,7 @@ namespace OpenRT.Tests.Gameplay
             var replay = new OrtrReplay
             {
                 Origin = OrtrReplay.OriginOpenRt,
-                ChartHash = new byte[ChartIdentity.DigestByteLength],
+                ChartHash = new byte[NotesIdentity.DigestByteLength],
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = (ulong)ratePermille,
@@ -643,7 +643,7 @@ namespace OpenRT.Tests.Gameplay
         private static OrtrReplay BaseValidReplay(byte hashFill = 0x4A) => new()
         {
             Origin = OrtrReplay.OriginOpenRt,
-            ChartHash = Enumerable.Repeat(hashFill, ChartIdentity.DigestByteLength).ToArray(),
+            ChartHash = Enumerable.Repeat(hashFill, NotesIdentity.DigestByteLength).ToArray(),
             Player = "Kira",
             GameVersion = "0.1.0",
             Ruleset = OrtrReplay.RulesetOpenRt,
@@ -701,7 +701,7 @@ namespace OpenRT.Tests.Gameplay
             Directory.CreateDirectory(Path.Combine(monthDir, "folder.ortr"));
             Assert.That(Game.TryLoadReplayForPlayback(dataDir, ReplayPath.NormalizeRelativePath(dataDir, Path.Combine(monthDir, "folder.ortr")), null).Succeeded, Is.False);
 
-            string exactHash = Convert.ToHexStringLower(Enumerable.Repeat((byte)0x4A, ChartIdentity.DigestByteLength).ToArray());
+            string exactHash = Convert.ToHexStringLower(Enumerable.Repeat((byte)0x4A, NotesIdentity.DigestByteLength).ToArray());
             Assert.That(Game.TryLoadReplayForPlayback(dataDir, valid.RelativePath, exactHash.ToUpperInvariant()).Succeeded, Is.True);
             foreach (int flipPos in new[] { 0, 31, 63 })
             {
@@ -797,7 +797,7 @@ namespace OpenRT.Tests.Gameplay
                 w.WriteStartMap(win != null ? 13 : 12);
                 w.WriteUInt64(0); w.WriteStartArray(2); w.WriteUInt64((ulong)majorVersion); w.WriteUInt64(0); w.WriteEndArray();
                 w.WriteUInt64(1); w.WriteUInt64(OrtrReplay.OriginOpenRt);
-                w.WriteUInt64(2); w.WriteByteString(new byte[ChartIdentity.DigestByteLength]);
+                w.WriteUInt64(2); w.WriteByteString(new byte[NotesIdentity.DigestByteLength]);
                 w.WriteUInt64(8); w.WriteTextString("0.1.0");
                 w.WriteUInt64(9); w.WriteUInt64(ruleset);
                 w.WriteUInt64(10); w.WriteUInt64(rulesVersion);

@@ -503,7 +503,7 @@ namespace OpenRT.Tests
             var replay = new OrtrReplay
             {
                 Origin = OrtrReplay.OriginOpenRt,
-                ChartHash = Enumerable.Repeat((byte)0xDD, ChartIdentity.DigestByteLength).ToArray(),
+                ChartHash = Enumerable.Repeat((byte)0xDD, NotesIdentity.DigestByteLength).ToArray(),
                 ChartName = "Parity",
                 Player = "Lyra",
                 PlayedAtUnixSeconds = 1_784_116_800UL,

@@ -129,7 +129,7 @@ namespace OpenRT.Tests
         private static OrtrReplay CreateMinimalReplay() => new()
         {
             Origin = OrtrReplay.OriginOpenRt,
-            ChartHash = Enumerable.Repeat((byte)0x5A, ChartIdentity.DigestByteLength).ToArray(),
+            ChartHash = Enumerable.Repeat((byte)0x5A, NotesIdentity.DigestByteLength).ToArray(),
             ChartName = "Cascade",
             Player = "Lyra",
             PlayedAtUnixSeconds = 1_784_116_800UL,

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using NUnit.Framework;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.UI.Preview;
 
 namespace OpenRT.Tests.Gameplay
@@ -60,13 +61,12 @@ namespace OpenRT.Tests.Gameplay
             return (string?)panel[2];
         }
 
-        [TestCase("""{"key":"a","startTime":3500,"endTime":3500,"type":"hold"}""", 120.0, TestName = "AHoldOfNoLength")]
-        [TestCase("""{"key":"f13","time":3500,"type":"tap"}""", 120.0, TestName = "AnUnknownKey")]
-        [TestCase("", -120.0, TestName = "ANegativeTempo")]
-        public void AChartWithoutAnIdentitySaysThatItsPlaysAreNotSaved(string oddNote, double bpm)
+        [TestCase("""{"key":"a","startTime":3500,"endTime":3400,"type":"hold"}""", TestName = "AHoldThatEndsBeforeItStarts")]
+        [TestCase("""{"key":"f13","time":3500,"type":"tap"}""", TestName = "AnUnknownKey")]
+        public void AChartWithoutAnIdentitySaysThatItsPlaysAreNotSaved(string oddNote)
         {
             var game = open = new PlayToTheEnd(root, audio, canvas!);
-            var set = game.Archive(oddNote, bpm);
+            var set = game.Archive(oddNote);
 
             Assert.That(InPlaceOfScores(game, set), Is.EqualTo(Texts.SongSelect.PlaysUnsavable()), "before the play");
             game.Play(set);
@@ -78,11 +78,13 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(game.ReplayFiles, Is.Empty);
         }
 
-        [Test]
-        public void AChartWithAnIdentitySaysNothing()
+        [TestCase("""{"key":"a","startTime":3500,"endTime":3600,"type":"hold"}""", 120.0, TestName = "AnyChart")]
+        [TestCase("""{"key":"a","startTime":3500,"endTime":3500,"type":"hold"}""", 120.0, TestName = "AHoldOfNoLength")]
+        [TestCase("", -120.0, TestName = "ANegativeTempo")]
+        public void AChartWithAnIdentitySaysNothing(string oddNote, double bpm)
         {
             var game = open = new PlayToTheEnd(root, audio, canvas!);
-            var set = game.Archive("""{"key":"a","startTime":3500,"endTime":3600,"type":"hold"}""");
+            var set = game.Archive(oddNote, bpm);
 
             Assert.That(InPlaceOfScores(game, set), Is.Null);
             game.Play(set);
@@ -90,18 +92,6 @@ namespace OpenRT.Tests.Gameplay
             game.Saved();
 
             Assert.That((game.Result!.SaveNotice, game.Plays(set).Count), Is.EqualTo((PlaySaveNotice.None, 1)));
-        }
-
-        [Test]
-        public void AChartThatIsNotReadYetIsNotCalledUnfit()
-        {
-            var game = open = new PlayToTheEnd(root, audio, canvas!);
-            var chart = game.Archive("""{"key":"f13","time":3500,"type":"tap"}""").Difficulties[0];
-            chart.IsLoaded = false;
-
-            OpenRT.Gameplay.Recording.ChartHashResolver.Resolve(chart.ParentSet, chart);
-
-            Assert.That(chart.HasNoIdentity, Is.False);
         }
     }
 }

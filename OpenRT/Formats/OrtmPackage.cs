@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using OpenRT.Beatmaps;
 using OpenRT.Library;
+using OpenRT.Rating;
 using OpenRT.Storage;
 
 namespace OpenRT.Formats
@@ -251,7 +252,7 @@ namespace OpenRT.Formats
 
             if (!known.TryGetValue(18, out var chartsRaw))
                 throw new InvalidDataException("ERR_ORTM_FIELD_INVALID: map.cbor is missing key 18 (charts).");
-            ParseCharts(chartsRaw, timingPointsRaw, contains, map, warnings, missingAssets);
+            ParseCharts(chartsRaw, contains, map, warnings, missingAssets);
 
             if (map.Charts.Count == 0)
                 throw new InvalidDataException("ERR_ORTM_CHART_INVALID: map contains no valid charts.");
@@ -396,7 +397,6 @@ namespace OpenRT.Formats
 
         private static void ParseCharts(
             ReadOnlyMemory<byte> chartsRaw,
-            ReadOnlyMemory<byte> timingPointsRaw,
             Func<string, bool> contains,
             OrtmMap map,
             List<OrtmDiagnostic> warnings,
@@ -417,7 +417,7 @@ namespace OpenRT.Formats
                 string? chartName = TryPeekChartName(chartRaw);
                 try
                 {
-                    var chart = ParseChart(chartRaw, timingPointsRaw, i, map.FormatMajorVersion);
+                    var chart = ParseChart(chartRaw, i, map.FormatMajorVersion);
                     if (!string.IsNullOrEmpty(chart.Background) && !contains(chart.Background))
                     {
                         missingAssets.Add(chart.Background);
@@ -463,7 +463,7 @@ namespace OpenRT.Formats
             return null;
         }
 
-        private static OrtmChart ParseChart(ReadOnlyMemory<byte> chartRaw, ReadOnlyMemory<byte> timingPointsRaw, int chartIndex, int formatMajorVersion)
+        private static OrtmChart ParseChart(ReadOnlyMemory<byte> chartRaw, int chartIndex, int formatMajorVersion)
         {
             var reader = DeterministicCbor.CreateReader(chartRaw, requireCanonical: false);
             if (reader.PeekState() != CborReaderState.StartMap)
@@ -544,7 +544,7 @@ namespace OpenRT.Formats
             if (hitsoundsRaw is { } hsRaw)
                 chart.Hitsounds = ParseHitsounds(hsRaw, chart.Notes.Count, chartIndex);
 
-            chart.ChartHash = ChartIdentity.Compute(timingPointsRaw.Span, playRaw.Value.Span);
+            NotesIdentity.Give(chart);
             return chart;
         }
 
@@ -1107,7 +1107,7 @@ namespace OpenRT.Formats
                 if (PlayRequiresV2(chart.Play))
                     requiresV2 = true;
                 playMaps[i] = EncodePlayMap(chart.Play, i);
-                chart.ChartHash = ChartIdentity.Compute(timingPointsBytes, playMaps[i]);
+                NotesIdentity.Give(chart);
             }
 
             int majorToWrite = requiresV2 && map.FormatMajorVersion <= 1
@@ -1747,7 +1747,11 @@ namespace OpenRT.Formats
             var diff = new BeatmapDifficulty
             {
                 DiffId = chart.OnlineId ?? "",
-                ChartHash = chart.ChartHash ?? "",
+                ChartHash = chart.ChartHash,
+                FirstTicks = chart.FirstTicks,
+                // The rating takes the timing from the set.
+                RatingHash = RatingHash.Of(chart, parentSet?.Meta ?? new BeatmapMeta { TimingPoints = timingPoints }),
+                HasNoIdentity = chart.ChartHash.Length == 0,
                 Name = chart.Name,
                 OverallDifficulty = chart.OverallDifficulty,
                 BgFile = chart.Background,

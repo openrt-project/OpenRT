@@ -16,7 +16,7 @@ namespace OpenRT.Tests.Formats
     public class OrtmPackageTests
     {
         private const string ExpectedWorkedChartHash =
-            "3af1cd7973458c04fc1216f0798fd1095ab76db2a4f9a0091c75263f9936c5cf";
+            "60bdbf25c80d209ee7d0070b2a196d362025f6ebc4e668dcf7879dd48e7038fa";
 
         private string root = "";
 
@@ -291,13 +291,11 @@ namespace OpenRT.Tests.Formats
             string path = WriteRawCborPackage("non-canonical.ortm", nonCanonicalMap, ("audio.ogg", new byte[] { 1, 2, 3 }));
             var read = OrtmPackage.Read(path);
 
-            string expectedRawHash = ChartIdentity.Compute(rawTiming, rawPlay);
-            Assert.That(read.Map.Charts.Single().ChartHash, Is.EqualTo(expectedRawHash));
+            Assert.That(NotesIdentity.IsValidHex(read.Map.Charts.Single().ChartHash), Is.True);
 
-            // Re-encoding deterministically changes the stored bytes and therefore the identity.
+            // Written again, the chart has other bytes and the same notes.
             string resavedPath = WritePackage("canonical-resave.ortm", read.Map);
-            var resaved = OrtmPackage.Read(resavedPath);
-            Assert.That(resaved.Map.Charts.Single().ChartHash, Is.Not.EqualTo(expectedRawHash));
+            Assert.That(OrtmPackage.Read(resavedPath).Map.Charts.Single().ChartHash, Is.EqualTo(read.Map.Charts.Single().ChartHash));
         }
 
         [Test]
@@ -328,8 +326,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(firstRead.Map.TimingPoints[0].UnknownKeys[98], Is.EqualTo(unknownTpVal));
             Assert.That(firstRead.Map.Charts[0].UnknownChartKeys[97], Is.EqualTo(unknownChartVal));
             Assert.That(firstRead.Map.Charts[0].UnknownPlayKeys[96], Is.EqualTo(unknownPlayVal));
-            string hashWithUnknownPlay = firstRead.Map.Charts[0].ChartHash;
-            Assert.That(hashWithUnknownPlay, Is.Not.EqualTo(ExpectedWorkedChartHash));
+            Assert.That(firstRead.Map.Charts[0].ChartHash, Is.Empty, "no identity can stand for notes that say more than this version reads");
 
             string resavedPath = Path.Combine(root, "ext-resaved.ortm");
             using (var reopened = PackageArchive.Open(initialPath))
@@ -341,7 +338,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(secondRead.Map.TimingPoints[0].UnknownKeys[98], Is.EqualTo(unknownTpVal));
             Assert.That(secondRead.Map.Charts[0].UnknownChartKeys[97], Is.EqualTo(unknownChartVal));
             Assert.That(secondRead.Map.Charts[0].UnknownPlayKeys[96], Is.EqualTo(unknownPlayVal));
-            Assert.That(secondRead.Map.Charts[0].ChartHash, Is.EqualTo(hashWithUnknownPlay));
+            Assert.That(secondRead.Map.Charts[0].ChartHash, Is.Empty);
 
             using var verifyPkg = PackageArchive.Open(resavedPath);
             Assert.That(verifyPkg.ReadAllBytes("extras/custom.bin"), Is.EqualTo(extraZipBytes));

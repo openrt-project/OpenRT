@@ -379,7 +379,7 @@ namespace OpenRT.Formats
                 if (reader.PeekState() != CborReaderState.ByteString)
                     throw new OrtbInvalidException("format.invalid", $"ERR_ORTB_FIELD_INVALID: charts[{i}] must be a 32-byte string.");
                 byte[] hash = reader.ReadByteString();
-                if (hash.Length != ChartIdentity.DigestByteLength)
+                if (hash.Length != NotesIdentity.DigestByteLength)
                     throw new OrtbInvalidException("format.invalid", $"ERR_ORTB_FIELD_INVALID: charts[{i}] must be 32 bytes, found {hash.Length}.");
                 list.Add(hash);
             }
@@ -1313,7 +1313,7 @@ namespace OpenRT.Formats
             if (sb.Charts != null)
             {
                 for (int i = 0; i < sb.Charts.Count; i++)
-                    if (sb.Charts[i] is null || sb.Charts[i].Length != ChartIdentity.DigestByteLength)
+                    if (sb.Charts[i] is null || sb.Charts[i].Length != NotesIdentity.DigestByteLength)
                         throw new OrtbInvalidException("format.invalid", $"ERR_ORTB_FIELD_INVALID: charts[{i}] must be 32 bytes.");
             }
             if (sb.Assets.Count > limits.MaxAssets)

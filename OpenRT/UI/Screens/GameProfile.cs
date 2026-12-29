@@ -25,7 +25,7 @@ namespace OpenRT
 
         private void CreateProfile()
         {
-            var service = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore), earlierChartHashes: EarlierChartHashes,
+            var service = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore),
                 chartLookup: ProfileChartLookup, splitByLayout: () => vsrgSettings.SplitRatings.Value,
                 groupOf: keymode => vsrgSettings.Layouts.Chosen(keymode.KeyCount, LibraryLayouts()));
             // The header's rating and an open page read the plays anew.

@@ -36,8 +36,8 @@ namespace OpenRT.Storyboards
             long? lengthTicks = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(chartId);
-            if (chartId.Length != ChartIdentity.HexLength)
-                throw new ArgumentException($"ERR_ORTB_CHART_ID_INVALID: chart id must be {ChartIdentity.HexLength} hex chars.", nameof(chartId));
+            if (chartId.Length != NotesIdentity.HexLength)
+                throw new ArgumentException($"ERR_ORTB_CHART_ID_INVALID: chart id must be {NotesIdentity.HexLength} hex chars.", nameof(chartId));
             ChartId = chartId.ToLowerInvariant();
             ChartHashBytes = Convert.FromHexString(ChartId);
             Notes = notes.OrderBy(n => n.StartTicks).ToArray();

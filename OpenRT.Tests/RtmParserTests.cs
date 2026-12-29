@@ -4,7 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
-using OpenRT.Gameplay.Recording;
+using OpenRT.Formats;
 using OpenRT.Tests.Library;
 
 namespace OpenRT.Tests
@@ -99,7 +99,7 @@ namespace OpenRT.Tests
                 ("a.rtm.json", Difficulty("Hard", "{ 'key': 'a', 'time': 1000, 'type': 'tap' }")));
             var set = RtmParser.LoadFromDirectory(dir)!;
             var listed = set.Difficulties.Single();
-            string identity = ChartHashResolver.Resolve(set, listed)!;
+            string identity = NotesIdentity.Resolve(listed)!;
             listed.Notes.Clear();
             listed.IsLoaded = false;
             File.WriteAllText(Path.Combine(dir, "a.rtm.json"), Difficulty("Hard", "{ 'key': 's', 'time': 2000, 'type': 'tap' }"));

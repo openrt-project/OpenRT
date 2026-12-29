@@ -69,8 +69,8 @@ namespace OpenRT.Tests.Storage
                     HangGuard.Message($"the differential property to finish; it stopped at iteration {iter}"));
 
                 var (set, diff) = GenerateRandomChart(rng, iter);
-                string? hash = ChartHashResolver.Resolve(set, diff);
-                Assert.That(ChartHashResolver.IsValidHex(hash), Is.True, $"Seed iter={iter}: failed to resolve chart hash.");
+                string? hash = NotesIdentity.Resolve(diff);
+                Assert.That(NotesIdentity.IsValidHex(hash), Is.True, $"Seed iter={iter}: failed to resolve chart hash.");
                 chartByHash[hash!] = new ResolvedReplayChart(set, diff);
 
                 int modeRoll = rng.Next(3);
@@ -287,7 +287,7 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void ChartHashResolver_ParityAndBoundaryFuzz_150SeededRtmCharts()
+        public void ChartIdentity_ParityAndBoundaryFuzz_150SeededRtmCharts()
         {
             const int validIterations = 150;
             var rng = new Random(20261123);
@@ -310,11 +310,11 @@ namespace OpenRT.Tests.Storage
                 Assert.That(rtmSet, Is.Not.Null, $"iter={iter}: RtmParser.ReadArchive returned null.");
                 var diff = rtmSet!.Difficulties[0];
                 Assert.That(diff.IsLoaded, Is.False);
-                Assert.That(ChartHashResolver.Resolve(rtmSet, diff), Is.Null, $"iter={iter}: unloaded diff must resolve to null.");
+                Assert.That(diff.ChartHash, Is.EqualTo(expectedHash), $"iter={iter}: the listed chart has another identity.");
 
                 Assert.That(RtmParser.LoadDifficulty(diff), Is.True, $"iter={iter}: LoadDifficulty failed.");
-                string? actualHash = ChartHashResolver.Resolve(rtmSet, diff);
-                Assert.That(actualHash, Is.EqualTo(expectedHash), $"iter={iter}: ChartHashResolver diverged from OrtmConverter.");
+                string? actualHash = NotesIdentity.Resolve(diff);
+                Assert.That(actualHash, Is.EqualTo(expectedHash), $"iter={iter}: the identity diverged from OrtmConverter.");
                 Assert.That(diff.ChartHash, Is.EqualTo(expectedHash), $"iter={iter}: ChartHash was not cached.");
             }
 
@@ -326,7 +326,7 @@ namespace OpenRT.Tests.Storage
                 var set = new BeatmapSet { Meta = new BeatmapMeta { Bpm = 120.0 } };
                 diff.ParentSet = set;
 
-                switch (b % 10)
+                switch (b % 3)
                 {
                     case 0:
                         diff.IsLoaded = false;
@@ -337,39 +337,18 @@ namespace OpenRT.Tests.Storage
                         diff.Notes.Add(new HitNote { Key = badKey, StartTime = ChartTime.FromMilliseconds(500), TypeString = "tap" });
                         break;
                     case 2:
-                        diff.OverallDifficulty = b % 20 == 2 ? double.NaN : double.PositiveInfinity;
-                        break;
-                    case 3:
                         diff.Notes.Add(new HitNote { Key = "A", StartTime = ChartTime.FromMilliseconds(1000), EndTime = ChartTime.FromMilliseconds(900), TypeString = "hold" });
-                        break;
-                    case 4:
-                        diff.Notes.Add(new HitNote { Key = "A", StartTime = ChartTime.FromMilliseconds(1000), Duration = TimeSpan.Zero, TypeString = "hold" });
-                        break;
-                    case 5:
-                        diff.Notes.Add(new HitNote { Key = "A", StartTime = ChartTime.FromMilliseconds(1000), TypeString = "hold" });
-                        break;
-                    case 6:
-                        diff.TypingSections.Add(new TypingSection { StartTime = ChartTime.FromMilliseconds(2000), EndTime = ChartTime.FromMilliseconds(1000), Text = "abc" });
-                        break;
-                    case 7:
-                        diff.TimingPoints.Add(new TimingPoint { Offset = TimeSpan.Zero, Bpm = -10.0 });
-                        break;
-                    case 8:
-                        diff.TimingPoints.Add(new TimingPoint { Offset = TimeSpan.Zero, Bpm = double.NaN });
-                        break;
-                    case 9:
-                        diff.Notes.Add(null!);
                         break;
                 }
 
                 string? resolved = null;
-                Assert.That(() => resolved = ChartHashResolver.Resolve(set, diff), Throws.Nothing, $"Boundary case b={b} threw unexpectedly.");
+                Assert.That(() => resolved = NotesIdentity.Resolve(diff), Throws.Nothing, $"Boundary case b={b} threw unexpectedly.");
                 Assert.That(resolved, Is.Null, $"Boundary case b={b} should resolve to null.");
             }
         }
 
         [Test]
-        public void MinimalRepro_ChartHashResolver_NullNoteTypeInRtmJson_MatchesOrtmConverterWithoutThrowing()
+        public void MinimalRepro_ChartIdentity_NullNoteTypeInRtmJson_MatchesOrtmConverterWithoutThrowing()
         {
             string rtmPath = Path.Combine(root, "null-type.rtm");
             string ortmPath = Path.Combine(root, "null-type.ortm");
@@ -388,7 +367,7 @@ namespace OpenRT.Tests.Storage
             var diff = set.Difficulties[0];
             Assert.That(RtmParser.LoadDifficulty(diff), Is.True);
 
-            string? resolved = ChartHashResolver.Resolve(set, diff);
+            string? resolved = NotesIdentity.Resolve(diff);
             Assert.That(resolved, Is.EqualTo(expectedHash));
         }
 
@@ -477,7 +456,7 @@ namespace OpenRT.Tests.Storage
             Directory.CreateDirectory(dataRoot);
             var rng = new Random(20261125);
             var (set, diff) = GenerateRandomChart(rng, 77);
-            string chartHash = ChartHashResolver.Resolve(set, diff)!;
+            string chartHash = NotesIdentity.Resolve(diff)!;
             var skinManager = new SkinManager("TestSkins");
 
             var baseReplay = SimulateRandomizedPlay(
@@ -612,7 +591,7 @@ namespace OpenRT.Tests.Storage
             Directory.CreateDirectory(dataRoot);
             var rng = new Random(20261126);
             var (set, diff) = GenerateRandomChart(rng, 88);
-            string chartHash = ChartHashResolver.Resolve(set, diff)!;
+            string chartHash = NotesIdentity.Resolve(diff)!;
             var skinManager = new SkinManager("TestSkins");
 
             var replay = SimulateRandomizedPlay(
@@ -681,7 +660,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(roDb.IsWritable, Is.False);
             using var roQueue = new DatabaseWriteQueue(roDb);
             var roStore = new PlayStore(roDb, roQueue);
-            using var roScanner = new ReplayRepairScanner(roRoot, roStore, null, persist: false, report: _ => { });
+            using var roScanner = new ReplayRepairScanner(roRoot, roStore, (Func<string, ResolvedReplayChart>?)null, persist: false, report: _ => { });
 
             var sampleRecord = new PlayRecord
             {

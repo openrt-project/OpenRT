@@ -505,10 +505,10 @@ namespace OpenRT.Tests
             saved[RatingCache.KeyOf(marked)] = Skilled(12.0);
             store.SaveChanges(scope, saved, Array.Empty<string>());
             var provider = new RatingStoreSkillsetProvider(store);
-            double Stream(KeymodeKey page) =>
-                provider.GetSkillsets(plain.ChartHash, page, rate, 95.0)!.Single(value => value.Label == ProfileSkillsetLabels.Stream).Value;
+            double Stream(BeatmapDifficulty chart, KeymodeKey page) =>
+                provider.GetSkillsets(chart.ChartHash, chart.RatingHash, page, rate, 95.0)!.Single(value => value.Label == ProfileSkillsetLabels.Stream).Value;
 
-            Assert.That(Stream(Named(layout)) / Stream(EightK), Is.EqualTo(1.2).Within(1e-9));
+            Assert.That(Stream(marked, Named(layout)) / Stream(plain, EightK), Is.EqualTo(1.2).Within(1e-9));
         }
 
         [TestCase(1UL, 0, "", "", "")]
@@ -652,6 +652,7 @@ namespace OpenRT.Tests
             chart.Notes.Add(new HitNote { Column = (byte)(own.KeyCount - 1), StartTime = At(3400), EndTime = At(3700), TypeString = "hold" });
             var set = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Song" } };
             chart.ParentSet = set;
+            chart.RatingHash = RatingHash.Of(chart, set.Meta);
             set.Difficulties.Add(chart);
             return (set, chart);
 

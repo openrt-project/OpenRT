@@ -477,7 +477,7 @@ namespace OpenRT.Formats
         {
             if (Charts is null || Charts.Count == 0)
                 return true;
-            if (string.IsNullOrEmpty(chartHashHex) || chartHashHex.Length != ChartIdentity.HexLength)
+            if (string.IsNullOrEmpty(chartHashHex) || chartHashHex.Length != NotesIdentity.HexLength)
                 return false;
             try
             {

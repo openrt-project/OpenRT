@@ -76,7 +76,7 @@
 {"id":"mania-pause-offset","chart":"charts/mania-pause-offset.ortm","index":0,"replay":"replays/mania-pause-offset.ortr","group":"rule","for":"A pause is judged at its tick less the press offset."}
 {"id":"mania-offsets","chart":"charts/mania-offsets.ortm","index":0,"replay":"replays/mania-offsets.ortr","group":"rule","for":"A press is judged less the audio offset, a release less the audio and release offsets.; The release window of a held hold passes on the release clock."}
 {"id":"mania-empty","chart":"charts/mania-empty.ortm","index":0,"replay":"replays/mania-empty.ortr","group":"rule","for":"With no result and no mine hit the accuracy is 10000000."}
-{"id":"typing-kinds","chart":"charts/typing-kinds.ortm","index":0,"replay":"replays/typing-kinds.ortr","group":"rule","for":"Tap, catch and typing notes are judged as taps, as is every other kind but a hold."}
+{"id":"typing-kinds","chart":"charts/typing-kinds.ortm","index":0,"replay":"replays/typing-kinds.ortr","group":"rule","for":"Tap, catch and typing notes are judged as taps."}
 {"id":"typing-tie","chart":"charts/typing-tie.ortm","index":0,"replay":"replays/typing-tie.ortr","group":"rule","for":"Typing inputs and events are merged by raw tick, typing first on a tie.; A section typed in full is Marvelous at once.; A typing section is worth 10000000 when Marvelous."}
 {"id":"typing-overdue-first","chart":"charts/typing-overdue-first.ortm","index":0,"replay":"replays/typing-overdue-first.ortr","group":"rule","for":"Before an item is processed, what is overdue at its judged tick is settled."}
 {"id":"typing-deadline","chart":"charts/typing-deadline.ortm","index":0,"replay":"replays/typing-deadline.ortr","group":"rule","for":"A section whose deadline is at or before s is judged at its deadline."}

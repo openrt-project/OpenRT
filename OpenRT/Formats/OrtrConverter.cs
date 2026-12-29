@@ -90,8 +90,8 @@ namespace OpenRT.Formats
         public static OrtrReplay ImportRtr(string json, byte[]? chartHash = null, string? gameVersion = null)
         {
             ArgumentNullException.ThrowIfNull(json);
-            if (chartHash != null && chartHash.Length != ChartIdentity.DigestByteLength)
-                throw new ArgumentException($"ERR_ORTR_FIELD_INVALID: chartHash must be {ChartIdentity.DigestByteLength} bytes.", nameof(chartHash));
+            if (chartHash != null && chartHash.Length != NotesIdentity.DigestByteLength)
+                throw new ArgumentException($"ERR_ORTR_FIELD_INVALID: chartHash must be {NotesIdentity.DigestByteLength} bytes.", nameof(chartHash));
 
             JsonDocument doc;
             try

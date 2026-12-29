@@ -27,9 +27,11 @@ namespace OpenRT.UI.Screens
     {
         /// <summary>
         /// Returns per-skillset values for the specified chart play, or null/empty when skillset data is unavailable.
+        /// <paramref name="ratingHash"/> is the <see cref="OpenRT.Rating.RatingHash"/> of the chart it was judged on.
         /// </summary>
         IReadOnlyList<ProfileSkillsetValue>? GetSkillsets(
             string chartHash,
+            string ratingHash,
             KeymodeKey keymode,
             double playbackRate,
             double accuracyPercent);
@@ -103,6 +105,9 @@ namespace OpenRT.UI.Screens
         int MaxCombo,
         string ReplayPath)
     {
+        /// <summary>The <see cref="OpenRT.Rating.RatingHash"/> of the chart the play was judged on, or empty.</summary>
+        public string RatingHash { get; init; } = "";
+
         public string FormattedAccuracy => double.IsFinite(Accuracy)
             ? Texts.Common.PercentValue(Math.Clamp(Accuracy, 0.0, 100.0).ToString("0.00", CultureInfo.InvariantCulture))
             : "--";

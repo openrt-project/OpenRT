@@ -372,7 +372,7 @@ namespace OpenRT.Formats
         }
     }
 
-    /// <summary>Play data stored under chart key 4 (<c>play</c>) and hashed into <see cref="ChartIdentity"/>.</summary>
+    /// <summary>Play data stored under chart key 4 (<c>play</c>). <see cref="NotesIdentity"/> is made from what is judged of it.</summary>
     public sealed class OrtmPlay
     {
         public double OverallDifficulty { get; set; } = 5.0;
@@ -500,8 +500,11 @@ namespace OpenRT.Formats
         /// </summary>
         public bool PlaysNoMusic { get; set; }
 
-        /// <summary>64-character lowercase SHA-256 identity derived from stored <c>map[17]</c> and <c>play</c> bytes.</summary>
+        /// <summary>The <see cref="NotesIdentity.Hash"/> of the chart, or empty when it has no identity. No package stores it.</summary>
         public string ChartHash { get; set; } = "";
+
+        /// <summary>The <see cref="NotesIdentity.FirstTicks"/> of the chart, or 0 when it has no identity.</summary>
+        public long FirstTicks { get; set; }
 
         public Dictionary<int, byte[]> UnknownChartKeys { get; set; } = new();
 

@@ -240,19 +240,18 @@ namespace OpenRT.Tests
             });
             var together = new ProfileSummaryService(playStore, groupOf: keymode => keymode.KeyCount == 8 ? eight : keymode);
             var apart = new ProfileSummaryService(playStore, splitByLayout: () => true);
-            var none = new Dictionary<string, string>();
 
             var all = together.GetModeSummary(eight);
             Assert.That((all.TotalPlays, all.TopPlays.Count), Is.EqualTo((3L, 3)));
             Assert.That(all.OverallRating, Is.EqualTo(15.0).Within(1e-9));
             Assert.That(together.GetHistory(sevenAndScratch), Has.Count.EqualTo(3), "asked by any layout of the lanes");
-            Assert.That(Game.ReadModeRating(playStore, sevenAndScratch, none), Is.EqualTo(15.0).Within(1e-9));
+            Assert.That(Game.ReadModeRating(playStore, sevenAndScratch), Is.EqualTo(15.0).Within(1e-9));
             Assert.That(together.GetModeTabs(new[] { sevenAndScratch, fourDouble })
                 .Where(tab => tab.Keymode.KeyCount == 8).Select(tab => (tab.Keymode, tab.PlayCount)), Is.EqualTo(new[] { (eight, 3L) }));
 
             Assert.That((apart.GetModeSummary(eight).TotalPlays, apart.GetModeSummary(eight).OverallRating), Is.EqualTo((1L, (double?)14.0)));
             Assert.That(apart.GetHistory(sevenAndScratch), Has.Count.EqualTo(1));
-            Assert.That(Game.ReadModeRating(playStore, sevenAndScratch, none, splitByLayout: true), Is.EqualTo(20.0).Within(1e-9));
+            Assert.That(Game.ReadModeRating(playStore, sevenAndScratch, splitByLayout: true), Is.EqualTo(20.0).Within(1e-9));
             Assert.That(apart.GetModeTabs().Where(tab => tab.Keymode.KeyCount == 8).Select(tab => (tab.Keymode, tab.PlayCount)),
                 Is.EqualTo(new[] { (sevenAndScratch, 1L), (eight, 1L), (fourDouble, 1L) }));
         }
@@ -450,6 +449,7 @@ namespace OpenRT.Tests
 
             public IReadOnlyList<ProfileSkillsetValue>? GetSkillsets(
                 string chartHash,
+                string ratingHash,
                 KeymodeKey keymode,
                 double playbackRate,
                 double accuracyPercent) =>

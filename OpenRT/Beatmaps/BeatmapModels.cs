@@ -249,37 +249,33 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public string? BackgroundEntryName { get; set; }
 
-        /// <summary>64-character lowercase SHA-256 chart identity when known, or empty for unconverted .rtm charts.</summary>
+        /// <summary>
+        /// The identity of the chart's notes (<see cref="NotesIdentity.Hash"/>), or empty when it has none. A listed chart has
+        /// that of the notes its file held when it was listed, a loaded one that of the notes it holds.
+        /// </summary>
         [JsonIgnore]
         public string ChartHash { get; set; } = "";
 
         /// <summary>
-        /// Whether the chart was read and no identity can be made for it, because something in its file has no place in the
-        /// map format: no play on it can be saved. Set by <c>ChartHashResolver</c>.
+        /// When the first judged note or typing section starts, in chart ticks (<see cref="NotesIdentity.FirstTicks"/>), or 0
+        /// for a chart without an identity. Charts with one <see cref="ChartHash"/> are this far apart.
+        /// </summary>
+        [JsonIgnore]
+        public long FirstTicks { get; set; }
+
+        /// <summary>
+        /// What a rating reads of the chart and <see cref="ChartHash"/> leaves out (<see cref="OpenRT.Rating.RatingHash"/>), or
+        /// empty for a chart without an identity.
+        /// </summary>
+        [JsonIgnore]
+        public string RatingHash { get; set; } = "";
+
+        /// <summary>
+        /// Whether the chart was read and has no identity, because its file says something that no identity can stand for: no
+        /// play on it can be saved. Set by <see cref="NotesIdentity.Give(BeatmapDifficulty)"/>.
         /// </summary>
         [JsonIgnore]
         public bool HasNoIdentity { get; set; }
-
-        /// <summary>
-        /// The identity an earlier build gave this chart, when it differs from <see cref="ChartHash"/>, else empty.
-        /// Plays and replays saved under it belong to this chart.
-        /// </summary>
-        [JsonIgnore]
-        public string EarlierChartHash { get; set; } = "";
-
-        /// <summary>
-        /// The chart as replays under <see cref="EarlierChartHash"/> were played, when its notes, tempos or difficulty
-        /// were read another way, else null. Only a chart read with its notes has it.
-        /// </summary>
-        [JsonIgnore]
-        public BeatmapDifficulty? EarlierReading { get; set; }
-
-        /// <summary>
-        /// The chart a play under <paramref name="chartHash"/> was made on: <see cref="EarlierReading"/> when that is its
-        /// identity, else this one.
-        /// </summary>
-        public BeatmapDifficulty ReadingOf(string? chartHash) =>
-            EarlierReading is { } was && string.Equals(was.ChartHash, chartHash, StringComparison.OrdinalIgnoreCase) ? was : this;
 
         /// <summary>
         /// Whether <see cref="Notes"/>, <see cref="TypingSections"/>, <see cref="Sounds"/>, <see cref="BackgroundSounds"/>,

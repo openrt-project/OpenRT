@@ -30,6 +30,12 @@ namespace OpenRT.Tests.Formats
                 Directory.Delete(root, recursive: true);
         }
 
+        private static string IdentityOf(OrtmPlay play)
+        {
+            Assert.That(NotesIdentity.TryCompute(JudgedChart.From(play), out NotesIdentity? identity, out string? fault), Is.True, fault);
+            return identity!.Hash;
+        }
+
         private static string WriteZip(string path, params (string Name, string Content)[] entries)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -177,7 +183,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(c4.Notes[1], Is.EqualTo(new OrtmNote(15_000_000L, 1, OrtmNoteKind.Hold, 7_500_000L)));
             Assert.That(c4.Notes[2], Is.EqualTo(new OrtmNote(20_000_000L, 2, OrtmNoteKind.Tap)));
             Assert.That(c4.Notes[3], Is.EqualTo(new OrtmNote(25_000_000L, 3, OrtmNoteKind.Tap)));
-            Assert.That(c4.ChartHash, Is.EqualTo(ChartIdentity.ComputeFromModel(map.TimingPoints, c4.Play)));
+            Assert.That(c4.ChartHash, Is.EqualTo(IdentityOf(c4.Play)));
 
             var c7 = map.Charts[1];
             Assert.That(c7.Name, Is.EqualTo("7K Expert"));
@@ -186,7 +192,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(c7.TimingPoints![0].Bpm, Is.EqualTo(150.0).Within(1e-9));
             Assert.That(c7.Notes[0].Key, Is.EqualTo(0));
             Assert.That(c7.Notes[1], Is.EqualTo(new OrtmNote(10_000_000L, 6, OrtmNoteKind.Hold, 5_000_000L)));
-            Assert.That(c7.ChartHash, Is.EqualTo(ChartIdentity.ComputeFromModel(map.TimingPoints, c7.Play)));
+            Assert.That(c7.ChartHash, Is.EqualTo(IdentityOf(c7.Play)));
 
             // Non-mode-3-only archive fails cleanly.
             string nonMode3Only = WriteZip(Path.Combine(root, "mode0.osz"), ("only.osu", SampleMode0Osu), ("track.ogg", "a"));
@@ -499,7 +505,7 @@ namespace OpenRT.Tests.Formats
             var scanned = source.ScanSets();
             Assert.That(scanned, Has.Count.EqualTo(2));
 
-            // Verify zero-copy SourceKind=3 properties and byte-for-byte ChartIdentity parity with .ortm export.
+            // Verify zero-copy SourceKind=3 properties and chart identity parity with .ortm export.
             var osuSet = scanned.Single(s => s.Meta.SongName == "Pulse Grid");
             Assert.That(osuSet.SourceKind, Is.EqualTo(3));
             Assert.That(osuSet.ArchivePath, Is.Null);

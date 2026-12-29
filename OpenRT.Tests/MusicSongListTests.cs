@@ -22,11 +22,10 @@ namespace OpenRT.Tests
             return set;
         }
 
-        private static BeatmapDifficulty Chart(string hash, int lengthMs = 60000, string earlier = "", GameMode mode = GameMode.Typing, int keys = 41)
+        private static BeatmapDifficulty Chart(string hash, int lengthMs = 60000, GameMode mode = GameMode.Typing, int keys = 41)
         {
             var difficulty = SearchTestData.Diff(hash, lengthMs: lengthMs);
             difficulty.ChartHash = hash;
-            difficulty.EarlierChartHash = earlier;
             difficulty.Mode = mode;
             difficulty.KeyCount = keys;
             return difficulty;
@@ -184,12 +183,12 @@ namespace OpenRT.Tests
             {
                 Song("played", difficulties: new[] { Chart("p1"), Chart("p2") }),
                 Song("heard", difficulties: new[] { Chart("h") }),
-                Song("both", difficulties: new[] { Chart("b", earlier: "old-b") }),
+                Song("both", difficulties: new[] { Chart("b") }),
                 Song("never", difficulties: new[] { Chart("") })
             });
             var activity = Activity(
                 new[] { State("heard", listens: 4, listenedDay: 9), State("both", listens: 1, listenedDay: 1), State("never", liked: true) },
-                ("P1", 2, 5), ("p2", 1, 3), ("old-b", 5, 7), ("b", 1, 2), ("unrelated", 50, 20));
+                ("P1", 2, 5), ("p2", 1, 3), ("b", 6, 7), ("unrelated", 50, 20));
 
             // Plays: played 3; heard 4 listens; both 1 listen and 6 plays.
             Assert.That(Titles(list.Show(MusicSet.MostPlayed, null, "", activity)), Is.EqualTo(new[] { "both", "heard", "played" }));
@@ -204,7 +203,7 @@ namespace OpenRT.Tests
         {
             var list = MusicSongList.Build(new[]
             {
-                Song("twins", difficulties: new[] { Chart("same"), Chart("same", earlier: "same") }),
+                Song("twins", difficulties: new[] { Chart("same"), Chart("same") }),
                 Song("other", difficulties: new[] { Chart("x") })
             });
             var activity = Activity(null, ("same", 3, 0), ("x", 4, 0));

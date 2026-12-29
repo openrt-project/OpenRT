@@ -473,10 +473,6 @@ namespace OpenRT.Tests.Formats
         private PropertyFailure? CheckRoundTrip(GeneratedPackage pkg)
         {
             byte[] cbor1 = OrtmPackage.EncodeMapCbor(pkg.Map, pkg.UnknownMapKeys);
-            var extractedHashes = ChartIdentity.ExtractChartIdentities(cbor1);
-            if (extractedHashes.Count != pkg.Map.Charts.Count)
-                return new PropertyFailure("HashCountMismatch", $"Expected {pkg.Map.Charts.Count}, got {extractedHashes.Count}");
-
             OrtmReadResult r1;
             OrtmReadResult r2;
             byte[] cbor2;
@@ -535,7 +531,7 @@ namespace OpenRT.Tests.Formats
                 var orig = pkg.Map.Charts[i];
                 var c1 = r1.Map.Charts[i];
                 var c2 = r2.Map.Charts[i];
-                if (orig.ChartHash != extractedHashes[i] || c1.ChartHash != orig.ChartHash || c2.ChartHash != orig.ChartHash)
+                if (c1.ChartHash != orig.ChartHash || c2.ChartHash != orig.ChartHash)
                     return new PropertyFailure("ChartHashMismatch", $"Chart[{i}] hash drifted across round-trip.");
                 if (!orig.Notes.SequenceEqual(c2.Notes))
                     return new PropertyFailure("NotesDrifted", $"Chart[{i}] notes or tie order drifted.");
@@ -580,10 +576,10 @@ namespace OpenRT.Tests.Formats
         private sealed record HashMutationCase(OrtmMap Map, int PlayMutationKind, int Seed);
 
         [Test, CancelAfter(TimeoutBudgetMs)]
-        public void ChartHash_InvariantToMetadata_AndSensitiveToPlayAndTimingMutations()
+        public void ChartHash_InvariantToMetadataAndTempo_AndSensitiveToNotes()
         {
             ForAll(
-                nameof(ChartHash_InvariantToMetadata_AndSensitiveToPlayAndTimingMutations),
+                nameof(ChartHash_InvariantToMetadataAndTempo_AndSensitiveToNotes),
                 seedDomain: 102,
                 cases: PropertyIterations,
                 (rng, run) => new HashMutationCase(GenerateRandomPackage(rng, run).Map, run % 11, run),
@@ -605,6 +601,8 @@ namespace OpenRT.Tests.Formats
         private static PropertyFailure? CheckHashSensitivity(HashMutationCase sample)
         {
             var baseMap = CloneMap(sample.Map);
+            // With a key it does not know a chart has no identity.
+            foreach (var chart in baseMap.Charts) chart.UnknownPlayKeys.Clear();
             OrtmPackage.EncodeMapCbor(baseMap);
             string baseHash = baseMap.Charts[0].ChartHash;
 
@@ -638,17 +636,18 @@ namespace OpenRT.Tests.Formats
             if (metaMap.Charts[0].ChartHash != baseHash)
                 return new PropertyFailure("MetadataMutatedHash", $"Expected {baseHash}, got {metaMap.Charts[0].ChartHash}");
 
-            // 2. Play/timing mutations MUST ALWAYS change ChartHash.
+            // 2. What is judged MUST ALWAYS change ChartHash, and the rest of the play data MUST NOT.
             var mut = CloneMap(baseMap);
             var ch = mut.Charts[0];
             var tp0 = mut.TimingPoints[0];
+            bool kept = sample.PlayMutationKind is 0 or 8 or 9 or 10;
             switch (sample.PlayMutationKind)
             {
                 case 0:
                     ch.OverallDifficulty = ch.OverallDifficulty == 5.5 ? 6.25 : 5.5;
                     break;
                 case 1:
-                    if (ch.Notes.Count == 0) ch.Notes.Add(new OrtmNote(1000, 0));
+                    if (ch.Notes.Count < 2) ch.Notes.Add(new OrtmNote(ch.Notes.Count == 0 ? 0 : ch.Notes[0].StartTicks + 1000, 0));
                     else
                     {
                         var last = ch.Notes[^1];
@@ -698,7 +697,10 @@ namespace OpenRT.Tests.Formats
                         }
                     }
                     if (tieIdx >= 0)
+                    {
                         (ch.Notes[tieIdx], ch.Notes[tieIdx + 1]) = (ch.Notes[tieIdx + 1], ch.Notes[tieIdx]);
+                        kept = true;
+                    }
                     else
                         ch.TypingSections.Add(new OrtmTypingSection(ch.TypingSections.Count == 0 ? 0 : ch.TypingSections[^1].StartTicks + 1, 1000, "mut"));
                     break;
@@ -727,8 +729,8 @@ namespace OpenRT.Tests.Formats
             if (ch.Hitsounds != null && ch.Hitsounds.Count != ch.Notes.Count)
                 ch.Hitsounds = null;
             OrtmPackage.EncodeMapCbor(mut);
-            if (mut.Charts[0].ChartHash == baseHash)
-                return new PropertyFailure("PlayMutationDidNotChangeHash", $"MutationKind={sample.PlayMutationKind} produced identical hash {baseHash}.");
+            if (kept != (mut.Charts[0].ChartHash == baseHash))
+                return new PropertyFailure(kept ? "MutationChangedHash" : "MutationDidNotChangeHash", $"MutationKind={sample.PlayMutationKind} gave {mut.Charts[0].ChartHash} after {baseHash}.");
             return null;
         }
 
@@ -1130,7 +1132,7 @@ namespace OpenRT.Tests.Formats
                           "overallDifficulty": 5.0,
                           "notes": [
                             { "key": "a", "time": {{noteTimeMs}}, "type": "tap" },
-                            { "key": "s", "time": {{noteTimeMs + 250}}, "type": "tap" }
+                            { "key": "s", "time": {{noteTimeMs * 2}}, "type": "tap" }
                           ]
                         }
                         """);
@@ -1152,6 +1154,7 @@ namespace OpenRT.Tests.Formats
         private static (BeatmapSet Set, ChartIndexEntry Entry) BuildSetAndEntry(string rtmPath, string title)
         {
             var info = new FileInfo(rtmPath);
+            string hash = RtmParser.ReadArchive(rtmPath)!.Difficulties.Single().ChartHash;
             var set = new BeatmapSet
             {
                 ArchivePath = rtmPath,
@@ -1159,7 +1162,7 @@ namespace OpenRT.Tests.Formats
                 SetKey = title,
                 SourceKind = 0,
                 Meta = new BeatmapMeta { SongName = title, ArtistName = "Artist", Mapper = "Mapper", AudioFile = "audio.mp3" },
-                Difficulties = { new BeatmapDifficulty { DiffId = "d1", Name = "Normal", EntryName = "Normal.rtm.json", OverallDifficulty = 5.0 } }
+                Difficulties = { new BeatmapDifficulty { DiffId = "d1", Name = "Normal", EntryName = "Normal.rtm.json", OverallDifficulty = 5.0, ChartHash = hash } }
             };
             var entry = new ChartIndexEntry
             {
@@ -1169,7 +1172,7 @@ namespace OpenRT.Tests.Formats
                 WriteTicks = info.LastWriteTimeUtc.Ticks,
                 Meta = set.Meta,
                 AudioEntryName = "audio.mp3",
-                Difficulties = { new DifficultySummary { DiffId = "d1", EntryName = "Normal.rtm.json", Name = "Normal", OverallDifficulty = 5.0 } }
+                Difficulties = { new DifficultySummary { DiffId = "d1", EntryName = "Normal.rtm.json", Name = "Normal", OverallDifficulty = 5.0, ChartHash = hash } }
             };
             return (set, entry);
         }

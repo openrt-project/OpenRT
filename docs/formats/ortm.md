@@ -2,7 +2,7 @@
 
 An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0, 2.1, 2.2 and 2.3 of the format.
 
-Pure Typing maps (no VSRG charts, no mines or rolls, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, a map with a chart that states `halves` or `layoutScratches` writes `[2, 2]`, and a map with a roll writes `[2, 3]`. Of several, the highest counts. Readers accept major versions `1` and `2` and refuse any major version above `2`.
+Pure Typing maps (no VSRG charts, no mines or rolls, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, a map with a chart that states `halves` or `layoutScratches` writes `[2, 2]`, and a map with a roll writes `[2, 3]`. Of several, the highest counts. Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
 The rules every OpenRT format shares (zip packages, CBOR encoding, integer keys, versions, ticks, delta-encoded time lists, key numbers, chart identity) are on the [formats overview](README.md). This page does not repeat them. It lists what is specific to maps.
 
@@ -108,7 +108,7 @@ A map with `audioReader` `1` is played that way. In an MP3:
 - A first frame with an `Info` or `VBRI` tag is played as one frame of silence.
 - A first frame with a `Xing` tag is not played. One with a `Xing` tag and a frame checksum is played.
 
-Other audio formats are not affected. A reader that does not know the key, or a value other than `1`, ignores it and plays the audio as it decodes it. The key is outside the play map and the timing points, so it is not part of a chart's identity.
+Other audio formats are not affected. A reader that does not know the key, or a value other than `1`, ignores it and plays the audio as it decodes it. It is not part of a chart's identity.
 
 ## Timing points
 
@@ -151,7 +151,7 @@ Each entry of `charts` is a CBOR map. The tick `0` of a chart is the start of th
 
 A chart has two parts:
 
-- The **play data** decides how the chart plays: the overall difficulty, the notes and the typing sections. It sits in one nested map under chart key 4, called the **play map**. The play map, together with the map's timing points, is what the chart's [identity](#chart-identity) is made from.
+- The **play data** decides how the chart plays: the overall difficulty, the notes and the typing sections. It sits in one nested map under chart key 4, called the **play map**. The chart's [identity](#chart-identity) is made from its notes and typing sections.
 - Everything else about the chart sits beside the play map in the chart map: its name, ids, background, hitsounds, the two halves of its lanes and the scratch lanes of its layout. These do not change the chart's identity.
 
 ### Chart keys
@@ -204,7 +204,7 @@ The play map is a CBOR map with its own integer keys, numbered from 1.
 
 Keys 2 and 3 are always present, even for a chart with no notes (an empty array and an empty byte string). Keys 5 and 6 are left out when the chart has no holds and no rolls, and keys 7 to 9 when it has no typing sections. In version `[1, 0]` files, keys 10 to 14 are undefined and treated as unknown keys. In version `[2, 0]` files, pure Typing charts omit keys 10 to 14.
 
-A reader skips keys it does not know in the chart map and in the play map. Unknown keys in the play map are part of the identity; unknown keys in the chart map are not.
+A reader skips keys it does not know in the chart map and in the play map. A chart with an unknown key in its play map has no [identity](#chart-identity); an unknown key in the chart map changes nothing about it.
 
 ### Hitsounds
 
@@ -214,7 +214,7 @@ Rhythm Typer stores a hitsound with every note. A hitsound does not change how a
 - Each item is the note's Rhythm Typer `hitsound` value, copied value by value: whole numbers, other numbers, text, booleans, lists and maps. A note without a hitsound gets `null`.
 - Because the items are copies, their maps may use text keys, and the copy counts toward the nesting limit above.
 - The key is left out when no note has a hitsound. Export then writes `null` for every note.
-- The hitsounds are outside the play map, so they are not part of the chart's identity.
+- The hitsounds are not part of the chart's identity.
 
 ### Hit sound files
 
@@ -313,18 +313,12 @@ Rhythm Typer does not store breaks, and neither does this version of the map for
 
 ## Chart identity
 
-The identity of a chart is the SHA-256 hash of two byte strings, joined in this order:
+A package does not hold the identities of its charts. A reader works them out as the page [Notes identity](notes-identity.md) says.
 
-1. The exact stored bytes of the map's `timingPoints` array (map key 17): from the array's header byte to the last byte of its last item.
-2. The exact stored bytes of the chart's play map (chart key 4): from the map's header byte to the last byte of its last value.
-
-Nothing else goes into the hash, and no length or separator is added. Each part is one complete CBOR item, so the joined bytes can be read only one way. The timing points are included because the rhythm of a chart, and so its star rating and snap colors, depends on them.
-
-- The hash covers every key inside the two items, including keys this version does not define. A program that re-saves a map keeps them.
-- The hash covers the stored bytes, not a re-encoding. A reader locates the two items in `map.cbor` and hashes those bytes. A program that re-saves a map writes deterministic encoding. A file that was not written deterministically therefore changes its bytes when it is re-saved, and so changes its identity.
-- Changing a note, a typing section, the overall difficulty or any timing point gives a new identity. A new timing point list gives a new identity to every chart of the map.
-- Renaming a chart, changing its online id, its background or its hitsounds, changing the map's title or other metadata, and changing another chart keep the identity.
-- The identity is written as 64 lowercase hexadecimal characters wherever it is shown.
+- Changing a note or a typing section gives a new identity.
+- Changing the overall difficulty, a timing point, a scroll speed, the scratch lanes, the name, the id, the background, the hitsounds, the map's metadata or another chart keeps it. So does moving all notes and typing sections by the same time.
+- A map that is converted or saved again keeps the identities, whatever bytes it is written with.
+- A chart whose play map has a key that the reader does not know has none, because that key can change how the chart is played. The chart can be played, but no play of it is saved.
 
 ## Converting to and from Rhythm Typer
 
@@ -462,7 +456,7 @@ Everything that decides what the player does and what the star rating reads is k
 | Files under `hitsounds/` that are not named like a [hit sound](#hit-sound-files) | No note can name them. | None of them, except one the map uses as its song, video or background. |
 | Hit sound files that are not used: all of them when `hasCustomHitsounds` is not `true`, a second file for one sound, in another format or folder, one past the [limits](#hit-sound-files), or one of 100 bytes or more that cannot be unpacked | The notes sound the same without them, with one exception. When every file a reader takes is damaged and so left out, the map counts as one without hit sound files from then on. A chart in which no note chooses more than the plain hit sound can then sound different, such as at the end of a hold. | None of them, except one the map uses as its song, video or background. |
 
-Converting a map that came from Rhythm Typer to `.rtm` and back to `.ortm` gives the same timing points and play maps, and so the same identities. A timing point written without `time`, and the point made from `bpm` and `offset` when a map has none, come back with a `time` that equals their ticks divided by 10,000,000, so the writer leaves `exactSeconds` out again. `titleRomanized`, `artistRomanized` and `source` have no Rhythm Typer field and do not survive a trip through `.rtm`.
+Converting a map that came from Rhythm Typer to `.rtm` and back to `.ortm` gives the same timing points and play maps. A timing point written without `time`, and the point made from `bpm` and `offset` when a map has none, come back with a `time` that equals their ticks divided by 10,000,000, so the writer leaves `exactSeconds` out again. `titleRomanized`, `artistRomanized` and `source` have no Rhythm Typer field and do not survive a trip through `.rtm`.
 
 Storyboards are left out of an export, as the [overview](README.md#converting-to-and-from-rhythm-typer) says.
 
@@ -551,7 +545,7 @@ In the timing points, the first one has an `offset`, so key 1 holds it in ticks,
 
 The preview time, key 16, is 20 seconds (200,000,000 ticks). The chart has no key 2 or key 3, because it has no online id and no background of its own, and no key 5, because the example has no hitsounds.
 
-The package holds `map.cbor`, `audio.ogg` and `bg.png`. The chart's identity is the SHA-256 hash of two things, one after the other: the bytes of the timing point list (the array under map key 17, with its two points), then the bytes of the play map (the map under chart key 4, with nine keys, that starts at `1: 5.0` above). Renaming the chart from `Normal` to `Easy` would keep the identity. Moving the second note by one tick, or changing the tempo of the second timing point, would change it.
+The package holds `map.cbor`, `audio.ogg` and `bg.png`. The chart's [identity](#chart-identity) is `60bdbf25c80d209ee7d0070b2a196d362025f6ebc4e668dcf7879dd48e7038fa` in version `draft` of its calculation. Renaming the chart from `Normal` to `Easy` or changing the tempo of the second timing point would keep it. Moving the second note by one tick would change it.
 
 ## Validation
 
@@ -582,4 +576,4 @@ A reader checks a map in this order. A failure in the package or the map stops t
 | The chart's `name` is text, and `overallDifficulty` is a finite float. | The chart is left out (a non-finite `overallDifficulty` drops only that chart). |
 | `hitsounds`, when present, has one item per note. | The chart is left out. |
 
-A reader skips keys it does not know, in the map and in every chart, play map and timing point, and a program that re-saves the map writes them back unchanged ([versions](README.md#versions)). A reader that finds a map that is not in deterministic CBOR still reads it. It computes each chart's identity from the stored bytes of the timing points and the play map, as described in [Chart identity](#chart-identity).
+A reader skips keys it does not know, in the map and in every chart, play map and timing point, and a program that re-saves the map writes them back unchanged ([versions](README.md#versions)). A reader that finds a map that is not in deterministic CBOR still reads it. A chart with such a key in its play map has no [identity](#chart-identity).

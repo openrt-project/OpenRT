@@ -1,11 +1,11 @@
 # Notes identity
 
-The notes identity of a chart is a hash of what is judged: the notes, the typing sections and the number of lanes. Two charts with the same ones have one identity, whatever file, map or program they come from. It is version `draft`: no file and no saved play holds it. They hold the [chart identity](ortm.md#chart-identity), which is made from the stored bytes of a map.
+The identity of a chart is a hash of what is judged: the notes, the typing sections and the number of lanes. Two charts with the same ones have one identity, whatever file, map or program they come from. Replays, plays and storyboards name their chart by it. It is version `draft`.
 
 - **Not in it:** the overall difficulty, tempo, scroll speed, song, sounds, pictures, names, which lanes are scratch lanes, the order of the notes in the file, and how far into the song the chart starts.
 - **In it:** when each note starts after the first one, its lane, its kind, when a hold or a roll ends and what a hold asks of its press and release; when each typing section starts and ends and what is typed; how many lanes there are.
 
-The identity is worked out from the loaded chart, never read from a file.
+The game works the identity out whenever it reads the notes of a chart, never from what a file says it is, and keeps it in its [database](../versions/database.md) for the charts it lists. The first time is kept beside it.
 
 `OpenRT/Formats/NotesIdentity.cs` calculates it. [`examples.json`](../../OpenRT.Tests/Fixtures/NotesIdentity/draft/examples.json) has examples for another program that does.
 

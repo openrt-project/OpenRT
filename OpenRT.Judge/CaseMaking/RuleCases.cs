@@ -565,15 +565,14 @@ namespace OpenRT.Judge.CaseMaking
             c.Note(0, Ms(1000));
             c.Note(1, Ms(1500), OrtmNoteKind.Catch);
             c.Note(2, Ms(2000), OrtmNoteKind.Typing);
-            c.Note(3, Ms(2500), OrtmNoteKind.Mine);
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 3; i++)
             {
                 c.Press(i, Ms(1000 + (500 * i)));
                 c.Release(i, Ms(1030 + (500 * i)));
             }
             yield return Case("typing-kinds", c,
-                "0+marvelous:10000000@10000000 1+marvelous:10000000@15000000 2+marvelous:10000000@20000000 3+marvelous:10000000@25000000",
-                (Typing, "Tap, catch and typing notes are judged as taps, as is every other kind but a hold."));
+                "0+marvelous:10000000@10000000 1+marvelous:10000000@15000000 2+marvelous:10000000@20000000",
+                (Typing, "Tap, catch and typing notes are judged as taps."));
 
             c = Make();
             c.Section(Ms(1000), Ms(3000), "a");

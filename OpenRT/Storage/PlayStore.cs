@@ -29,7 +29,7 @@ namespace OpenRT.Storage
             r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
             r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
             mode, key_count, scratch_mask,
-            r7_version, rhythm_judge_level, halves
+            r7_version, rhythm_judge_level, halves, first_ticks, rating_hash
             """;
 
         /// <summary>
@@ -65,11 +65,6 @@ namespace OpenRT.Storage
         private const string SelectTopStandardizedSql =
             "SELECT " + SelectColumns + " FROM plays WHERE chart_hash = $chart_hash" + TopStandardizedOrder;
 
-        // Kept apart from the query above: walking a list of two hashes costs more than the one equality that nearly
-        // every chart needs.
-        private const string SelectTopStandardizedWithEarlierSql =
-            "SELECT " + SelectColumns + " FROM plays WHERE chart_hash IN ($chart_hash, $earlier_chart_hash)" + TopStandardizedOrder;
-
         private const string SelectByReplayPathSql =
             "SELECT " + SelectColumns +
             " FROM plays WHERE replay_path = $replay_path LIMIT 1;";
@@ -102,7 +97,7 @@ namespace OpenRT.Storage
             " WHERE replay_path = $from_path;";
 
         private const string SelectPlaysWithoutR7Sql =
-            "SELECT replay_path, chart_hash, rate_permille, replay_sha256 FROM plays WHERE r7_version < $version AND r7_version != -$version" +
+            "SELECT replay_path, chart_hash, chart_name, replay_sha256 FROM plays WHERE r7_version < $version AND r7_version != -$version" +
             " ORDER BY chart_hash, rate_permille, replay_path;";
 
         // The version negated: this version has tried the play, and another one tries it again.
@@ -123,7 +118,7 @@ namespace OpenRT.Storage
                 r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
                 r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
                 mode, key_count, scratch_mask,
-                r7_version, rhythm_judge_level, halves
+                r7_version, rhythm_judge_level, halves, first_ticks, rating_hash
             ) VALUES (
                 $replay_path, $replay_sha256, $file_length, $write_ticks,
                 $chart_hash, $online_map_id, $online_chart_id, $chart_name, $player,
@@ -136,7 +131,7 @@ namespace OpenRT.Storage
                 $r7_score, $r7_accuracy, $r7_accuracy_e5, $r7_grade,
                 $r7_marvelous, $r7_perfect, $r7_great, $r7_good, $r7_bad, $r7_miss,
                 $mode, $key_count, $scratch_mask,
-                $r7_version, $rhythm_judge_level, $halves
+                $r7_version, $rhythm_judge_level, $halves, $first_ticks, $rating_hash
             )
             ON CONFLICT(replay_path) DO UPDATE SET
                 replay_sha256 = excluded.replay_sha256,
@@ -192,7 +187,9 @@ namespace OpenRT.Storage
                 scratch_mask = excluded.scratch_mask,
                 r7_version = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_version ELSE excluded.r7_version END,
                 rhythm_judge_level = excluded.rhythm_judge_level,
-                halves = excluded.halves;
+                halves = excluded.halves,
+                first_ticks = excluded.first_ticks,
+                rating_hash = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rating_hash ELSE excluded.rating_hash END;
             """;
 
         public OpenRtDatabase Database { get; }
@@ -312,11 +309,10 @@ namespace OpenRT.Storage
         /// <summary>
         /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> ordered by standardized
         /// R7 accuracy, R7 misses, R7 score, played score, and play timestamp. Plays without a result at R7
-        /// (<c>r7_grade</c> empty) follow all that have one. Plays saved under <paramref name="earlierChartHash"/>, an
-        /// identity an earlier build gave the same chart, are ranked with them. The <paramref name="orderByR7"/> parameter
+        /// (<c>r7_grade</c> empty) follow all that have one. The <paramref name="orderByR7"/> parameter
         /// is retained for caller compatibility.
         /// </summary>
-        public List<PlayRecord> GetTopPlaysForChart(string chartHash, int limit = 50, bool orderByR7 = false, string? earlierChartHash = null)
+        public List<PlayRecord> GetTopPlaysForChart(string chartHash, int limit = 50, bool orderByR7 = false)
         {
             ArgumentNullException.ThrowIfNull(chartHash);
             _ = orderByR7;
@@ -332,15 +328,7 @@ namespace OpenRT.Storage
             using var conn = Database.CreateConnection();
             using var cmd = conn.CreateCommand();
             cmd.Parameters.AddWithValue("$chart_hash", chartHash);
-            if (string.IsNullOrEmpty(earlierChartHash))
-            {
-                cmd.CommandText = SelectTopStandardizedSql;
-            }
-            else
-            {
-                cmd.CommandText = SelectTopStandardizedWithEarlierSql;
-                cmd.Parameters.AddWithValue("$earlier_chart_hash", earlierChartHash);
-            }
+            cmd.CommandText = SelectTopStandardizedSql;
             cmd.Parameters.AddWithValue("$limit", limit);
 
             using var reader = cmd.ExecuteReader();
@@ -465,7 +453,7 @@ namespace OpenRT.Storage
             cmd.Parameters.AddWithValue("$version", R7Evaluator.Version);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-                plays.Add(new PlayWithoutR7(reader.GetString(0), reader.GetString(1), reader.GetString(3)));
+                plays.Add(new PlayWithoutR7(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3)));
             return plays;
         }
 
@@ -643,7 +631,9 @@ namespace OpenRT.Storage
             ScratchMask = unchecked((ulong)r.GetInt64(52)),
             R7Version = r.GetInt32(53),
             RhythmJudgeLevel = r.IsDBNull(54) ? null : r.GetInt32(54),
-            Halves = r.GetInt32(55)
+            Halves = r.GetInt32(55),
+            FirstTicks = r.IsDBNull(56) ? null : r.GetInt64(56),
+            RatingHash = r.GetString(57)
         };
 
         private readonly record struct PlayParameters(
@@ -661,7 +651,8 @@ namespace OpenRT.Storage
             SqliteParameter R7Marvelous, SqliteParameter R7Perfect, SqliteParameter R7Great, SqliteParameter R7Good,
             SqliteParameter R7Bad, SqliteParameter R7Miss,
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
-            SqliteParameter R7Version, SqliteParameter RhythmJudgeLevel, SqliteParameter Halves);
+            SqliteParameter R7Version, SqliteParameter RhythmJudgeLevel, SqliteParameter Halves,
+            SqliteParameter FirstTicks, SqliteParameter RatingHash);
 
         private static SqliteCommand CreateUpsertCommand(SqliteConnection conn, SqliteTransaction tx, out PlayParameters p)
         {
@@ -723,7 +714,9 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$scratch_mask", SqliteType.Integer),
                 cmd.Parameters.Add("$r7_version", SqliteType.Integer),
                 cmd.Parameters.Add("$rhythm_judge_level", SqliteType.Integer),
-                cmd.Parameters.Add("$halves", SqliteType.Integer));
+                cmd.Parameters.Add("$halves", SqliteType.Integer),
+                cmd.Parameters.Add("$first_ticks", SqliteType.Integer),
+                cmd.Parameters.Add("$rating_hash", SqliteType.Text));
             return cmd;
         }
 
@@ -734,6 +727,8 @@ namespace OpenRT.Storage
             p.FileLength.Value = r.FileLength;
             p.WriteTicks.Value = r.WriteTicks;
             p.ChartHash.Value = r.ChartHash ?? "";
+            p.FirstTicks.Value = (object?)r.FirstTicks ?? DBNull.Value;
+            p.RatingHash.Value = r.RatingHash ?? "";
             p.OnlineMapId.Value = (object?)r.OnlineMapId ?? DBNull.Value;
             p.OnlineChartId.Value = (object?)r.OnlineChartId ?? DBNull.Value;
             p.ChartName.Value = (object?)r.ChartName ?? DBNull.Value;

@@ -681,7 +681,7 @@ namespace OpenRT.Tests
             Directory.CreateDirectory(Path.GetDirectoryName(before)!);
             File.Copy(Path.Combine(root, "old.ortm"), before);
             var file = new FileInfo(rtm);
-            store.RecordConversion(rtm, before, file.Length, file.LastWriteTimeUtc.Ticks, new List<(string Name, string ChartHash)>());
+            store.RecordConversion(rtm, before, file.Length, file.LastWriteTimeUtc.Ticks);
 
             using (var worker = new OrtmConversionWorker(root, store))
             {

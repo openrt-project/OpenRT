@@ -29,8 +29,8 @@ namespace OpenRT.Storyboards
             ReadOnlySpan<byte> storyboardCborBytes,
             IReadOnlyList<byte[]> scriptBytesInOrder)
         {
-            if (chartHash32.Length != ChartIdentity.DigestByteLength)
-                throw new ArgumentException($"ERR_ORTB_CACHE_KEY_INVALID: chartHash must be {ChartIdentity.DigestByteLength} bytes.", nameof(chartHash32));
+            if (chartHash32.Length != NotesIdentity.DigestByteLength)
+                throw new ArgumentException($"ERR_ORTB_CACHE_KEY_INVALID: chartHash must be {NotesIdentity.DigestByteLength} bytes.", nameof(chartHash32));
             ArgumentNullException.ThrowIfNull(scriptBytesInOrder);
 
             using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -53,7 +53,7 @@ namespace OpenRT.Storyboards
                 AppendPrefixed(hasher, script);
             }
 
-            Span<byte> digest = stackalloc byte[ChartIdentity.DigestByteLength];
+            Span<byte> digest = stackalloc byte[NotesIdentity.DigestByteLength];
             hasher.GetHashAndReset(digest);
             return Convert.ToHexStringLower(digest);
         }

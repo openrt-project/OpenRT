@@ -39,7 +39,7 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | Re-judging a Typing replay | A press is judged less the audio offset, a release less the audio and release offsets. | `typing-offsets` |
 | Re-judging a Typing replay | The release window of a held hold passes on the release clock. | `typing-offsets` |
 | Re-judging a Typing replay | With no result and no mine hit the accuracy is 10000000. | `typing-empty` |
-| Re-judging a Typing replay | Tap, catch and typing notes are judged as taps, as is every other kind but a hold. | `typing-kinds` |
+| Re-judging a Typing replay | Tap, catch and typing notes are judged as taps. | `typing-kinds` |
 | Re-judging a Typing replay | Typing inputs and events are merged by raw tick, typing first on a tie. | `typing-tie` |
 | Re-judging a Typing replay | A section typed in full is Marvelous at once. | `typing-tie` |
 | Re-judging a Typing replay | A typing section is worth 10000000 when Marvelous. | `typing-tie` |

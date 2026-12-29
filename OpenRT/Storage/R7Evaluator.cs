@@ -73,6 +73,7 @@ namespace OpenRT.Storage
                 throw new System.IO.InvalidDataException("ERR_ORTR_FIELD_INVALID: the rate or an offset is out of range.");
             }
             PlayEvaluator.ValidateOffsetProducts(replay.RatePermille, replay.AudioOffsetMs, replay.VisualOffsetMs, replay.ReleaseOffsetMs);
+            replay = replay.MovedTo(difficulty.ChartHash, difficulty.FirstTicks);
 
             return replay.IsVsrgRuleset ? JudgeLanes(replay, difficulty) : JudgeTyping(replay, difficulty);
         }
@@ -136,6 +137,7 @@ namespace OpenRT.Storage
                 MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
                 Origin = replay.Origin,
                 ChartHash = replay.ChartHash,
+                FirstTicks = replay.FirstTicks,
                 Player = replay.Player,
                 PlayedAtUnixSeconds = replay.PlayedAtUnixSeconds,
                 GameVersion = replay.GameVersion,

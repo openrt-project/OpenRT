@@ -43,8 +43,8 @@ namespace OpenRT.Judge.Judging
                 JudgedPlay? atR7 = CanJudgeAtR7(replay, chartPath, job.Index)
                     ? Play(R7Evaluator.AsRhythmJudge(replay, R7Evaluator.Level), chart)
                     : null;
-                string hash = chart.ChartHash
-                    ?? throw new JudgeException("ERR_JUDGE_CHART_UNREADABLE", "the chart has no identity");
+                string hash = chart.ChartHash is { Length: > 0 } identity ? identity
+                    : throw new JudgeException("ERR_JUDGE_CHART_UNREADABLE", "the chart has no identity");
                 return new JudgedJob(
                     hash,
                     replay.ChartHashHex is { } named ? named == hash : null,

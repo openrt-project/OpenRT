@@ -39,10 +39,10 @@ namespace OpenRT.Tests
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         }
 
-        private static BeatmapSet SetOf(string place, string hash)
+        private static BeatmapSet SetOf(string place, string hash, string ratingHash = "")
         {
             var set = new BeatmapSet { SetKey = place, FolderPath = "charts/" + place };
-            set.Difficulties.Add(new BeatmapDifficulty { Name = "Hard", EntryName = "hard.json", ChartHash = hash, ParentSet = set });
+            set.Difficulties.Add(new BeatmapDifficulty { Name = "Hard", EntryName = "hard.json", ChartHash = hash, RatingHash = ratingHash, ParentSet = set });
             return set;
         }
 
@@ -233,7 +233,7 @@ namespace OpenRT.Tests
             var listed = set.Difficulties.Single();
             // A .rtm gets its identity when its package is made; this is the one that gives.
             if (string.IsNullOrEmpty(listed.ChartHash))
-                listed.ChartHash = ChartHashResolver.Resolve(set, RtmParser.ReadDetached(listed)!)!;
+                listed.ChartHash = NotesIdentity.Resolve(RtmParser.ReadDetached(listed)!)!;
             string identity = listed.ChartHash;
 
             if (replaced)
@@ -246,7 +246,7 @@ namespace OpenRT.Tests
             // A reload that looked at the file before it was replaced hands over the list it made.
             Rate(cache, set);
 
-            var sameNotesElsewhere = SetOf("elsewhere", identity).Difficulties[0];
+            var sameNotesElsewhere = SetOf("elsewhere", identity, listed.RatingHash).Difficulties[0];
             Assert.That(cache.TryGet(sameNotesElsewhere, out _), Is.EqualTo(!replaced));
             Assert.That(cache.TryGet(listed, out _), Is.True, "the rating of the new notes still shows at their place");
             Assert.That(listed.ChartHash, Is.EqualTo(identity));
@@ -258,19 +258,19 @@ namespace OpenRT.Tests
             string song = Path.Combine(folder, "extracted");
             Directory.CreateDirectory(song);
             void Write(int noteMs) => File.WriteAllText(Path.Combine(song, "hard.rtm.json"),
-                "{ 'name': 'Hard', 'overallDifficulty': 5, 'notes': [ { 'key': 'a', 'time': " + noteMs + ", 'type': 'tap' } ] }");
+                "{ 'name': 'Hard', 'overallDifficulty': 5, 'notes': [ { 'key': 'a', 'time': 500, 'type': 'tap' }, { 'key': 's', 'time': " + noteMs + ", 'type': 'tap' } ] }");
             Write(1000);
             var set = RtmParser.LoadFromDirectory(song)!;
             var listed = set.Difficulties.Single();
             // A folder's chart is named once a replay has asked for it, and is listed without its notes.
-            string identity = ChartHashResolver.Resolve(set, listed)!;
+            string identity = NotesIdentity.Resolve(listed)!;
             listed.Notes.Clear();
             listed.IsLoaded = false;
 
             if (edited) Write(2000);
             using var cache = new RatingCache(new RatingStore(database), workers: 1);
             Assert.That(cache.RateNow(listed).Failed, Is.False);
-            Assert.That(cache.TryGet(SetOf("elsewhere", identity).Difficulties[0], out _), Is.EqualTo(!edited));
+            Assert.That(cache.TryGet(SetOf("elsewhere", identity, listed.RatingHash).Difficulties[0], out _), Is.EqualTo(!edited));
 
             Assert.That(RtmParser.LoadDifficulty(listed), Is.True);
             var recorder = new ReplayRecorder();

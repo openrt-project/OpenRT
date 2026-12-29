@@ -60,7 +60,7 @@ Every main entry stores its version as `[major, minor]`: key `0` in the CBOR fil
 - A minor version adds optional keys, or note kinds for which an older reader leaves the chart out. A reader opens a file with a newer minor version and skips what it does not know.
 - A major version may change or remove keys. A reader refuses a file with a newer major version than it supports, and says which version it found.
 - Formats that use a date as their version instead of `[major, minor]` list their changes on a page in [docs/versions](../versions/README.md).
-- **Conditional versioning.** Pure Typing files keep writing version `[1, 0]` with byte-identical output and identical chart identities. Writers emit `[2, 0]` for `.ortm` maps and `.ortr` replays only when VSRG features are used, and `[1, 1]` for `.orts` skins only when a `vsrg` section is present, or `[1, 2]` or `[1, 3]` only when a field added in that version is. A map with `audioReader` writes minor version `1`, `.ortm` maps with a chart that states its `halves` or the scratch lanes of its layout write `[2, 2]`, and those with a roll `[2, 3]`. Rhythm Judge replays are the exception: `[1, 1]` for Typing and `[2, 1]` for VSRG.
+- **Conditional versioning.** Pure Typing files keep writing version `[1, 0]` with byte-identical output. Writers emit `[2, 0]` for `.ortm` maps and `.ortr` replays only when VSRG features are used, and `[1, 1]` for `.orts` skins only when a `vsrg` section is present, or `[1, 2]` or `[1, 3]` only when a field added in that version is. A map with `audioReader` writes minor version `1`, `.ortm` maps with a chart that states its `halves` or the scratch lanes of its layout write `[2, 2]`, and those with a roll `[2, 3]`. Rhythm Judge replays are the exception: `[1, 1]` for Typing and `[2, 1]` for VSRG.
 
 ## Time
 
@@ -193,8 +193,7 @@ VSRG charts (format version 2.0) number vertical lanes from `0` to `keyCount - 1
 
 ## Identity and integrity
 
-- A chart's **identity** is the SHA-256 hash of its play data as the [map format](ortm.md#chart-identity) stores it: the exact stored bytes of the map's timing points, followed by the exact stored bytes of the chart's play map (overall difficulty, notes and typing sections). Replays, scores and storyboards use it to name the chart they belong to. Changing a note, a typing section, the overall difficulty or a timing point gives a new identity, so a changed chart never matches an old replay. Renaming a chart, or changing its online id, background or hitsounds, does not. A package hashes every chart against its one shared timing list, so a mounted measure chart (BMS or PMS), which is hashed with its own timing, can have another identity there.
-- A chart also has a [notes identity](notes-identity.md), made only from what is judged. It is a draft, and nothing stored uses it.
+- A chart's **identity** is the SHA-256 hash of a text that lists what is judged of it: how many lanes it has, its notes and its typing sections ([Notes identity](notes-identity.md)). Replays, scores and storyboards use it to name the chart they belong to. Changing a note or a typing section gives a new identity, so a changed chart never matches an old replay. Changing the overall difficulty, a tempo, a scroll speed, a name, a background or a hitsound does not, and neither does moving the whole chart in its song. The same notes have one identity in every format they come in.
 - A replay package stores the SHA-256 hash of its `replay.cbor` entry in a second entry, `replay.sha256`, so damage is detected on opening.
 
 ## Ratings of a folder of maps
@@ -205,17 +204,27 @@ A program that lists maps gets the difficulty song select shows from the game it
 OpenRT --write-map-ratings <folder> <file>
 ```
 
-It opens no window and reads every `.rtm` file in the folder and below, without writing there and without touching the library, settings or database. The file is UTF-8 with LF line ends, one JSON object per chart, sorted by chart identity:
+It opens no window and reads every `.rtm` file in the folder and below, without writing there and without touching the library, settings or database. The file is UTF-8 with LF line ends, one JSON object per chart, sorted by chart identity and then by rating hash:
 
 ```json
-{"chart": "<64 hex characters>", "formula": "<name of the calculator and its model>", "rating": 4.25}
+{"chart": "<64 hex characters>", "ratingHash": "<32 hex characters>", "formula": "<name of the calculator and its model>", "rating": 4.25}
 ```
 
-- `chart` is the chart's [identity](ortm.md#chart-identity) after conversion. A chart in several files is written once.
+- `chart` is the chart's [identity](notes-identity.md).
+- `ratingHash` stands for what the rating reads and the identity leaves out, such as the tempo ([below](#the-rating-hash)). Charts with one identity and one rating hash have one rating and are written once.
 - `formula` changes whenever a number could change. Numbers with different formulas do not compare.
 - `rating` is the Rhythm Rating at normal speed, unrounded, and `null` where the formula gives no number. Song select cuts it to two decimals.
 
-A map or difficulty that cannot be read or converted is named on standard error and left out. A whole map is left out when its JSON files are stated at more than 64 MiB, when one of its charts is over a limit of the [map format](ortm.md), or when it changes during the run. The exit code is `0` when nothing was left out, `1` when something was, `4` when the folder, the rating model or the file cannot be used, and `64` for a wrong command line.
+A map or difficulty that cannot be read or converted, and a difficulty without an identity, is named on standard error and left out. A whole map is left out when its JSON files are stated at more than 64 MiB, when one of its charts is over a limit of the [map format](ortm.md), or when it changes during the run. The exit code is `0` when nothing was left out, `1` when something was, `4` when the folder, the rating model or the file cannot be used, and `64` for a wrong command line.
+
+### The rating hash
+
+The identity of a chart says what is judged. Its rating also reads the overall difficulty, the tempo, where the notes lie on the beat and in what order the notes of a chord are written, so two charts with one identity can have two ratings. The rating hash is the first 16 bytes of a SHA-256, as 32 lowercase hex digits, over these bytes. Integers are big-endian and signed unless stated, floating-point numbers are IEEE 754 doubles, times without another unit are ticks:
+
+1. The overall difficulty (8 bytes, double), the scratch lanes as a mask with bit `i` for lane `i` (8 bytes, unsigned), and the halves the lanes are played in, `1` or `2` (1 byte). A RhythmTyper chart has the mask `0` and `1`.
+2. The number of timing points (4 bytes), then for each its start [in seconds](ortm.md#timing-points) and its tempo (8 bytes each, doubles) and its beat unit (4 bytes).
+3. The number of notes (4 bytes), then for each, by start and with equal starts in the order of the chart, its start and its end (8 bytes each), its lane or key, its kind and its hold flags (1 byte each). The end of a note without a length (not a hold or a roll) is its start, and the flags of any note that is no hold are `0`. A hold of a RhythmTyper map whose file gives a `duration` and no `endTime` has the end `-9223372036854775808`, because the rating does not work its end out.
+4. The number of typing sections (4 bytes), then for each in the order of the chart its start and its end (8 bytes each), the length of its text in bytes (4 bytes) and the text in UTF-8.
 
 ## Converting to and from Rhythm Typer
 

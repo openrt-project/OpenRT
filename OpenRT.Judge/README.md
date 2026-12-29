@@ -45,7 +45,7 @@ All numbers are whole. Only Rhythm Judge is offered: rulesets `4` and `5`, rules
 | Code | Meaning |
 |---|---|
 | `ERR_JUDGE_JOB_INVALID` | The line is not a job. |
-| `ERR_JUDGE_CHART_UNREADABLE` | The chart package cannot be read. |
+| `ERR_JUDGE_CHART_UNREADABLE` | The chart package cannot be read, or the chart has no [identity](../docs/formats/notes-identity.md). |
 | `ERR_JUDGE_NO_SUCH_CHART` | The package has no chart at `index`. |
 | `ERR_JUDGE_REPLAY_UNREADABLE` | The replay cannot be read, or breaks the rules of its format. |
 | `ERR_JUDGE_RULESET_UNSUPPORTED` | Another ruleset (`0` to `3`) or rules version. |

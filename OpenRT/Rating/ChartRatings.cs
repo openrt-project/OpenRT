@@ -48,6 +48,12 @@ namespace OpenRT.Rating
         [JsonProperty("chartHash", DefaultValueHandling = DefaultValueHandling.Ignore)] public string ChartHash { get; set; } = "";
 
         /// <summary>
+        /// The <see cref="Rating.RatingHash"/> of the chart as it was read for the rating. It is part of the key the ratings are
+        /// kept under and is not stored with them.
+        /// </summary>
+        [JsonIgnore] public string RatingHash { get; set; } = "";
+
+        /// <summary>
         /// The chart could not be read or rated; it has no ratings and is not tried again until its archive changes.
         /// </summary>
         [JsonProperty("failed", DefaultValueHandling = DefaultValueHandling.Ignore)] public bool Failed { get; set; }

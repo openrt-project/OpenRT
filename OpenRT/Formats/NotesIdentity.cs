@@ -32,6 +32,52 @@ namespace OpenRT.Formats
         /// </summary>
         public const string Version = "draft";
 
+        /// <summary>How long the hash is in bytes.</summary>
+        public const int DigestByteLength = SHA256.HashSizeInBytes;
+
+        /// <summary>How long the hash is as text.</summary>
+        public const int HexLength = 2 * DigestByteLength;
+
+        /// <summary>Whether <paramref name="hex"/> is written as the hash of an identity: 64 lowercase hexadecimal characters.</summary>
+        public static bool IsValidHex([NotNullWhen(true)] string? hex) =>
+            hex is { Length: HexLength } && !hex.AsSpan().ContainsAnyExcept("0123456789abcdef");
+
+        /// <summary>
+        /// Gives a chart of a package or an importer the identity of its notes, or none (an empty
+        /// <see cref="OrtmChart.ChartHash"/>) when no text can stand for them.
+        /// </summary>
+        public static void Give(OrtmChart chart)
+        {
+            ArgumentNullException.ThrowIfNull(chart);
+            TryCompute(JudgedChart.From(chart.Play), out NotesIdentity? identity, out _);
+            chart.ChartHash = identity?.Hash ?? "";
+            chart.FirstTicks = identity?.FirstTicks ?? 0;
+        }
+
+        /// <summary>
+        /// Gives a chart whose notes were just read the identity of these notes, or none
+        /// (<see cref="BeatmapDifficulty.HasNoIdentity"/>), whatever identity it had before.
+        /// </summary>
+        public static void Give(BeatmapDifficulty difficulty)
+        {
+            ArgumentNullException.ThrowIfNull(difficulty);
+            TryCompute(JudgedChart.From(difficulty), out NotesIdentity? identity, out _);
+            difficulty.ChartHash = identity?.Hash ?? "";
+            difficulty.FirstTicks = identity?.FirstTicks ?? 0;
+            difficulty.HasNoIdentity = identity == null;
+        }
+
+        /// <summary>
+        /// The hash that <paramref name="difficulty"/> has, or null when it has none. A loaded chart that was never given an
+        /// identity gets it here; a copy of a chart with mods keeps the identity of the chart, and so does one without any.
+        /// </summary>
+        public static string? Resolve(BeatmapDifficulty difficulty)
+        {
+            ArgumentNullException.ThrowIfNull(difficulty);
+            if (!IsValidHex(difficulty.ChartHash) && difficulty.IsLoaded && !difficulty.HasNoIdentity) Give(difficulty);
+            return IsValidHex(difficulty.ChartHash) ? difficulty.ChartHash : null;
+        }
+
         /// <summary>
         /// Works out the identity of <paramref name="chart"/>. Returns false with the reason, for logs and tests, when the
         /// chart holds something that no text can stand for.

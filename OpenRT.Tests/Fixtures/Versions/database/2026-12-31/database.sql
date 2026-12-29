@@ -69,8 +69,9 @@ CREATE TABLE charts (
     mode INTEGER NOT NULL DEFAULT 0,
     key_count INTEGER NOT NULL DEFAULT 41,
     scratch_mask INTEGER NOT NULL DEFAULT 0,
-    earlier_chart_hash TEXT NOT NULL DEFAULT '',
-    two_halves INTEGER NOT NULL DEFAULT 0
+    two_halves INTEGER NOT NULL DEFAULT 0,
+    first_ticks INTEGER NOT NULL DEFAULT 0,
+    rating_hash TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_charts_hash ON charts(chart_hash);
 CREATE INDEX idx_charts_map_set ON charts(map_set_id);
@@ -154,7 +155,9 @@ CREATE TABLE plays (
     scratch_mask INTEGER NOT NULL DEFAULT 0,
     r7_version INTEGER NOT NULL DEFAULT 0,
     rhythm_judge_level INTEGER,
-    halves INTEGER NOT NULL DEFAULT 0
+    halves INTEGER NOT NULL DEFAULT 0,
+    first_ticks INTEGER,
+    rating_hash TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
 CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);

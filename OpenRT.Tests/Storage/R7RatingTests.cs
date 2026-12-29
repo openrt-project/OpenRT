@@ -206,7 +206,7 @@ namespace OpenRT.Tests.Storage
         }
 
         private static double? Rating(PlayStore store) =>
-            Game.ReadModeRating(store, KeymodeKey.Typing, new Dictionary<string, string>());
+            Game.ReadModeRating(store, KeymodeKey.Typing);
 
         // Version 3 rates a chart of 8 lanes without a mark as one with a scratch, on another scale than a later version.
         [Test]
@@ -229,7 +229,7 @@ namespace OpenRT.Tests.Storage
 
             ReplayRepairReport report = Scan(store, Charts(play));
 
-            Assert.That((report.ScoredAtR7, Game.ReadModeRating(store, KeymodeKey.Vsrg(4), new Dictionary<string, string>())),
+            Assert.That((report.ScoredAtR7, Game.ReadModeRating(store, KeymodeKey.Vsrg(4))),
                 Is.EqualTo((1, rated)));
         }
 

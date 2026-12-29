@@ -386,11 +386,11 @@ namespace OpenRT.Tests
             {
                 using var database = OpenRtDatabase.Open(root, writable: true);
                 var store = new PlayStore(database);
-                // Thirty charts, several plays of some, a renamed one, plays rated by pp, unrated ones and one without a date.
+                // Thirty charts, several plays of some, plays rated by pp, unrated ones and one without a date.
                 await store.UpsertBatchAsync(Enumerable.Range(0, 80).Select(i => new PlayRecord
                 {
                     ReplayPath = $"{i}.ortr",
-                    ChartHash = i == 79 ? "old" : $"chart {i % 30}",
+                    ChartHash = $"chart {i % 30}",
                     Mode = GameMode.Vsrg,
                     KeyCount = 4,
                     PlayedAtUtc = i == 5 ? "not a date" : Utc(10, 1).AddHours(i * 7).ToString("O"),
@@ -405,12 +405,12 @@ namespace OpenRT.Tests
                     RhythmScore = i % 3 == 0 ? null : 5.0 + i * 37 % 41 / 3.0,
                     Pp = i % 6 == 0 ? 4.0 + i % 11 : null
                 }).ToList());
-                var service = new ProfileSummaryService(store, earlierChartHashes: () => new Dictionary<string, string> { ["old"] = "chart 0" });
+                var service = new ProfileSummaryService(store);
 
                 var summary = await service.GetModeSummaryAsync(KeymodeKey.Vsrg(4));
                 var history = await service.GetHistoryAsync(KeymodeKey.Vsrg(4));
                 // The header's rating of the same plays, and the accuracy of those judged.
-                Assert.That(summary.OverallRating, Is.EqualTo(Game.ReadModeRating(store, KeymodeKey.Vsrg(4), new Dictionary<string, string> { ["old"] = "chart 0" })).Within(1e-9));
+                Assert.That(summary.OverallRating, Is.EqualTo(Game.ReadModeRating(store, KeymodeKey.Vsrg(4))).Within(1e-9));
                 Assert.That(summary.BestAccuracy, Is.EqualTo(history.Max(p => p.R7Accuracy)));
                 Assert.That(history.Count(p => !p.Judged), Is.GreaterThan(5).And.EqualTo(history.Count(p => p.Rating == null && p.Accuracy == null && p.Grade == "-")));
 
@@ -473,20 +473,19 @@ namespace OpenRT.Tests
                 };
                 await store.UpsertBatchAsync(new[]
                 {
-                    Record("b.ortr", "old-name", 4, "2026-11-02T10:00:00Z", 7.5, null),
+                    Record("b.ortr", "listed", 4, "2026-11-02T10:00:00Z", 7.5, null),
                     Record("a.ortr", "gone", 4, "2026-11-01T10:00:00Z", 6.0, null),
                     Record("c.ortr", "other-mode", 7, "2026-11-01T10:00:00Z", 9.0, null)
                 });
                 var service = new ProfileSummaryService(store,
-                    earlierChartHashes: () => new Dictionary<string, string> { ["old-name"] = "new-name" },
-                    chartLookup: () => (hash, rate) => hash == "new-name" ? new ProfileChartInfo("Library Song", "Another", 4.5 * rate) : null);
+                    chartLookup: () => (hash, rate) => hash == "listed" ? new ProfileChartInfo("Library Song", "Another", 4.5 * rate) : null);
 
                 var history = await service.GetHistoryAsync(KeymodeKey.Vsrg(4));
 
                 Assert.That(history.Select(p => (p.ReplayPath, p.Title, p.Level, p.Difficulty, p.Rating, p.ChartHash)), Is.EqualTo(new[]
                 {
                     ("a.ortr", "Saved Song [Hard]", "", (double?)null, (double?)6.0, "gone"),
-                    ("b.ortr", "Library Song", "Another", (double?)4.5, (double?)7.5, "new-name")
+                    ("b.ortr", "Library Song", "Another", (double?)4.5, (double?)7.5, "listed")
                 }));
             }
             finally

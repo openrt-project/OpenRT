@@ -55,7 +55,7 @@ namespace OpenRT.UI.Screens
         private static readonly string TopPlaysSql = $"""
             WITH ranked AS (
                 SELECT
-                    current_chart_hash(p.chart_hash) AS chart_hash,
+                    p.chart_hash,
                     COALESCE(
                         NULLIF(TRIM(p.chart_name), ''),
                         (SELECT CASE
@@ -78,8 +78,9 @@ namespace OpenRT.UI.Screens
                     p.mods,
                     p.played_at_utc,
                     CASE WHEN p.r7_grade != '' THEN p.rhythm_score END AS perf_rating,
+                    p.rating_hash,
                     ROW_NUMBER() OVER (
-                        PARTITION BY CASE WHEN p.chart_hash != '' THEN current_chart_hash(p.chart_hash) ELSE p.replay_path END
+                        PARTITION BY CASE WHEN p.chart_hash != '' THEN p.chart_hash ELSE p.replay_path END
                         ORDER BY
                             COALESCE(CASE WHEN p.r7_grade != '' THEN p.rhythm_score END, -1.0) DESC,
                             CASE WHEN p.r7_grade != '' THEN p.r7_accuracy_e5 END DESC,
@@ -92,7 +93,7 @@ namespace OpenRT.UI.Screens
             )
             SELECT
                 chart_hash, resolved_title, replay_path, grade, accuracy,
-                score, max_combo, playback_rate, mods, played_at_utc, perf_rating
+                score, max_combo, playback_rate, mods, played_at_utc, perf_rating, rating_hash
             FROM ranked
             WHERE rn = 1
             ORDER BY
@@ -107,15 +108,10 @@ namespace OpenRT.UI.Screens
         private readonly IProfileSkillsetProvider? skillsetProvider;
         private readonly Func<DateTimeOffset> clock;
         private readonly Func<string, string?>? chartTitleResolver;
-        private readonly Func<IReadOnlyDictionary<string, string>>? earlierChartHashes;
         private readonly Func<Func<string, double, ProfileChartInfo?>>? chartLookup;
         private readonly Func<bool> splitByLayout;
         private readonly Func<KeymodeKey, KeymodeKey> groupOf;
 
-        /// <param name="earlierChartHashes">
-        /// Identities an earlier build gave charts, each mapped to the chart's current one, so that old and new plays
-        /// of a chart count as one chart.
-        /// </param>
         /// <param name="splitByLayout">Whether each layout is counted on its own; by default they are counted together.</param>
         /// <param name="groupOf">
         /// The layout that names the tab of the layouts counted together with the one given; by default the usual one.
@@ -125,14 +121,12 @@ namespace OpenRT.UI.Screens
             IProfileSkillsetProvider? skillsetProvider = null,
             Func<DateTimeOffset>? clock = null,
             Func<string, string?>? chartTitleResolver = null,
-            Func<IReadOnlyDictionary<string, string>>? earlierChartHashes = null,
             Func<Func<string, double, ProfileChartInfo?>>? chartLookup = null,
             Func<bool>? splitByLayout = null,
             Func<KeymodeKey, KeymodeKey>? groupOf = null)
         {
             this.splitByLayout = splitByLayout ?? (static () => false);
             this.groupOf = groupOf ?? (static keymode => LaneLayouts.UsualLayout(keymode.KeyCount));
-            this.earlierChartHashes = earlierChartHashes;
             this.chartLookup = chartLookup;
             this.playStore = playStore ?? throw new ArgumentNullException(nameof(playStore));
             this.skillsetProvider = skillsetProvider;
@@ -268,9 +262,6 @@ namespace OpenRT.UI.Screens
             double ratingSum = 0.0;
             int ratedCount = 0;
 
-            var renamed = earlierChartHashes?.Invoke();
-            conn.CreateFunction("current_chart_hash", (string hash) => renamed?.GetValueOrDefault(hash) ?? hash, isDeterministic: true);
-
             using (var topCmd = conn.CreateCommand())
             {
                 topCmd.CommandText = TopPlaysSql;
@@ -327,7 +318,10 @@ namespace OpenRT.UI.Screens
                         PlayedAtUtc: playedAtUtc ?? "",
                         Score: score,
                         MaxCombo: Math.Max(0, maxCombo),
-                        ReplayPath: replayPath));
+                        ReplayPath: replayPath)
+                    {
+                        RatingHash = reader.GetString(11)
+                    });
                 }
             }
 
@@ -358,7 +352,6 @@ namespace OpenRT.UI.Screens
                 throw new ArgumentException($"ERR_PROFILE_KEYMODE_INVALID: keymode {keymode} is invalid.", nameof(keymode));
             cancellationToken.ThrowIfCancellationRequested();
 
-            var renamed = earlierChartHashes?.Invoke();
             var lookup = chartLookup?.Invoke();
             // A chart is looked up once for each speed it was played at, however often it was played.
             var charts = new Dictionary<(string, double), ProfileChartInfo?>();
@@ -373,7 +366,6 @@ namespace OpenRT.UI.Screens
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string hash = reader.GetString(1);
-                hash = renamed?.GetValueOrDefault(hash) ?? hash;
                 double rate = reader.GetDouble(8);
                 rate = double.IsFinite(rate) && rate > 0.0 ? rate : 1.0;
                 ProfileChartInfo? chart = null;
@@ -469,7 +461,7 @@ namespace OpenRT.UI.Screens
                 var play = topPlays[i];
                 // A play without an R7 result does not count.
                 if (!double.IsFinite(play.Accuracy)) continue;
-                var entries = skillsetProvider.GetSkillsets(play.ChartHash, asked, play.PlaybackRate, play.Accuracy);
+                var entries = skillsetProvider.GetSkillsets(play.ChartHash, play.RatingHash, asked, play.PlaybackRate, play.Accuracy);
                 if (entries == null || entries.Count == 0) continue;
 
                 perPlayMax.Clear();

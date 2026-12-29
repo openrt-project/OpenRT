@@ -123,13 +123,13 @@ namespace OpenRT.Formats
                 throw new InvalidDataException($"ERR_ORTR_HASH_MISMATCH: malformed '{HashEntryName}': {ex.Message}", ex);
             }
 
-            if (hashBytes.Length != ChartIdentity.HexLength &&
-                !(hashBytes.Length == ChartIdentity.HexLength + 1 && hashBytes[ChartIdentity.HexLength] == (byte)'\n'))
+            if (hashBytes.Length != NotesIdentity.HexLength &&
+                !(hashBytes.Length == NotesIdentity.HexLength + 1 && hashBytes[NotesIdentity.HexLength] == (byte)'\n'))
             {
                 throw new InvalidDataException($"ERR_ORTR_HASH_MISMATCH: '{HashEntryName}' must contain 64 lowercase hex characters with optional trailing LF.");
             }
 
-            for (int i = 0; i < ChartIdentity.HexLength; i++)
+            for (int i = 0; i < NotesIdentity.HexLength; i++)
             {
                 byte b = hashBytes[i];
                 bool isLowerHex = (b >= (byte)'0' && b <= (byte)'9') || (b >= (byte)'a' && b <= (byte)'f');
@@ -138,10 +138,10 @@ namespace OpenRT.Formats
             }
 
             string computedHex = ComputeReplaySha256(replayBytes);
-            Span<byte> expectedAscii = stackalloc byte[ChartIdentity.HexLength];
+            Span<byte> expectedAscii = stackalloc byte[NotesIdentity.HexLength];
             Encoding.ASCII.GetBytes(computedHex, expectedAscii);
 
-            if (!CryptographicOperations.FixedTimeEquals(hashBytes.AsSpan(0, ChartIdentity.HexLength), expectedAscii))
+            if (!CryptographicOperations.FixedTimeEquals(hashBytes.AsSpan(0, NotesIdentity.HexLength), expectedAscii))
                 throw new InvalidDataException($"ERR_ORTR_HASH_MISMATCH: '{HashEntryName}' does not match SHA-256 of '{ReplayEntryName}'.");
 
             return computedHex;
@@ -300,8 +300,8 @@ namespace OpenRT.Formats
             byte[]? chartHash = ReadOptionalBytes(known, 2, "chartHash");
             if (origin == OrtrReplay.OriginOpenRt && chartHash is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: chartHash (key 2) is required when origin is 0.");
-            if (chartHash != null && chartHash.Length != ChartIdentity.DigestByteLength)
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chartHash must be {ChartIdentity.DigestByteLength} bytes, found {chartHash.Length}.");
+            if (chartHash != null && chartHash.Length != NotesIdentity.DigestByteLength)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chartHash must be {NotesIdentity.DigestByteLength} bytes, found {chartHash.Length}.");
 
             string? mapId = ReadOptionalText(known, 3, "mapId");
             string? chartId = ReadOptionalText(known, 4, "chartId");
@@ -417,6 +417,14 @@ namespace OpenRT.Formats
                 maxEventKey = (byte)(FormatKeys.KeyCount - 1);
             }
 
+            long? firstTicks = null;
+            if (unknownTopKeys.Remove(28, out byte[]? rawFirst))
+            {
+                known[28] = rawFirst;
+                firstTicks = ReadRequiredInt64(known, 28, "firstTime");
+                ValidateTickRange(firstTicks.Value, "firstTime (key 28)", "ERR_ORTR_FIELD_INVALID");
+            }
+
             var warnings = new List<OrtrDiagnostic>();
 
             // Step 7: Events.
@@ -481,6 +489,7 @@ namespace OpenRT.Formats
                 KeyCount = keyCount,
                 ScratchMask = scratchMask,
                 Halves = halves,
+                FirstTicks = firstTicks,
                 UnknownTopKeys = unknownTopKeys,
                 ExtraUnknownTopEntries = extraUnknownTop,
                 UnknownEventsKeys = unknownEventsKeys,
@@ -1287,6 +1296,9 @@ namespace OpenRT.Formats
                 fields.Add((26, w => w.WriteUInt64(level)));
             }
 
+            if (replay.FirstTicks is long firstTicks)
+                fields.Add((28, w => w.WriteInt64(firstTicks)));
+
             byte[] encoded = DeterministicCbor.Encode(w =>
                 DeterministicCbor.WriteSortedUIntMap(w, fields, ToReadOnlyMemoryMap(replay.UnknownTopKeys), replay.ExtraUnknownTopEntries));
 
@@ -1354,8 +1366,8 @@ namespace OpenRT.Formats
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: origin must be 0 or 1, found {replay.Origin}.");
             if (replay.Origin == OrtrReplay.OriginOpenRt && replay.ChartHash is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: chartHash is required when origin is 0.");
-            if (replay.ChartHash != null && replay.ChartHash.Length != ChartIdentity.DigestByteLength)
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chartHash must be {ChartIdentity.DigestByteLength} bytes.");
+            if (replay.ChartHash != null && replay.ChartHash.Length != NotesIdentity.DigestByteLength)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chartHash must be {NotesIdentity.DigestByteLength} bytes.");
             if (replay.GameVersion is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: gameVersion cannot be null.");
             ValidateTextForWrite(replay.GameVersion, "gameVersion");
@@ -1411,6 +1423,8 @@ namespace OpenRT.Formats
                 if (replay.ScratchMask is ulong mask && mask != 0UL)
                     throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: scratchMask is only allowed for VSRG rulesets (2, 3 or 5).");
             }
+            if (replay.FirstTicks is long firstTicks)
+                ValidateTickRange(firstTicks, "firstTime", "ERR_ORTR_FIELD_INVALID");
             if (replay.Events is null)
                 throw new InvalidDataException("ERR_ORTR_EVENTS_INVALID: events cannot be null.");
         }
@@ -1741,6 +1755,7 @@ namespace OpenRT.Formats
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(chart);
+            replay = replay.MovedTo(chart.ChartHash, chart.FirstTicks);
 
             var notes = new TickJudgeNote[chart.Notes.Count];
             for (int i = 0; i < chart.Notes.Count; i++)
@@ -1770,6 +1785,7 @@ namespace OpenRT.Formats
 
             if (replay.IsVsrgRuleset)
                 return RejudgeVsrg(replay, difficulty).RejudgeResult;
+            replay = replay.MovedTo(difficulty.ChartHash, difficulty.FirstTicks);
 
             var notes = new TickJudgeNote[difficulty.Notes.Count];
             for (int i = 0; i < difficulty.Notes.Count; i++)
@@ -1804,6 +1820,7 @@ namespace OpenRT.Formats
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(chart);
+            replay = replay.MovedTo(chart.ChartHash, chart.FirstTicks);
 
             var notes = new VsrgNoteEntry[chart.Notes.Count];
             for (int i = 0; i < chart.Notes.Count; i++)
@@ -1822,6 +1839,7 @@ namespace OpenRT.Formats
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(difficulty);
+            replay = replay.MovedTo(difficulty.ChartHash, difficulty.FirstTicks);
 
             var notes = new VsrgNoteEntry[difficulty.Notes.Count];
             for (int i = 0; i < difficulty.Notes.Count; i++)
@@ -1919,7 +1937,7 @@ namespace OpenRT.Formats
             int ratePermille = (int)replay.RatePermille;
             int audioOffsetMs = (int)replay.AudioOffsetMs;
             int releaseOffsetMs = (int)replay.ReleaseOffsetMs;
-            double effectiveOd = ResolveVsrgOd(replay.Mods, chartOverallDifficulty, odOverride);
+            double effectiveOd = ResolveVsrgOd(replay.Mods, OdPlayed(replay, chartOverallDifficulty), odOverride);
             int rhythmJudgeLevel = RhythmJudgeRules.DefaultLevel;
             if (replay.Ruleset == OrtrReplay.RulesetRhythmJudgeLanes)
             {
@@ -2167,6 +2185,31 @@ namespace OpenRT.Formats
             }
 
             return double.IsFinite(chartOd) ? chartOd : OdOverrideMod.DefaultValue;
+        }
+
+        /// <summary>
+        /// The overall difficulty <paramref name="replay"/> was played at without an override: that of the chart, unless the
+        /// stored windows of an osu!mania play say that the chart had another one then. Its release windows are not stored
+        /// and follow from this.
+        /// </summary>
+        internal static double OdPlayed(OrtrReplay replay, double chartOd)
+        {
+            if (replay.Ruleset != OrtrReplay.RulesetVsrgTimedOd || replay.WindowsTicks is not { Length: 6 } stored
+                || replay.RatePermille == 0 || replay.RatePermille > int.MaxValue
+                || replay.KeyCount is not int keyCount || !FormatKeys.IsValidVsrgKeyCount(keyCount))
+            {
+                return chartOd;
+            }
+
+            int ratePermille = (int)replay.RatePermille;
+            TickJudgeWindows WindowsAt(double od) =>
+                VsrgTimedOdRuleset.ComputeWindows(new VsrgJudgeConfig(keyCount, 0UL, ratePermille, od, JudgeLevels.Standard, 1.0));
+            if (WindowsMatchExactly(stored, WindowsAt(chartOd))) return chartOd;
+
+            // The Miss window is 188 ms less 3 ms for each step, at normal speed.
+            double missMs = stored[5] / (InputTiming.TicksPerMillisecond * (ratePermille / (double)InputTiming.RatePermilleScale));
+            double played = Math.Round((188.0 - missMs) / 3.0, 3);
+            return played is >= 0.0 and <= 10.0 && WindowsMatchExactly(stored, WindowsAt(played)) ? played : chartOd;
         }
 
         internal static (int JudgeLevel, double WindowScale) ResolveVsrgJudgeAndScale(

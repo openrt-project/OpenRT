@@ -269,7 +269,9 @@ namespace OpenRT.Gameplay.Mods
                 EntryName = source.EntryName,
                 BackgroundEntryName = source.BackgroundEntryName,
                 ChartHash = source.ChartHash,
-                EarlierChartHash = source.EarlierChartHash,
+                FirstTicks = source.FirstTicks,
+                RatingHash = source.RatingHash,
+                HasNoIdentity = source.HasNoIdentity,
                 IsLoaded = source.IsLoaded,
                 ParentSet = source.ParentSet
             };

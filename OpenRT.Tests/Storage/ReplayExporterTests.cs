@@ -33,7 +33,7 @@ namespace OpenRT.Tests.Storage
         private static OrtrReplay CreateMinimalReplay() => new()
         {
             Origin = OrtrReplay.OriginOpenRt,
-            ChartHash = Enumerable.Repeat((byte)0x42, ChartIdentity.DigestByteLength).ToArray(),
+            ChartHash = Enumerable.Repeat((byte)0x42, NotesIdentity.DigestByteLength).ToArray(),
             ChartName = "Orbit",
             Player = "Aster",
             PlayedAtUnixSeconds = 1_783_709_112UL,

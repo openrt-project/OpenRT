@@ -129,11 +129,7 @@ namespace OpenRT.Formats.Importers
         private ChartImportResult Read(ISongFiles files, IReadOnlyList<string> charts, CancellationToken stop)
         {
             var warnings = new List<OrtmDiagnostic>();
-            // Own is the chart as earlier builds read it, with the identity its own tempos gave it, when that was another.
-            var playable = new List<(ParsedMeasureChart Parsed, OrtmChart Chart, (ParsedMeasureChart Parsed, OrtmChart Chart)? Own)>();
-            // The timing of the folder's first readable chart, playable or not: earlier builds hashed every chart of a
-            // folder against it, and plays saved by them carry those hashes.
-            List<OrtmTimingPoint>? firstFileTiming = null;
+            var playable = new List<(ParsedMeasureChart Parsed, OrtmChart Chart)>();
 
             foreach (string file in charts)
             {
@@ -144,13 +140,8 @@ namespace OpenRT.Formats.Importers
                     bool isBme = string.Equals(Path.GetExtension(file), BmeExtension, StringComparison.OrdinalIgnoreCase);
                     var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
                     string content = ChartText.Decode(ChartImportUtilities.ReadChartBytes(chartFile));
-                    string fallbackName = Path.GetFileNameWithoutExtension(file);
-                    var parsed = ParseMeasureText(content, fallbackName, isPms, isBme, earlierReading: false);
-                    var earlier = parsed.MayHaveBeenReadOtherwise ? ReadAsEarlier(content, fallbackName, isPms, isBme) : null;
-                    firstFileTiming ??= earlier?.Parsed.TimingPoints ?? parsed.TimingPoints;
-
-                    var chart = ToChart(parsed);
-                    playable.Add((parsed, chart, earlier?.Chart.ChartHash == chart.ChartHash ? null : earlier));
+                    var parsed = ParseMeasureText(content, Path.GetFileNameWithoutExtension(file), isPms, isBme);
+                    playable.Add((parsed, ToChart(parsed)));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
@@ -201,9 +192,8 @@ namespace OpenRT.Formats.Importers
 
             map.TimingPoints = new List<OrtmTimingPoint>(primary.TimingPoints);
             var addedBackgrounds = new HashSet<string>(StringComparer.Ordinal);
-            var earlierHashes = new List<string?>(playable.Count);
 
-            foreach (var (parsed, chart, own) in playable)
+            foreach (var (parsed, chart) in playable)
             {
                 string? resolvedBg = ResolveChartBackground(parsed, files);
                 string? rawBgName = parsed.StageFile ?? parsed.Banner ?? parsed.BackBmp;
@@ -218,21 +208,14 @@ namespace OpenRT.Formats.Importers
                         map.Backgrounds.Add(safeBg);
                 }
 
-                // Plays of a chart that is read another way were saved by the identity it had by its own tempos; the one
-                // against the folder's first chart is older still, and a chart has room for one.
-                string? earlier = own?.Chart.ChartHash;
-                if (earlier == null && firstFileTiming != null && !ChartImportUtilities.TimingPointsEqual(firstFileTiming, parsed.TimingPoints))
+                // A map holds one timing list, and a chart that differs from it keeps its own.
+                chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
+                // The song file is the music, so it is not a sound to play over itself.
+                if (!oneSong)
                 {
-                    chart.Play.TimingPoints = parsed.TimingPoints;
-                    earlier = ChartIdentity.ComputeFromModel(firstFileTiming, chart.Play);
-                }
-                earlierHashes.Add(earlier);
-
-                Complete(chart, parsed);
-                if (own is { } was)
-                {
-                    was.Chart.Background = chart.Background;
-                    Complete(was.Chart, was.Parsed);
+                    chart.Sounds = parsed.Sounds;
+                    chart.BackgroundSounds = parsed.BackgroundSounds;
+                    chart.PlaysNoMusic = parsed.Sounds.Count > 0;
                 }
                 map.Charts.Add(chart);
             }
@@ -248,22 +231,8 @@ namespace OpenRT.Formats.Importers
                 }
             }
 
-            // What a chart takes from its set, once its identity is made: a map holds one timing list, and a chart that
-            // differs from it keeps its own.
-            void Complete(OrtmChart chart, ParsedMeasureChart parsed)
-            {
-                chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
-                // The song file is the music, so it is not a sound to play over itself.
-                if (oneSong) return;
-                chart.Sounds = parsed.Sounds;
-                chart.BackgroundSounds = parsed.BackgroundSounds;
-                chart.PlaysNoMusic = parsed.Sounds.Count > 0;
-            }
-
             return new ChartImportResult(map, assetPaths, warnings, Array.Empty<OrtmDiagnostic>(), FormatId)
             {
-                EarlierChartHashes = earlierHashes,
-                EarlierCharts = playable.Select(p => p.Own?.Chart).ToList(),
                 AudioIsKeySound = resolvedAudio != null && !IsSongRecording(primary, files, resolvedAudio)
             };
         }
@@ -282,22 +251,8 @@ namespace OpenRT.Formats.Importers
                 ScrollVelocities = parsed.ScrollVelocities,
                 BeatAnchors = parsed.BeatAnchors
             };
-            chart.ChartHash = ChartIdentity.ComputeFromModel(parsed.TimingPoints, chart.Play);
+            NotesIdentity.Give(chart);
             return chart;
-        }
-
-        // The chart as earlier builds read it, or null when they could not.
-        private static (ParsedMeasureChart Parsed, OrtmChart Chart)? ReadAsEarlier(string content, string fallbackName, bool isPms, bool isBme)
-        {
-            try
-            {
-                var parsed = ParseMeasureText(content, fallbackName, isPms, isBme, earlierReading: true);
-                return (parsed, ToChart(parsed));
-            }
-            catch (Exception ex) when (ex is InvalidDataException || ex is OverflowException)
-            {
-                return null;
-            }
         }
 
         // The format has no notion of a song file: everything heard is a sound the chart places. A recording of the whole
@@ -387,12 +342,6 @@ namespace OpenRT.Formats.Importers
             public bool Base62 { get; set; }
             public int? Rank { get; set; }
 
-            /// <summary>
-            /// Whether 0.1.0-alpha.1 and builds before it may have read the chart another way, and so given it another
-            /// identity.
-            /// </summary>
-            public bool MayHaveBeenReadOtherwise => Base62 || Rank == 4;
-
             public double? VolumeWav { get; set; }
             public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
             public IReadOnlyList<BackgroundSound> BackgroundSounds { get; set; } = Array.Empty<BackgroundSound>();
@@ -407,9 +356,7 @@ namespace OpenRT.Formats.Importers
 
         private readonly record struct RawChannelLine(int Measure, string Channel, string Data);
 
-        // With earlierReading, a chart is read as 0.1.0-alpha.1 read it: tempo, stop and #LNOBJ ids that differ only in case
-        // are one id in every chart, and #RANK 4 has the difficulty of #RANK 2.
-        private static ParsedMeasureChart ParseMeasureText(string content, string fallbackName, bool isPms, bool isBme, bool earlierReading)
+        private static ParsedMeasureChart ParseMeasureText(string content, string fallbackName, bool isPms, bool isBme)
         {
             var chart = new ParsedMeasureChart { FallbackName = string.IsNullOrWhiteSpace(fallbackName) ? "Normal" : fallbackName };
             ChartNumber initialBpm = ChartNumber.Whole(130);
@@ -452,7 +399,7 @@ namespace OpenRT.Formats.Importers
             }
 
             if (chart.Rank is { } rank)
-                chart.OverallDifficulty = MapRankToOverallDifficulty(earlierReading && rank == 4 ? 2 : rank);
+                chart.OverallDifficulty = MapRankToOverallDifficulty(rank);
 
             chart.ChartName = ResolveMeasureChartName(chart.Subtitle, difficultyCode, playLevel, chart.FallbackName);
 
@@ -474,7 +421,7 @@ namespace OpenRT.Formats.Importers
             chart.TwoHalves = lanes.TwoHalves;
 
             // Only a base 62 chart tells two cases of an id apart.
-            var ids = chart.Base62 && !earlierReading ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+            var ids = chart.Base62 ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
             var extendedBpms = new Dictionary<string, ChartNumber>(ids);
             foreach (var (id, bpm) in chart.TempoDefinitions) extendedBpms[id] = bpm;
             var stopDefs = new Dictionary<string, ChartNumber>(ids);

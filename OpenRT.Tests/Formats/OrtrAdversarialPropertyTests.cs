@@ -710,7 +710,7 @@ namespace OpenRT.Tests.Formats
                 Import = imp, Typing = typing, Pauses = pauses,
                 StoryboardVisuals = rng.Next(3) switch { 0 => null, 1 => true, _ => false }
             };
-            if (rng.Next(2) == 0) replay.UnknownTopKeys[(ulong)rng.Next(23, 200)] = RandomCanonicalCborNoFloats(rng, 2);
+            if (rng.Next(2) == 0) replay.UnknownTopKeys[(ulong)rng.Next(29, 200)] = RandomCanonicalCborNoFloats(rng, 2);
             if (rng.Next(2) == 0) replay.UnknownEventsKeys[50] = RandomCanonicalCborNoFloats(rng, 1);
             if (typing.Count > 0 && rng.Next(2) == 0) replay.UnknownTypingKeys[51] = RandomCanonicalCborNoFloats(rng, 1);
             if (pauses.Count > 0 && rng.Next(2) == 0) replay.UnknownPausesKeys[52] = RandomCanonicalCborNoFloats(rng, 1);

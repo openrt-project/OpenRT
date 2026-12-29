@@ -49,7 +49,7 @@ namespace OpenRT.Storage
 
         private readonly string dataRoot;
         private readonly PlayStore store;
-        private readonly Func<string, ResolvedReplayChart>? chartResolver;
+        private readonly Func<string, string?, ResolvedReplayChart>? chartResolver;
         private readonly bool persist;
         private readonly Action<string> report;
         private readonly CancellationTokenSource stop = new();
@@ -100,10 +100,14 @@ namespace OpenRT.Storage
             }
         }
 
+        /// <param name="chartResolver">
+        /// The chart with an identity, which is the first argument. The second is the name of the chart that was played, for
+        /// when several have that identity; it is null in a play that does not say it.
+        /// </param>
         public ReplayRepairScanner(
             string dataRoot,
             PlayStore store,
-            Func<string, ResolvedReplayChart>? chartResolver = null,
+            Func<string, string?, ResolvedReplayChart>? chartResolver,
             bool persist = true,
             Action<string>? report = null)
         {
@@ -114,6 +118,16 @@ namespace OpenRT.Storage
             this.chartResolver = chartResolver;
             this.persist = persist;
             this.report = report ?? Console.WriteLine;
+        }
+
+        public ReplayRepairScanner(
+            string dataRoot,
+            PlayStore store,
+            Func<string, ResolvedReplayChart>? chartResolver = null,
+            bool persist = true,
+            Action<string>? report = null)
+            : this(dataRoot, store, chartResolver == null ? null : (hash, _) => chartResolver(hash), persist, report)
+        {
         }
 
         /// <summary>Schedules a background repair scan pass. No-op when non-persistent or read-only.</summary>
@@ -500,7 +514,7 @@ namespace OpenRT.Storage
                     string fullPath = ReplayPath.ResolveFullPath(dataRoot, play.ReplayPath);
                     var info = new FileInfo(fullPath);
                     // The file is looked for first: a play without one must not have its chart read on every pass.
-                    if (info.Exists && ResolveChart(play.ChartHash, charts).Difficulty is { IsLoaded: true })
+                    if (info.Exists && ResolveChart(play.ChartHash, play.ChartName, charts).Difficulty is { IsLoaded: true })
                     {
                         var read = TryRead(fullPath, play.ReplayPath, out _, out _);
                         // A file exchanged since the walk holds another play; the next pass sorts the two out.
@@ -566,7 +580,7 @@ namespace OpenRT.Storage
             try
             {
                 string? chartHash = read.Replay.ChartHashHex;
-                var resolved = ResolveChart(chartHash, charts);
+                var resolved = ResolveChart(chartHash, read.Replay.ChartName, charts);
                 RatingResult? typingRating = read.Replay.IsVsrgRuleset
                     ? null
                     : ResolveRating(chartHash, read.Replay.RatePermille, resolved, charts.TypingRatings);
@@ -594,11 +608,11 @@ namespace OpenRT.Storage
             }
         }
 
-        private ResolvedReplayChart ResolveChart(string? chartHash, PassCache charts)
+        private ResolvedReplayChart ResolveChart(string? chartHash, string? chartName, PassCache charts)
         {
             if (string.IsNullOrEmpty(chartHash) || chartResolver == null || charts.Missing.Contains(chartHash))
                 return default;
-            int held = charts.Charts.FindIndex(c => string.Equals(c.Hash, chartHash, StringComparison.Ordinal));
+            int held = charts.Charts.FindIndex(c => c.Hash == chartHash && c.Name == chartName);
             if (held >= 0)
             {
                 var entry = charts.Charts[held];
@@ -610,7 +624,7 @@ namespace OpenRT.Storage
             ResolvedReplayChart resolved = default;
             try
             {
-                resolved = chartResolver(chartHash);
+                resolved = chartResolver(chartHash, chartName);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -625,7 +639,7 @@ namespace OpenRT.Storage
 
             if (charts.Charts.Count >= ChartsKept)
                 charts.Charts.RemoveAt(0);
-            charts.Charts.Add((chartHash, resolved));
+            charts.Charts.Add((chartHash, chartName, resolved));
             return resolved;
         }
 
@@ -633,7 +647,7 @@ namespace OpenRT.Storage
             string? chartHash,
             ulong ratePermilleRaw,
             ResolvedReplayChart resolved,
-            Dictionary<(string ChartHash, int RatePermille), RatingResult> ratingCache)
+            Dictionary<(string RatingKey, int RatePermille), RatingResult> ratingCache)
         {
             var set = resolved.Set ?? resolved.Difficulty?.ParentSet;
             var difficulty = resolved.Difficulty;
@@ -643,7 +657,7 @@ namespace OpenRT.Storage
                 return null;
 
             int ratePermille = (int)ratePermilleRaw;
-            var key = (chartHash, ratePermille);
+            var key = (RatingCache.KeyOf(difficulty), ratePermille);
             if (!ratingCache.TryGetValue(key, out var result))
             {
                 double rate = ratePermille / (double)InputTiming.RatePermilleScale;
@@ -657,7 +671,7 @@ namespace OpenRT.Storage
             string? chartHash,
             ulong ratePermilleRaw,
             ResolvedReplayChart resolved,
-            Dictionary<(string ChartHash, int RatePermille), VsrgDifficultyBreakdown?> ratingCache)
+            Dictionary<(string RatingKey, int RatePermille), VsrgDifficultyBreakdown?> ratingCache)
         {
             var difficulty = resolved.Difficulty;
             if (string.IsNullOrEmpty(chartHash) || difficulty == null || !difficulty.IsLoaded)
@@ -665,7 +679,7 @@ namespace OpenRT.Storage
             if (ratePermilleRaw == 0 || ratePermilleRaw > int.MaxValue)
                 return null;
 
-            var key = (chartHash, (int)ratePermilleRaw);
+            var key = (RatingCache.KeyOf(difficulty), (int)ratePermilleRaw);
             if (ratingCache.TryGetValue(key, out var known))
                 return known;
 
@@ -758,10 +772,10 @@ namespace OpenRT.Storage
         // What one pass remembers: the charts used last, the hashes that have none, and the ratings worked out so far.
         private sealed class PassCache
         {
-            public List<(string Hash, ResolvedReplayChart Chart)> Charts { get; } = new(ChartsKept);
+            public List<(string Hash, string? Name, ResolvedReplayChart Chart)> Charts { get; } = new(ChartsKept);
             public HashSet<string> Missing { get; } = new(StringComparer.Ordinal);
-            public Dictionary<(string ChartHash, int RatePermille), RatingResult> TypingRatings { get; } = new();
-            public Dictionary<(string ChartHash, int RatePermille), VsrgDifficultyBreakdown?> LaneRatings { get; } = new();
+            public Dictionary<(string RatingKey, int RatePermille), RatingResult> TypingRatings { get; } = new();
+            public Dictionary<(string RatingKey, int RatePermille), VsrgDifficultyBreakdown?> LaneRatings { get; } = new();
         }
 
         private void SafeReport(string message)

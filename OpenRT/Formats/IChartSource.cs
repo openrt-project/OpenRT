@@ -217,26 +217,24 @@ namespace OpenRT.Formats
                     index = parsed;
             }
 
-            // Two files of a folder can hold the same notes, and so one identity, under different sounds and names. The
-            // folder can also have changed since it was read, so the name decides between them before the place does.
-            bool IsSame(BeatmapDifficulty? d) =>
-                d != null && string.Equals(d.ChartHash, difficulty.ChartHash, StringComparison.Ordinal);
-            bool IsNamed(BeatmapDifficulty? d) =>
-                IsSame(d) && string.Equals(d!.Name, difficulty.Name, StringComparison.Ordinal);
+            // Two files of a folder can hold the same notes, and so one identity, under other names, sounds and tempos. The
+            // folder can also have changed since it was read. So each of these decides only between charts alike in those before.
+            (bool Notes, bool Name, bool Rating, bool Place) Likeness(BeatmapDifficulty d) => (
+                string.Equals(d.ChartHash, difficulty.ChartHash, StringComparison.Ordinal),
+                string.Equals(d.Name, difficulty.Name, StringComparison.Ordinal),
+                string.Equals(d.RatingHash, difficulty.RatingHash, StringComparison.Ordinal),
+                loadedSet.Difficulties.IndexOf(d) == index);
 
-            BeatmapDifficulty? match = index >= 0 && index < loadedSet.Difficulties.Count ? loadedSet.Difficulties[index] : null;
-            if (!string.IsNullOrEmpty(difficulty.ChartHash) && !IsNamed(match))
-            {
-                match = loadedSet.Difficulties.FirstOrDefault(IsNamed)
-                    ?? (IsSame(match) ? match : loadedSet.Difficulties.FirstOrDefault(IsSame))
-                    ?? match;
-            }
+            // Charts without an identity are not known to be alike: only the name and the place find one again.
+            bool hasIdentity = !string.IsNullOrEmpty(difficulty.ChartHash);
+            BeatmapDifficulty? match = loadedSet.Difficulties
+                .Where(d => Likeness(d) is { Name: true } or { Place: true } || (hasIdentity && Likeness(d).Notes))
+                .MaxBy(d => hasIdentity ? Likeness(d) : Likeness(d) with { Notes = false, Rating = false });
 
             if (match == null)
                 return null;
 
             match.ParentSet = set;
-            if (match.EarlierReading is { } earlier) earlier.ParentSet = set;
             return match;
         }
 
@@ -532,9 +530,6 @@ namespace OpenRT.Formats
             for (int i = 0; i < map.Charts.Count; i++)
             {
                 var chart = map.Charts[i];
-                if (string.IsNullOrEmpty(chart.ChartHash))
-                    chart.ChartHash = ChartIdentity.ComputeFromModel(map.TimingPoints, chart.Play);
-
                 meta.Difficulties.Add(new BeatmapDiffRef
                 {
                     DiffId = chart.OnlineId ?? "",
@@ -549,7 +544,6 @@ namespace OpenRT.Formats
                     && File.Exists(chartBgPath)
                     ? chartBgPath
                     : bgDiskPath;
-                KeepEarlierIdentity(diff, imported, i, timingPoints, missing, loadNotes);
                 set.Difficulties.Add(diff);
             }
 
@@ -587,9 +581,6 @@ namespace OpenRT.Formats
             for (int i = 0; i < map.Charts.Count; i++)
             {
                 var chart = map.Charts[i];
-                if (string.IsNullOrEmpty(chart.ChartHash))
-                    chart.ChartHash = ChartIdentity.ComputeFromModel(map.TimingPoints, chart.Play);
-
                 meta.Difficulties.Add(new BeatmapDiffRef
                 {
                     DiffId = chart.OnlineId ?? "",
@@ -602,31 +593,10 @@ namespace OpenRT.Formats
                     && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgEntry)
                     ? chartBgEntry
                     : bgEntryName;
-                KeepEarlierIdentity(diff, imported, i, timingPoints, missing, loadNotes);
                 set.Difficulties.Add(diff);
             }
 
             return set;
-        }
-
-        // The identity an earlier build gave the chart and, with its notes read, the chart as that build read it where it
-        // differs. Call once the chart's own background is set, which the earlier reading shows too.
-        private static void KeepEarlierIdentity(
-            BeatmapDifficulty diff,
-            ChartImportResult imported,
-            int chart,
-            List<TimingPoint> timingPoints,
-            HashSet<string> missing,
-            bool loadNotes)
-        {
-            if (chart < imported.EarlierChartHashes.Count)
-                diff.EarlierChartHash = imported.EarlierChartHashes[chart] ?? "";
-            if (!loadNotes || chart >= imported.EarlierCharts.Count || imported.EarlierCharts[chart] is not { } was) return;
-
-            var earlier = OrtmPackage.BuildBeatmapDifficulty(was, chart, diff.ParentSet, timingPoints, fallbackBg: null, missing, loadNotes: true);
-            earlier.BackgroundEntryName = diff.BackgroundEntryName;
-            earlier.BackgroundFilePath = diff.BackgroundFilePath;
-            diff.EarlierReading = earlier;
         }
 
         private static BeatmapMeta BuildBeatmapMeta(OrtmMap map, List<TimingPoint> timingPoints) => new()
