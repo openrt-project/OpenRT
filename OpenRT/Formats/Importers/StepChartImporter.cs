@@ -121,9 +121,11 @@ namespace OpenRT.Formats.Importers
                 try
                 {
                     var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
-                    string content = StepText.BytesOf(chartFile);
+                    byte[] rawBytes = ChartImportUtilities.ReadChartBytes(chartFile);
+                    string sourceFileSha256 = ChartReading.Sha256Of(rawBytes);
+                    string content = StepText.BytesOf(rawBytes);
                     bool isSsc = string.Equals(Path.GetExtension(file), SscExtension, StringComparison.OrdinalIgnoreCase);
-                    var song = ParseStepText(content, isSsc, Path.GetFileNameWithoutExtension(file), warnings);
+                    var song = ParseStepText(content, isSsc, Path.GetFileNameWithoutExtension(file), sourceFileSha256, warnings);
                     primarySong ??= song;
                     allCharts.AddRange(song.Charts);
                 }
@@ -215,7 +217,7 @@ namespace OpenRT.Formats.Importers
             public required StepTiming Timing { get; init; }
         }
 
-        private static ParsedStepSong ParseStepText(string content, bool isSsc, string fallbackTitle, List<OrtmDiagnostic> warnings)
+        private static ParsedStepSong ParseStepText(string content, bool isSsc, string fallbackTitle, string sourceFileSha256, List<OrtmDiagnostic> warnings)
         {
             var song = new ParsedStepSong
             {
@@ -291,12 +293,18 @@ namespace OpenRT.Formats.Importers
                 }
             }
 
-            foreach (var (stepsType, name, timing, notes) in found)
+            for (int foundIdx = 0; foundIdx < found.Count; foundIdx++)
             {
+                var (stepsType, name, timing, notes) = found[foundIdx];
                 if (string.IsNullOrWhiteSpace(notes)) continue;
                 var built = BuildChart(stepsType, name, timing == null ? song.Timing : song.Timing.Of(timing), notes, warnings);
                 if (built != null)
+                {
+                    built.Value.Chart.SourceFileSha256 = sourceFileSha256;
+                    built.Value.Chart.ReadingVersion = ChartReading.Version;
+                    built.Value.Chart.SourceChart = foundIdx.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     song.Charts.Add(built.Value);
+                }
             }
             return song;
         }

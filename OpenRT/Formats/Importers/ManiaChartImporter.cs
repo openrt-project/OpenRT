@@ -261,13 +261,16 @@ namespace OpenRT.Formats.Importers
                                 ChartTooLarge, $"Skipped chart '{name}': it has more than {ChartImportUtilities.MaxChartFileBytes} bytes."));
                             continue;
                         }
-                        string text = ChartImportUtilities.ReadChartText(file);
+                        byte[] rawBytes = ChartImportUtilities.ReadChartBytes(file);
+                        string sourceFileSha256 = ChartReading.Sha256Of(rawBytes);
+                        string text = ChartImportUtilities.DecodeChartText(rawBytes);
                         songText += text.Length;
                         var parsed = songText > MaxSongText
                             ? null
                             : ParseOsuText(text, Path.GetFileNameWithoutExtension(name), warnings, ref songSteps, FolderOf(name));
                         if (parsed != null)
                         {
+                            parsed.SourceFileSha256 = sourceFileSha256;
                             parsedCharts.Add(parsed);
                             songParts += parsed.Notes.Count + parsed.TimingPoints.Count + parsed.ScrollVelocities.Count
                                 + parsed.BackgroundSounds.Count;
@@ -421,7 +424,10 @@ namespace OpenRT.Formats.Importers
                     ScratchMask = 0UL,
                     LayoutScratchMask = parsed.SpecialStyleScratches,
                     Notes = parsed.Notes,
-                    ScrollVelocities = parsed.ScrollVelocities
+                    ScrollVelocities = parsed.ScrollVelocities,
+                    SourceFileSha256 = parsed.SourceFileSha256,
+                    ReadingVersion = ChartReading.Version,
+                    SourceChart = ""
                 };
                 chart.Sounds = parsed.Sounds;
                 chart.BackgroundSounds = parsed.BackgroundSounds;
@@ -473,6 +479,7 @@ namespace OpenRT.Formats.Importers
             public List<OrtmNote> Notes { get; set; } = new();
             public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
             public IReadOnlyList<BackgroundSound> BackgroundSounds { get; set; } = Array.Empty<BackgroundSound>();
+            public string SourceFileSha256 { get; set; } = "";
         }
 
         // The sounds of one chart, numbered as its lines name them, and the sample volume of its timing sections.

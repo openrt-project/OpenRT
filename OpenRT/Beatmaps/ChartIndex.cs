@@ -40,6 +40,12 @@ namespace OpenRT.Beatmaps
         public long FirstTicks { get; set; }
         /// <summary>See <see cref="BeatmapDifficulty.RatingHash"/>.</summary>
         public string RatingHash { get; set; } = "";
+        /// <summary>See <see cref="BeatmapDifficulty.SourceFileSha256"/>.</summary>
+        public string SourceFileSha256 { get; set; } = "";
+        /// <summary>See <see cref="BeatmapDifficulty.ReadingVersion"/>.</summary>
+        public string ReadingVersion { get; set; } = "";
+        /// <summary>See <see cref="BeatmapDifficulty.SourceChart"/>.</summary>
+        public string SourceChart { get; set; } = "";
     }
 
     /// <summary>Whether a song the library remembers can be listed.</summary>
@@ -123,6 +129,9 @@ namespace OpenRT.Beatmaps
                 ChartHash = d.ChartHash ?? "",
                 FirstTicks = d.FirstTicks,
                 RatingHash = d.RatingHash ?? "",
+                SourceFileSha256 = d.SourceFileSha256 ?? "",
+                ReadingVersion = d.ReadingVersion ?? "",
+                SourceChart = d.SourceChart ?? "",
                 OverallDifficulty = d.OverallDifficulty,
                 StarRating = d.StarRating,
                 StarRatingNC = d.StarRatingNC,
@@ -185,6 +194,9 @@ namespace OpenRT.Beatmaps
                     ChartHash = s.ChartHash ?? "",
                     FirstTicks = s.FirstTicks,
                     RatingHash = s.RatingHash ?? "",
+                    SourceFileSha256 = s.SourceFileSha256 ?? "",
+                    ReadingVersion = s.ReadingVersion ?? "",
+                    SourceChart = s.SourceChart ?? "",
                     HasNoIdentity = string.IsNullOrEmpty(s.ChartHash),
                     OverallDifficulty = s.OverallDifficulty,
                     StarRating = s.StarRating,

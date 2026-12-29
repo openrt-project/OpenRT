@@ -139,9 +139,15 @@ namespace OpenRT.Formats.Importers
                     bool isPms = string.Equals(Path.GetExtension(file), PmsExtension, StringComparison.OrdinalIgnoreCase);
                     bool isBme = string.Equals(Path.GetExtension(file), BmeExtension, StringComparison.OrdinalIgnoreCase);
                     var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
-                    string content = ChartText.Decode(ChartImportUtilities.ReadChartBytes(chartFile));
+                    byte[] rawBytes = ChartImportUtilities.ReadChartBytes(chartFile);
+                    string sourceFileSha256 = ChartReading.Sha256Of(rawBytes);
+                    string content = ChartText.Decode(rawBytes);
                     var parsed = ParseMeasureText(content, Path.GetFileNameWithoutExtension(file), isPms, isBme);
-                    playable.Add((parsed, ToChart(parsed)));
+                    OrtmChart built = ToChart(parsed);
+                    built.SourceFileSha256 = sourceFileSha256;
+                    built.ReadingVersion = ChartReading.Version;
+                    built.SourceChart = "";
+                    playable.Add((parsed, built));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {

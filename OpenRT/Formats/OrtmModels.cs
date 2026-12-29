@@ -506,6 +506,24 @@ namespace OpenRT.Formats
         /// <summary>The <see cref="NotesIdentity.FirstTicks"/> of the chart, or 0 when it has no identity.</summary>
         public long FirstTicks { get; set; }
 
+        /// <summary>
+        /// 64 lowercase hex SHA-256 of the original chart file bytes from which this chart was read (<c>chart[8]</c>), or empty
+        /// when none was recorded. Kept beside the play map, so it is no part of the identity.
+        /// </summary>
+        public string SourceFileSha256 { get; set; } = "";
+
+        /// <summary>
+        /// Dated version of the chart reader that turned the source file into notes (<c>chart[9]</c>), or empty when none was
+        /// recorded. Kept beside the play map, so it is no part of the identity.
+        /// </summary>
+        public string ReadingVersion { get; set; } = "";
+
+        /// <summary>
+        /// Deterministic selector of which chart inside a multi-chart source file (such as <c>.sm</c> or <c>.ssc</c>) this
+        /// chart came from (<c>chart[10]</c>), or empty for single-chart files. Kept beside the play map.
+        /// </summary>
+        public string SourceChart { get; set; } = "";
+
         public Dictionary<int, byte[]> UnknownChartKeys { get; set; } = new();
 
         public Dictionary<int, byte[]> UnknownPlayKeys

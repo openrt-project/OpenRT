@@ -165,6 +165,9 @@ A chart has two parts:
 | 5 | `hitsounds` | array | No | Rhythm Typer's per-note hitsounds, kept so that export gives them back. See [Hitsounds](#hitsounds). |
 | 6 | `halves` | uint | No | `2` when the lanes of a VSRG chart form two halves, one for each hand, such as the two pads of dance-double or the two players of a BMS chart. Left out otherwise. The number of lanes is even, and the lane roles of the two halves mirror each other, with at most one scratch in each. See [Lane layout](#lane-layout). |
 | 7 | `layoutScratches` | uint | No | Bit `i` set: lane `i` is a scratch in the layout a VSRG chart was made for, where the play map names none, such as the first lane of an osu!mania chart with `SpecialStyle: 1`. Left out when 0, and never beside `laneRoles`. |
+| 8 | `sourceFileSha256` | text | No | 64 lowercase hexadecimal SHA-256 of the original chart file bytes from which this chart was read (such as `.osu`, `.sm`, `.ssc`, `.bms` or `.rtm.json`). Left out when empty. |
+| 9 | `readingVersion` | text | No | Dated version of the chart reader that turned the source file into notes (see [Chart reading](../versions/chart-reading.md)). Left out when empty. |
+| 10 | `sourceChart` | text | No | Deterministic selector of which chart inside a multi-chart source file (`.sm` or `.ssc`) this chart came from. Left out when empty. |
 
 ### Lane layout
 

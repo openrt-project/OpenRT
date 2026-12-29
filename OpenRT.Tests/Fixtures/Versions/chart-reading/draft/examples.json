@@ -1,0 +1,36 @@
+{
+  "version": "chart-reading draft",
+  "examples": [
+    {
+      "name": "osu-4k-tap",
+      "format": "osu",
+      "sourceFile": "sample.osu",
+      "content": "osu file format v14\n[General]\nAudioFilename: audio.ogg\nMode: 3\n[Metadata]\nTitle:Example\nArtist:Artist\nCreator:Mapper\nVersion:Hard\n[Difficulty]\nCircleSize:4\nOverallDifficulty:7\n[TimingPoints]\n0,500,4,2,0,100,1,0\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:\n",
+      "expectedCharts": [
+        {
+          "name": "Hard",
+          "sourceChart": "",
+          "readingVersion": "chart-reading draft"
+        }
+      ]
+    },
+    {
+      "name": "step-multi-chart",
+      "format": "sm",
+      "sourceFile": "sample.sm",
+      "content": "#TITLE:Example;\n#ARTIST:Artist;\n#MUSIC:audio.ogg;\n#BPMS:0.000=120.000;\n#NOTES:\n     dance-single:\n     :\n     Easy:\n     3:\n     0,0,0,0,0:\n1000\n0000\n0000\n0000\n;\n#NOTES:\n     dance-single:\n     :\n     Hard:\n     8:\n     0,0,0,0,0:\n0100\n0010\n0001\n1000\n;\n",
+      "expectedCharts": [
+        {
+          "name": "Easy 3",
+          "sourceChart": "0",
+          "readingVersion": "chart-reading draft"
+        },
+        {
+          "name": "Hard 8",
+          "sourceChart": "1",
+          "readingVersion": "chart-reading draft"
+        }
+      ]
+    }
+  ]
+}
