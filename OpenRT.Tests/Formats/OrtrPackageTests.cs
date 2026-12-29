@@ -302,6 +302,92 @@ namespace OpenRT.Tests.Formats
             Assert.That(verifyArchive.ReadAllBytes("extras/custom.bin"), Is.EqualTo(extraZipData));
         }
 
+        [Test]
+        public void UnknownUintAndNegativeKeysInsideMapLayoutSurviveReadThenWrite()
+        {
+            var vsrg = new OrtrReplay
+            {
+                Version = OrtrPackage.Version,
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = SampleChartHash.ToArray(),
+                GameVersion = "0.9.0",
+                Ruleset = OrtrReplay.RulesetVsrgContinuous,
+                RulesVersion = 1,
+                RatePermille = 1000,
+                WindowsTicks = SpecWindows.ToArray(),
+                ReleaseWindowsTicks = SpecWindows.ToArray(),
+                KeyCount = 12,
+                MapLayout = new OrtrLaneLayout(12, 0UL, TwoHalves: true),
+                Events = new List<OrtrEvent> { new(1_000_000, 0, OrtrEventKind.Press) }
+            };
+
+            byte[] encodedVal42 = DeterministicCbor.Encode(w => w.WriteUInt64(42));
+            byte[] mapLayoutWithUnknowns = EncodeLax(w =>
+            {
+                w.WriteStartMap(4);
+                w.WriteUInt64(0); w.WriteUInt64(12);
+                w.WriteUInt64(2); w.WriteBoolean(true);
+                w.WriteUInt64(3); w.WriteUInt64(42);
+                w.WriteInt64(-1); w.WriteUInt64(42);
+                w.WriteEndMap();
+            });
+
+            var map = ReadUIntMap(OrtrPackage.EncodeReplayCbor(vsrg)).ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+            map[34] = mapLayoutWithUnknowns;
+            byte[] initialCbor = EncodeLax(w =>
+            {
+                w.WriteStartMap(map.Count);
+                foreach (var (k, v) in map.OrderBy(kv => kv.Key))
+                {
+                    w.WriteUInt64(k);
+                    w.WriteEncodedValue(v);
+                }
+                w.WriteEndMap();
+            });
+
+            string initialPath = WriteCborWithMatchingHash("maplayout-unknowns-initial.ortr", initialCbor);
+            var firstRead = OrtrPackage.Read(initialPath);
+            Assert.That(firstRead.Replay.MapLayout, Is.EqualTo(new OrtrLaneLayout(12, 0UL, TwoHalves: true)));
+            Assert.That(firstRead.Replay.UnknownMapLayoutKeys[3], Is.EqualTo(encodedVal42));
+
+            string resavedPath = Path.Combine(root, "maplayout-unknowns-resaved.ortr");
+            OrtrPackage.Write(resavedPath, firstRead.Replay);
+
+            var secondRead = OrtrPackage.Read(resavedPath);
+            Assert.That(secondRead.Replay.MapLayout, Is.EqualTo(new OrtrLaneLayout(12, 0UL, TwoHalves: true)));
+            Assert.That(secondRead.Replay.UnknownMapLayoutKeys[3], Is.EqualTo(encodedVal42));
+
+            using var archive = PackageArchive.Open(resavedPath);
+            byte[] resavedCbor = archive.ReadAllBytes(OrtrPackage.ReplayEntryName);
+            Assert.That(() => DeterministicCbor.Validate(resavedCbor, requireCanonical: true), Throws.Nothing);
+
+            var resavedTop = ReadUIntMap(resavedCbor);
+            var reader = DeterministicCbor.CreateReader(resavedTop[34], requireCanonical: true);
+            int entryCount = DeterministicCbor.ReadDefiniteMapLength(reader);
+            ulong? uintKey3 = null;
+            ulong? negKeyMinus1 = null;
+            for (int i = 0; i < entryCount; i++)
+            {
+                if (reader.PeekState() == CborReaderState.UnsignedInteger)
+                {
+                    ulong k = reader.ReadUInt64();
+                    if (k == 3) uintKey3 = reader.ReadUInt64();
+                    else reader.SkipValue();
+                }
+                else
+                {
+                    long k = reader.ReadInt64();
+                    if (k == -1) negKeyMinus1 = reader.ReadUInt64();
+                    else reader.SkipValue();
+                }
+            }
+            reader.ReadEndMap();
+
+            Assert.That(entryCount, Is.EqualTo(4));
+            Assert.That(uintKey3, Is.EqualTo(42UL));
+            Assert.That(negKeyMinus1, Is.EqualTo(42UL));
+        }
+
         private static byte[] EncodeMinimalValidCborWithOverrides(Dictionary<ulong, byte[]> overrides, params ulong[] removeKeys)
         {
             byte[] baseline = OrtrPackage.EncodeReplayCbor(CreateWorkedExampleReplay());

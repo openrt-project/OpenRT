@@ -355,6 +355,8 @@ namespace OpenRT.Formats
             ulong? scratchMask = null;
             int? halves = null;
             OrtrLaneLayout? mapLayout = null;
+            var unknownMapLayoutKeys = new Dictionary<ulong, byte[]>();
+            List<CborRawEntry>? extraUnknownMapLayout = null;
             byte maxEventKey;
 
             bool isVsrgRuleset = ruleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetRhythmJudgeLanes;
@@ -381,7 +383,7 @@ namespace OpenRT.Formats
                 }
 
                 if (known.TryGetValue(34, out var mapLayoutRaw))
-                    mapLayout = ParseMapLayout(mapLayoutRaw);
+                    (mapLayout, unknownMapLayoutKeys, extraUnknownMapLayout) = ParseMapLayout(mapLayoutRaw);
             }
             else
             {
@@ -503,7 +505,9 @@ namespace OpenRT.Formats
                 UnknownTypingKeys = unknownTypingKeys,
                 ExtraUnknownTypingEntries = extraUnknownTyping,
                 UnknownPausesKeys = unknownPausesKeys,
-                ExtraUnknownPausesEntries = extraUnknownPauses
+                ExtraUnknownPausesEntries = extraUnknownPauses,
+                UnknownMapLayoutKeys = unknownMapLayoutKeys,
+                ExtraUnknownMapLayoutEntries = extraUnknownMapLayout
             };
 
             return new OrtrReadResult(replay, verifiedHash, warnings, unknownTopKeys);
@@ -531,7 +535,8 @@ namespace OpenRT.Formats
             return text;
         }
 
-        private static OrtrLaneLayout ParseMapLayout(ReadOnlyMemory<byte> raw)
+        private static (OrtrLaneLayout Layout, Dictionary<ulong, byte[]> UnknownKeys, List<CborRawEntry>? ExtraUnknown) ParseMapLayout(
+            ReadOnlyMemory<byte> raw)
         {
             EnsureMapRoot(raw, "mapLayout (key 34)", "ERR_ORTR_FIELD_INVALID");
             var reader = DeterministicCbor.CreateReader(raw, requireCanonical: false);
@@ -539,13 +544,16 @@ namespace OpenRT.Formats
             int? keyCount = null;
             ulong scratchMask = 0UL;
             bool twoHalves = false;
+            var unknown = new Dictionary<ulong, byte[]>();
+            List<CborRawEntry>? extraUnknown = null;
 
             for (int i = 0; i < count; i++)
             {
                 if (reader.PeekState() != CborReaderState.UnsignedInteger)
                 {
-                    reader.SkipValue();
-                    reader.SkipValue();
+                    ReadOnlyMemory<byte> rawKey = reader.ReadEncodedValue();
+                    ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
+                    (extraUnknown ??= new List<CborRawEntry>()).Add(new CborRawEntry(rawKey.ToArray(), rawVal.ToArray()));
                     continue;
                 }
                 ulong key = reader.ReadUInt64();
@@ -570,7 +578,7 @@ namespace OpenRT.Formats
                         twoHalves = reader.ReadBoolean();
                         break;
                     default:
-                        reader.SkipValue();
+                        unknown[key] = reader.ReadEncodedValue().ToArray();
                         break;
                 }
             }
@@ -584,7 +592,7 @@ namespace OpenRT.Formats
             if (twoHalves && !KeymodeKey.Double(resolvedKeyCount, scratchMask).IsDouble)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: mapLayout.twoHalves does not fit {resolvedKeyCount} lanes with scratchMask 0x{scratchMask:X}.");
 
-            return new OrtrLaneLayout(resolvedKeyCount, scratchMask, twoHalves);
+            return (new OrtrLaneLayout(resolvedKeyCount, scratchMask, twoHalves), unknown, extraUnknown);
         }
 
         private static void ValidateOffsetProducts(ulong ratePermille, long audioOffset, long visualOffset, long releaseOffset)
@@ -1222,7 +1230,7 @@ namespace OpenRT.Formats
                 if (replay.Halves is int halves)
                     fields.Add((27, w => w.WriteUInt64((ulong)halves)));
                 if (replay.MapLayout is OrtrLaneLayout mapLayout)
-                    fields.Add((34, w => WriteMapLayout(w, mapLayout)));
+                    fields.Add((34, w => WriteMapLayout(w, mapLayout, replay)));
             }
             if (replay.IsRhythmJudgeRuleset)
             {
@@ -1523,7 +1531,7 @@ namespace OpenRT.Formats
             DeterministicCbor.WriteSortedUIntMap(w, fields, ToReadOnlyMemoryMap(results.UnknownKeys), results.ExtraUnknownEntries);
         }
 
-        private static void WriteMapLayout(CborWriter w, OrtrLaneLayout layout)
+        private static void WriteMapLayout(CborWriter w, OrtrLaneLayout layout, OrtrReplay replay)
         {
             var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(3)
             {
@@ -1533,7 +1541,7 @@ namespace OpenRT.Formats
                 fields.Add((1, cw => cw.WriteUInt64(layout.ScratchMask)));
             if (layout.TwoHalves)
                 fields.Add((2, cw => cw.WriteBoolean(true)));
-            DeterministicCbor.WriteSortedUIntMap(w, fields, null, null);
+            DeterministicCbor.WriteSortedUIntMap(w, fields, ToReadOnlyMemoryMap(replay.UnknownMapLayoutKeys), replay.ExtraUnknownMapLayoutEntries);
         }
 
         private static void WriteTypingMap(CborWriter w, OrtrReplay replay)

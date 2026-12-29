@@ -180,6 +180,8 @@ namespace OpenRT.Formats
         internal List<CborRawEntry>? ExtraUnknownTypingEntries { get; set; }
         public Dictionary<ulong, byte[]> UnknownPausesKeys { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownPausesEntries { get; set; }
+        public Dictionary<ulong, byte[]> UnknownMapLayoutKeys { get; set; } = new();
+        internal List<CborRawEntry>? ExtraUnknownMapLayoutEntries { get; set; }
 
         /// <summary>64-character lowercase hexadecimal form of <see cref="ChartHash"/>, or null when unset.</summary>
         public string? ChartHashHex

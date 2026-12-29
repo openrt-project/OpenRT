@@ -142,7 +142,7 @@ Key 18 holds what the recorder computed during the play. A reader never relies o
 | 1 | `score` | unsigned integer | The score. |
 | 2 | `accuracy` | unsigned integer | The accuracy in hundred-thousandths of a percent: `10000000` is 100%. Step 6 of [Re-judging](#re-judging) gives the continuous millisecond formula. |
 | 3 | `maxCombo` | unsigned integer | The longest run of judgments that were not misses. |
-| 4 | `mineHits` | unsigned integer | Ruleset `5` only (v2.1+): the number of mines hit, which a grade needs and no other key holds. Left out when none were hit. Under any other ruleset, key `4` is an unknown key. |
+| 4 | `mineHits` | unsigned integer | Ruleset `5` only: the number of mines hit, which a grade needs and no other key holds. Left out when none were hit. Under any other ruleset, key `4` is an unknown key. |
 
 **A reader re-judges and compares.** The results are a convenience for lists and previews. A reader that needs the real numbers re-judges the replay from its events and header. If its counts, score, accuracy or maximum combo differ from the stored results, the replay was made with different judging rules, or the recorder judged a window edge differently (see [Re-judging](#re-judging)). The reader then reports the difference, uses its own numbers, and does not treat the file as damaged. The hash catches damage; this comparison catches a rules change.
 
