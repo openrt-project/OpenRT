@@ -208,6 +208,32 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(white.Where(place => faded[place].R > share * full[place].R + 12), Is.Empty);
         }
 
+        [Test]
+        public void ADroppedRollHasTheColourOfALongNoteLetGo(
+            [Values("bar", "arrow")] string shape, [Values(DefaultColours.LetGoHold, "#FF8800")] string letGo)
+        {
+            skins.ManiaLetGoColour.Value = letGo;
+            Colour4 wanted = Colour4.FromHex(letGo);
+            var chart = Chart("roll", 1000, 2000);
+            IVsrgJudgeSession dropped = Pressed(chart, 1000);
+            dropped.AdvanceTo(TimeSpan.FromMilliseconds(1510).Ticks);
+
+            int Rows(IVsrgJudgeSession session)
+            {
+                var playfield = OnBlack(shape, chart, session);
+                var picture = Picture(playfield, 1510);
+                VsrgColumnRect column = playfield.Layout.GetColumnByLogicalIndex(1);
+                return Enumerable.Range(0, (int)(playfield.Layout.ReceptorY - column.Width)).Count(y =>
+                {
+                    RgbaPixel pixel = picture[At(column.CenterX, y)];
+                    return Math.Abs(pixel.R - wanted.R * 255) <= 2 && Math.Abs(pixel.G - wanted.G * 255) <= 2 && Math.Abs(pixel.B - wanted.B * 255) <= 2;
+                });
+            }
+
+            Assert.That(Rows(dropped), Is.GreaterThan(20));
+            Assert.That(Rows(Pressed(chart, 1000, 1400)), Is.LessThan(5), "a live roll keeps its own colour");
+        }
+
         // At such a speed the tail is billions of pixels away, where a float no longer tells one rung from the next.
         [TestCase("bar")]
         [TestCase("arrow")]

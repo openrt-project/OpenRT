@@ -148,6 +148,65 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(summary.CustomEvents.Where(e => e.TierIndex == 4).Select(e => e.HasTiming), Is.EqualTo(new[] { false }));
         }
 
+        private static IEnumerable<TestCaseData> EveryRuleset()
+        {
+            TestCaseData Case(string name, Func<VsrgNoteEntry[], IVsrgJudgeSession> create) =>
+                new TestCaseData(create).SetArgDisplayNames(name);
+
+            yield return Case("Etterna judges", notes => Session(OrtrReplay.RulesetVsrgContinuous, notes));
+            yield return Case("osu!mania OD", notes => Session(OrtrReplay.RulesetVsrgTimedOd, notes));
+            // At its widest level: a press 130 ms early is outside the windows of the default one.
+            yield return Case("Rhythm Judge", notes =>
+            {
+                Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetRhythmJudgeLanes, out IVsrgRuleset found), Is.True);
+                return found.CreateSession(notes, Config() with { RhythmJudgeLevel = 1 });
+            });
+            yield return Case("Etterna J4 file", notes => new CustomRulesetSession(notes, CustomRulesetPresets.VsrgContinuous(), Config()));
+            yield return Case("osu!mania file", notes => new CustomRulesetSession(notes, CustomRulesetPresets.VsrgTimedOd(8), Config()));
+        }
+
+        // The tap can be hit from both presses at 1400 and 1410 when no roll is alive.
+        [TestCaseSource(nameof(EveryRuleset))]
+        public void ANoteTakesThePressOfALiveRollOnlyWithin135Milliseconds(Func<VsrgNoteEntry[], IVsrgJudgeSession> create)
+        {
+            var notes = new[] { Roll(0, 0, 1000, 1500), Tap(1, 0, 1540) };
+
+            VsrgJudgeSummary beyond = Played(create(notes), 0, 1000, 1400, 1540);
+            VsrgJudgeSummary within = Played(create(notes), 0, 1000, 1410);
+
+            Assert.That(beyond.Events.Where(e => e.NoteIndex == 1).Select(e => (e.Judgement, e.ChartTicks)),
+                Is.EqualTo(new[] { (HitResult.Marvelous, Ms(1540)) }));
+            Assert.That(beyond.Miss, Is.Zero, "the press at 1400 keeps the roll alive");
+            Assert.That(within.Events.Where(e => e.NoteIndex == 1).Select(e => e.ChartTicks), Is.EqualTo(new[] { Ms(1410) }));
+        }
+
+        [TestCaseSource(nameof(EveryRuleset))]
+        public void HoldingTheKeyOfARollDoesNotKeepItAlive(Func<VsrgNoteEntry[], IVsrgJudgeSession> create)
+        {
+            var session = create(new[] { Roll(0, 0, 1000, 2000) });
+
+            session.Press(0, Ms(1000));
+            session.AdvanceTo(Ms(2500));
+            session.Release(0, Ms(2500));
+            VsrgJudgeSummary summary = session.Finish();
+
+            Assert.That(summary.Events.Where(e => e.IsRollEnd).Select(e => (e.Judgement, e.ChartTicks)),
+                Is.EqualTo(new[] { (HitResult.Miss, Ms(1500)) }));
+        }
+
+        [TestCaseSource(nameof(EveryRuleset))]
+        public void ADroppedRollEndsTheComboAndIsNotPickedUp(Func<VsrgNoteEntry[], IVsrgJudgeSession> create)
+        {
+            var session = create(new[] { Roll(0, 0, 1000, 3000) });
+
+            VsrgJudgeSummary summary = Played(session, 0, 1000, 1700, 2100, 2500, 2900);
+
+            Assert.That(Results(summary),
+                Is.EqualTo(new[] { (HitResult.Marvelous, Ms(1000), false), (HitResult.Miss, Ms(1500), true) }));
+            Assert.That(summary.Combo, Is.Zero);
+            Assert.That(session.GetHoldState(0), Is.EqualTo(VsrgHoldVisualState.Dropped));
+        }
+
         private static IEnumerable<TestCaseData> RulesAtOtherSpeeds()
         {
             foreach (int rate in new[] { 500, 2000 })
