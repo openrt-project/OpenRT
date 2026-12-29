@@ -85,6 +85,7 @@ namespace OpenRT.Tests.Gameplay
         private SettingsSidebar sidebar = null!;
         private int windowWidth;
         private int windowHeight;
+        private readonly RecordingSamplePlayer menuSounds = new();
         private readonly Clock clock = new();
         private Action? whileRowsBuild;
 
@@ -155,7 +156,8 @@ namespace OpenRT.Tests.Gameplay
             Set("settingsSidebar", sidebar);
             var hostType = typeof(Game).GetNestedType("InputHost", BindingFlags.NonPublic)!;
             host = (IGameInputHost)Activator.CreateInstance(hostType, game)!;
-            Set("inputStack", GameInputLayout.Create(host, page, sidebar, Get<ModSelectScreen>("modSelect"), visibility));
+            menuSounds.Played.Clear();
+            Set("inputStack", GameInputLayout.Create(host, page, sidebar, Get<ModSelectScreen>("modSelect"), visibility, menuSounds: menuSounds));
             Window(1920, 1080);
         }
 

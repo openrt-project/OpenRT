@@ -40,6 +40,7 @@ namespace OpenRT.Input
             if (hit == NoticeToastHitKind.Outside) return false;
             if (hit == NoticeToastHitKind.Button) overlay.InvokeNotice();
             else if (hit == NoticeToastHitKind.Dismiss) overlay.DismissNotice();
+            if (hit is NoticeToastHitKind.Button or NoticeToastHitKind.Dismiss) MenuClick.Ask();
             return true;
         }
 
@@ -47,12 +48,14 @@ namespace OpenRT.Input
         {
             // Control alone: Windows reports AltGr, which types letters such as ú, as Control and Alt together.
             if (e.Repeat || e.Modifiers != ModifierKeys.Control) return false;
-            return e.Key switch
+            bool acted = e.Key switch
             {
                 Key.U => overlay.InvokeNotice(),
                 Key.D => overlay.DismissNotice(),
                 _ => false
             };
+            if (acted) MenuClick.Ask();
+            return acted;
         }
 
         private NoticeToastHitKind HitAt(Vector2 point)

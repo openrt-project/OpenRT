@@ -31,7 +31,11 @@ namespace OpenRT.Input
         {
             if (InputShortcuts.IsSettingsToggle(e))
             {
-                if (!e.Repeat) host.OpenSettingsSidebar();
+                if (!e.Repeat)
+                {
+                    MenuClick.Ask();
+                    host.OpenSettingsSidebar();
+                }
                 return true;
             }
             // The menu has no undo of its own, so the key is left for a message that offers one.
@@ -57,8 +61,7 @@ namespace OpenRT.Input
             if (e.Key == Key.Escape)
             {
                 if (!menu.AnswersKeysAt(e.TimestampMs)) return true;
-                if (menu.MusicLost) host.ReturnToSongSelect();
-                else host.ResumePlay();
+                Activate(menu.MusicLost ? PauseAction.BackToSongSelect : PauseAction.Resume);
                 return true;
             }
             if (e.Key == Key.Up)
@@ -137,6 +140,8 @@ namespace OpenRT.Input
 
         private void Activate(PauseAction action)
         {
+            // Without its music the play has nothing to resume, and the button is dead.
+            MenuClick.AskIf(action != PauseAction.Resume || !host.PauseMenu.MusicLost);
             switch (action)
             {
                 case PauseAction.Resume:
