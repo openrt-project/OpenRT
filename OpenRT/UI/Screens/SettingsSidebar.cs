@@ -1112,7 +1112,7 @@ namespace OpenRT.UI.Screens
                 }
             }
             // Outside the lock: the toast's undo may belong to the other settings surface and takes that surface's lock.
-            if (undoToast) return toasts?.InvokeAction() == true;
+            if (undoToast) return MenuClick.AskIf(toasts?.InvokeAction() == true);
             if (page is { } request) openPage(request.Query, request.BySpace);
             else if (leave) close();
             return handled;

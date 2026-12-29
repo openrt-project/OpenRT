@@ -446,5 +446,58 @@ namespace OpenRT.Tests
                 release.TrySetResult();
             }
         }
+
+        [Test]
+        public void UndoShortcutClicksInsideSettingsAndSidebar()
+        {
+            using var rig = new ScreenRig();
+            int undone = 0;
+
+            rig.Call("OpenSettings");
+            rig.Toasts.PostAction("Changed", "Detail", "Undo", "Ctrl+Z", () => undone++);
+            Assert.That(ClicksOf(rig, () => rig.Press(Key.Z, ModifierKeys.Control)), Is.EqualTo(1), "settings page undo");
+            Assert.That(undone, Is.EqualTo(1));
+            Assert.That(ClicksOf(rig, () => rig.Press(Key.Z, ModifierKeys.Control)), Is.Zero, "no toast left on page");
+            rig.Press(Key.Escape);
+
+            rig.Press(Key.O, ModifierKeys.Control);
+            Assert.That(rig.PanelOpen, Is.True);
+            rig.Toasts.PostAction("Changed", "Detail", "Undo", "Ctrl+Z", () => undone++);
+            Assert.That(ClicksOf(rig, () => rig.Press(Key.Z, ModifierKeys.Control)), Is.EqualTo(1), "settings sidebar undo");
+            Assert.That(undone, Is.EqualTo(2));
+            Assert.That(ClicksOf(rig, () => rig.Press(Key.Z, ModifierKeys.Control)), Is.Zero, "no toast left in sidebar");
+        }
+
+        [Test]
+        public void HeaderNextGivesNoClickWhenListeningWithNothingNext()
+        {
+            using var rig = new ScreenRig();
+            var player = rig.Get<OpenRT.Audio.MusicPlayer>("musicPlayer");
+            string key = player.Library!.Songs[0].Key;
+            player.Queue.Repeat = OpenRT.Audio.RepeatMode.Off;
+            player.Play(key, new[] { key }, OpenRT.Audio.MusicSource.All);
+            Assert.That(player.IsListening, Is.True);
+
+            var nextButton = new RectangleF(1500f, 20f, 40f, 40f);
+            rig.ShowSongSelectControls(new[] { new SongSelectHit(SongSelectHit.NextSongAction, 0, nextButton) }, Array.Empty<OpenRT.Beatmaps.ChartListItem>());
+
+            Assert.That(ClicksOf(rig, () => rig.Click(nextButton)), Is.Zero);
+        }
+
+        [Test]
+        public void MusicPreviousGivesNoClickWithOnlyQueuedSongs()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var rig = new ScreenRig();
+            var player = rig.Get<OpenRT.Audio.MusicPlayer>("musicPlayer");
+            player.Queue.Add(player.Library!.Songs[0].Key);
+            Assert.That(player.CurrentSong, Is.Null);
+            Assert.That(player.Queue.UpNext.Count, Is.EqualTo(1));
+
+            Music(rig);
+            var previous = MusicHits(rig).First(hit => hit.Kind == MusicHitKind.Previous).Rect;
+
+            Assert.That(ClicksOf(rig, () => rig.Click(previous)), Is.Zero);
+        }
     }
 }

@@ -871,7 +871,8 @@ namespace OpenRT.UI.Screens
         private void AskFor(MusicFocus pressed) => MenuClick.AskIf(pressed switch
         {
             MusicFocus.Sort or MusicFocus.Shuffle or MusicFocus.Repeat or MusicFocus.Speed => true,
-            MusicFocus.Previous or MusicFocus.PlayPause => player.CurrentSong != null || player.Queue.UpNext.Count > 0,
+            MusicFocus.Previous => player.CurrentSong != null,
+            MusicFocus.PlayPause => player.CurrentSong != null || player.Queue.UpNext.Count > 0,
             _ => false
         });
 

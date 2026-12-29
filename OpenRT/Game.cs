@@ -5626,10 +5626,9 @@ namespace OpenRT
         private void PlayerNext()
         {
             // A queue with nothing left to go to leaves the button to the shuffle of song select.
-            if (NextContinuesQueue() && (musicPlayer.Next() || musicPlayer.IsListening))
+            if (NextContinuesQueue())
             {
-                MenuClick.Ask();
-                return;
+                if (MenuClick.AskIf(musicPlayer.Next()) || musicPlayer.IsListening) return;
             }
             var selected = highlighted?.Difficulty ?? currentDifficulty;
             if (shuffle.PickNext(ListedSongs(), selected) is not { } next) return;
