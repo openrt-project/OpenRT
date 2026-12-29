@@ -57,6 +57,7 @@ namespace OpenRT.Library.OsuLazer
         public static LazerMark? Copy(string database, string copy, CancellationToken cancel, Action? pause = null, Action<long>? copied = null)
         {
             pause ??= () => cancel.WaitHandle.WaitOne(PauseMs);
+            cancel.ThrowIfCancellationRequested();
             using var target = new FileStream(copy, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 0);
             bool writing = false;
             for (int attempt = 1; ; attempt++)
@@ -86,7 +87,9 @@ namespace OpenRT.Library.OsuLazer
                 if (length > MaxBytes) throw new InvalidDataException("ERR_OSU_LAZER_TOO_LARGE: the database is larger than any library");
                 before = Mark(handle, length);
 
+                writing = true;
                 target.Position = 0;
+                writing = false;
                 var block = new byte[BlockBytes];
                 for (long at = 0; at < length;)
                 {
@@ -100,7 +103,9 @@ namespace OpenRT.Library.OsuLazer
                     copied?.Invoke(at);
                 }
                 // An earlier try can have written more.
+                writing = true;
                 target.SetLength(length);
+                writing = false;
             }
 
             // Opened by its name again, because a tidied database is another file with the same name.

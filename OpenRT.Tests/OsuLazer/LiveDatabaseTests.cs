@@ -97,12 +97,14 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(() => LiveDatabase.Copy(library.Database, copy, default, () => { }), Throws.TypeOf<FileNotFoundException>());
         }
 
-        [TestCase("missing/copy.realm")]
-        [TestCase("/dev/full")]
-        public void ACopyThatCannotBeWrittenIsTriedOnce(string to)
+        [TestCase("missing/copy.realm", false)]
+        [TestCase("/dev/full", false)]
+        [TestCase("/dev/full", true)]
+        public void ACopyThatCannotBeWrittenIsTriedOnce(string to, bool empty)
         {
             if (to == "/dev/full" && !OperatingSystem.IsLinux()) Assert.Ignore("only Linux has a drive that is always full");
-            library.Save(LazerTestLibrary.Example(1));
+            if (empty) File.WriteAllBytes(library.Database, []);
+            else library.Save(LazerTestLibrary.Example(1));
             int tries = 1;
 
             Assert.That(() => LiveDatabase.Copy(library.Database, Path.Combine(library.WorkFolder, to), default, () => tries++), Throws.InstanceOf<IOException>());
@@ -179,6 +181,16 @@ namespace OpenRT.Tests.OsuLazer
 
             Assert.That(() => LiveDatabase.Copy(library.Database, copy, cancel.Token, cancel.Cancel, _ => Hide(realm, true)),
                 Throws.InstanceOf<OperationCanceledException>());
+        }
+
+        [Test]
+        public void ACopyThatIsCancelledBeforeItBeginsMakesNoFile()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+
+            Assert.That(() => LiveDatabase.Copy(library.Database, copy, new CancellationToken(canceled: true)), Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(File.Exists(copy), Is.False);
         }
     }
 }
