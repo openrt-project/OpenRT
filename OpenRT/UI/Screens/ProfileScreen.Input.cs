@@ -64,6 +64,7 @@ namespace OpenRT.UI.Screens
                 {
                     if (tab != ProfileTab.Plays || listing.Query.Length == 0) return false;
                     after = SetListingUnlocked(listing with { Query = "" });
+                    MenuClick.Ask();
                 }
                 // In the search box a space is text, which arrives on its own.
                 else if (key == Key.Space && focus == ProfileFocus.Search) return true;
@@ -74,7 +75,9 @@ namespace OpenRT.UI.Screens
                 }
                 else
                 {
-                    switch (FocusNavigator.Classify(key, modifiers))
+                    var before = ChosenUnlocked;
+                    var command = FocusNavigator.Classify(key, modifiers);
+                    switch (command)
                     {
                         case FocusCommand.NextSection:
                             load = CycleTabUnlocked(1);
@@ -95,6 +98,8 @@ namespace OpenRT.UI.Screens
                             used = NavigateUnlocked(key, modifiers, out load, out after);
                             break;
                     }
+                    // The arrows step a choice without a click.
+                    MenuClick.AskIf(command != FocusCommand.None && ChosenUnlocked != before);
                 }
             }
             if (load is { } start) StartLoad(start);
@@ -116,6 +121,11 @@ namespace OpenRT.UI.Screens
             }
             after?.Invoke();
         }
+
+        // Everything a press on the page can choose: the press clicks when it made this another one. What opens something else
+        // asks where it opens, since a play or a chart can be gone.
+        private (int Mode, ProfileTab View, ProfileFilter Filter, ProfileListing Listing, ProfileMeasure Measure) ChosenUnlocked =>
+            (activeTab, tab, filter, listing, measure);
 
         private Action? ActivateUnlocked(out LoadStart? load)
         {
@@ -309,6 +319,7 @@ namespace OpenRT.UI.Screens
                 PointAtGraphsUnlocked(canvasPoint, frame);
                 if (HitAt(frame.Hits, canvasPoint) is not { } hit) return;
                 if (FocusAt(hit.Kind) is { } taken) focus = taken;
+                var before = ChosenUnlocked;
                 switch (hit.Kind)
                 {
                     case ProfileHitKind.Rail:
@@ -382,6 +393,7 @@ namespace OpenRT.UI.Screens
                         load = RetryUnlocked();
                         break;
                 }
+                MenuClick.AskIf(ChosenUnlocked != before);
             }
             if (load is { } start) StartLoad(start);
             after?.Invoke();

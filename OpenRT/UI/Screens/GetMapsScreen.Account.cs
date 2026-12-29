@@ -240,6 +240,7 @@ namespace OpenRT.UI.Screens
             var stop = FocusOf(part);
             if (!SignInShows || !CardOffers(stop)) return;
             focus = stop;
+            MenuClick.AskIf(part is GetMapsSignInPart.Reveal or GetMapsSignInPart.Stay or GetMapsSignInPart.Forgot or GetMapsSignInPart.Register);
             switch (part)
             {
                 case GetMapsSignInPart.Reveal:
@@ -251,7 +252,7 @@ namespace OpenRT.UI.Screens
                 case GetMapsSignInPart.Submit:
                     if (Account?.State is AccountState.SigningIn) CancelSignIn();
                     // Enter in a field still tries again, for a server that has changed its mind.
-                    else if (Account?.State is AccountState.ServerAway { Fault: MapFault.GameTooOld })
+                    else if (MenuClick.AskIf(Account?.State is AccountState.ServerAway { Fault: MapFault.GameTooOld }))
                         environment.OpenPage(UpdateRules.AllReleasesPage);
                     else Submit();
                     break;
@@ -281,6 +282,7 @@ namespace OpenRT.UI.Screens
                 environment.Notify(Texts.Signin.ToastNeedPassword(), ToastType.Info);
                 return;
             }
+            MenuClick.Ask();
             showPassword = false;
             // A paste still on its way would put text into the field after what it held was sent.
             ForgetPaste();
@@ -293,6 +295,7 @@ namespace OpenRT.UI.Screens
 
         private void CancelSignIn()
         {
+            MenuClick.Ask();
             signingIn = false;
             Account?.SignOut();
             focus = name.Length == 0 ? GetMapsFocus.SignInName : GetMapsFocus.SignInPassword;
@@ -402,7 +405,7 @@ namespace OpenRT.UI.Screens
             if (panel != GetMapsPanel.Account || PanelOfAccount() is not { } shown) return;
             bool offered = false;
             foreach (var one in shown.Rows) offered |= one == row;
-            if (!offered) return;
+            if (!MenuClick.AskIf(offered)) return;
             switch (row)
             {
                 case GetMapsAccountRow.Profile:
@@ -438,6 +441,7 @@ namespace OpenRT.UI.Screens
 
         private void TakeBackQuestion()
         {
+            MenuClick.Ask();
             askingSignOut = false;
             panelCursor = 2;
             changes++;

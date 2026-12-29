@@ -36,16 +36,19 @@ namespace OpenRT.Input
             if (screen.TypesInACardField && e.Modifiers.HasFlag(ModifierKeys.Control) && e.Modifiers.HasFlag(ModifierKeys.Alt)) return true;
             if (InputShortcuts.IsMusicToggle(e))
             {
+                MenuClick.Ask();
                 if (!e.Repeat) host.OpenMusic();
                 return true;
             }
             if (InputShortcuts.IsProfileToggle(e))
             {
+                MenuClick.Ask();
                 if (!e.Repeat) host.ToggleProfile();
                 return true;
             }
             if (InputShortcuts.IsSettingsToggle(e))
             {
+                MenuClick.Ask();
                 screen.Close();
                 host.OpenSettingsSidebar();
                 return true;

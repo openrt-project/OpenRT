@@ -407,8 +407,14 @@ namespace OpenRT.UI.Screens
         private void OnceListed(Action action)
         {
             asked = null;
-            if (ListIsCurrent) action();
-            else asked = (set, sort, query, action);
+            if (ListIsCurrent)
+            {
+                action();
+                return;
+            }
+            // The press is over by the time the list is there, so it clicks for being taken.
+            MenuClick.Ask();
+            asked = (set, sort, query, action);
         }
 
         private void RunAsked()
@@ -522,6 +528,7 @@ namespace OpenRT.UI.Screens
         {
             int at = player.Queue.IndexOfEntry(entry);
             if (at < 0) return;
+            MenuClick.Ask();
             player.RemoveAt(at);
             FollowQueue();
         }
@@ -654,12 +661,17 @@ namespace OpenRT.UI.Screens
                 }
                 if (query.Length == 0) return false;
                 SetQuery("");
+                MenuClick.Ask();
                 return true;
             }
             if (key == Veldrid.Key.Space)
             {
                 // In the search box a space is text, which arrives on its own.
-                if (focus != MusicFocus.Search) player.TogglePlay();
+                if (focus != MusicFocus.Search)
+                {
+                    AskFor(MusicFocus.PlayPause);
+                    player.TogglePlay();
+                }
                 return true;
             }
             if (key == Veldrid.Key.BackSpace)
@@ -672,10 +684,12 @@ namespace OpenRT.UI.Screens
                 // With no cleared queue to bring back, the key is left for another message's Undo.
                 if (!player.UndoClear()) return false;
                 environment.Restored();
+                MenuClick.Ask();
                 return true;
             }
 
-            switch (FocusNavigator.Classify(key, modifiers))
+            var command = FocusNavigator.Classify(key, modifiers);
+            switch (command)
             {
                 case FocusCommand.NextStop:
                     focus = FocusNavigator.Next(FocusOrder(), focus, 1);
@@ -684,10 +698,10 @@ namespace OpenRT.UI.Screens
                     focus = FocusNavigator.Next(FocusOrder(), focus, -1);
                     return true;
                 case FocusCommand.NextSection:
-                    StepSet(1);
-                    return true;
                 case FocusCommand.PreviousSection:
-                    StepSet(-1);
+                    var before = set;
+                    StepSet(command == FocusCommand.NextSection ? 1 : -1);
+                    MenuClick.AskIf(set != before);
                     return true;
                 case FocusCommand.Activate:
                     Activate();
@@ -852,8 +866,25 @@ namespace OpenRT.UI.Screens
             return top + pitch > scroll + height ? top + pitch - height : scroll;
         }
 
+        // Asks for the click of the buttons that always have something to do, or do once there is music. What a press on any
+        // other control finds to do shows only where it is done, and asks there.
+        private void AskFor(MusicFocus pressed) => MenuClick.AskIf(pressed switch
+        {
+            MusicFocus.Sort or MusicFocus.Shuffle or MusicFocus.Repeat or MusicFocus.Speed => true,
+            MusicFocus.Previous or MusicFocus.PlayPause => player.CurrentSong != null || player.Queue.UpNext.Count > 0,
+            _ => false
+        });
+
+        // Asked after the change, so that turning the sound back on is heard.
+        private void ToggleMute()
+        {
+            environment.ToggleMute();
+            MenuClick.Ask();
+        }
+
         private void Activate()
         {
+            AskFor(focus);
             switch (focus)
             {
                 case MusicFocus.Rail:
@@ -893,7 +924,7 @@ namespace OpenRT.UI.Screens
                     player.TogglePlay();
                     break;
                 case MusicFocus.Next:
-                    player.Next();
+                    MenuClick.AskIf(player.Next());
                     break;
                 case MusicFocus.Repeat:
                     player.CycleRepeat();
@@ -902,7 +933,7 @@ namespace OpenRT.UI.Screens
                     player.StepSpeed(1, wrap: true);
                     break;
                 case MusicFocus.Mute:
-                    environment.ToggleMute();
+                    ToggleMute();
                     break;
                 case MusicFocus.Clear:
                     ClearQueue();
@@ -928,29 +959,45 @@ namespace OpenRT.UI.Screens
         private void Play(ShownRows listed, string key)
         {
             if (player.Library?.Contains(key) != true) return;
+            MenuClick.Ask();
             var source = new MusicSource(listed.For.Set, listed.For.Sort, listed.For.Query);
             player.Play(key, listed.Rows.Select(s => s.Key).ToArray(), source);
         }
 
         private void LikeRow(int index)
         {
-            if (index >= 0 && index < Rows.Count) player.ToggleLike(Rows[index].Key);
+            if (index >= 0 && index < Rows.Count) Like(Rows[index].Key);
+        }
+
+        private void Like(string key)
+        {
+            MenuClick.Ask();
+            player.ToggleLike(key);
+        }
+
+        private void AddToQueue(string key)
+        {
+            MenuClick.Ask();
+            player.Add(key);
         }
 
         private void QueueRow(int index)
         {
-            if (index >= 0 && index < Rows.Count) player.Add(Rows[index].Key);
+            if (index >= 0 && index < Rows.Count) AddToQueue(Rows[index].Key);
         }
 
         private void PlayQueued(long entry)
         {
-            player.PlayQueued(player.Queue.IndexOfEntry(entry));
+            int at = player.Queue.IndexOfEntry(entry);
+            MenuClick.AskIf(at >= 0 && player.Library?.Contains(player.Queue.UpNext[at]) == true);
+            player.PlayQueued(at);
             FollowQueue();
         }
 
         private void ShuffleAll()
         {
             if (shown is not { } listed || listed.Rows.Count == 0) return;
+            MenuClick.Ask();
             var source = new MusicSource(listed.For.Set, listed.For.Sort, listed.For.Query);
             player.ShuffleAll(listed.Rows.Select(s => s.Key).ToArray(), source);
             queueScroll = 0f;
@@ -959,17 +1006,24 @@ namespace OpenRT.UI.Screens
 
         private void PlayMap()
         {
-            if (player.CurrentSong is { } song) environment.PlayMap(song);
+            if (player.CurrentSong is { } song) ShowMap(song);
+        }
+
+        private void ShowMap(MusicSong song)
+        {
+            MenuClick.Ask();
+            environment.PlayMap(song);
         }
 
         private void LikeCurrent()
         {
-            if (player.CurrentSong is { } song) player.ToggleLike(song.Key);
+            if (player.CurrentSong is { } song) Like(song.Key);
         }
 
         private void ClearQueue()
         {
-            if (player.Clear()) environment.Cleared(() => player.UndoClear());
+            if (!MenuClick.AskIf(player.Clear())) return;
+            environment.Cleared(() => player.UndoClear());
         }
 
         // ---------------------------------------------------------------- pointer
@@ -1026,7 +1080,11 @@ namespace OpenRT.UI.Screens
             pressedAt = canvasPoint;
             var frame = drawn;
             if (frame.Shot is not { } shot || HitAt(frame.Hits, canvasPoint) is not { } hit) return;
-            if (FocusAt(hit.Kind) is { } taken) focus = taken;
+            if (FocusAt(hit.Kind) is { } taken)
+            {
+                focus = taken;
+                AskFor(taken);
+            }
             switch (hit.Kind)
             {
                 case MusicHitKind.Rail:
@@ -1034,9 +1092,11 @@ namespace OpenRT.UI.Screens
                     environment.OpenRail(hit.Index);
                     break;
                 case MusicHitKind.UserPill:
+                    MenuClick.Ask();
                     environment.OpenProfile();
                     break;
                 case MusicHitKind.Set:
+                    MenuClick.AskIf((MusicSet)hit.Index != set);
                     SelectSet((MusicSet)hit.Index);
                     break;
                 case MusicHitKind.Sort:
@@ -1051,10 +1111,10 @@ namespace OpenRT.UI.Screens
                     ClickRow(shot, hit);
                     break;
                 case MusicHitKind.PlayMap:
-                    if (shot.Model.Now is { } playing && player.Library?.Find(playing.Key) is { } song) environment.PlayMap(song);
+                    if (shot.Model.Now is { } playing && player.Library?.Find(playing.Key) is { } song) ShowMap(song);
                     break;
                 case MusicHitKind.Like:
-                    if (shot.Model.Now is { } heard) player.ToggleLike(heard.Key);
+                    if (shot.Model.Now is { } heard) Like(heard.Key);
                     break;
                 case MusicHitKind.Seek:
                     seekKey = shot.Model.Now?.Key;
@@ -1070,7 +1130,7 @@ namespace OpenRT.UI.Screens
                     player.TogglePlay();
                     break;
                 case MusicHitKind.Next:
-                    player.Next();
+                    MenuClick.AskIf(player.Next());
                     break;
                 case MusicHitKind.Repeat:
                     player.CycleRepeat();
@@ -1079,7 +1139,7 @@ namespace OpenRT.UI.Screens
                     player.StepSpeed(1, wrap: true);
                     break;
                 case MusicHitKind.Mute:
-                    environment.ToggleMute();
+                    ToggleMute();
                     break;
                 case MusicHitKind.Volume:
                     dragVolume = true;
@@ -1108,11 +1168,11 @@ namespace OpenRT.UI.Screens
             {
                 case MusicHitKind.RowLike:
                     column = 1;
-                    player.ToggleLike(key);
+                    Like(key);
                     break;
                 case MusicHitKind.RowQueue:
                     column = 2;
-                    if (player.Library?.Contains(key) == true) player.Add(key);
+                    if (player.Library?.Contains(key) == true) AddToQueue(key);
                     break;
                 default:
                     column = 0;

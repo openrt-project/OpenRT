@@ -6,6 +6,7 @@ using System.Threading;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Beatmaps.Filtering;
+using OpenRT.Input;
 using OpenRT.Rating;
 using OpenRT.Storage;
 using OpenRT.UI.Kit;
@@ -207,7 +208,9 @@ namespace OpenRT
         private void ToggleHeaderLike()
         {
             string? key = musicPlayer.IsListening ? musicPlayer.CurrentKey : SelectedSongKey();
-            if (!string.IsNullOrEmpty(key)) musicPlayer.ToggleLike(key);
+            if (string.IsNullOrEmpty(key)) return;
+            MenuClick.Ask();
+            musicPlayer.ToggleLike(key);
         }
 
         /// <summary>

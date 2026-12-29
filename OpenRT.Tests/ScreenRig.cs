@@ -59,6 +59,8 @@ namespace OpenRT.Tests
         public readonly RulesetManagerScreen Manager;
         public readonly RulesetCompareScreen Compare;
         public readonly RulesetEditorScreen Editor;
+        /// <summary>What the menus asked to be played.</summary>
+        public readonly RecordingSamplePlayer MenuSounds = new();
 
         /// <param name="laneModes">
         /// Gives the settings the rows of the lane modes, so that they follow the mode tab of song select as in the game.
@@ -167,12 +169,19 @@ namespace OpenRT.Tests
                 Set("mapDownloads", maps);
                 Call("CreateGetMaps");
             }
-            Get<MusicPlayer>("musicPlayer").LibraryLoaded(Sets, everyFolderPresent: true);
+            var musicPlayer = Get<MusicPlayer>("musicPlayer");
+            musicPlayer.LibraryLoaded(Sets, everyFolderPresent: true);
+            HangGuard.Until(() =>
+            {
+                musicPlayer.Update(1_000);
+                return musicPlayer.Library != null;
+            }, "the music library to be listed");
 
             var hostType = typeof(Game).GetNestedType("InputHost", BindingFlags.NonPublic)!;
             var host = (IGameInputHost)Activator.CreateInstance(hostType, game)!;
             Set("inputStack", GameInputLayout.Create(host, Page, Panel, Mods, visibility, Toasts, () => new Vector2(1920f, 1080f),
-                Manager, Compare, Editor, Get<ProfileScreen>("profileScreen"), Get<MusicScreen>("musicScreen"), Get<GetMapsScreen?>("getMapsScreen")));
+                Manager, Compare, Editor, Get<ProfileScreen>("profileScreen"), Get<MusicScreen>("musicScreen"), Get<GetMapsScreen?>("getMapsScreen"),
+                MenuSounds));
         }
 
         public void Dispose()
@@ -285,6 +294,12 @@ namespace OpenRT.Tests
         public void Click(Vector2 point, ModifierKeys modifiers = ModifierKeys.None)
         {
             Down(point, modifiers);
+            Release(point, modifiers);
+        }
+
+        /// <summary>Lets the left button go.</summary>
+        public void Release(Vector2 point, ModifierKeys modifiers = ModifierKeys.None)
+        {
             Get<InputEventQueue>("inputQueue").EnqueueMouse(MouseButton.Left, false, point, time, modifiers);
             Process();
         }
@@ -293,6 +308,21 @@ namespace OpenRT.Tests
         {
             Assert.That(rect.Width, Is.GreaterThan(0f), "the control is drawn");
             Click(Centre(rect), modifiers);
+        }
+
+        public void RightClick(Vector2 point)
+        {
+            var queue = Get<InputEventQueue>("inputQueue");
+            queue.EnqueueMove(point, time);
+            queue.EnqueueMouse(MouseButton.Right, true, point, time);
+            queue.EnqueueMouse(MouseButton.Right, false, point, time);
+            Process();
+        }
+
+        public void RightClick(RectangleF rect)
+        {
+            Assert.That(rect.Width, Is.GreaterThan(0f), "the control is drawn");
+            RightClick(Centre(rect));
         }
 
         public static Vector2 Centre(RectangleF rect) => new(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f);
@@ -335,6 +365,9 @@ namespace OpenRT.Tests
                 Manager.Draw(renderer, theme, canvas.Images, chart);
                 Compare.Draw(renderer, theme, canvas.Images, chart);
                 Editor.Draw(renderer, theme, canvas.Images, chart);
+                var music = Get<MusicScreen>("musicScreen");
+                if (music.IsOpen) music.Draw(renderer, theme, canvas.Images, chart, null);
+                if (Get<bool>("skinEditorOpen")) SkinEditor.Draw(renderer, theme, canvas.Images, chart);
             });
         }
 

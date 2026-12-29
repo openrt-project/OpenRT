@@ -376,7 +376,11 @@ namespace OpenRT.UI.Screens
             tabs.Count <= 1 ? null : SelectTabUnlocked(FocusNavigator.Step(tabs.Count, activeTab, direction));
 
         // A retry reads the mode tabs again as well: they may be what could not be read.
-        private LoadStart RetryUnlocked() => PrepareLoadUnlocked(ActiveKeymodeUnlocked(), readTabs: true);
+        private LoadStart RetryUnlocked()
+        {
+            MenuClick.Ask();
+            return PrepareLoadUnlocked(ActiveKeymodeUnlocked(), readTabs: true);
+        }
 
         private LoadStart PrepareLoadUnlocked(KeymodeKey keymode, bool readTabs = false)
         {

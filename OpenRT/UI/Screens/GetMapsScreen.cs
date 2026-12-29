@@ -444,6 +444,7 @@ namespace OpenRT.UI.Screens
         // The mode and the explicit switch say what the player wants to see at all, so clearing leaves them.
         private void ClearFilters()
         {
+            MenuClick.AskIf(FiltersOn);
             text = "";
             lowest = 0;
             highest = GetMapsView.HighestRating;
