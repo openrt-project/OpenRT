@@ -20,6 +20,9 @@ namespace OpenRT.MapDownloads
         public const int AtOnce = 3;
         private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
 
+        // The room left between the places of downloads that are numbered anew, so that the next moves find a number between them.
+        private const long PlaceRoom = 1L << 20;
+
         // How long the others wait after the server has refused the files of one download at new addresses too.
         private static readonly TimeSpan ClosedPause = TimeSpan.FromMinutes(15);
 
@@ -238,6 +241,41 @@ namespace OpenRT.MapDownloads
             }
         }
 
+        /// <summary>
+        /// Moves a download that waits or is paused by <paramref name="by"/> places among those that do, the first of which starts
+        /// next; past an end it stops there. One that has started, finished or failed stays where it is, and so do the others of
+        /// its kind. The next start of the game keeps the order.
+        /// </summary>
+        /// <returns>Whether it stands in another place now.</returns>
+        public bool Move(long number, int by)
+        {
+            lock (gate)
+            {
+                if (disposed) return false;
+                var line = new List<int>();
+                int from = -1;
+                for (int i = 0; i < jobs.Count; i++)
+                {
+                    if (jobs[i].State is not (DownloadState.Queued or DownloadState.Paused)) continue;
+                    if (jobs[i].Record.Number == number) from = line.Count;
+                    line.Add(i);
+                }
+                if (from < 0) return false;
+                int to = (int)Math.Clamp((long)from + by, 0, line.Count - 1);
+                if (to == from) return false;
+                var job = jobs[line[from]];
+                jobs.RemoveAt(line[from]);
+                jobs.Insert(line[to], job);
+                NumberAnew(line[to]);
+                Changed();
+                return true;
+            }
+        }
+
+        /// <summary>Moves a download that waits or is paused before all others that do, so that it is the next to start.</summary>
+        /// <returns>Whether it stands in another place now.</returns>
+        public bool MoveFirst(long number) => Move(number, -int.MaxValue);
+
         public void PauseAll() => ForAll(Pause);
 
         public void ResumeAll() => ForAll(Resume);
@@ -362,6 +400,23 @@ namespace OpenRT.MapDownloads
 
         private long NextOrder() => order = Math.Max(order + 1, environment.Clock().UtcTicks);
 
+        // Gives the job at this place a number between its neighbours', by which the next start puts it there again. Those behind
+        // it are only numbered anew where no number is left between them, so a move seldom writes more than one record.
+        private void NumberAnew(int place)
+        {
+            for (int i = place; i < jobs.Count; i++)
+            {
+                long before = i > 0 ? jobs[i - 1].Record.Order : 0;
+                if (i > place && jobs[i].Record.Order > before) return;
+                long after = i == place && i + 1 < jobs.Count ? jobs[i + 1].Record.Order : long.MaxValue;
+                jobs[i].Record.Order = after > before && after - before > 1 ? before + Math.Min(PlaceRoom, (after - before) / 2) : before + PlaceRoom;
+                order = Math.Max(order, jobs[i].Record.Order);
+                // The record of one that is over is gone or on its way out, and a new one would bring the download back. That of one
+                // being put into the library is written by that work alone, which takes the number from here.
+                if (!jobs[i].IsOver && jobs[i].State is not DownloadState.Installing) Save(jobs[i].Record);
+            }
+        }
+
         private void ForAll(Action<long> action, Func<Job, bool>? which = null)
         {
             lock (gate)
@@ -400,6 +455,7 @@ namespace OpenRT.MapDownloads
                     // A download of the same map added after this one was cancelled keeps the folder.
                     long number = job.Record.Number;
                     if (Find(number) is var current && (current == null || current == job)) removed = worker.Run(() => store.Delete(number));
+                    job.IsOver = true;
                 }
                 await removed.ConfigureAwait(false);
                 lock (gate)
@@ -654,6 +710,9 @@ namespace OpenRT.MapDownloads
 
             public DownloadState State { get; set; }
             public long Received { get; set; }
+            /// <summary>Set once the map is in the library, a little before <see cref="State"/> says so.</summary>
+            public bool IsOver { get; set; }
+
             public Task? Run { get; set; }
             public CancellationTokenSource? Cancel { get; set; }
 

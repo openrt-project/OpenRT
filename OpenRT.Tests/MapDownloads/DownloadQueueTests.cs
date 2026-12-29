@@ -618,6 +618,189 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(world.Service.Downloads.Items, Is.Empty);
         }
 
+        // As many downloads as this, in a queue that has not begun: nothing starts before the library has been read.
+        private void Queue(int count)
+        {
+            for (int number = 1; number <= count; number++)
+                world.Service.Downloads.Add(world.Listed(DownloadWorld.RhythmTyper(number, mapsetId: "set" + number)));
+        }
+
+        private void UntilThreeRun() =>
+            world.Until(() => new long[] { 1, 2, 3 }.All(number => world.State(number) is DownloadState.Downloading), "the first three to run");
+
+        private long[] Order => world.Service.Downloads.Items.Select(i => i.Number).ToArray();
+
+        [TestCase(5, -1, new long[] { 1, 2, 3, 5, 4 })]
+        [TestCase(2, 2, new long[] { 1, 3, 4, 2, 5 })]
+        [TestCase(1, -1, new long[] { 1, 2, 3, 4, 5 })]
+        [TestCase(5, 1, new long[] { 1, 2, 3, 4, 5 })]
+        [TestCase(4, -100, new long[] { 4, 1, 2, 3, 5 })]
+        [TestCase(1, int.MaxValue, new long[] { 2, 3, 4, 5, 1 })]
+        [TestCase(3, int.MinValue, new long[] { 3, 1, 2, 4, 5 })]
+        [TestCase(9, 1, new long[] { 1, 2, 3, 4, 5 })]
+        public void AWaitingDownloadMovesByPlacesAndStopsAtTheEnds(long number, int by, long[] expected)
+        {
+            Queue(5);
+            var before = Order;
+
+            bool moved = world.Service.Downloads.Move(number, by);
+
+            Assert.That(Order, Is.EqualTo(expected));
+            Assert.That(moved, Is.EqualTo(!before.SequenceEqual(expected)));
+        }
+
+        [Test]
+        public void ADownloadMovedFirstIsTheNextToStart()
+        {
+            var release = new TaskCompletionSource();
+            world.Server.Hold = (0, release.Task);
+            for (int number = 1; number <= 6; number++) world.Add(DownloadWorld.RhythmTyper(number, mapsetId: "set" + number));
+            UntilThreeRun();
+
+            Assert.That(world.Service.Downloads.MoveFirst(6), Is.True);
+
+            Assert.That(Order, Is.EqualTo(new long[] { 1, 2, 3, 6, 4, 5 }), "before the others that wait, behind those that run");
+            world.Service.Downloads.Pause(1);
+            world.Until(() => world.State(6) is DownloadState.Downloading, "it to take the free place");
+            Assert.That((world.State(4), world.State(5)), Is.EqualTo(((DownloadState)new DownloadState.Queued(), (DownloadState)new DownloadState.Queued())));
+            release.SetResult();
+        }
+
+        [Test]
+        public void OnlyWaitingAndPausedDownloadsChangePlaces()
+        {
+            world.Server.Hold = (0, new TaskCompletionSource().Task);
+            for (int number = 1; number <= 5; number++) world.Add(DownloadWorld.RhythmTyper(number, mapsetId: "set" + number));
+            var downloads = world.Service.Downloads;
+            UntilThreeRun();
+
+            Assert.That((downloads.Move(1, 1), downloads.MoveFirst(3)), Is.EqualTo((false, false)), "they run");
+            downloads.Pause(2);
+            world.Until(() => world.State(4) is DownloadState.Downloading, "the fourth to take the place");
+            Assert.That(downloads.Move(5, -1), Is.True);
+
+            Assert.That(Order, Is.EqualTo(new long[] { 1, 5, 2, 3, 4 }), "the paused one is the only other that waits");
+        }
+
+        [Test]
+        public void TheOrderAPlayerMadeIsKeptOverARestart()
+        {
+            // On a clock that stands, no number is left between two downloads that were added one after the other.
+            world.At = DateTimeOffset.UtcNow;
+            Queue(8);
+            var downloads = world.Service.Downloads;
+            downloads.PauseAll();
+            for (int i = 0; i < 30; i++)
+            {
+                downloads.Move(Order[^1], -6);
+                downloads.MoveFirst(Order[4]);
+            }
+            downloads.Move(Order[2], 3);
+            var order = Order;
+
+            world.Restart();
+            world.Until(() => world.Service.Downloads.Items.Count == 8, "the downloads to be taken up");
+
+            Assert.That(Order, Is.EqualTo(order));
+            world.Service.Downloads.Add(world.Listed(DownloadWorld.RhythmTyper(9, mapsetId: "set9")));
+            Assert.That(Order[^1], Is.EqualTo(9), "a new one still comes last");
+        }
+
+        [Test]
+        public void MovingWritesFewRecordsHoweverLongTheQueueIs()
+        {
+            world.At = DateTimeOffset.UtcNow;
+            int written = 0;
+            world.Disk.Accessing = path =>
+            {
+                if (path.StartsWith(world.Staging, StringComparison.Ordinal)) Interlocked.Increment(ref written);
+            };
+            Queue(200);
+
+            for (int i = 0; i < 100; i++) world.Service.Downloads.Move(Order[^1], -198);
+            var order = Order;
+            world.Service.Dispose();
+
+            // The 200 that were added, and far from 200 for each move.
+            Assert.That(written, Is.LessThan(200 + 2_000));
+            world.Restart();
+            world.Until(() => world.Service.Downloads.Items.Count == 200, "the downloads to be taken up");
+            Assert.That(Order, Is.EqualTo(order));
+        }
+
+        [Test]
+        public void ADownloadThatEndsAsOthersMoveDoesNotComeBack()
+        {
+            world.At = DateTimeOffset.UtcNow;
+            FakeMap Map(long number) => DownloadWorld.RhythmTyper(number, mapsetId: "set" + number);
+            world.Add(Map(1));
+            world.Finish(1);
+            var downloads = world.Service.Downloads;
+            downloads.ClearFinished();
+            world.Server.Hold = (0, new TaskCompletionSource().Task);
+            void AddPaused(long number)
+            {
+                downloads.Add(world.Listed(Map(number)));
+                downloads.Pause(number);
+            }
+            AddPaused(5);
+            AddPaused(2);
+            // The first map is found in the library, and its record is still on the disk while the others move.
+            using var removing = new ManualResetEventSlim();
+            using var moved = new ManualResetEventSlim();
+            string own = Path.Combine(world.Staging, "1");
+            world.Disk.Accessing = path =>
+            {
+                if (path != own || !File.Exists(Path.Combine(own, "job.json"))) return;
+                removing.Set();
+                moved.Wait();
+            };
+            downloads.Add(world.Listed(Map(1)));
+            HangGuard.Wait(removing, "the record of the map to go");
+            AddPaused(3);
+
+            // No number is left between the first two, so all that stand behind are numbered anew.
+            downloads.Move(3, -1);
+            Assert.That(Order, Is.EqualTo(new long[] { 5, 3, 2, 1 }));
+            moved.Set();
+            world.Until(() => world.State(1) is DownloadState.Done, "the download to end");
+
+            world.Restart();
+            world.Until(() => world.Service.Downloads.Items.Count >= 3, "the others to be taken up");
+            Assert.That(Order, Is.EqualTo(new long[] { 5, 3, 2 }));
+        }
+
+        [Test]
+        public void MovingWhileDownloadsStartEndAndFailLosesNone([Range(1, 6)] int seed)
+        {
+            // Each tenth map is not there, so that some fail while others start and arrive.
+            world.Server.Intercept = request => request.RequestUri!.AbsolutePath.EndsWith("0/versions/1/files", StringComparison.Ordinal)
+                ? FakeMapServer.Status(HttpStatusCode.NotFound) : null;
+            world.At = DateTimeOffset.UtcNow;
+            var random = new Random(seed);
+            const int Count = 30;
+            for (int number = 1; number <= Count; number++)
+                world.Service.Downloads.Add(world.Listed(DownloadWorld.RhythmTyper(number, mapsetId: "set" + number)));
+            var downloads = world.Service.Downloads;
+
+            world.Until(() =>
+            {
+                for (int i = 0; i < 5; i++) downloads.Move(random.Next(1, Count + 1), random.Next(-8, 9));
+                downloads.MoveFirst(random.Next(1, Count + 1));
+                var items = downloads.Items;
+                Assert.That(items.Select(i => i.Number).Order(), Is.EqualTo(Enumerable.Range(1, Count).Select(n => (long)n)));
+                Assert.That(items.Count(i => i.State is DownloadState.Downloading or DownloadState.Installing or DownloadState.Waiting),
+                    Is.LessThanOrEqualTo(DownloadQueue.AtOnce));
+                return items.All(i => i.State is DownloadState.Done or DownloadState.Failed);
+            }, "every download to end");
+
+            Assert.That(downloads.Items.Where(i => i.State is DownloadState.Failed).Select(i => i.Number), Is.EquivalentTo(new long[] { 10, 20, 30 }));
+            world.Restart();
+            world.Service.Downloads.Add(world.Listed(DownloadWorld.RhythmTyper(99, mapsetId: "set99")));
+            world.Finish(99);
+            Assert.That(Order, Is.EqualTo(new long[] { 99 }), "none that ended comes back");
+        }
+
         [Test]
         public void TheSameMapAddedTwiceIsDownloadedOnce()
         {
