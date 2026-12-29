@@ -713,6 +713,91 @@ namespace OpenRT.Tests
             Assert.That(List.SelectedDifficulty, Is.SameAs(second[0].Difficulties[1]));
         }
 
+        // Clicks a difficulty button of the frame drawn last, or goes to it with the arrow keys and presses Enter.
+        private void PressPill(int pill, bool mouse)
+        {
+            if (mouse)
+            {
+                Click(PillRect(pill));
+                return;
+            }
+            // As the drawn frame would count the buttons.
+            typeof(SongSelectScreen).GetField("pillCount", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(Screen, pill + 1);
+            Screen.SetFocus(SongSelectFocus.Difficulties);
+            for (int i = 0; i < pill; i++) Screen.MovePill(1);
+            Press(Key.Enter);
+        }
+
+        // The buttons are still those of the frame before the player went to another song or mode.
+        [Test]
+        public void ADifficultyButtonOfASongLeftSinceItWasDrawnChoosesNothing([Values] bool mouse, [Values] bool otherMode)
+        {
+            AddHard(sets[0]);
+            Call("ApplyLibrary", sets.ToList(), true);
+            Assert.That(List.SelectedDifficulty, Is.SameAs(sets[0].Difficulties[0]));
+            Draw();
+            if (otherMode) SwitchTab("7K", 1, mouse: false);
+            else List.Select(sets[1], sets[1].Difficulties[0]);
+            var chosen = List.SelectedDifficulty;
+
+            PressPill(1, mouse);
+
+            Assert.That((State, List.SelectedDifficulty), Is.EqualTo((ScreenState.SongSelect, chosen)));
+        }
+
+        // The tab is told to leave the layout of the second difficulty out after its button was drawn.
+        [Test]
+        public void ADifficultyButtonOfALayoutTheTabLeavesOutChoosesNothing()
+        {
+            var six = KeymodeKey.Vsrg(6);
+            var fiveAndScratch = KeymodeKey.Vsrg(6, 1UL);
+            var settings = Get<VsrgSettings>("vsrgSettings");
+            settings.SetListed(six, fiveAndScratch, true);
+            var read = ReadLibrary();
+            read[0].Difficulties[0].KeyCount = 6;
+            var other = AddHard(read[0]);
+            other.KeyCount = 6;
+            other.ScratchMask = 1UL;
+            Call("ApplyLibrary", read, true);
+            var tabs = Get<SongSelectKeymodeTabs>("keymodeTabs");
+            Assert.That(tabs.SelectKeymode(six), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+            Assert.That(List.Items.Select(item => item.Difficulty), Is.EquivalentTo(read[0].Difficulties));
+            List.Select(read[0], read[0].Difficulties[0]);
+            Draw();
+            settings.SetListed(fiveAndScratch, fiveAndScratch, true);
+            settings.SetListed(six, fiveAndScratch, false);
+            WaitFor(() =>
+            {
+                Call("TakeModeLists");
+                return ReferenceEquals(tabs.Lists, settings.Lists);
+            }, "the lists to be shown");
+
+            PressPill(1, mouse: true);
+
+            Assert.That((tabs.ActiveKeymode, List.SelectedDifficulty), Is.EqualTo(((KeymodeKey?)six, read[0].Difficulties[0])));
+        }
+
+        // The search matches nothing, and the player comes back from a mode that lists nothing either: no chart is chosen, and
+        // the screen shows the song that plays.
+        [Test]
+        public void ADifficultyButtonOfTheSongThatPlaysChoosesItWhenNoSongIsChosen()
+        {
+            var hard = AddHard(sets[0]);
+            Call("ApplyLibrary", sets.ToList(), true);
+            Settle();
+            Draw();
+            Type("zzz");
+            Search();
+            SwitchTab("7K", 1, mouse: false);
+            SwitchTab("4K", -1, mouse: false);
+            Assert.That((List.Selected, Input.Selected?.Set), Is.EqualTo(((ChartListItem?)null, sets[0])));
+
+            PressPill(1, mouse: true);
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(hard));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ChoosingTheChosenDifficultyDoesNotLoadItAgain(bool mouse)
@@ -721,17 +806,7 @@ namespace OpenRT.Tests
             int selections = Selections;
             Draw();
 
-            if (mouse)
-            {
-                Click(PillRect(0));
-            }
-            else
-            {
-                // As the drawn frame would count the buttons, then Enter on the focused one.
-                typeof(SongSelectScreen).GetField("pillCount", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(Screen, 1);
-                Screen.SetFocus(SongSelectFocus.Difficulties);
-                Press(Key.Enter);
-            }
+            PressPill(0, mouse);
 
             Assert.That((State, Chosen, Selections), Is.EqualTo((ScreenState.SongSelect, "Bravo", selections)));
         }

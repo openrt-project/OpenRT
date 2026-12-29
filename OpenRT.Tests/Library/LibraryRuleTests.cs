@@ -44,6 +44,9 @@ namespace OpenRT.Tests.Library
         private (string Query, SortMode Sort, KeymodeKey Mode, bool Settled, KeymodeKey? Chosen, ModeLists Lists, DroppedFile? Drop) madeFor;
         private BeatmapSet? brought;
 
+        // The rows and the difficulty buttons of the last frame drawn.
+        private (IReadOnlyList<ChartListItem> Rows, IReadOnlyList<ChartListItem> Buttons) drawn;
+
         // What the rules say.
         private ChartListItem? chosen;
         private ChartListItem? playing;
@@ -68,6 +71,7 @@ namespace OpenRT.Tests.Library
             answered = null;
             running = null;
             settled = false;
+            drawn = (Array.Empty<ChartListItem>(), Array.Empty<ChartListItem>());
             remembered = new Dictionary<KeymodeKey, (BeatmapDifficulty, string)>();
             // Enter starts no play here.
             typeof(ChartList).GetField("OnStartGame", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -405,17 +409,26 @@ namespace OpenRT.Tests.Library
             story.Add($"{(down ? "down" : "up")} to {Say(chosen)}");
         }
 
-        // A row, or the button of another difficulty of the song, whether the search lists it or not.
+        // Without a chosen song the screen shows the one that plays, in a mode that lists its chart.
+        private BeatmapSet? SongShown => chosen?.Set ?? (IsOfThisMode(playing) ? playing!.Set : null);
+
+        private void Draw() => drawn = (List.Items, SongShown is not { } song
+            ? Array.Empty<ChartListItem>()
+            : ChartSearch.FilterDifficulties(song, Mode, Tabs.Lists).Select(chart => new ChartListItem(song, chart)).ToArray());
+
+        // A row, or the button of another difficulty of the song, whether the search lists it or not. What the last frame
+        // showed can be gone: a row that is not listed any more, and a button of another song or of a chart of another mode.
         private void Click()
         {
-            var charts = random.Next(3) == 0 && chosen != null
-                ? ChartSearch.FilterDifficulties(chosen.Set, Mode, Tabs.Lists).Select(chart => new ChartListItem(chosen.Set, chart)).ToList()
-                : List.Items;
+            if (random.Next(2) == 0) Draw();
+            bool button = random.Next(2) == 0;
+            var charts = button ? drawn.Buttons : drawn.Rows;
             if (charts.Count == 0) return;
             var chart = Pick(charts);
-            rig.Call("ChooseDifficulty", chart);
-            Choose(chart);
-            story.Add($"clicks {Say(chosen)}");
+            story.Add($"clicks the {(button ? "button" : "row")} {Say(chart)}");
+            rig.Call("ClickSongSelect", new SongSelectHit(button ? SongSelectHit.PillAction : SongSelectHit.RowAction, 0, default), chart);
+            if (!button && RowOf(chart.Difficulty) >= 0) Choose(chart);
+            if (button && chart.Set == SongShown && InTheLibrary(chart) is { } known && IsOfThisMode(known)) Choose(known);
         }
 
         private void Step()

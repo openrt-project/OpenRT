@@ -7460,11 +7460,12 @@ namespace OpenRT
             return double.IsFinite(value) && value > 0.0 ? value : null;
         }
 
-        // Choosing the difficulty already chosen would load its music a second time. The buttons are those of the last frame,
-        // whose song can be gone since.
+        // The buttons are those of the last frame: they do nothing once another song or mode is shown. Choosing the difficulty
+        // already chosen would load its music a second time.
         private void ChooseDifficulty(ChartListItem item)
         {
-            if (loadedBeatmaps.Contains(item.Set) && !ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty)) chartList.Select(item.Set, item.Difficulty);
+            if (item.Set != (chartList.SelectedSet ?? currentBeatmapSet) || item.Difficulty == chartList.SelectedDifficulty) return;
+            if (ReadForThisMode(item.Set, item.Difficulty) is { } chart) chartList.Select(chart.Set, chart.Difficulty);
         }
 
         private bool SelectKeymodeTab(int index)
