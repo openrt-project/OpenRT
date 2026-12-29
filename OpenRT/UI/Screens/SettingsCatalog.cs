@@ -999,8 +999,10 @@ namespace OpenRT.UI.Screens
                 }),
                 new SettingsSection(SettingsSectionId.DifficultyNumbers, Texts.Settings.SectionDifficultyNumbers, Texts.Settings.SectionDifficultyNumbersDescription, new CatalogEntry[]
                 {
+                    // Lane charts have one difficulty rating and are judged by the ruleset chosen in song select.
                     new ToggleRow(Texts.Settings.RhythmTyperNumbers, Texts.Settings.RhythmTyperNumbersDescription, s.ShowOfficialRatings)
                     {
+                        Scope = SettingModeScope.Typing,
                         SearchWords = Texts.Settings.RhythmTyperNumbersSearch
                     }
                 }),

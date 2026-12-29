@@ -126,6 +126,13 @@ namespace OpenRT
             public static partial string HitsoundsPage();
 
             /// <summary>
+            /// Where: line under the heading of the pages common-judgments-heading, skins-sounds-page and skins-hitsounds-page
+            /// Means: the skin keeps the files chosen here, but the game does not show or play them yet
+            /// Room: about 90 letters, one line
+            /// </summary>
+            public static partial string PageFilesUnused();
+
+            /// <summary>
             /// Where: list at the left and heading, falling notes mode
             /// Means: the field the notes travel over
             /// Room: about 28 letters

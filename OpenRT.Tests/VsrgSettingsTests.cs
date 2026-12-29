@@ -288,6 +288,47 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void EachModeOffersTheSettingsItReads()
+        {
+            var skins = new SkinManager(Path.Combine(dir, "Skins"));
+            using var audio = new AudioManager();
+            var mode = GameMode.Vsrg;
+            var env = new SettingsEnvironment(
+                skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
+                Vsrg: new VsrgSettings(reports.Add), ActiveMode: () => mode, ActiveKeymode: () => KeymodeKey.Vsrg(7));
+            var screen = new SettingsScreen(env, () => { });
+            var sidebar = new SettingsSidebar(env, () => { }, (_, _) => { });
+            string numbers = Texts.Settings.RhythmTyperNumbers();
+            var both = new[]
+            {
+                Texts.Settings.JudgmentPosition(), Texts.Settings.JudgmentSize(), Texts.Settings.JudgmentNudge(),
+                Texts.Settings.BestJudgmentsOff(), Texts.Settings.TopJudgmentShown()
+            };
+            List<string> Rows() => screen.Settings.Select(s => s.Label).ToList();
+
+            Assert.That(Rows(), Does.Not.Contain(numbers));
+            Assert.That(both, Is.SubsetOf(Rows()));
+            Assert.That(screen.SectionNames, Does.Not.Contain(Texts.Settings.SectionDifficultyNumbers()));
+            Assert.That(sidebar.SectionNames, Does.Not.Contain(Texts.Settings.SectionDifficultyNumbers()));
+
+            // The search finds it only as a setting of the other mode.
+            screen.SetQuery(numbers);
+            sidebar.SetQuery(numbers);
+            Assert.That(sidebar.ResultGroups, Is.Empty);
+            Assert.That(screen.OtherModeMatchCount, Is.GreaterThan(0));
+            Assert.That(sidebar.OtherModeMatchCount, Is.EqualTo(screen.OtherModeMatchCount));
+
+            mode = GameMode.Typing;
+            screen.SetQuery("");
+            sidebar.SetQuery("");
+            screen.Open();
+            sidebar.Open();
+            Assert.That(Rows(), Does.Contain(numbers));
+            Assert.That(both, Is.SubsetOf(Rows()));
+            Assert.That(sidebar.SectionNames, Does.Contain(Texts.Settings.SectionDifficultyNumbers()));
+        }
+
+        [Test]
         public void ModeScopedSettingsScreenFiltersSectionsAndReportsCrossModeMatches()
         {
             var skins = new SkinManager(Path.Combine(dir, "Skins"));

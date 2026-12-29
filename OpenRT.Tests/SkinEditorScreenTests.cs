@@ -901,5 +901,22 @@ namespace OpenRT.Tests
             Assert.That(screen.IsVsrgMode, Is.False);
             Assert.That(screen.PageNames, Has.Count.EqualTo(9));
         }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ThePagesWhoseFilesNoPlayUsesSayItAndTheOthersDoNot(bool lanes)
+        {
+            Assert.That(lanes ? screen.OpenVsrg() : screen.Open(), Is.True);
+
+            var saying = screen.PageNames.Where(name =>
+            {
+                screen.SelectPage(name);
+                return screen.ShownNote == Texts.Skins.PageFilesUnused();
+            }).ToList();
+            Assert.That(saying, Is.EqualTo(new[] { Texts.Common.JudgmentsHeading(), Texts.Skins.SoundsPage(), Texts.Skins.HitsoundsPage() }));
+
+            // The files can still be chosen: a skin keeps them for other games and for later.
+            foreach (string name in saying) Assert.That(screen.SettingsOf(name), Is.Not.Empty, name);
+        }
     }
 }

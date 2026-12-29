@@ -155,6 +155,13 @@ namespace OpenRT.UI.Kit
 
         internal static PageTab[] PagesFor(bool vsrgMode) => vsrgMode ? VsrgPages : Pages;
 
+        /// <summary>
+        /// The line under the heading of <paramref name="page"/>, or null. A skin keeps the files of these three pages, but a play
+        /// shows and plays the game's own.
+        /// </summary>
+        internal static string? NoteOf(EditorPage page) =>
+            page is EditorPage.Judgements or EditorPage.Sounds or EditorPage.Hitsounds ? Texts.Skins.PageFilesUnused() : null;
+
         internal static (string Text, bool Primary)[] Actions => new[]
         {
             (Texts.Skins.AddTypingSkin(), false), (Texts.Skins.SaveTypingCopy(), true)
@@ -271,7 +278,7 @@ namespace OpenRT.UI.Kit
             p.Panel(panel);
             string pageName = activePages.First(x => x.Page == scene.Page).Name;
             float textX = panel.X + 36f;
-            float listTop = PanelHeader(p, panel, pageName, null) + 8f;
+            float listTop = PanelHeader(p, panel, pageName, NoteOf(scene.Page)) + 8f;
             float bottomLimit = hintBar.Y - 8f;
             var rows = new RowScene(scene.Focus, "", scene.OpenDropdown, scene.Hovered, null, scene.Scroll, scene.DropdownFirst);
 
