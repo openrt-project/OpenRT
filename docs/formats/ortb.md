@@ -283,8 +283,17 @@ This is the layout of the file the creator writes. The same layout, without the 
 | 9 | `reactions` | list of reaction maps | empty | The declared reactions. |
 | 10 | `typing` | list of typing style maps | empty | The static style of typing section text. |
 | 11 | `shaders` | list | empty | Reserved. |
+| 12 | `firstTimes` | list of integers (ticks) | none | For each entry of `charts`, in the same order, the time of the chart's first note when the times in this file were written. See [When the notes of a chart lie elsewhere](#when-the-notes-of-a-chart-lie-elsewhere). |
 
 An asset, an object and a typing section are referred to by their **index** in their list (the first entry is 0).
+
+### When the notes of a chart lie elsewhere
+
+The [notes identity](notes-identity.md) does not hold when a chart starts in its song, so an edit that moves all notes by the same time keeps the identity. `firstTimes` keeps the written times of the storyboard on the notes. When the first note of the played chart starts at another time than `firstTimes` says, the reader adds the difference to every song time in this file: `start` and `end` of an object, the start of every keyframe, and `from` and `until` of a reaction. Durations stay. A sum beyond the [range of times](#limits) stays at the edge of the range. Without `firstTimes`, nothing moves.
+
+The times move before the scripts run, and what a script adds is not moved: a script reads the notes, the tempo and the beats of the chart as they lie now, so its times have moved already. A time that is written as a number in a script does not move. A script takes such a time from `sb.chart` or `sb.beat` instead.
+
+A list whose length differs from that of `charts` makes the storyboard invalid.
 
 ### Assets
 
@@ -534,14 +543,22 @@ The key is the SHA-256 hash of the following items, each one preceded by its len
 1. The storyboard's `apiVersion`, as a 4-byte big-endian unsigned integer.
 2. The timeline's data version as one 4-byte item: the major number then the minor number, each a 2-byte big-endian unsigned integer.
 3. The 32-byte chart identity ([notes identity](notes-identity.md)).
-4. The bytes of `storyboard.cbor`.
-5. The bytes of each script file, in the order of the `scripts` list.
+4. What the timeline is made from besides the identity, as the bytes below.
+5. The bytes of `storyboard.cbor`.
+6. The bytes of each script file, in the order of the `scripts` list.
+
+Charts with one identity can have other times, another tempo or another order of the notes in a chord, and mods change the notes of a play. Item 4 therefore holds all that a script can read of the chart. Integers are big-endian and signed, times are ticks:
+
+- the time of the first note of the chart (8 bytes) and `sb.chart.length` (8 bytes);
+- the number of notes (4 bytes), then for each note in the order of `sb.chart.notes` its key and its type (1 byte each, numbered as in the [map format](ortm.md)), its start and its end (8 bytes each);
+- the number of timing points (4 bytes), then for each its time (8 bytes), its tempo (IEEE 754 double, 8 bytes), `beatsPerBar` and `beatUnit` (4 bytes each);
+- the number of typing sections (4 bytes), then for each its start and end (8 bytes each), and the length in bytes (4 bytes) and the bytes of its text in UTF-8.
 
 Both versions are the ones the file states (`apiVersion` and key `0` of `storyboard.cbor`), not the ones the reader supports.
 
 Rules:
 
-- The cache is per chart, because the scripts read the chart. Entries for several charts can sit side by side.
+- The cache is per chart, because the scripts read the chart. Entries for several charts can sit side by side. The times of an entry are already those of its chart, so it has no `firstTimes`.
 - A reader uses a cache entry only when its name equals the key it computes. A different script, seed, chart or version gives a different key, so a stale entry is never used.
 - A cache entry is checked exactly like any other timeline, against the same invalid-file rules and limits. A cache entry that fails the check is ignored, and the scripts run instead.
 - A reader may always ignore the cache. The scripts and `storyboard.cbor` are the source; the cache is only a copy.

@@ -115,7 +115,7 @@ namespace OpenRT
         private SettingsStore? settings;
         private readonly object storyboardLock = new();
         private StoryboardRenderer? activeStoryboard;
-        private string? activeStoryboardChartHash;
+        private StoryboardChartData? activeStoryboardChart;
         private bool activeStoryboardHasAny;
 
         // The settings screen takes the whole window over whichever screen is current, and every key, text and pointer
@@ -10091,14 +10091,16 @@ namespace OpenRT
                     DisposeActiveStoryboardLocked();
                     var bypassed = TryLoadGameplayStoryboard(set, diff, dataRoot, storyboardVisualsEnabled: false, textureManager: null);
                     activeStoryboardHasAny = bypassed.HasStoryboard;
-                    activeStoryboardChartHash = bypassed.ChartHash;
+                    activeStoryboardChart = null;
                     playfield.StoryboardInputLog = null;
                     return;
                 }
 
                 // On retry of the same chart, reuse the compiled timeline + textures and clear only live play events.
-                if (start == PlayStart.Retry && activeStoryboard != null && chartHash != null
-                    && string.Equals(activeStoryboardChartHash, chartHash, StringComparison.Ordinal))
+                if (start == PlayStart.Retry && activeStoryboard != null && activeStoryboardChart is { } prepared
+                    && BuildStoryboardChartData(set, diff, chartHash) is { } wanted
+                    && prepared.ChartId == wanted.ChartId
+                    && prepared.TimelineInput().AsSpan().SequenceEqual(wanted.TimelineInput()))
                 {
                     playfield.StoryboardInputLog = activeStoryboard.InputLog;
                     playfield.ClearStoryboardInputLog();
@@ -10108,7 +10110,7 @@ namespace OpenRT
                 DisposeActiveStoryboardLocked();
                 var loaded = TryLoadGameplayStoryboard(set, diff, dataRoot, storyboardVisualsEnabled: true, renderer?.TextureManager);
                 activeStoryboardHasAny = loaded.HasStoryboard;
-                activeStoryboardChartHash = loaded.ChartHash;
+                activeStoryboardChart = loaded.Renderer == null ? null : BuildStoryboardChartData(set, diff, chartHash);
                 Volatile.Write(ref activeStoryboard, loaded.Renderer);
                 playfield.StoryboardInputLog = loaded.Renderer?.InputLog;
             }
@@ -10125,7 +10127,7 @@ namespace OpenRT
         private void DisposeActiveStoryboardLocked()
         {
             var existing = Interlocked.Exchange(ref activeStoryboard, null);
-            activeStoryboardChartHash = null;
+            activeStoryboardChart = null;
             activeStoryboardHasAny = false;
             if (playfield != null)
                 playfield.StoryboardInputLog = null;
@@ -10376,7 +10378,7 @@ namespace OpenRT
                 typingSections.Add(new OrtmTypingSection(startTicks, lengthTicks, ts.Text ?? ""));
             }
 
-            return new StoryboardChartData(chartHash, notes, timingPoints, typingSections);
+            return new StoryboardChartData(chartHash, notes, timingPoints, typingSections, firstTicks: diff.FirstTicks);
         }
 
         public void Dispose()

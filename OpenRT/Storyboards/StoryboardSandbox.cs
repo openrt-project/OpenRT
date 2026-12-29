@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -28,12 +29,17 @@ namespace OpenRT.Storyboards
         public IReadOnlyList<OrtmTypingSection> TypingSections { get; }
         public long LengthTicks { get; }
 
+        /// <summary>When the first note of the chart starts (<see cref="NotesIdentity.FirstTicks"/>), in ticks.</summary>
+        public long FirstTicks { get; }
+
+        /// <param name="firstTicks">The chart's own first time. Left out, it is the start of the first of these notes and sections.</param>
         public StoryboardChartData(
             string chartId,
             IReadOnlyList<OrtmNote> notes,
             IReadOnlyList<StoryboardTimingPoint> timingPoints,
             IReadOnlyList<OrtmTypingSection> typingSections,
-            long? lengthTicks = null)
+            long? lengthTicks = null,
+            long? firstTicks = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(chartId);
             if (chartId.Length != NotesIdentity.HexLength)
@@ -55,6 +61,60 @@ namespace OpenRT.Storyboards
                 foreach (var s in TypingSections) if (s.EndTicks > maxEnd) maxEnd = s.EndTicks;
                 LengthTicks = maxEnd;
             }
+
+            long firstNote = Notes.Count > 0 ? Notes[0].StartTicks : long.MaxValue;
+            long firstSection = TypingSections.Count > 0 ? TypingSections[0].StartTicks : long.MaxValue;
+            FirstTicks = firstTicks ?? (Notes.Count + TypingSections.Count > 0 ? Math.Min(firstNote, firstSection) : 0);
+        }
+
+        /// <summary>
+        /// Everything a storyboard's timeline is made from besides the chart's identity, as the bytes of
+        /// <c>docs/formats/ortb.md</c>: two charts with one identity and the same bytes give one timeline.
+        /// </summary>
+        public byte[] TimelineInput()
+        {
+            using var stream = new MemoryStream();
+            Span<byte> number = stackalloc byte[8];
+            Write64(stream, number, FirstTicks);
+            Write64(stream, number, LengthTicks);
+            Write32(stream, number, Notes.Count);
+            foreach (OrtmNote note in Notes)
+            {
+                stream.WriteByte(note.Key);
+                stream.WriteByte((byte)note.Kind);
+                Write64(stream, number, note.StartTicks);
+                Write64(stream, number, note.EndTicks);
+            }
+            Write32(stream, number, TimingPoints.Count);
+            foreach (StoryboardTimingPoint point in TimingPoints)
+            {
+                Write64(stream, number, point.TimeTicks);
+                Write64(stream, number, BitConverter.DoubleToInt64Bits(point.Bpm));
+                Write32(stream, number, point.BeatsPerBar);
+                Write32(stream, number, point.BeatUnit);
+            }
+            Write32(stream, number, TypingSections.Count);
+            foreach (OrtmTypingSection section in TypingSections)
+            {
+                byte[] text = Encoding.UTF8.GetBytes(section.Text ?? "");
+                Write64(stream, number, section.StartTicks);
+                Write64(stream, number, section.EndTicks);
+                Write32(stream, number, text.Length);
+                stream.Write(text);
+            }
+            return stream.ToArray();
+        }
+
+        private static void Write64(MemoryStream stream, Span<byte> buffer, long value)
+        {
+            BinaryPrimitives.WriteInt64BigEndian(buffer, value);
+            stream.Write(buffer);
+        }
+
+        private static void Write32(MemoryStream stream, Span<byte> buffer, int value)
+        {
+            BinaryPrimitives.WriteInt32BigEndian(buffer, value);
+            stream.Write(buffer[..4]);
         }
 
         public static StoryboardChartData FromOrtm(OrtmMap map, OrtmChart chart)
@@ -67,7 +127,7 @@ namespace OpenRT.Storyboards
                 var tp = map.TimingPoints[i];
                 tps[i] = new StoryboardTimingPoint(tp.TimeTicks, tp.Bpm, tp.MeterNumerator, tp.MeterDenominator);
             }
-            return new StoryboardChartData(chart.ChartHash, chart.Notes, tps, chart.TypingSections);
+            return new StoryboardChartData(chart.ChartHash, chart.Notes, tps, chart.TypingSections, firstTicks: chart.FirstTicks);
         }
     }
 
@@ -186,6 +246,7 @@ namespace OpenRT.Storyboards
             var warnings = new List<OrtbDiagnostic>(staticResult.Warnings);
             if (!staticSb.AppliesToChart(chart.ChartHashBytes))
                 return new OrtbLoadResult(null, null, warnings);
+            staticSb = staticSb.MovedTo(chart.ChartHashBytes, chart.FirstTicks);
 
             if (staticSb.Scripts.Count == 0)
                 return new OrtbLoadResult(staticSb, null, warnings, Array.Empty<string>(), FromCache: false, CacheKey: null);
@@ -267,6 +328,7 @@ namespace OpenRT.Storyboards
                     (ushort)staticSb.FormatMajorVersion,
                     (ushort)staticSb.FormatMinorVersion,
                     chart.ChartHashBytes,
+                    chart.TimelineInput(),
                     rawCbor,
                     scriptRawBytes);
             }

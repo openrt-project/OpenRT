@@ -211,13 +211,13 @@ namespace OpenRT.Tests.Storyboards
             var sb = new OrtbStoryboard { Scripts = new List<string> { "scripts/main.js" } };
             byte[] scriptBytes = Encoding.UTF8.GetBytes("sb.playfield.set('x', 42, 0);");
             byte[] rawCbor = OrtbPackage.EncodeStoryboardCbor(sb);
-            string key = StoryboardCache.ComputeKey(1, 1, 0, chart.ChartHashBytes, rawCbor, new[] { scriptBytes });
+            string key = StoryboardCache.ComputeKey(1, 1, 0, chart.ChartHashBytes, chart.TimelineInput(), rawCbor, new[] { scriptBytes });
 
             // Changing any cache key input changes the key.
-            Assert.That(StoryboardCache.ComputeKey(2, 1, 0, chart.ChartHashBytes, rawCbor, new[] { scriptBytes }), Is.Not.EqualTo(key));
-            Assert.That(StoryboardCache.ComputeKey(1, 1, 1, chart.ChartHashBytes, rawCbor, new[] { scriptBytes }), Is.Not.EqualTo(key));
-            Assert.That(StoryboardCache.ComputeKey(1, 1, 0, new byte[32], rawCbor, new[] { scriptBytes }), Is.Not.EqualTo(key));
-            Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chart.ChartHashBytes, rawCbor, new[] { Encoding.UTF8.GetBytes("// other") }), Is.Not.EqualTo(key));
+            Assert.That(StoryboardCache.ComputeKey(2, 1, 0, chart.ChartHashBytes, chart.TimelineInput(), rawCbor, new[] { scriptBytes }), Is.Not.EqualTo(key));
+            Assert.That(StoryboardCache.ComputeKey(1, 1, 1, chart.ChartHashBytes, chart.TimelineInput(), rawCbor, new[] { scriptBytes }), Is.Not.EqualTo(key));
+            Assert.That(StoryboardCache.ComputeKey(1, 1, 0, new byte[32], chart.TimelineInput(), rawCbor, new[] { scriptBytes }), Is.Not.EqualTo(key));
+            Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chart.ChartHashBytes, chart.TimelineInput(), rawCbor, new[] { Encoding.UTF8.GetBytes("// other") }), Is.Not.EqualTo(key));
 
             // 1. External cache miss -> executes script and writes external cache -> second load hits cache.
             string extCacheDir = Path.Combine(root, "ext-cache");
@@ -235,7 +235,7 @@ namespace OpenRT.Tests.Storyboards
 
             // 2. Package cache hit skips script execution even if script would throw.
             byte[] throwingScript = Encoding.UTF8.GetBytes("throw new Error('must not run on cache hit');");
-            string throwKey = StoryboardCache.ComputeKey(1, 1, 0, chart.ChartHashBytes, rawCbor, new[] { throwingScript });
+            string throwKey = StoryboardCache.ComputeKey(1, 1, 0, chart.ChartHashBytes, chart.TimelineInput(), rawCbor, new[] { throwingScript });
             using var cachedPkg = CreatePackageWithScripts(sb, ("scripts/main.js", throwingScript));
             StoryboardCache.WriteToArchive(cachedPkg, throwKey, r1.Storyboard!);
             var hitRes = StoryboardSandbox.LoadFromOrtb(cachedPkg, chart, useCache: true);

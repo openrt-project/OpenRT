@@ -747,22 +747,23 @@ namespace OpenRT.Tests.Storyboards
         public void Vector4_CacheKeyChangesOnEverySingleBitFlipAndScriptOrdering()
         {
             byte[] chartHash = Convert.FromHexString(ChartHashA);
+            byte[] input = CreateChart().TimelineInput();
             byte[] cbor = OrtbPackage.EncodeStoryboardCbor(new OrtbStoryboard { Scripts = new List<string> { "a.js", "b.js" } });
             byte[] s1 = Encoding.UTF8.GetBytes("sb.playfield.set('x', 1, 0);");
             byte[] s2 = Encoding.UTF8.GetBytes("sb.playfield.set('y', 2, 0);");
 
-            string baseline = StoryboardCache.ComputeKey(1, 1, 0, chartHash, cbor, new[] { s1, s2 });
+            string baseline = StoryboardCache.ComputeKey(1, 1, 0, chartHash, input, cbor, new[] { s1, s2 });
             Assert.That(StoryboardCache.IsValidKey(baseline), Is.True);
 
             // Flip 1 bit in apiVersion
             for (int b = 0; b < 32; b++)
-                Assert.That(StoryboardCache.ComputeKey(1u ^ (1u << b), 1, 0, chartHash, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"apiVersion bit {b}");
+                Assert.That(StoryboardCache.ComputeKey(1u ^ (1u << b), 1, 0, chartHash, input, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"apiVersion bit {b}");
 
             // Flip 1 bit in major / minor version
             for (int b = 0; b < 16; b++)
             {
-                Assert.That(StoryboardCache.ComputeKey(1, (ushort)(1 ^ (1 << b)), 0, chartHash, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"major bit {b}");
-                Assert.That(StoryboardCache.ComputeKey(1, 1, (ushort)(0 ^ (1 << b)), chartHash, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"minor bit {b}");
+                Assert.That(StoryboardCache.ComputeKey(1, (ushort)(1 ^ (1 << b)), 0, chartHash, input, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"major bit {b}");
+                Assert.That(StoryboardCache.ComputeKey(1, 1, (ushort)(0 ^ (1 << b)), chartHash, input, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"minor bit {b}");
             }
 
             // Flip 1 bit in chartHash (sample every byte)
@@ -770,7 +771,15 @@ namespace OpenRT.Tests.Storyboards
             {
                 byte[] h = (byte[])chartHash.Clone();
                 h[i] ^= (byte)(1 << (i % 8));
-                Assert.That(StoryboardCache.ComputeKey(1, 1, 0, h, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"chartHash byte {i}");
+                Assert.That(StoryboardCache.ComputeKey(1, 1, 0, h, input, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"chartHash byte {i}");
+            }
+
+            // Flip 1 bit in what is read of the chart (every byte)
+            for (int i = 0; i < input.Length; i++)
+            {
+                byte[] flipped = (byte[])input.Clone();
+                flipped[i] ^= 1;
+                Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chartHash, flipped, cbor, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"chart byte {i}");
             }
 
             // Flip 1 bit in storyboard.cbor (every byte)
@@ -778,17 +787,17 @@ namespace OpenRT.Tests.Storyboards
             {
                 byte[] c = (byte[])cbor.Clone();
                 c[i] ^= 1;
-                Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chartHash, c, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"cbor byte {i}");
+                Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chartHash, input, c, new[] { s1, s2 }), Is.Not.EqualTo(baseline), $"cbor byte {i}");
             }
 
             // Flip 1 bit in script bytes, swap order, and length-prefix boundary split
             byte[] s1Flip = (byte[])s1.Clone();
             s1Flip[0] ^= 1;
-            Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chartHash, cbor, new[] { s1Flip, s2 }), Is.Not.EqualTo(baseline), "script bit flip");
-            Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chartHash, cbor, new[] { s2, s1 }), Is.Not.EqualTo(baseline), "script order swap");
+            Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chartHash, input, cbor, new[] { s1Flip, s2 }), Is.Not.EqualTo(baseline), "script bit flip");
+            Assert.That(StoryboardCache.ComputeKey(1, 1, 0, chartHash, input, cbor, new[] { s2, s1 }), Is.Not.EqualTo(baseline), "script order swap");
             Assert.That(
-                StoryboardCache.ComputeKey(1, 1, 0, chartHash, cbor, new[] { "ab"u8.ToArray(), "c"u8.ToArray() }),
-                Is.Not.EqualTo(StoryboardCache.ComputeKey(1, 1, 0, chartHash, cbor, new[] { "a"u8.ToArray(), "bc"u8.ToArray() })),
+                StoryboardCache.ComputeKey(1, 1, 0, chartHash, input, cbor, new[] { "ab"u8.ToArray(), "c"u8.ToArray() }),
+                Is.Not.EqualTo(StoryboardCache.ComputeKey(1, 1, 0, chartHash, input, cbor, new[] { "a"u8.ToArray(), "bc"u8.ToArray() })),
                 "length-prefix framing");
         }
 
@@ -799,7 +808,7 @@ namespace OpenRT.Tests.Storyboards
             byte[] scriptBytes = Encoding.UTF8.GetBytes("sb.playfield.set('x', 42, 0);");
             var inputSb = new OrtbStoryboard { Scripts = new List<string> { "scripts/main.js" } };
             byte[] rawCbor = OrtbPackage.EncodeStoryboardCbor(inputSb);
-            string key = StoryboardCache.ComputeKey(1, 1, 0, chart.ChartHashBytes, rawCbor, new[] { scriptBytes });
+            string key = StoryboardCache.ComputeKey(1, 1, 0, chart.ChartHashBytes, chart.TimelineInput(), rawCbor, new[] { scriptBytes });
             string cacheEntry = StoryboardCache.GetPackageEntryName(key);
 
             // Cache with scripts key (6) illegally present
