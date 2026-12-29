@@ -414,6 +414,28 @@ namespace OpenRT.Tests
             Assert.That(Played(back, out _), Is.EqualTo(Played(ortm, out _)));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void APictureOfAChartThatIsADamagedHitSoundEndsTheConversion(bool under100Bytes)
+        {
+            const string name = "hitsounds/soft-hitclap.wav";
+            var files = new Dictionary<string, byte[]> { [name] = under100Bytes ? new byte[60] : Tone(880) };
+            string rtm = Write(root, new[] { Tap(1000, Clap) }, true, files);
+            using (var zip = ZipFile.Open(rtm, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("Invented.rtm.json")!.Delete();
+                using var chart = new StreamWriter(zip.CreateEntry("Invented.rtm.json").Open());
+                chart.Write($$"""{"diffId":"invented","name":"Hard","overallDifficulty":5,"bgFile":"{{name}}","notes":[{{Tap(1000, Clap)}}]}""");
+            }
+            string ortm = Path.Combine(root, "converted.ortm");
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Map!.Charts.Single().Background, Is.EqualTo(name));
+            File.Delete(ortm);
+            ZipDamage.BreakData(rtm, name);
+
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.False);
+            Assert.That(File.Exists(ortm), Is.False);
+        }
+
         [Test]
         public void ASongThatIsAHitSoundButForAFolderNameIsNotWrittenBesideIt()
         {

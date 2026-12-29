@@ -284,6 +284,8 @@ namespace OpenRT.Formats
             }
             warnings.AddRange(chartFailures);
 
+            // A chart names its picture after the hit sounds were found. A file that is both has to be read, as any picture has.
+            hitSounds.ExceptWith(MediaNames(map));
             return new ParsedRtm(map, assetsToCopy, hitSounds, chartEntries, refused);
         }
 
