@@ -171,7 +171,8 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public float Advance(string text, float pixelSize, FontFace face = FontFace.Text, FontWeight weight = FontWeight.Regular, bool tabular = false)
         {
-            if (string.IsNullOrEmpty(text)) text = " ";
+            text = string.IsNullOrEmpty(text) ? " " : TextSanitiser.Sanitise(text);
+            if (text.Length == 0) text = " ";
             var key = (text, pixelSize, face, weight, tabular);
             LineFont line;
             lock (sync)

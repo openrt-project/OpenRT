@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NUnit.Framework;
 using OpenRT.Graphics.Fonts;
 using SixLabors.Fonts;
@@ -243,6 +244,62 @@ namespace OpenRT.Tests
             };
 
             Assert.That(keys.Distinct().Count(), Is.EqualTo(keys.Length));
+        }
+
+        [Test]
+        public void RasteriseBoundsGiantAndCombiningMarkStringsWithinMaxTextureDimension()
+        {
+            string giant = new string('W', 150_000);
+            string zalgo = "°" + new string('\u034C', 120_000);
+
+            var watch = Stopwatch.StartNew();
+            var giantLine = Rasteriser.Rasterise(new TextLineSpec(giant, 64f, FontFace.Display, FontWeight.Bold, false));
+            var zalgoLine = Rasteriser.Rasterise(new TextLineSpec(zalgo, 17f, FontFace.Text, FontWeight.Regular, false));
+            watch.Stop();
+
+            Assert.That(giantLine.PixelWidth, Is.EqualTo(TextRasteriser.MaxTextureDimension));
+            Assert.That(giantLine.PixelHeight, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+            Assert.That(zalgoLine.PixelWidth, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+            Assert.That(zalgoLine.PixelHeight, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(5000));
+        }
+
+        [Test]
+        public void RasteriseGlyphClampsOversizedStringsAndFontSizes()
+        {
+            string giant = new string('W', 150_000);
+            string zalgo = "°" + new string('\u034C', 120_000);
+
+            var watch = Stopwatch.StartNew();
+            var giantGlyph = Rasteriser.RasteriseGlyph(giant, 64f, isBold: true);
+            var zalgoGlyph = Rasteriser.RasteriseGlyph(zalgo, 20f, isBold: false);
+            watch.Stop();
+
+            Assert.That(giantGlyph.PixelWidth, Is.EqualTo(TextRasteriser.MaxTextureDimension));
+            Assert.That(giantGlyph.PixelHeight, Is.InRange(8, TextRasteriser.MaxTextureDimension));
+            Assert.That(zalgoGlyph.PixelWidth, Is.InRange(8, TextRasteriser.MaxTextureDimension));
+            Assert.That(zalgoGlyph.PixelHeight, Is.InRange(8, TextRasteriser.MaxTextureDimension));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(5000));
+        }
+
+        [Test]
+        public void CharacterAdvancesBoundsGiantAndCombiningMarkStringsAndPreservesIndices()
+        {
+            string zalgo = "A" + new string('\u034C', 120_000) + "B";
+            string giant = new string('A', 150_000);
+
+            var watch = Stopwatch.StartNew();
+            float[] zalgoAdvances = Rasteriser.CharacterAdvances(zalgo, 16f, isBold: false);
+            float[] giantAdvances = Rasteriser.CharacterAdvances(giant, 16f, isBold: false);
+            watch.Stop();
+
+            Assert.That(zalgoAdvances.Length, Is.EqualTo(zalgo.Length));
+            Assert.That(zalgoAdvances[0], Is.GreaterThan(0f));
+            Assert.That(zalgoAdvances[^1], Is.GreaterThan(0f));
+            Assert.That(giantAdvances.Length, Is.EqualTo(giant.Length));
+            Assert.That(giantAdvances[0], Is.GreaterThan(0f));
+            Assert.That(giantAdvances[^1], Is.EqualTo(0f));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(5000));
         }
     }
 }

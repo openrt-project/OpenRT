@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using NUnit.Framework;
@@ -179,6 +180,102 @@ namespace OpenRT.Tests
             Assert.That(TextFit.End("abc", 5f, measure), Is.EqualTo(TextFit.Ellipsis));
             Assert.That(TextFit.Start("abc", 5f, measure), Is.EqualTo(TextFit.Ellipsis));
             Assert.That(TextFit.End("abc", 30f, measure), Is.EqualTo("abc"));
+        }
+
+        [Test]
+        public void GiantStringsNeverReachTheMeasurerUnbounded()
+        {
+            string giant = "Start " + new string('A', 150_000) + " End";
+            int maxMeasured = 0;
+            Func<string, float> measure = s =>
+            {
+                maxMeasured = Math.Max(maxMeasured, s.Length);
+                return Layout.Advance(s, 17f, FontFace.Text, FontWeight.SemiBold);
+            };
+
+            var watch = Stopwatch.StartNew();
+            string endCut = TextFit.End(giant, 300f, measure);
+            string startCut = TextFit.Start(giant, 300f, measure);
+            watch.Stop();
+
+            Assert.That(maxMeasured, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength + 1));
+            Assert.That(endCut, Does.StartWith("Start ").And.EndWith(TextFit.Ellipsis));
+            Assert.That(startCut, Does.StartWith(TextFit.Ellipsis).And.EndWith(" End"));
+            Assert.That(Layout.Advance(endCut, 17f, FontFace.Text, FontWeight.SemiBold), Is.LessThanOrEqualTo(300f));
+            Assert.That(Layout.Advance(startCut, 17f, FontFace.Text, FontWeight.SemiBold), Is.LessThanOrEqualTo(300f));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(2000));
+        }
+
+        [Test]
+        public void PreTruncatedGiantStringsStillCarryAnEllipsisAtWideWidths()
+        {
+            string giant = new string('x', 150_000);
+            Func<string, float> measure = s => s.Length;
+
+            string endCut = TextFit.End(giant, 100_000f, measure);
+            string startCut = TextFit.Start(giant, 100_000f, measure);
+
+            Assert.That(endCut, Is.EqualTo(new string('x', TextSanitiser.MaxDisplayLength) + TextFit.Ellipsis));
+            Assert.That(startCut, Is.EqualTo(TextFit.Ellipsis + new string('x', TextSanitiser.MaxDisplayLength)));
+        }
+
+        [Test]
+        public void StackedCombiningMarksAreCappedWithoutStalling()
+        {
+            string zalgo = "°" + new string('\u034C', 120_000);
+            Func<string, float> measure = s => Layout.Advance(s, 17f);
+
+            var watch = Stopwatch.StartNew();
+            string endCut = TextFit.End(zalgo, 260f, measure);
+            string startCut = TextFit.Start(zalgo, 260f, measure);
+            watch.Stop();
+
+            string expected = "°" + new string('\u034C', TextSanitiser.MaxCombiningMarksPerBase);
+            Assert.That(endCut, Is.EqualTo(expected));
+            Assert.That(startCut, Is.EqualTo(expected));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(2000));
+        }
+
+        [Test]
+        public void SanitiserPreservesLegitimateMultilingualAndEmojiTextVerbatim()
+        {
+            string[] samples =
+            {
+                "Tiếng Việt — nghệ thuật (decomposed: e\u0302\u0323)",
+                "ภาษาไทย กึ่ง ที่นี่",
+                "हिन्दी क्षत्रिय",
+                "Song 🎵 family 👨‍👩‍👧‍👦 flags 🇯🇵🇰🇷 keycap 1️⃣ IVS 葛\U000E0100城",
+                "Cafe\u0301 cre\u0300me bru\u0302le\u0301e"
+            };
+
+            foreach (string sample in samples)
+            {
+                Assert.That(TextSanitiser.CapFromStart(sample, TextSanitiser.MaxDisplayLength, out bool startTrunc), Is.SameAs(sample));
+                Assert.That(startTrunc, Is.False);
+                Assert.That(TextSanitiser.CapFromEnd(sample, TextSanitiser.MaxDisplayLength, out bool endTrunc), Is.SameAs(sample));
+                Assert.That(endTrunc, Is.False);
+            }
+        }
+
+        [Test]
+        public void SanitiserNeverSplitsGraphemeClustersAtTheLengthBoundary()
+        {
+            // Cutting right inside an emoji ZWJ sequence, flag pair, or combining mark trims to the whole cluster boundary.
+            string withFamily = "abc👨‍👩‍👧xyz";
+            Assert.That(TextSanitiser.CapFromStart(withFamily, 6, out bool t1), Is.EqualTo("abc"));
+            Assert.That(t1, Is.True);
+            Assert.That(TextSanitiser.CapFromEnd(withFamily, 6, out bool t2), Is.EqualTo("xyz"));
+            Assert.That(t2, Is.True);
+
+            string withFlags = "a🇯🇵🇰🇷b";
+            Assert.That(TextSanitiser.CapFromStart(withFlags, 3, out _), Is.EqualTo("a"));
+            Assert.That(TextSanitiser.CapFromStart(withFlags, 5, out _), Is.EqualTo("a🇯🇵"));
+            Assert.That(TextSanitiser.CapFromEnd(withFlags, 3, out _), Is.EqualTo("b"));
+            Assert.That(TextSanitiser.CapFromEnd(withFlags, 5, out _), Is.EqualTo("🇰🇷b"));
+
+            string withAccent = "abe\u0301z";
+            Assert.That(TextSanitiser.CapFromStart(withAccent, 3, out _), Is.EqualTo("ab"));
+            Assert.That(TextSanitiser.CapFromEnd(withAccent, 2, out _), Is.EqualTo("z"));
         }
     }
 }

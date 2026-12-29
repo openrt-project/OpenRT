@@ -53,6 +53,12 @@ namespace OpenRT.Graphics.Fonts
     /// </summary>
     public sealed class TextRasteriser
     {
+        /// <summary>
+        /// Maximum width or height, in pixels, of a rasterised text texture: fits within Vulkan's guaranteed minimum
+        /// 2D image dimension (4096) and prevents oversized unfitted strings from exhausting memory.
+        /// </summary>
+        public const int MaxTextureDimension = 4096;
+
         private readonly TextLayout layout;
         private long rasterisations;
 
@@ -75,13 +81,15 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public RasterisedGlyph RasteriseGlyph(string text, float fontSize, bool isBold)
         {
+            text = string.IsNullOrEmpty(text) ? " " : TextSanitiser.Sanitise(text);
+            if (text.Length == 0) text = " ";
             Interlocked.Increment(ref rasterisations);
             var options = GlyphOptions(text, fontSize, isBold);
 
             FontRectangle rect = TextMeasurer.MeasureBounds(text, options);
             FontRectangle capital = TextMeasurer.MeasureBounds("H", options);
-            int width = Math.Max(8, (int)MathF.Ceiling(rect.Right + 4));
-            int height = Math.Max(8, (int)MathF.Ceiling(rect.Bottom + 4));
+            int width = ClampTextureDimension(rect.Right + 4, minimum: 8);
+            int height = ClampTextureDimension(rect.Bottom + 4, minimum: 8);
 
             using var image = new Image<Rgba32>(width, height);
             image.Mutate(ctx => ctx.DrawText(options, text, Color.White));
@@ -101,11 +109,16 @@ namespace OpenRT.Graphics.Fonts
             var advances = new float[text.Length];
             if (text.Length == 0) return advances;
 
-            if (TextMeasurer.TryMeasureCharacterAdvances(text, GlyphOptions(text, fontSize, isBold), out var glyphs))
+            string sanitised = TextSanitiser.SanitiseWithMap(text, TextSanitiser.MaxCharacterAdvancesLength, out int[]? indexMap);
+            if (sanitised.Length == 0) return advances;
+
+            if (TextMeasurer.TryMeasureCharacterAdvances(sanitised, GlyphOptions(sanitised, fontSize, isBold), out var glyphs))
             {
                 foreach (var glyph in glyphs)
                 {
-                    if (glyph.StringIndex >= 0 && glyph.StringIndex < advances.Length) advances[glyph.StringIndex] += glyph.Bounds.Width;
+                    if (glyph.StringIndex < 0 || glyph.StringIndex >= sanitised.Length) continue;
+                    int target = indexMap != null ? indexMap[glyph.StringIndex] : glyph.StringIndex;
+                    if (target >= 0 && target < advances.Length) advances[target] += glyph.Bounds.Width;
                 }
             }
             return advances;
@@ -137,20 +150,28 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public RasterisedLine Rasterise(TextLineSpec spec)
         {
+            string text = string.IsNullOrEmpty(spec.Text) ? " " : TextSanitiser.Sanitise(spec.Text);
+            if (text.Length == 0) text = " ";
             Interlocked.Increment(ref rasterisations);
             var line = layout.Line(spec.PixelSize, spec.Face, spec.Weight, spec.Tabular);
-            float advance = layout.Advance(spec.Text, spec.PixelSize, spec.Face, spec.Weight, spec.Tabular);
-            int width = Math.Max(1, (int)MathF.Ceiling(advance + TextLayout.LinePadding * 2));
-            int height = Math.Max(1, (int)MathF.Ceiling(line.LineHeight + TextLayout.LinePadding * 2));
+            float advance = layout.Advance(text, spec.PixelSize, spec.Face, spec.Weight, spec.Tabular);
+            int width = ClampTextureDimension(advance + TextLayout.LinePadding * 2, minimum: 1);
+            int height = ClampTextureDimension(line.LineHeight + TextLayout.LinePadding * 2, minimum: 1);
 
             using var image = new Image<Rgba32>(width, height);
-            var options = line.NewOptions(spec.Text);
-            image.Mutate(ctx => ctx.DrawText(options, spec.Text, Color.White));
+            var options = line.NewOptions(text);
+            image.Mutate(ctx => ctx.DrawText(options, text, Color.White));
 
             // The conversion belongs here: on a worker it is time the draw thread does not spend.
             var pixels = new byte[width * height * 4];
             image.CopyPixelDataTo(pixels);
             return new RasterisedLine(pixels, width, height, new TextMetrics(advance, line.LineHeight, line.Ascender, line.CapHeight), spec.Key);
+        }
+
+        private static int ClampTextureDimension(float pixels, int minimum)
+        {
+            if (!float.IsFinite(pixels) || pixels <= minimum) return minimum;
+            return pixels >= MaxTextureDimension ? MaxTextureDimension : (int)MathF.Ceiling(pixels);
         }
     }
 }
