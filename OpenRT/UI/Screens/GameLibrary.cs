@@ -216,13 +216,13 @@ namespace OpenRT
             if (dropped != null) searchQuery = "";
 
             // Selecting a chart in the list switches to it (music, background, info); a reload keeps the current chart.
-            var current = ReadAgain(sets, currentBeatmapSet, currentDifficulty)?.Difficulty;
+            var playing = ReadAgain(sets, currentBeatmapSet, currentDifficulty)?.Set;
             // The chart chosen a moment ago may not have loaded yet, so it is not always the one playing.
             bool kept = dropped == null
                 && (currentBeatmapSet == null || sets.Contains(currentBeatmapSet))
                 && (chartList.SelectedSet == null || sets.Contains(chartList.SelectedSet));
             // Selecting the playing chart again reopens its track; a refresh resumes the music where it was.
-            double? resumeAt = !kept && dropped == null && current != null ? currentTrack?.CurrentTime : null;
+            double? resumeAt = !kept && dropped == null && playing != null ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
             bool resumePaused = PausedByPlayer;
             // Songs already shown move to other tabs when this library was made by other mode lists than theirs.
@@ -261,16 +261,16 @@ namespace OpenRT
                 wanted: dropped?.Difficulties.FirstOrDefault(IsListedNow) is { } added ? new ChartListItem(dropped, added) : null);
             // Ratings or mods changed since the rows were made; their re-sort ran on the rows before these or is dropped with them.
             if (!asAsked || library.RatingChanges != ratingChanges) RefreshSearch();
-            if (resumeAt is double position && previewWanted is { } wanted && ReferenceEquals(wanted.Difficulty, current))
+            if (resumeAt is double position && previewWanted is { } wanted && ReferenceEquals(wanted.Set, playing))
             {
-                // The refreshed chart reopens its music without waiting for the selection delay, then seeks to where it was.
+                // The refreshed song reopens its music without waiting for the selection delay, then seeks to where it was.
                 previewResume = (wanted.Difficulty, position, resumePaused);
                 previewDebounce.Cancel();
                 previewWanted = null;
                 int generation = Volatile.Read(ref previewGeneration);
                 Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic: false, keepsMix: false));
             }
-            else if (resumeAt is double switchedAt && currentDifficulty == current && currentTrack != null)
+            else if (resumeAt is double switchedAt && currentBeatmapSet == playing && currentTrack != null)
             {
                 currentTrack.CurrentTime = switchedAt;
             }

@@ -519,6 +519,31 @@ namespace OpenRT.Tests
             Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
         }
 
+        // Another difficulty of the song that plays has just been chosen, and is not loaded yet.
+        [Test]
+        public void TheMusicGoesOnWhenTheSongIsReadAnewRightAfterAnotherDifficultyIsChosen()
+        {
+            List<BeatmapSet> Read()
+            {
+                var songs = ReadLibrary();
+                AddHard(songs[1]);
+                return songs;
+            }
+            var first = Read();
+            Call("ApplyLibrary", first, true);
+            Choose("Bravo", mouse: false);
+            Settle();
+            Track!.CurrentTime = 30_000;
+            List.Select(first[1], first[1].Difficulties[1]);
+
+            var second = Read();
+            Call("ApplyLibrary", second, true);
+            Settle();
+
+            Assert.That((BeatmapDifficulty?)Field("currentDifficulty").GetValue(game), Is.SameAs(second[1].Difficulties[1]));
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
         [Test]
         public void AReadLibraryKeepsTheChosenSongThroughASearchWithoutAMatch()
         {
