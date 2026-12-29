@@ -544,6 +544,26 @@ namespace OpenRT.Tests
             Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
         }
 
+        // The song that plays is the same as before, so its music is neither opened again nor moved.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheMusicPlaysOnWhenOnlyTheSongChosenAMomentAgoIsDeleted(bool paused)
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            var track = Track!;
+            track.CurrentTime = 30_000;
+            if (paused) Call("TogglePlayerPause");
+            Choose("Charlie", mouse: false);
+
+            Call("ApplyLibrary", sets.Where(set => set.Meta.SongName != "Charlie").ToList(), true);
+            Settle();
+
+            Assert.That((Chosen, Loaded, Get<SongSelectMusic>("songMusic").Paused), Is.EqualTo(("Bravo", "Bravo", paused)));
+            Assert.That(Track, Is.SameAs(track));
+            Assert.That(track.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
         [Test]
         public void AReadLibraryKeepsTheChosenSongThroughASearchWithoutAMatch()
         {

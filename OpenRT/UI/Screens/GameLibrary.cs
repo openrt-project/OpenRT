@@ -239,8 +239,8 @@ namespace OpenRT
             bool kept = dropped == null
                 && (currentBeatmapSet == null || sets.Contains(currentBeatmapSet))
                 && (chartList.SelectedSet == null || sets.Contains(chartList.SelectedSet));
-            // Selecting the playing chart again reopens its track; a refresh resumes the music where it was.
-            double? resumeAt = !kept && dropped == null && playing != null ? currentTrack?.CurrentTime : null;
+            // Selecting a song read anew reopens its track; the music resumes where it was.
+            double? resumeAt = dropped == null && playing != currentBeatmapSet ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
             bool resumePaused = PausedByPlayer;
             // Songs already shown move to other tabs when this library was made by other mode lists than theirs.
