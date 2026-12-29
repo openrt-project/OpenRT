@@ -49,33 +49,44 @@ namespace OpenRT.Tests
         {
             // After a failure the game may still run. It would go on reading the window events of the tests that follow, keep its
             // window open beside theirs, and save into the folder that is deleted next.
-            if (running is { } left)
-            {
-                Set(left.Game, "isRunning", false);
-                if (left.Thread.Join(HangGuard.Limit)) ReleaseWhatClosingLeft(left.Game);
-                else TestContext.Out.WriteLine(HangGuard.Message("the game to end"));
-            }
+            var ending = running;
             running = null;
-            SqliteConnection.ClearAllPools();
             try
             {
-                Directory.Delete(dir, recursive: true);
+                if (ending is { } left)
+                {
+                    Set(left.Game, "isRunning", false);
+                    if (left.Thread.Join(HangGuard.Limit)) ReleaseWhatClosingLeft(left.Game);
+                    else TestContext.Out.WriteLine(HangGuard.Message("the game to end"));
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            finally
             {
-                TestContext.Out.WriteLine($"left {dir}: {ex.Message}");
+                SqliteConnection.ClearAllPools();
+                try
+                {
+                    Directory.Delete(dir, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    TestContext.Out.WriteLine($"left {dir}: {ex.Message}");
+                }
             }
         }
 
         // On a busy machine the last frame can take longer than closing waits for it, and closing then rightly leaves the window
         // to the end of the process. The process of the tests goes on, though, and SDL sends a quit request only when the last
-        // window is asked to close, so a window that stays would take that request from the tests that follow.
+        // window is asked to close, so a window that stays would take that request from the tests that follow. A renderer that is
+        // gone means that closing only gave up on the end of an OpenGL context: its device is gone too, and nothing is left here
+        // that tells when its thread ends.
         private static void ReleaseWhatClosingLeft(Game game)
         {
             if (!game.GraphicsLeftBehind || Get<bool>(Get<VeldridRenderer>(game, "renderer"), "disposed")) return;
             var drawing = Get<ThreadRunner>(game, "threadRunner").DrawThread;
             HangGuard.Until(() => !drawing.IsAbandoned, "the last frame to end");
-            typeof(Game).GetMethod("ReleaseGraphics", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, null);
+            // The driver may never answer, and in a test no limit of the game ends this wait.
+            var release = typeof(Game).GetMethod("ReleaseGraphics", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            HangGuard.Wait("the graphics left behind to go", Task.Run(() => release.Invoke(game, null)));
         }
 
         public enum CloseRequest
@@ -245,27 +256,19 @@ namespace OpenRT.Tests
             })
             { IsBackground = true, Name = "game under test" };
             thread.Start();
-            try
-            {
-                HangGuard.Until(() => failure != null || Get<bool>(game, "firstFrameLogged"), "the first frame");
-                Assert.That(failure, Is.Null);
-                var editor = Get<RulesetEditorScreen>(game, "rulesetEditor");
-                editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4, "Own");
-                editor.SetDescription("not saved yet");
-                EnqueueSave(Get<DatabaseWriteQueue>(game, "dbWriteQueue"));
+            running = (game, thread);
+            HangGuard.Until(() => failure != null || Get<bool>(game, "firstFrameLogged"), "the first frame");
+            Assert.That(failure, Is.Null);
+            var editor = Get<RulesetEditorScreen>(game, "rulesetEditor");
+            editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4, "Own");
+            editor.SetDescription("not saved yet");
+            EnqueueSave(Get<DatabaseWriteQueue>(game, "dbWriteQueue"));
 
-                then(game, editor, Get<Sdl2Window>(game, "window"), thread);
+            then(game, editor, Get<Sdl2Window>(game, "window"), thread);
 
-                HangGuard.Until(() => !thread.IsAlive, "the game to end");
-                Assert.That(failure, Is.Null);
-                Assert.That(SavedRows(), Is.EqualTo(1), "closing saves what waits to be saved");
-            }
-            finally
-            {
-                Set(game, "isRunning", false);
-                HangGuard.Until(() => !thread.IsAlive, "the game to end");
-                ReleaseWhatClosingLeft(game);
-            }
+            HangGuard.Until(() => !thread.IsAlive, "the game to end");
+            Assert.That(failure, Is.Null);
+            Assert.That(SavedRows(), Is.EqualTo(1), "closing saves what waits to be saved");
         }
 
         [Test]
