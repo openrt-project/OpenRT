@@ -27,6 +27,27 @@ namespace OpenRT.UI.Screens
         {
             if (!IsOpen) return false;
             if (SignInShows) return CardKey(key, modifiers);
+            if (!IsLineGone) return PageKey(key, modifiers);
+            // Enter and Space were meant for the line, or for the list that lies open.
+            if (panel == GetMapsPanel.None && modifiers == ModifierKeys.None && key is Key.Enter or Key.KeypadEnter or Key.Space) return true;
+            focus = DefaultFocus();
+            changes++;
+            if (PageKey(key, modifiers)) return true;
+            // A key the page has no use for, such as Shift alone, moves nothing.
+            focus = GetMapsFocus.Banner;
+            return false;
+        }
+
+        // Whether the focus waits where the line above the list was, so that it is there again once the line is.
+        private bool IsLineGone => !SignInShows && focus == GetMapsFocus.Banner && !Offers(GetMapsFocus.Banner);
+
+        // Where the focus falls when its control is gone. While maps are on their way that is the list, which comes with them.
+        private GetMapsFocus DefaultFocus() => page == GetMapsPage.Loading || Offers(GetMapsFocus.List) ? GetMapsFocus.List
+            : Offers(GetMapsFocus.State) ? GetMapsFocus.State
+            : GetMapsFocus.Search;
+
+        private bool PageKey(Key key, ModifierKeys modifiers)
+        {
             bool control = modifiers.HasFlag(ModifierKeys.Control), shift = modifiers.HasFlag(ModifierKeys.Shift);
             if (key == Key.Escape) return Back();
             if (panel != GetMapsPanel.None && PanelKey(key, modifiers)) return true;
@@ -50,7 +71,8 @@ namespace OpenRT.UI.Screens
             {
                 switch (key)
                 {
-                    case Key.Space:
+                    // With Alt it is the window's.
+                    case Key.Space when !modifiers.HasFlag(ModifierKeys.Alt):
                         TogglePreview(card);
                         return true;
                     case Key.Enter or Key.KeypadEnter when shift:
@@ -169,6 +191,7 @@ namespace OpenRT.UI.Screens
                 GetMapsFocus.ChooseAll or GetMapsFocus.ClearChosen or GetMapsFocus.DownloadChosen => shop && chosen.Count > 0,
                 GetMapsFocus.QueueHeader => shop && queue.Count > 0,
                 GetMapsFocus.Queue => shop && queue.Count > 0,
+                GetMapsFocus.DownloadLimit => shop && LimitShown(BannerOf(service.Search.State)) != null,
                 _ => false
             };
         }
@@ -656,6 +679,7 @@ namespace OpenRT.UI.Screens
             }
             changes++;
             if (found is not { } hit || frame.Shot is not { } shot) return;
+            if (IsLineGone) focus = DefaultFocus();
             var model = shot.Model;
             MapCard? card = hit.Index >= 0 && hit.Index < model.Cards.Count ? model.Cards[hit.Index] : null;
             MapJob? job = hit.Index >= 0 && hit.Index < model.Queue.Count ? model.Queue[hit.Index] : null;

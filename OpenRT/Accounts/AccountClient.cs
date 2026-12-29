@@ -24,7 +24,9 @@ namespace OpenRT.Accounts
     }
 
     /// <summary>Who the server takes the player to be.</summary>
-    internal sealed record Account(string Name, AccountStanding Standing);
+    /// <param name="Downloads">The downloads of the day; null when the server gives none, or numbers that cannot be right.</param>
+    /// <param name="ServerTime">The time of the answer by the server's clock; null when it does not say.</param>
+    internal sealed record Account(string Name, AccountStanding Standing, DailyDownloads? Downloads, DateTimeOffset? ServerTime);
 
     /// <summary>
     /// The questions to the server about the player's session. Every failure is an answer; only a cancelled question throws
@@ -62,7 +64,7 @@ namespace OpenRT.Accounts
         {
             var body = new JObject { ["name"] = name, ["password"] = password, ["device"] = device };
             return AskAsync(HttpMethod.Post, "api/v1/game/sessions", null, Encoding.UTF8.GetBytes(body.ToString(Formatting.None)),
-                HttpStatusCode.Created, ReadSession, cancel);
+                HttpStatusCode.Created, (answer, _) => ReadSession(answer), cancel);
         }
 
         public Task<MapAnswer<Account>> MeAsync(SessionToken token, CancellationToken cancel) =>
@@ -70,11 +72,11 @@ namespace OpenRT.Accounts
 
         /// <summary>Ends the session of <paramref name="token"/>.</summary>
         public Task<MapAnswer<bool>> EndAsync(SessionToken token, CancellationToken cancel) =>
-            AskAsync(HttpMethod.Delete, "api/v1/session", token, null, HttpStatusCode.NoContent, _ => true, cancel);
+            AskAsync(HttpMethod.Delete, "api/v1/session", token, null, HttpStatusCode.NoContent, (_, _) => true, cancel);
 
         /// <summary>Ends every session of the account, that of <paramref name="token"/> included.</summary>
         public Task<MapAnswer<bool>> EndAllAsync(SessionToken token, CancellationToken cancel) =>
-            AskAsync(HttpMethod.Delete, "api/v1/me/sessions", token, null, HttpStatusCode.NoContent, _ => true, cancel);
+            AskAsync(HttpMethod.Delete, "api/v1/me/sessions", token, null, HttpStatusCode.NoContent, (_, _) => true, cancel);
 
         public void Dispose()
         {
@@ -82,7 +84,7 @@ namespace OpenRT.Accounts
         }
 
         private async Task<MapAnswer<T>> AskAsync<T>(HttpMethod method, string path, SessionToken? token, byte[]? body,
-            HttpStatusCode expected, Func<byte[], T> read, CancellationToken cancel)
+            HttpStatusCode expected, Func<byte[], DateTimeOffset?, T> read, CancellationToken cancel)
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             deadline.CancelAfter(timeLimit);
@@ -101,9 +103,9 @@ namespace OpenRT.Accounts
                     session.Heed(token, failure);
                     return new MapAnswer<T>.Failed(failure);
                 }
-                if (expected == HttpStatusCode.NoContent) return new MapAnswer<T>.Ok(read(Array.Empty<byte>()));
+                if (expected == HttpStatusCode.NoContent) return new MapAnswer<T>.Ok(read(Array.Empty<byte>(), response.Headers.Date));
                 byte[]? answer = await MapServerClient.ReadWithinLimit(response.Content, MaxAnswerBytes, deadline.Token).ConfigureAwait(false);
-                return answer == null ? Unreadable<T>() : new MapAnswer<T>.Ok(read(answer));
+                return answer == null ? Unreadable<T>() : new MapAnswer<T>.Ok(read(answer, response.Headers.Date));
             }
             catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
             {
@@ -133,7 +135,7 @@ namespace OpenRT.Accounts
             return new NewSession(token, NameOf(account));
         }
 
-        private static Account ReadAccount(byte[] body)
+        private static Account ReadAccount(byte[] body, DateTimeOffset? serverTime)
         {
             var root = Root(body);
             var standing = Text(root["state"]) switch
@@ -142,8 +144,13 @@ namespace OpenRT.Accounts
                 "closing" => AccountStanding.Closing,
                 _ => AccountStanding.Active
             };
-            return new Account(NameOf(root), standing);
+            return new Account(NameOf(root), standing, ReadDownloads(root["downloads"]), serverTime);
         }
+
+        private static DailyDownloads? ReadDownloads(JToken? value) =>
+            value is JObject day && day["today"] is JValue { Value: long used } && day["allowance"] is JValue { Value: long allowance }
+                ? DailyDownloads.Of(used, allowance)
+                : null;
 
         private static JObject Root(byte[] body)
         {

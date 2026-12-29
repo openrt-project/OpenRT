@@ -484,6 +484,39 @@ namespace OpenRT
             /// </summary>
             public static partial string FreeSpace();
 
+            /// <summary>
+            /// Where: Get Maps screen, bottom right, under get-maps-free-space, with get-maps-left-of-allowance at its right
+            /// Means: the account can download only so many maps a day; the box over it is get-maps-download-limit-tip
+            /// Room: about 20 letters, one line
+            /// </summary>
+            public static partial string DownloadLimit();
+
+            /// <summary>
+            /// Where: Get Maps screen, bottom right, right of get-maps-download-limit
+            /// Means: how many downloads are left today, of all that a day allows
+            /// Room: about 31 characters with the longest numbers, equal-width letters
+            /// </summary>
+            /// <param name="left">such as 0 or 1,150</param>
+            /// <param name="allowance">such as 1,200</param>
+            public static partial string LeftOfAllowance(long left, long allowance);
+
+            /// <summary>
+            /// Where: Get Maps screen, first line of the box over get-maps-download-limit, while the pointer or the focus is on it
+            /// Means: how many maps the account can download each day
+            /// Room: about 50 letters, one line
+            /// </summary>
+            /// <param name="maps">such as 1 or 1,200</param>
+            public static partial string DownloadLimitTip(long maps);
+
+            /// <summary>
+            /// Where: Get Maps screen, under get-maps-download-limit-tip in the same box
+            /// Means: how many downloads the account has had today, and when the next day begins, in the player's time zone
+            /// Room: about 65 letters a line, up to three lines
+            /// </summary>
+            /// <param name="taken">such as 0 or 150; more than a day allows after the limit was lowered</param>
+            /// <param name="time">a time of day, such as 8:00 PM or 20:00</param>
+            public static partial string DownloadsTakenTip(long taken, string time);
+
             // ---------------------------------------------------------------- choosing several
 
             /// <summary>
@@ -703,6 +736,13 @@ namespace OpenRT
             /// Room: about 60 letters, one line
             /// </summary>
             public static partial string DailyLimit();
+
+            /// <summary>
+            /// Where: Get Maps screen, line above the list, with a button at its right; good news, not a warning
+            /// Means: there are downloads left again; the ones refused by get-maps-daily-limit wait for a press on the button
+            /// Room: about 60 letters, one line
+            /// </summary>
+            public static partial string RefusedDownloadsReady();
 
             // ---------------------------------------------------------------- notices and key hints
 

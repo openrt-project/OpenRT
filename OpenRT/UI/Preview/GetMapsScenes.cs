@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Numerics;
+using OpenRT.Accounts;
 using OpenRT.Configuration;
 using OpenRT.Localization;
 using OpenRT.MapDownloads;
@@ -78,6 +81,8 @@ namespace OpenRT.UI.Preview
                 Modes = AllModes(),
                 Free = 212L * 1024 * Megabyte,
                 FreeLine = new TextBuilt<string>(() => MapCard.SizeOf(212L * 1024 * Megabyte)),
+                DownloadLimit = Limit(150, 2_000),
+                Account = new AccountPanel(StandInWords.Say("fennel_42"), false, false),
                 UserPill = SongSelectUserPill.Build(StandInWords.Say("Player"), Beatmaps.KeymodeKey.Typing, 24.10)
             };
         }
@@ -191,8 +196,28 @@ namespace OpenRT.UI.Preview
 
         public static GetMapsViewModel DailyLimit()
         {
-            var model = Results() with { Banner = GetMapsBanner.DailyLimit };
+            var model = Results() with { Banner = GetMapsBanner.DailyLimit, DownloadLimit = null };
             return WithDownloads(model, Job(model.Cards[0], new DownloadState.Failed(DownloadFailure.DailyLimit), 0.0));
+        }
+
+        public static GetMapsViewModel DownloadsAgain() =>
+            DailyLimit() with { Banner = GetMapsBanner.DownloadsAgain, DownloadLimit = Limit(0, 2_000) };
+
+        // For a player four hours behind UTC on a system with 12 hours.
+        private static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone("invented", TimeSpan.FromHours(-4), "invented", "invented");
+
+        /// <summary>The day's limit of downloads after <paramref name="used"/> of them, on an invented day.</summary>
+        internal static DownloadLimitLine Limit(long used, long allowance)
+        {
+            var day = DailyDownloads.Of(used, allowance)!.Value with { NextDay = new DateTimeOffset(2026, 12, 24, 0, 0, 0, TimeSpan.Zero) };
+            return GetMapsScreen.LimitOf(day, Zone, CultureInfo.GetCultureInfo("en-US"));
+        }
+
+        /// <summary>A page with the pointer on the line of the day's limit, which opens the box that explains it.</summary>
+        internal static GetMapsViewModel LimitExplained(GetMapsViewModel model)
+        {
+            var row = GetMapsView.LimitRow;
+            return model with { Hover = new Vector2(row.X + row.Width / 2f, row.Y + row.Height / 2f) };
         }
 
         private static LineEntry Line(string text)
@@ -317,6 +342,16 @@ namespace OpenRT.UI.Preview
                 ("closed", empty with { Page = GetMapsPage.Closed }),
                 ("unreachable", empty with { Page = GetMapsPage.Unreachable }),
                 ("daily-limit", DailyLimit()),
+                ("downloads-again", DownloadsAgain()),
+                ("few-left-today", Downloading() with { DownloadLimit = Limit(1_916, 2_000) }),
+                ("many-left-today", Downloading() with { DownloadLimit = Limit(0, 999_999_999) }),
+                ("limit-unknown", results with { DownloadLimit = null }),
+                ("limit-explained", LimitExplained(results)),
+                ("limit-explained-queue", LimitExplained(Choosing() with
+                {
+                    Queue = Downloading().Queue, JobPlaces = Downloading().JobPlaces, DownloadLimit = Limit(250, 200)
+                })),
+                ("limit-explained-long", LimitExplained(results with { DownloadLimit = Limit(999_999_999, 999_999_999) })),
                 ("account", AccountOpen()),
                 ("account-sign-out", AccountOpen(asking: true))
             }.Concat(SignInStates()).ToArray();

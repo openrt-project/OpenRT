@@ -89,6 +89,7 @@ namespace OpenRT.Tests.MapDownloads
         {
             Root = Path.Combine(Path.GetTempPath(), "openrt-maps-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Root);
+            Server.Clock = () => Now;
             Service = Open();
         }
 
@@ -101,6 +102,18 @@ namespace OpenRT.Tests.MapDownloads
         public ConcurrentQueue<string> Log { get; } = new();
         public Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = (_, cancel) => Task.Delay(1, cancel);
         public TimeSpan Ahead { get; set; }
+
+        /// <summary>A time at which the clock stands until a test moves it; null lets it run, <see cref="Ahead"/> of the real one.</summary>
+        public DateTimeOffset? At
+        {
+            get => Interlocked.Read(ref at) is var ticks && ticks > 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+            set => Interlocked.Exchange(ref at, value?.UtcTicks ?? 0);
+        }
+
+        private long at;
+
+        /// <summary>The time in the game.</summary>
+        public DateTimeOffset Now => At ?? DateTimeOffset.UtcNow + Ahead;
         public TimeSpan Stall { get; set; } = TimeSpan.FromMinutes(5);
         public bool Network { get; set; } = true;
         public bool Windows { get; set; }
@@ -114,13 +127,13 @@ namespace OpenRT.Tests.MapDownloads
         public MapDownloadService Open()
         {
             var address = new Uri(FakeMapServer.Address);
-            var session = new ServerSession();
+            var session = new ServerSession(() => Now);
             var server = new MapServerClient(address, "1.2.3", allowHttp: false, () => Server, networkAvailable: () => Network)
             {
                 Session = session
             };
             var environment = new DownloadEnvironment(
-                () => DateTimeOffset.UtcNow + Ahead,
+                () => Now,
                 (time, cancel) =>
                 {
                     Delays.Enqueue(time);

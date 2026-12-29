@@ -59,6 +59,7 @@ namespace OpenRT.Tests.MapDownloads
         private readonly ConcurrentQueue<Asked> asked = new();
         private int generation;
         private int sessions;
+        private readonly ConcurrentDictionary<(string Name, DateOnly Day), long> taken = new();
 
         public ConcurrentDictionary<long, FakeMap> Maps { get; } = new();
 
@@ -70,6 +71,21 @@ namespace OpenRT.Tests.MapDownloads
 
         /// <summary>What <c>GET /me</c> says of every account.</summary>
         public string Standing { get; set; } = "active";
+
+        /// <summary>How many downloads a day the server allows and tells of; null for a server that does neither.</summary>
+        public long? Allowance { get; set; }
+
+        /// <summary>The time on the server, whose day (UTC) the downloads are counted by.</summary>
+        public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
+        /// <summary>How many downloads the account has had today.</summary>
+        public long Taken(string name = "Invented_Player") => taken.GetValueOrDefault((name, Today));
+
+        /// <summary>Counts downloads that another computer of the account has had today.</summary>
+        public void Take(int downloads, string name = "Invented_Player") =>
+            taken.AddOrUpdate((name, Today), downloads, (_, before) => before + downloads);
+
+        private DateOnly Today => DateOnly.FromDateTime(Clock().UtcDateTime);
 
         /// <summary>The account of each live token.</summary>
         public ConcurrentDictionary<string, string> Sessions { get; } = new();
@@ -212,7 +228,13 @@ namespace OpenRT.Tests.MapDownloads
                 return Status(HttpStatusCode.Unauthorized, code: "ERR_SIGN_IN_REQUIRED");
 
             if (path == "/api/v1/me")
-                return Json(new JObject { ["number"] = 27, ["name"] = account, ["state"] = Standing });
+            {
+                var me = new JObject { ["number"] = 27, ["name"] = account, ["state"] = Standing };
+                if (Allowance is { } allowance) me["downloads"] = new JObject { ["today"] = Taken(account!), ["allowance"] = allowance };
+                var answer = Json(me);
+                answer.Headers.Date = Clock();
+                return answer;
+            }
             if (request.Method == HttpMethod.Delete && path == "/api/v1/session")
             {
                 Sessions.TryRemove(token!, out _);
@@ -224,7 +246,23 @@ namespace OpenRT.Tests.MapDownloads
                     if (holder == account) Sessions.TryRemove(other, out _);
                 return Status(HttpStatusCode.NoContent);
             }
-            return Api(request.RequestUri!);
+            var given = Api(request.RequestUri!);
+            // As the server does it, only an answer with the files of a version is counted, and every one of them.
+            if (account == null || Allowance is not { } most || !path.EndsWith("/files", StringComparison.Ordinal) || !given.IsSuccessStatusCode)
+                return given;
+            // Several downloads ask at once, and no more are given than the day allows.
+            lock (taken)
+            {
+                if (Taken(account) >= most)
+                {
+                    var now = Clock();
+                    var refusal = Status(HttpStatusCode.TooManyRequests, now.UtcDateTime.Date.AddDays(1) - now.UtcDateTime, "ERR_DAILY_LIMIT");
+                    refusal.Headers.Date = now;
+                    return refusal;
+                }
+                Take(1, account);
+            }
+            return given;
         }
 
         private HttpResponseMessage Api(Uri address)

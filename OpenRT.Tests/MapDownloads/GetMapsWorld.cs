@@ -17,6 +17,9 @@ namespace OpenRT.Tests.MapDownloads
     /// <summary>The page of maps over the stand-in server, without a game around it, on a clock which only a test moves.</summary>
     internal sealed class GetMapsWorld : IDisposable
     {
+        // Five hours behind UTC, so that a day of the server ends at 7:00 PM.
+        private static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone("invented", TimeSpan.FromHours(-5), "invented", "invented");
+
         private readonly AudioManager audio = new(AudioManager.NoSoundDevice);
 
         /// <param name="signedIn">Starts with a sign-in kept from an earlier start, so that the page shows the maps.</param>
@@ -54,7 +57,9 @@ namespace OpenRT.Tests.MapDownloads
                 Notify = (message, type) => Notices.Add((message, type)),
                 Clipboard = Clipboard,
                 UserPill = () => SongSelectUserPill.Build("Player", OpenRT.Beatmaps.KeymodeKey.Typing, 24.10),
-                Clock = () => DateTimeOffset.UtcNow + World.Ahead
+                Clock = () => World.Now,
+                Zone = Zone,
+                Culture = CultureInfo.GetCultureInfo("en-US")
             });
         }
 

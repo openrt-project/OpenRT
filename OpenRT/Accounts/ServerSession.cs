@@ -37,7 +37,8 @@ namespace OpenRT.Accounts
     }
 
     /// <summary>
-    /// The session with one server: the token that goes with each question to it. Safe to use from any thread.
+    /// The session with one server: the token that goes with each question to it, and how many downloads its account has left
+    /// today. Safe to use from any thread.
     /// </summary>
     internal sealed class ServerSession
     {
@@ -46,6 +47,15 @@ namespace OpenRT.Accounts
         private long signIns;
         private volatile bool endPending;
         private (SessionToken Token, SessionEnd Why) ended;
+        private readonly Func<DateTimeOffset> clock;
+        private DownloadTally tally;
+
+        /// <param name="clock">The time now; the system's when null.</param>
+        public ServerSession(Func<DateTimeOffset>? clock = null)
+        {
+            this.clock = clock ?? (() => DateTimeOffset.UtcNow);
+            tally = new DownloadTally(this.clock);
+        }
 
         /// <summary>Null while nobody is signed in.</summary>
         public SessionToken? Token => token;
@@ -53,11 +63,46 @@ namespace OpenRT.Accounts
         /// <summary>Rises with each token taken up, so that what waited for a sign-in notices one.</summary>
         public long SignIns => Interlocked.Read(ref signIns);
 
+        /// <summary>
+        /// The downloads of the day: the server's last word and the downloads it has granted here since. Null while they are not
+        /// known.
+        /// </summary>
+        public DailyDownloads? Downloads
+        {
+            get
+            {
+                lock (gate) return token != null ? tally.Today : null;
+            }
+        }
+
+        /// <summary>
+        /// Whether the server is to be asked for <see cref="Downloads"/>: after a sign-in, once their day is over, and when only
+        /// the server can know them any more, but never within a minute after a question without an answer.
+        /// </summary>
+        public bool DownloadsDue
+        {
+            get
+            {
+                lock (gate) return token != null && tally.IsDue;
+            }
+        }
+
+        /// <inheritdoc cref="DownloadTally.UsedUpUntil"/>
+        public DateTimeOffset? DownloadsUsedUpUntil
+        {
+            get
+            {
+                lock (gate) return token != null ? tally.UsedUpUntil : null;
+            }
+        }
+
         public void Begin(SessionToken next)
         {
             lock (gate)
             {
                 token = next;
+                // What was known was another session's.
+                tally = new DownloadTally(clock);
                 endPending = false;
                 Interlocked.Increment(ref signIns);
             }
@@ -104,6 +149,35 @@ namespace OpenRT.Accounts
                 case MapFault.Closing:
                     End(sent, SessionEnd.Closing);
                     break;
+            }
+        }
+
+        /// <summary>Notes that the server is being asked for the downloads of the day.</summary>
+        public void DownloadsAsked()
+        {
+            lock (gate) tally.Asked();
+        }
+
+        /// <summary>Takes what the server says of the day; see <see cref="DownloadTally.Told"/>.</summary>
+        public void DownloadsTold(SessionToken sent, DailyDownloads? told, DateTimeOffset? serverTime) =>
+            Count(sent, tally => tally.Told(told, serverTime));
+
+        /// <inheritdoc cref="DownloadTally.Unanswered"/>
+        public void DownloadsUnanswered(SessionToken sent) => Count(sent, tally => tally.Unanswered());
+
+        /// <inheritdoc cref="DownloadTally.FilesAsked"/>
+        public void FilesAsked(SessionToken? sent) => Count(sent, tally => tally.FilesAsked());
+
+        /// <summary>Takes how a question for the files of a map ended, once for each <see cref="FilesAsked"/>.</summary>
+        public void FilesAnswered(SessionToken? sent, FilesAnswer answer, TimeSpan? wait = null) =>
+            Count(sent, tally => tally.FilesAnswered(answer, wait));
+
+        // A late answer to an earlier token is about another account's day.
+        private void Count(SessionToken? sent, Action<DownloadTally> change)
+        {
+            lock (gate)
+            {
+                if (sent != null && ReferenceEquals(token, sent)) change(tally);
             }
         }
 

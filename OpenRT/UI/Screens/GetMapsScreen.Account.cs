@@ -147,6 +147,7 @@ namespace OpenRT.UI.Screens
         {
             ForgetPassword();
             focus = beforeCard;
+            if (IsLineGone) focus = DefaultFocus();
             if (service.Search.State.Query != BuildQuery()) Ask();
         }
 

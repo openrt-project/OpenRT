@@ -155,7 +155,7 @@ namespace OpenRT.UI.Screens
                 using (UiPainter.Audit?.Enter(UiTextRecorder.ScopeKind.OverImage) ?? default)
                     p.TextMiddle(Texts.GetMaps.MapOwned(), tag.X + 30f, tag.Y + 13f, 14f, Colour4.White, FontFace.Text, FontWeight.SemiBold);
             }
-            else if (m.JobOf(card.Number) == null && (under || chosen || m.Chosen.Count > 0))
+            else if (m.JobOf(card.Number) is null or { Refused: true } && (under || chosen || m.Chosen.Count > 0))
             {
                 var pick = new RectangleF(cover.X + 8f, cover.Y + 8f, 30f, 30f);
                 p.Fill(pick, chosen ? c.Accent : new Colour4(0f, 0f, 0f, 0.45f), 8f);
@@ -225,7 +225,7 @@ namespace OpenRT.UI.Screens
             {
                 Tick(p, r.X + 25f, cy, c.Accent);
             }
-            else if (m.JobOf(card.Number) == null)
+            else if (m.JobOf(card.Number) is null or { Refused: true })
             {
                 var pick = new RectangleF(r.X + 10f, cy - 15f, 30f, 30f);
                 if (chosen)
@@ -520,8 +520,9 @@ namespace OpenRT.UI.Screens
 
         // ---------------------------------------------------------------- downloads
 
-        // Without a download and without a measured free space there is nothing to show at the bottom right.
-        private static bool ShowsDownloads(GetMapsViewModel m) => m.Queue.Count > 0 || m.FreeLine != null;
+        // Without an account, a download and a measured free space there is nothing to show at the bottom right. With an account
+        // the box is there before the day's limit is known.
+        private static bool ShowsDownloads(GetMapsViewModel m) => m.Queue.Count > 0 || m.FreeLine != null || m.Account != null;
 
         private void DrawDownloads(UiPainter p, GetMapsViewModel m)
         {
@@ -530,15 +531,20 @@ namespace OpenRT.UI.Screens
             var panel = QueuePanel(m.Queue.Count);
             p.Panel(panel);
             float left = panel.X + 18f, right = panel.Right - 18f;
-            var space = new RectangleF(left, panel.Bottom - 40f, right - left, 30f);
-            if (m.Queue.Count == 0) space = new RectangleF(left, panel.Y + 11f, right - left, 30f);
-            else p.Divider(left, space.Y - 2f, right - left);
-            bool low = m.ShortLine != null || m.Free < LittleFreeBytes;
-            if (m.FreeLine is { } free)
+            if (m.Queue.Count > 0) p.Divider(left, panel.Bottom - QueueFoot, right - left);
+            void FootLine(int row, string label, string value, bool low, bool explained)
             {
-                p.TextMiddle(Texts.GetMaps.FreeSpace(), left, space.Y + 17f, 15f, low ? Warning(p, c.Surface) : c.Muted);
-                p.TextMiddle(free.Value, right, space.Y + 17f, 15f, low ? Warning(p, c.Surface) : c.Text, FontFace.Mono, FontWeight.Medium,
-                    TextAlign.Right);
+                float middle = panel.Bottom - 24f - (1 - row) * FootRow;
+                var colour = low ? Warning(p, c.Surface) : c.Muted;
+                float after = left + p.TextMiddle(label, left, middle, 15f, colour);
+                if (explained) p.InfoIcon(after + 7f + InfoSize / 2f, middle, InfoSize, colour);
+                p.TextMiddle(value, right, middle, 15f, low ? colour : c.Text, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
+            }
+            if (m.FreeLine is { } free) FootLine(0, Texts.GetMaps.FreeSpace(), free.Value, m.ShortLine != null || m.Free < LittleFreeBytes, explained: false);
+            if (m.DownloadLimit is { } limit)
+            {
+                FootLine(1, Texts.GetMaps.DownloadLimit(), limit.Left.Value, limit.Few, explained: true);
+                Add(GetMapsHitKind.DownloadLimit, -1, LimitRow);
             }
             if (m.Queue.Count == 0) return;
 
@@ -562,6 +568,26 @@ namespace OpenRT.UI.Screens
             }
             p.Renderer.PopScissor();
             Scrollbar(p, new RectangleF(list.Right + 4f, list.Y, 4f, list.Height), m.QueueScroll, m.Queue.Count * QueuePitch);
+        }
+
+        // What the day's limit is, over the free space, while the pointer is on its line or the keyboard focus. It stays at the
+        // right side of the page, clear of the bar under the maps with its download button.
+        private void DrawLimitTip(UiPainter p, GetMapsViewModel m)
+        {
+            bool pointed = m.Hover is { } at && LimitRow.Contains(at);
+            if (m.DownloadLimit is not { } limit || !(pointed || focused is (GetMapsHitKind.DownloadLimit, _))) return;
+            var colour = p.Skin.Colours.Surface;
+            string allowed = limit.Allowed.Value;
+            var taken = wrapped.Lines(p, limit.Taken.Value, SideWidth - 2f * TipPad, TipText, maxLines: 3);
+            float width = p.Measure(allowed, TipHeading, FontFace.Text, FontWeight.SemiBold);
+            for (int i = 0; i < taken.Count; i++) width = Math.Max(width, p.Measure(taken[i], TipText));
+
+            float height = 2f * TipPad + (1 + taken.Count) * TipLine;
+            var box = new RectangleF(SideLeft, QueuePanel(0).Y - 6f - height, width + 2f * TipPad, height);
+            KitControls.TooltipBox(p, box);
+            float x = box.X + TipPad, middle = box.Y + TipPad + TipLine / 2f;
+            p.TextMiddle(allowed, x, middle, TipHeading, colour, FontFace.Text, FontWeight.SemiBold);
+            for (int i = 0; i < taken.Count; i++) p.TextMiddle(taken[i], x, middle + (i + 1) * TipLine, TipText, colour);
         }
 
         private float HeaderButton(UiPainter p, string label, float right, float cy, GetMapsButton button)

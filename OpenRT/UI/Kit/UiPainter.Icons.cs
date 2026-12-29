@@ -113,6 +113,15 @@ namespace OpenRT.UI.Kit
             Fill(new RectangleF(cx - size * 0.36f, cy - size * 0.1f, size * 0.72f, size * 0.54f), colour, size * 0.1f);
         }
 
+        /// <summary>A lowercase i in a ring: more is said about what stands beside it.</summary>
+        public void InfoIcon(float cx, float cy, float size, Colour4 colour)
+        {
+            float thickness = Math.Max(1.6f, size * 0.1f);
+            Ring(cx, cy, size * 0.5f, thickness, colour);
+            Circle(cx, cy - size * 0.21f, thickness * 0.6f, colour);
+            Capsule(new Vector2(cx, cy - size * 0.01f), new Vector2(cx, cy + size * 0.22f), thickness, colour);
+        }
+
         /// <summary>An arrow leaving a corner: what opens outside the game.</summary>
         public void OutsideIcon(float cx, float cy, float size, Colour4 colour)
         {

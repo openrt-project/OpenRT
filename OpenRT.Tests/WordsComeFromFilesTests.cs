@@ -51,7 +51,8 @@ namespace OpenRT.Tests
             ("the ending of a file the game reads", new Regex(@"(?<![\p{L}\d])\.(?:osz|ortm|rtm)(?![\p{L}\d])")),
             ("a date, whose month is English in every language (TextNames)", new Regex(
                 @"(?<![\p{L}\d])(?:January|February|March|April|May|June|July|August|September|October|November|December|" +
-                @"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?:\d{4}|\d{1,2}(?:, \d{4})?)(?!\d)"))
+                @"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?:\d{4}|\d{1,2}(?:, \d{4})?)(?!\d)")),
+            ("a time of day, whose half is written the same in every language (TextNames)", new Regex(@"(?<!\d)\d{1,2}:\d{2} [AP]M(?!\p{L})"))
         };
 
         // Drawings that no player reaches: the mock-ups of the developer's skin gallery (Ctrl+Shift+G), whose words stay in

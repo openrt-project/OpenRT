@@ -72,6 +72,12 @@ namespace OpenRT.UI.Screens
 
         /// <summary>The time of day, which the server's waits are told in.</summary>
         public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
+
+        /// <summary>The player's time zone, which times of day are shown in.</summary>
+        public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
+
+        /// <summary>The culture of the system's times, which says whether a day has 12 or 24 hours.</summary>
+        public CultureInfo Culture { get; init; } = TimeCulture.OfSystem();
     }
 
     /// <summary>
@@ -111,7 +117,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
-            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account) Data,
+            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today, DateTimeOffset? UsedUpUntil) Data,
             (int Covers, float Scroll, float QueueScroll, object? Pill, object? Player, MenuRailStyle Rail, object Words) View,
             (long? Number, bool Sounding) Preview);
 
@@ -192,7 +198,7 @@ namespace OpenRT.UI.Screens
         // Counted when the downloads change, so that a step which changes none of them does not go through them.
         private int finished, active, paused;
         private GetMapsBanner jobBanner;
-        private bool connectionWaits;
+        private bool limited, connectionWaits;
         private readonly List<string> wantedCovers = new();
 
         private IReadOnlyList<MapModeChoice> modes = Array.Empty<MapModeChoice>();
@@ -247,6 +253,7 @@ namespace OpenRT.UI.Screens
             cardUp = false;
             TakeAccount(updatedAtMs);
             TakeCard();
+            Account?.AskDownloads();
             // A list already there stays; one that failed is asked for again.
             Ask();
             changes++;
@@ -280,6 +287,7 @@ namespace OpenRT.UI.Screens
             TakeCard();
             UpdateCard();
             AskAgain(now);
+            Account?.KeepDownloadsCurrent();
             if (now >= askAtMs) Ask();
             if (now >= lookDueMs)
             {
@@ -346,8 +354,10 @@ namespace OpenRT.UI.Screens
                 retryDueMs ??= now + AskAgainMs;
                 if (now < retryDueMs) return;
                 retryDueMs = null;
-                // The warning stays while it asks, so that the list does not move down and back.
-                heldBanner = BannerOf(state);
+                // The warning that the page did not come stays while it asks, so that the list does not move down and back. One
+                // about the downloads stands or goes with them.
+                heldBanner = published?.Model.Banner is { } shown and (GetMapsBanner.ConnectionLost or GetMapsBanner.ServerUnreachable)
+                    ? shown : GetMapsBanner.None;
                 service.Search.Retry();
                 changes++;
             }
@@ -451,7 +461,7 @@ namespace OpenRT.UI.Screens
             var library = environment.Library();
             var items = downloads.Items;
             var stamp = new Stamp(
-                (changes, state, search.Counts, library, items, free, Account?.State),
+                (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday, Account?.DownloadsUsedUpUntil),
                 (covers.Version, scroller.Position, queueScroll, environment.PillStamp(), environment.PlayerStamp(), environment.RailStyle(),
                     TextStore.Current),
                 (preview.Number, preview.Sounding));
@@ -471,9 +481,13 @@ namespace OpenRT.UI.Screens
             else
             {
                 LoadMoreWhenNear(state);
-                // While maps are on their way the focus stays where it is, so that it is on the list once that is there.
-                if (page != GetMapsPage.Loading && !Offers(focus))
-                    focus = Offers(GetMapsFocus.List) ? GetMapsFocus.List : Offers(GetMapsFocus.State) ? GetMapsFocus.State : GetMapsFocus.Search;
+                // While maps are on their way the focus stays where it is, so that it is on the list once that is there, and it
+                // waits for the line above the list in the same way. A page that cannot be used has its own button to try again.
+                if (page != GetMapsPage.Loading && (focus != GetMapsFocus.Banner || IsUnavailable) && !Offers(focus))
+                {
+                    focus = DefaultFocus();
+                    focusIndex = 0;
+                }
                 published = new Snapshot(BuildModel(service.Search.State));
             }
             covers.Want(wantedCovers);
@@ -636,7 +650,7 @@ namespace OpenRT.UI.Screens
             var next = new List<MapJob>(items.Count);
             bool moved = items.Count != queue.Count;
             int done = 0, left = 0, held = 0;
-            bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false, limited = false;
+            bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false, refused = false;
             for (int i = 0; i < items.Count; i++)
             {
                 var item = items[i];
@@ -644,7 +658,7 @@ namespace OpenRT.UI.Screens
                     ? queue[at]
                     : MapJob.Of(item, known.GetValueOrDefault(item.Number));
                 next.Add(job);
-                moved = moved || queue[i].Item.Number != item.Number;
+                moved = moved || queue[i].Item.Number != item.Number || queue[i].Refused != job.Refused;
                 if (job.Finished) done++;
                 if (job.Active) left++;
                 if (job.Paused) held++;
@@ -655,7 +669,7 @@ namespace OpenRT.UI.Screens
                         unwritable |= reason == DownloadFailure.Unwritable;
                         closed |= reason == DownloadFailure.Closed;
                         elsewhere |= reason == DownloadFailure.UsedByAnotherWindow;
-                        limited |= reason == DownloadFailure.DailyLimit;
+                        refused |= reason == DownloadFailure.DailyLimit;
                         break;
                     case DownloadState.Waiting { Reason: var wait }:
                         closed |= wait == WaitReason.Closed;
@@ -668,18 +682,18 @@ namespace OpenRT.UI.Screens
             active = left;
             paused = held;
             connectionWaits = offline;
+            limited = refused;
             jobBanner = full ? GetMapsBanner.DriveFull
                 : unwritable ? GetMapsBanner.CannotSave
                 : elsewhere ? GetMapsBanner.AnotherWindow
                 : closed ? GetMapsBanner.DownloadsClosed
-                : limited ? GetMapsBanner.DailyLimit
                 : GetMapsBanner.None;
             if (focus == GetMapsFocus.Queue && queue.Count > 0) focusIndex = Math.Min(focusIndex, queue.Count * 2 - 2 + focusIndex % 2);
             if (!moved) return;
             var numbers = new Dictionary<long, int>(queue.Count);
             for (int i = 0; i < queue.Count; i++) numbers[queue[i].Item.Number] = i;
             places = numbers;
-            if (chosen.RemoveAll(card => numbers.ContainsKey(card.Number)) > 0) ChoiceChanged();
+            if (chosen.RemoveAll(card => !Choosable(card)) > 0) ChoiceChanged();
             CountChoosable();
         }
 
@@ -728,12 +742,15 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        private bool Choosable(MapCard card) => !owned.Contains(card.Number) && !places.ContainsKey(card.Number);
+        private bool Choosable(MapCard card) => !owned.Contains(card.Number) && JobOf(card.Number) is null or { Refused: true };
 
-        // What holds for every download is said once, above the list, and not on each map.
+        // What holds for every download is said once, above the list, and not on each map: what the player has to mend first, then
+        // what the server or the connection keeps back, and last the good news, which waits.
         private GetMapsBanner BannerOf(MapSearchState state)
         {
             if (jobBanner != GetMapsBanner.None) return jobBanner;
+            // Downloads refused for a used up day are kept over days and accounts, so they alone say nothing of today.
+            if (limited && IsUsedUp) return GetMapsBanner.DailyLimit;
             if (heldBanner != GetMapsBanner.None && state.Phase == SearchPhase.LoadingMore) return heldBanner;
             if (state.Phase == SearchPhase.Failed && state.Maps.Count > 0
                 && state.Failure?.Fault is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing))
@@ -746,10 +763,14 @@ namespace OpenRT.UI.Screens
                 };
             }
             if (connectionWaits) return GetMapsBanner.ConnectionLost;
-            return waitShown && state.Phase is SearchPhase.Loading or SearchPhase.LoadingMore
-                ? GetMapsBanner.ServerBusy
-                : GetMapsBanner.None;
+            if (waitShown && state.Phase is SearchPhase.Loading or SearchPhase.LoadingMore) return GetMapsBanner.ServerBusy;
+            return limited && Account?.DownloadsToday is { Left: > 0 } ? GetMapsBanner.DownloadsAgain : GetMapsBanner.None;
         }
+
+        // At midnight a warning that is shown stays until the number of the new day has come or failed to come, so that the line
+        // does not blink and keeps the focus.
+        private bool IsUsedUp => Account?.DownloadsUsedUpUntil is { } until
+            && (environment.Clock() < until || published?.Model.Banner == GetMapsBanner.DailyLimit);
 
         private GetMapsViewModel BuildModel(MapSearchState state)
         {
@@ -822,11 +843,12 @@ namespace OpenRT.UI.Screens
                 DownloadChosenLine = chosenCount > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadChosen(chosenCount)) : null,
                 LeftLine = left > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadsLeft(left)) : null,
                 FreeLine = known is long spare ? new TextBuilt<string>(() => MapCard.SizeOf(spare)) : null,
+                DownloadLimit = LimitShown(banner) is { } day ? LimitOf(day, environment.Zone, environment.Culture) : null,
                 AllPaused = left > 0 && paused == left,
                 AnyActive = left > 0,
                 AnyFinished = finished > 0,
                 Preview = preview.Number,
-                Focus = focus,
+                Focus = IsLineGone ? null : focus,
                 FocusIndex = focusIndex,
                 Hover = hover,
                 UserPill = environment.UserPill(),
@@ -835,6 +857,16 @@ namespace OpenRT.UI.Screens
                 RailTooltip = NamedRailEntry()
             };
         }
+
+        // The day whose limit the page shows. The warning of a used up day says it already.
+        private DailyDownloads? LimitShown(GetMapsBanner banner) =>
+            Account?.DownloadsToday is { } day && (day.Left > 0 || banner != GetMapsBanner.DailyLimit) ? day : null;
+
+        internal static DownloadLimitLine LimitOf(DailyDownloads day, TimeZoneInfo zone, CultureInfo culture) => new(
+            new TextBuilt<string>(() => Texts.GetMaps.LeftOfAllowance(day.Left, day.Allowance)),
+            new TextBuilt<string>(() => Texts.GetMaps.DownloadLimitTip(day.Allowance)),
+            new TextBuilt<string>(() => Texts.GetMaps.DownloadsTakenTip(day.Used, TextNames.TimeOfDay(day.NextDay, zone, culture))),
+            day.AreFew);
 
         private static TextBuilt<string>? RangeOf(int low, int high)
         {
