@@ -152,5 +152,18 @@ namespace OpenRT.Tests
                 Directory.Delete(root, recursive: true);
             }
         }
+
+        [Test]
+        public async Task ExtremeSongLengthsClampTheCacheKeyWithoutWrappingNegative()
+        {
+            var cache = new NoteDensityCache();
+            var set = Set(Chart(Note(0), Note(1000)));
+
+            var atLongMax = await cache.GetAsync(set, 4, songLengthMs: (double)long.MaxValue);
+            var atDoubleMax = await cache.GetAsync(set, 4, songLengthMs: double.MaxValue);
+
+            Assert.That(atLongMax, Is.EqualTo(new[] { 1f, 0f, 0f, 0f }));
+            Assert.That(atDoubleMax, Is.SameAs(atLongMax), "both lengths clamp to the same long.MaxValue key");
+        }
     }
 }
