@@ -118,6 +118,42 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(Find(), Is.EqualTo(Away(null)));
             Assert.That(Find(known: "/example"), Is.EqualTo(Away("/example")));
             Assert.That(LazerLocation.In(usual), Is.EqualTo(Away(usual)));
+
+            string chosen = Path.Combine(home.FullName, "chosen");
+            Assert.That(Find(known: Path.GetRelativePath(Environment.CurrentDirectory, chosen)), Is.EqualTo(Away(chosen)));
+            Assert.That(Find(known: Library("chosen") + Path.DirectorySeparatorChar), Is.EqualTo(Found(chosen)));
+        }
+
+        [Test]
+        public void SettingsWithADamagedPathCannotBeRead()
+        {
+            string usual = Library(".local", "share", "osu"), chosen = Library("chosen");
+            Point(usual, "FullPath = /example\0\0\n");
+
+            Assert.That(Find(), Is.EqualTo(Away(null)));
+            Assert.That(Find(known: chosen), Is.EqualTo(Found(chosen)));
+            Assert.That(LazerLocation.In(usual), Is.EqualTo(Away(usual)));
+        }
+
+        [TestCase("")]
+        [TestCase(" ")]
+        public void ABlankKnownFolderIsNone(string blank)
+        {
+            Assert.That(Find(known: blank), Is.EqualTo(None));
+
+            string usual = Library(".local", "share", "osu");
+            Assert.That(Find(known: blank), Is.EqualTo(Found(usual)));
+        }
+
+        [TestCase("\0")]
+        [TestCase("/example\0")]
+        public void AKnownFolderWithADamagedNameIsAway(string damaged)
+        {
+            string usual = Library(".local", "share", "osu");
+            Assert.That(Find(known: damaged), Is.EqualTo(Away(damaged)));
+
+            Point(usual, "FullPath = \n");
+            Assert.That(Find(known: damaged), Is.EqualTo(Found(usual)));
         }
 
         [Test]
@@ -147,9 +183,46 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(Find(known: chosen), Is.EqualTo(Away(chosen)));
             Assert.That(Find(), Is.EqualTo(Found(usual)));
 
-            string moved = Library("moved");
-            Point(usual, $"FullPath = {moved}\n");
-            Assert.That(Find(known: chosen), Is.EqualTo(Found(moved)), "osu! says where it is now");
+        }
+
+        /// <summary>osu! writes its settings when the player chooses a place, which can be the usual one again.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WhatOsuSaysCountsBeforeTheKnownFolder(bool stillThere)
+        {
+            string usual = Library(".local", "share", "osu"), moved = Library("moved"), away = Path.Combine(home.FullName, "unplugged");
+            string chosen = stillThere ? Library("chosen") : Path.Combine(home.FullName, "chosen");
+
+            foreach ((string settings, LazerLocation said) in new[]
+                     {
+                         ($"FullPath = {moved}\n", Found(moved)), ($"FullPath = {usual}\n", Found(usual)), ("FullPath = \n", Found(usual)), ("", Found(usual)),
+                         ($"FullPath = {away}\n", Away(away))
+                     })
+            {
+                Point(usual, settings);
+                Assert.That(Find(known: chosen), Is.EqualTo(said), settings);
+            }
+
+            File.Delete(Path.Combine(usual, "client.realm"));
+            Point(usual, "FullPath = \n");
+            Assert.That(Find(known: chosen), Is.EqualTo(stillThere ? Found(chosen) : Away(chosen)), "nothing is where osu! says");
+        }
+
+        [Test]
+        public void AUsualFolderWithoutSettingsCountsOnlyWhenItIsTheKnownOne()
+        {
+            string drive = Path.Combine(home.FullName, "drive"), chosen = Path.Combine(home.FullName, "chosen"), moved = Library("moved");
+            string usual = Path.Combine(Folder(".local", "share"), "osu"), flatpak = Folder(".var", "app", "sh.ppy.osu", "data", "osu");
+            Link(() => Directory.CreateSymbolicLink(usual, drive));
+            Assert.That(Find(known: chosen), Is.EqualTo(Away(chosen)));
+
+            Point(flatpak, $"FullPath = {moved}\n");
+            Assert.That(Find(known: chosen), Is.EqualTo(Found(moved)));
+            Assert.That(Find(known: usual), Is.EqualTo(Away(usual)), "a link to a drive that is away");
+
+            Library("drive");
+            Assert.That(Find(known: chosen), Is.EqualTo(Found(moved)));
+            Assert.That(Find(known: usual), Is.EqualTo(Found(usual)));
         }
 
         /// <summary>The usual folder, or only the database in it, is a link to a drive, beside an older library of the Flatpak.</summary>

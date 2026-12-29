@@ -31,10 +31,14 @@ namespace OpenRT.Library.OsuLazer
 
         private static readonly LazerLocation Nowhere = new(LazerPresence.None, null);
 
-        /// <summary>The library where osu! puts it on this system, or where its settings there say it was moved to.</summary>
+        /// <summary>
+        /// osu!'s own library: where osu! puts it on this system, or where its settings there say it is. A folder the player named
+        /// goes through <see cref="In"/> instead.
+        /// </summary>
         /// <param name="known">
-        /// The folder it was in before. It is looked at first, and when it is not there the library is away, unless osu!'s settings
-        /// say that it was moved. A library found in a usual place instead could be another, older one.
+        /// The folder this method found the library in before; blank counts as none. osu! writes its settings only when the player
+        /// chooses a place, so they decide first, also when they name the usual one or nothing. Without them the library is in the
+        /// known folder or away, because one in another usual place could be an older one.
         /// </param>
         public static LazerLocation Find(string? known = null) =>
             Find(Environment.GetEnvironmentVariable, OperatingSystem.IsWindows(),
@@ -42,16 +46,19 @@ namespace OpenRT.Library.OsuLazer
 
         internal static LazerLocation Find(Func<string, string?> environment, bool windows, string home, string? known = null)
         {
-            LazerLocation before = known == null ? Nowhere : In(known, known: true);
-            if (before.Presence == LazerPresence.Found) return before;
+            if (string.IsNullOrWhiteSpace(known)) known = null;
+            // No system has a folder with such a name, and asking for its full path throws.
+            bool impossible = known?.Contains('\0') == true;
+            if (known != null && !impossible) known = FullPath(known);
             foreach (string folder in UsualFolders(environment, windows, home))
             {
                 // A library that was moved to a drive that is away counts too: the next place may hold another, older one.
-                LazerLocation there = Look(folder);
-                if (there.Presence == LazerPresence.None || (known != null && there == new LazerLocation(LazerPresence.Found, folder))) continue;
-                return there with { Folder = there.Folder ?? known };
+                LazerLocation there = Look(folder, out bool settings);
+                if (there.Presence != LazerPresence.None && (known == null || settings || FullPath(folder) == known))
+                    return there with { Folder = there.Folder ?? known };
             }
-            return before;
+            if (known == null) return Nowhere;
+            return impossible ? new LazerLocation(LazerPresence.Away, known) : In(known, known: true);
         }
 
         /// <summary>The library in a folder the player named, or where osu!'s settings in that folder say it was moved to.</summary>
@@ -59,13 +66,15 @@ namespace OpenRT.Library.OsuLazer
         public static LazerLocation In(string folder, bool known = false)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(folder);
-            // With a separator at its end, a link would be taken for the folder it leads to.
-            folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-            LazerLocation there = Look(folder);
+            folder = FullPath(folder);
+            LazerLocation there = Look(folder, out _);
             return there.Presence == LazerPresence.None && (known || !Directory.Exists(folder))
                 ? new LazerLocation(LazerPresence.Away, folder)
                 : there with { Folder = there.Folder ?? (there.Presence == LazerPresence.Away ? folder : null) };
         }
+
+        // With a separator at its end, a link would be taken for the folder it leads to.
+        private static string FullPath(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
 
         /// <summary>The path of the file with <paramref name="hash"/> in the library in <paramref name="folder"/>.</summary>
         /// <exception cref="ArgumentException"><paramref name="hash"/> is not a SHA-256.</exception>
@@ -85,11 +94,14 @@ namespace OpenRT.Library.OsuLazer
                 : [Path.Combine(Base("XDG_DATA_HOME", ".local", "share"), "osu"), Path.Combine(home, ".var", "app", "sh.ppy.osu", "data", "osu")];
         }
 
-        private static LazerLocation Look(string folder)
+        /// <param name="settings">Whether osu!'s settings are in the folder and could be read, whatever they say.</param>
+        private static LazerLocation Look(string folder, out bool settings)
         {
+            string pointer = Path.Combine(folder, PointerName);
+            settings = File.Exists(pointer);
             try
             {
-                string? moved = MovedTo(Path.Combine(folder, PointerName));
+                string? moved = settings ? MovedTo(pointer) : null;
                 if (HoldsLibrary(moved ?? folder)) return new LazerLocation(LazerPresence.Found, moved ?? folder);
                 return moved == null && !LeadsNowhere(new DirectoryInfo(folder)) && !LeadsNowhere(new FileInfo(Path.Combine(folder, DatabaseName)))
                     ? Nowhere
@@ -98,6 +110,7 @@ namespace OpenRT.Library.OsuLazer
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
                 // The library may be somewhere else, so one in this folder could be the wrong one.
+                settings = false;
                 return new LazerLocation(LazerPresence.Away, null);
             }
         }
@@ -114,10 +127,9 @@ namespace OpenRT.Library.OsuLazer
             link.LinkTarget != null
             && (OperatingSystem.IsWindows() ? link.ResolveLinkTarget(returnFinalTarget: true) is not { Exists: true } : !RealPath.LeadsSomewhere(link.FullName));
 
-        /// <summary>The folder osu!'s settings file names, read as osu! reads it, or null when there is no file or it names none.</summary>
+        /// <summary>The folder osu!'s settings file names, read as osu! reads it, or null when it names none.</summary>
         private static string? MovedTo(string pointer)
         {
-            if (!File.Exists(pointer)) return null;
             using FileStream stream = SongFiles.OpenShared(pointer);
             if (stream.Length > MaxPointerBytes) throw new InvalidDataException("ERR_OSU_LAZER_POINTER: the file is too large");
 
@@ -130,6 +142,7 @@ namespace OpenRT.Library.OsuLazer
                 string path = line[(equals + 1)..].Trim();
                 moved = path.Length == 0 ? null : path;
             }
+            if (moved?.Contains('\0') == true) throw new InvalidDataException("ERR_OSU_LAZER_POINTER: the path is damaged");
             return moved;
         }
     }
