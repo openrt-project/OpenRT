@@ -218,6 +218,14 @@ What a roll counts for depends on the ruleset. The end of a roll has no distance
 
 The combo ends where the miss is made: at the drop, not at the end of the roll.
 
+Etterna's rolls last as long after a press, and holding does not help there either. A play under its judges (ruleset `2`) can still come out otherwise than in Etterna:
+
+- A dropped roll ends the combo here. In Etterna it does not.
+- A dropped roll costs as much as a missed note here. In Etterna it takes away a fixed 4.5 points.
+- The limit of 135 ms holds here only while the roll is alive, and for every note of the lane. In Etterna it holds until the end of the roll, also after a drop, does not count for the heads of holds and rolls, and holds inside holds as well.
+- A press fills up every live roll of its lane here. In Etterna it fills up one.
+- The deadline is exact here. Etterna counts the time down once a frame, so a press close to the deadline can come out either way there.
+
 ## Rhythm Judge
 
 Rhythm Judge (rulesets `4` and `5`, rules version 1) is OpenRT's set of timing levels, `R1` (easiest) to `R13` (strictest), with `R7` the default. This section defines its levels, its windows, what one hit is worth, and how a [Typing replay](#re-judging-a-typing-replay) (ruleset `4`) and a [VSRG replay](#re-judging-a-vsrg-replay) (ruleset `5`) are re-judged.
