@@ -176,10 +176,11 @@ namespace OpenRT.Storage
             string? replayHash = replay.ChartHashHex;
             if (difficulty != null
                 && !string.IsNullOrEmpty(replayHash)
-                && !string.IsNullOrEmpty(difficulty.ChartHash)
-                && !string.Equals(replayHash, difficulty.ChartHash, StringComparison.OrdinalIgnoreCase))
+                && (difficulty.HasNoIdentity
+                    || (!string.IsNullOrEmpty(difficulty.ChartHash)
+                        && !string.Equals(replayHash, difficulty.ChartHash, StringComparison.OrdinalIgnoreCase))))
             {
-                // Defense-in-depth: never judge a replay against a chart with a different notes identity.
+                // Defense-in-depth: never judge a replay against a chart without a matching notes identity.
                 difficulty = null;
             }
             if (difficulty != null) replay = replay.MovedTo(difficulty.ChartHash, difficulty.FirstTicks);

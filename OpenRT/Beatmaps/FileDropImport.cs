@@ -656,8 +656,15 @@ namespace OpenRT.Beatmaps
                 {
                     var a = entriesA[i];
                     var b = entriesB[i];
-                    if (!string.Equals(a.FullName, b.FullName, StringComparison.Ordinal) || a.Length != b.Length)
+                    if (!string.Equals(a.FullName, b.FullName, StringComparison.Ordinal)
+                        || a.Length != b.Length
+                        || a.Length < 0
+                        || a.Length > remainingA
+                        || b.Length < 0
+                        || b.Length > remainingB)
+                    {
                         return false;
+                    }
 
                     if (!TryHashBoundedEntry(a, buffer, ref remainingA, hashA)
                         || !TryHashBoundedEntry(b, buffer, ref remainingB, hashB)
