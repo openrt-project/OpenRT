@@ -9,6 +9,8 @@ using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Gameplay;
 using OpenRT.Library;
+using OpenRT.Localization;
+using OpenRT.Storage;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 
@@ -419,6 +421,46 @@ namespace OpenRT.Tests.Library
             Assert.That((Loaded(rig).Count, Tabs(rig).ActiveKeymode, List(rig).SelectedDifficulty),
                 Is.EqualTo((songs.Count, (KeymodeKey?)SevenOne, chart)));
             AssertAgrees(rig, "back on song select");
+        }
+
+        // ---------------------------------------------------------------- the chosen chart
+
+        // An osu!mania file with the special style, and its copy without the mark, have the same notes and so the same plays.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void APlayIsMarkedByTheLayoutOfTheChartChosen(bool markedFirst)
+        {
+            var songs = new List<BeatmapSet> { Song(0, SevenOne), Song(1, EightK) };
+            string notes = new('a', 64);
+            foreach (var song in songs) song.Difficulties[0].ChartHash = notes;
+            rig.Get<PlayStore>("playStore").UpsertAsync(new PlayRecord
+            {
+                ReplayPath = "Replays/a.ortr",
+                ReplaySha256 = new string('b', 64),
+                ChartHash = notes,
+                Mode = GameMode.Vsrg,
+                KeyCount = 8,
+                ScratchMask = SevenOne.ScratchMask,
+                PlayedAtUtc = "2026-12-21T10:00:00.000Z",
+                Grade = "A",
+                R7Grade = "A",
+                Score = 900_000,
+                Accuracy = 97.0,
+                R7Score = 900_000,
+                R7Accuracy = 97.0
+            }).GetAwaiter().GetResult();
+            Settings(rig).SetShown(SevenOne, EightK, true);
+            Portion(rig, songs, final: true);
+            Choose(rig, SevenOne);
+
+            var marks = new Dictionary<KeymodeKey, string>();
+            foreach (var song in markedFirst ? songs : Enumerable.Reverse(songs))
+            {
+                Choose(rig, song.Difficulties[0]);
+                marks[song.Difficulties[0].Keymode] = ((SongSelectInput)rig.Call("SongSelectInputNow")!).Scores!.Single().Mods;
+            }
+
+            Assert.That((marks[SevenOne], marks[EightK]), Is.EqualTo(("", TextNames.Mode(SevenOne))));
         }
 
         // ---------------------------------------------------------------- a tab whose rows are still being made

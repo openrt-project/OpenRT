@@ -375,6 +375,8 @@ namespace OpenRT
         private sealed record CachedChartScores(
             string ChartHash,
             string EarlierChartHash,
+            // Two charts with the same notes can be made for different layouts, and a play of another layout is marked.
+            KeymodeKey Layout,
             bool IsR7,
             int SaveGeneration,
             int ConversionGeneration,
@@ -8316,6 +8318,7 @@ namespace OpenRT
             if (cached != null
                 && string.Equals(cached.ChartHash, chartHash, StringComparison.Ordinal)
                 && string.Equals(cached.EarlierChartHash, diff.EarlierChartHash, StringComparison.Ordinal)
+                && cached.Layout == diff.Keymode
                 && cached.IsR7 == r7
                 && cached.SaveGeneration == saveGen
                 && cached.ConversionGeneration == convGen
@@ -8336,13 +8339,13 @@ namespace OpenRT
                 for (int i = 0; i < records.Count; i++)
                     rows[i] = ProjectScoreRow(records[i], r7, nowUtc, currentPlayer, activeAvatar, diff.Keymode);
                 var listState = rows.Length > 0 ? ScoreListState.Ready : ScoreListState.Empty;
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, r7, saveGen, convGen, avatarGen, repairRep, listState, null, records, rows);
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, diff.Keymode, r7, saveGen, convGen, avatarGen, repairRep, listState, null, records, rows);
                 return (rows, listState, null, r7, chartKey);
             }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {
                 Console.WriteLine($"[WARN] ERR_PLAY_STORE_READ_FAILED: {ex.Message}");
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, r7, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, diff.Keymode, r7, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
                 return (Array.Empty<ScoreRow>(), ScoreListState.Error, null, r7, chartKey);
             }
         }
