@@ -4,6 +4,7 @@ using OpenRT.Audio;
 using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Graphics;
+using OpenRT.Library.OsuLazer;
 using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Snapshots;
@@ -16,6 +17,13 @@ namespace OpenRT
     {
         private static void Main(string[] args)
         {
+            // The game's own second process, which reads a copy of another game's library and must open nothing of this one.
+            if (LazerReadCommand.IsCommand(args))
+            {
+                Environment.ExitCode = LazerReadCommand.Run(args);
+                return;
+            }
+
             if (args.Length > 0 && args[0] == "--capture-ui")
             {
                 if (args.Length < 2)

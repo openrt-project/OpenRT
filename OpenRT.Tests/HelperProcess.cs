@@ -86,6 +86,7 @@ namespace OpenRT.Tests
 
         private static int Main(string[] args)
         {
+            if (args is [OsuLazer.LazerStandIn.Command, ..]) return OsuLazer.LazerStandIn.Run(args[1..]);
             if (args is not [HoldCommand, var dataFolder]) return 64;
 
             Console.WriteLine("ready");

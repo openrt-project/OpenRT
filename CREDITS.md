@@ -85,6 +85,7 @@ Each component keeps its own license. The notices and full license texts are in 
 | [Newtonsoft.Json](https://www.newtonsoft.com/json) | Reading and writing JSON files |
 | [System.Formats.Cbor](https://github.com/dotnet/runtime) | Reading and writing deterministic CBOR data in native package formats |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) and [SQLite](https://www.sqlite.org) | Local chart, rating, and play database |
+| [Realm](https://github.com/realm/realm-dotnet), with [MongoDB.Bson](https://github.com/mongodb/mongo-csharp-driver) and [re-linq](https://github.com/re-motion/Relinq) | Reading the song library of osu!lazer, under the Apache License 2.0 |
 | [Jint](https://github.com/sebastienros/jint) and [Acornima](https://github.com/adams85/acornima) | Sandboxed JavaScript execution for `.ortb` storyboards |
 | [Linguini](https://github.com/Ygg01/Linguini) | Reading the files the game's words are written in ([Project Fluent](https://projectfluent.org)) |
 | [NUnit](https://nunit.org) | Tests |
