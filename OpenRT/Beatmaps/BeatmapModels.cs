@@ -561,6 +561,13 @@ namespace OpenRT.Beatmaps
         public string? ArchivePath { get; set; }
 
         /// <summary>
+        /// The file or folder the set is read from, which tells two copies of one song apart: its archive, or its folder when
+        /// it has none. Null for a set that was read from neither.
+        /// </summary>
+        [JsonIgnore] public string? Place =>
+            !string.IsNullOrEmpty(ArchivePath) ? ArchivePath : !string.IsNullOrEmpty(FolderPath) ? FolderPath : null;
+
+        /// <summary>
         /// The size and write time the archive had when the set's summaries were read from it; null for a folder.
         /// </summary>
         [JsonIgnore] public (long Length, long WriteTicks)? ListedFile { get; set; }

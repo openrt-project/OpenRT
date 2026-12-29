@@ -128,6 +128,51 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void OfTwoChartsWithTheSameNotesTheChosenOneComesBack()
+        {
+            var km4 = KeymodeKey.Vsrg(4);
+            BeatmapSet Song() => MakeSet("Song", "a.ortm", ("Easier", km4, "one"), ("Harder", km4, "one"));
+            BeatmapSet Copy() => MakeSet("Song", "copy.ortm", ("Easier", km4, "one"), ("Harder", km4, "one"));
+            var tabs = new SongSelectKeymodeTabs();
+            var chosen = Song();
+            tabs.Rebuild(new[] { chosen });
+            tabs.RememberSelection(chosen, chosen.Difficulties[1]);
+
+            ChartListItem[] items = new[] { Copy(), Song() }.SelectMany(set => set.Difficulties, (set, chart) => new ChartListItem(set, chart)).ToArray();
+
+            Assert.That(tabs.ResolveSelection(km4, items), Is.SameAs(items[3]));
+            Assert.That(tabs.ResolveSelection(km4, items[..2]), Is.SameAs(items[1]), "the same chart of another file");
+            Assert.That(tabs.ResolveSelection(km4, items[..1]), Is.SameAs(items[0]), "the same notes");
+        }
+
+        // Two copies of one song in two folders of songs, or two archives in one folder: the notes and the names are the same.
+        [Test]
+        public void OfTwoCopiesOfASongTheChosenOneComesBack([Values] bool archives, [Values] bool second)
+        {
+            KeymodeKey km4 = KeymodeKey.Vsrg(4), km7 = KeymodeKey.Vsrg(7);
+            List<BeatmapSet> Read() => new[] { "first", "second" }.Select(copy =>
+            {
+                var set = MakeSet("Song", archives ? $"songs/{copy}.osz" : null, ("4K", km4, "four"), ("7K", km7, "seven"));
+                set.FolderPath = archives ? "songs" : $"{copy}/Song";
+                return set;
+            }).ToList();
+            static ChartListItem[] Rows(List<BeatmapSet> sets, int chart) => sets.Select(set => new ChartListItem(set, set.Difficulties[chart])).ToArray();
+            var tabs = new SongSelectKeymodeTabs();
+            List<BeatmapSet> library = Read();
+            tabs.Rebuild(library);
+            tabs.SelectKeymode(km4);
+            int chosen = second ? 1 : 0;
+            tabs.RememberSelection(library[chosen], library[chosen].Difficulties[0]);
+            tabs.SelectKeymode(km7);
+            tabs.SelectKeymode(km4);
+
+            Assert.That(tabs.ResolveSelection(km4, Rows(library, 0))?.Set, Is.SameAs(library[chosen]));
+            List<BeatmapSet> again = Read();
+            tabs.Rebuild(again);
+            Assert.That(tabs.ResolveSelection(km4, Rows(again, 0))?.Set, Is.SameAs(again[chosen]), "after the library was read again");
+        }
+
+        [Test]
         public void RebuildPreservesActiveKeymodeHonorsPreferredAndPreSortsViaChartSearch()
         {
             var tabs = new SongSelectKeymodeTabs();

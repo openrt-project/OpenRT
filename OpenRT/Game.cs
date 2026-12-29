@@ -4040,22 +4040,19 @@ namespace OpenRT
         {
             if (set == null || difficulty == null) return null;
             if (sets.Contains(set)) return new ChartListItem(set, difficulty);
-            // A song read from a folder has no archive.
-            static string? PlaceOf(BeatmapSet song) => song.ArchivePath ?? song.FolderPath;
-            string? place = PlaceOf(set);
-            if (string.IsNullOrEmpty(place)) return null;
+            if (set.Place is not { } place) return null;
             int number = set.Difficulties.IndexOf(difficulty);
 
             // Compared from the first to the last, so that each only decides between charts alike in those before it.
             (bool Keymode, bool Notes, bool Place, bool Name, bool Number) Likeness(ChartListItem item) => (
                 item.Difficulty.Keymode == difficulty.Keymode,
                 item.Difficulty.ChartHash.Length > 0 && item.Difficulty.ChartHash == difficulty.ChartHash,
-                PlaceOf(item.Set) == place,
+                item.Set.Place == place,
                 item.Difficulty.Name == difficulty.Name,
                 item.Set.Difficulties.IndexOf(item.Difficulty) == number);
 
             return sets
-                .Where(song => PlaceOf(song) == place || (set.SetKey.Length > 0 && song.SetKey == set.SetKey))
+                .Where(song => song.Place == place || (set.SetKey.Length > 0 && song.SetKey == set.SetKey))
                 .SelectMany(song => song.Difficulties, (song, chart) => new ChartListItem(song, chart))
                 .Where(item => Likeness(item) is { Keymode: true } or { Notes: true } or { Name: true })
                 .MaxBy(Likeness);
