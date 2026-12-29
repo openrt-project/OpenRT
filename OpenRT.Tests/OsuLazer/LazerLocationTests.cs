@@ -147,10 +147,11 @@ namespace OpenRT.Tests.OsuLazer
 
         [TestCase("\0")]
         [TestCase("/example\0")]
-        public void AKnownFolderWithADamagedNameIsAway(string damaged)
+        public void AFolderWithADamagedNameIsAway(string damaged)
         {
             string usual = Library(".local", "share", "osu");
             Assert.That(Find(known: damaged), Is.EqualTo(Away(damaged)));
+            Assert.That(LazerLocation.In(damaged), Is.EqualTo(Away(damaged)));
 
             Point(usual, "FullPath = \n");
             Assert.That(Find(known: damaged), Is.EqualTo(Found(usual)));

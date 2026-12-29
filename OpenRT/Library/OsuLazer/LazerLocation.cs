@@ -47,9 +47,7 @@ namespace OpenRT.Library.OsuLazer
         internal static LazerLocation Find(Func<string, string?> environment, bool windows, string home, string? known = null)
         {
             if (string.IsNullOrWhiteSpace(known)) known = null;
-            // No system has a folder with such a name, and asking for its full path throws.
-            bool impossible = known?.Contains('\0') == true;
-            if (known != null && !impossible) known = FullPath(known);
+            if (known != null && !IsImpossible(known)) known = FullPath(known);
             foreach (string folder in UsualFolders(environment, windows, home))
             {
                 // A library that was moved to a drive that is away counts too: the next place may hold another, older one.
@@ -57,8 +55,7 @@ namespace OpenRT.Library.OsuLazer
                 if (there.Presence != LazerPresence.None && (known == null || settings || FullPath(folder) == known))
                     return there with { Folder = there.Folder ?? known };
             }
-            if (known == null) return Nowhere;
-            return impossible ? new LazerLocation(LazerPresence.Away, known) : In(known, known: true);
+            return known == null ? Nowhere : In(known, known: true);
         }
 
         /// <summary>The library in a folder the player named, or where osu!'s settings in that folder say it was moved to.</summary>
@@ -66,12 +63,16 @@ namespace OpenRT.Library.OsuLazer
         public static LazerLocation In(string folder, bool known = false)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+            if (IsImpossible(folder)) return new LazerLocation(LazerPresence.Away, folder);
             folder = FullPath(folder);
             LazerLocation there = Look(folder, out _);
             return there.Presence == LazerPresence.None && (known || !Directory.Exists(folder))
                 ? new LazerLocation(LazerPresence.Away, folder)
                 : there with { Folder = there.Folder ?? (there.Presence == LazerPresence.Away ? folder : null) };
         }
+
+        // No system has a folder with such a name, and asking for its full path throws.
+        private static bool IsImpossible(string folder) => folder.Contains('\0');
 
         // With a separator at its end, a link would be taken for the folder it leads to.
         private static string FullPath(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
