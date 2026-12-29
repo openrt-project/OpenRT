@@ -227,11 +227,6 @@ namespace OpenRT.Formats
             if (errors.Count > 0)
                 return null;
 
-            // As in Rhythm Typer, a map's hit sound files count only when its meta.json says it brings them.
-            var hitSounds = GetBool(metaRoot, "hasCustomHitsounds")
-                ? AddHitSounds(files, assetsToCopy, warnings)
-                : new HashSet<string>();
-
             var map = new OrtmMap
             {
                 Title = title,
@@ -284,8 +279,11 @@ namespace OpenRT.Formats
             }
             warnings.AddRange(chartFailures);
 
-            // A chart names its picture after the hit sounds were found. A file that is both has to be read, as any picture has.
-            hitSounds.ExceptWith(MediaNames(map));
+            // As in Rhythm Typer, a map's hit sound files count only when its meta.json says it brings them. They come after the
+            // song, the pictures and the video, which keep their names: a file that is both is read as one of those.
+            var hitSounds = GetBool(metaRoot, "hasCustomHitsounds")
+                ? AddHitSounds(files, assetsToCopy, warnings)
+                : new HashSet<string>();
             return new ParsedRtm(map, assetsToCopy, hitSounds, chartEntries, refused);
         }
 
@@ -594,16 +592,17 @@ namespace OpenRT.Formats
                     return false;
                 }
 
-                string? chartBg = null;
-                string? rawBg = NullIfEmpty(GetString(root, "bgFile"));
-                if (rawBg != null && FindEntry(files, rawBg) is { } bgEntry)
-                    chartBg = RegisterAsset(assetsToCopy, bgEntry);
-
                 var chartWarnings = new List<OrtmDiagnostic>();
                 if (!TryImportNotes(root, name, chartWarnings, chartFailures, out var notes, out var hitsounds))
                     return false;
                 if (!TryImportTypingSections(root, name, chartFailures, out var typingSections))
                     return false;
+
+                // Only now, so the picture of a chart that is left out is left out too.
+                string? chartBg = null;
+                string? rawBg = NullIfEmpty(GetString(root, "bgFile"));
+                if (rawBg != null && FindEntry(files, rawBg) is { } bgEntry)
+                    chartBg = RegisterAsset(assetsToCopy, bgEntry);
 
                 warnings.AddRange(chartWarnings);
                 chart = new OrtmChart

@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
@@ -434,6 +435,85 @@ namespace OpenRT.Tests
 
             Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.False);
             Assert.That(File.Exists(ortm), Is.False);
+        }
+
+        private static readonly byte[] InventedPicture = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+
+        // A hit sound goes into the package under its plain name, whatever folder it is in, and the picture has that name already.
+        [TestCase("", "hitsounds/deeper/soft-hitclap.wav", 4000, false)]
+        [TestCase("", "hitsounds/deeper/soft-hitclap.wav", 4000, true)]
+        [TestCase("", "hitsounds/deeper/soft-hitclap.wav", 60, true)]
+        [TestCase("map/", "map/hitsounds/soft-hitclap.wav", 4000, true)]
+        [TestCase("map/", "map/hitsounds/soft-hitclap.wav", 60, true)]
+        public void APictureOfAChartStaysBesideAHitSoundOfItsName(string inside, string sound, int bytes, bool damaged)
+        {
+            const string picture = "hitsounds/soft-hitclap.wav";
+            string rtm = MapOf(inside, new[] { ChartWith(picture) }, (sound, new byte[bytes]), (picture, InventedPicture));
+            if (damaged) ZipDamage.BreakData(rtm, sound);
+            string ortm = Path.Combine(root, "converted.ortm");
+
+            OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, ortm);
+
+            Assert.That(converted.Succeeded, Is.True, string.Join("; ", converted.Errors.Select(e => e.Message)));
+            Assert.That(converted.Map!.Charts.Single().Background, Is.EqualTo(picture));
+            using var package = PackageArchive.Open(ortm);
+            Assert.That(package.ReadAllBytes(picture), Is.EqualTo(InventedPicture));
+        }
+
+        [TestCase(4000)]
+        [TestCase(60)]
+        public void ADamagedPictureOfAChartEndsTheConversionBesideAHitSoundOfItsName(int bytes)
+        {
+            const string picture = "hitsounds/soft-hitclap.wav";
+            string rtm = MapOf("", new[] { ChartWith(picture) }, ("hitsounds/deeper/soft-hitclap.wav", Tone(880)), (picture, new byte[bytes]));
+            ZipDamage.BreakData(rtm, picture);
+            string ortm = Path.Combine(root, "converted.ortm");
+
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.False);
+            Assert.That(File.Exists(ortm), Is.False);
+        }
+
+        // As a hit sound, a small damaged file is silence and a larger one is left out.
+        [TestCase("hitsounds/soft-hitclap.wav", 60, true)]
+        [TestCase("hitsounds/soft-hitclap.wav", 4000, false)]
+        [TestCase("hard.png", 4000, false)]
+        public void ADamagedPictureOfARefusedChartDoesNotEndTheConversion(string picture, int bytes, bool stays)
+        {
+            string[] charts = { ChartWith(picture, notes: "5"), ChartWith(picture, typingSections: "5"), ChartWith("cover.png") };
+            string rtm = MapOf("", charts, ("cover.png", InventedPicture), (picture, new byte[bytes]));
+            ZipDamage.BreakData(rtm, picture);
+            string ortm = Path.Combine(root, "converted.ortm");
+
+            OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, ortm);
+
+            Assert.That(converted.Succeeded, Is.True, string.Join("; ", converted.Errors.Select(e => e.Message)));
+            Assert.That(converted.Map!.Charts.Single().Background, Is.EqualTo("cover.png"));
+            using var package = PackageArchive.Open(ortm);
+            Assert.That(package.EntryNames.Contains(picture), Is.EqualTo(stays));
+        }
+
+        private static string ChartWith(string picture, string? notes = null, string typingSections = "[]") =>
+            $$"""{"name":"Hard","overallDifficulty":5,"bgFile":"{{picture}}","notes":{{notes ?? $"[{Tap(1000, Clap)}]"}},"typingSections":{{typingSections}}}""";
+
+        // A map that brings hit sounds, with its own files in a folder of the archive and the others under their full names.
+        private string MapOf(string inside, string[] charts, params (string Name, byte[] Bytes)[] files)
+        {
+            Directory.CreateDirectory(root);
+            string path = Path.Combine(root, "Invented.rtm");
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            void Add(string entry, byte[] bytes)
+            {
+                using var stream = zip.CreateEntry(entry).Open();
+                stream.Write(bytes);
+            }
+
+            string listed = string.Join(",", charts.Select((_, i) => $$"""{"filename":"{{i}}.rtm.json"}"""));
+            Add(inside + "meta.json", Encoding.UTF8.GetBytes(
+                $$"""{"songName":"Invented","artistName":"The Lantern Club","audioFile":"audio.wav","hasCustomHitsounds":true,"difficulties":[{{listed}}]}"""));
+            for (int i = 0; i < charts.Length; i++) Add($"{inside}{i}.rtm.json", Encoding.UTF8.GetBytes(charts[i]));
+            Add(inside + "audio.wav", Tone(440));
+            foreach (var (name, bytes) in files) Add(name, bytes);
+            return path;
         }
 
         [Test]

@@ -345,7 +345,7 @@ For each chart the importer:
 5. Checks the chart (below).
 6. Writes the play map and the hitsounds.
 
-When `meta.json` says `hasCustomHitsounds`, the importer also copies the files of the `.rtm` under `hitsounds/` (beside `meta.json`, in that folder or one below it) that have a [hit sound name](#hit-sound-files), each to `hitsounds/<file name>` in the package.
+When `meta.json` says `hasCustomHitsounds`, the importer also copies the files of the `.rtm` under `hitsounds/` (beside `meta.json`, in that folder or one below it) that have a [hit sound name](#hit-sound-files), each to `hitsounds/<file name>` in the package. A song, picture or video that the map or a converted chart uses keeps its name, so a hit sound from another folder that would get the same name is not copied.
 
 A chart that fails a check is **not converted**, like a chart with keys outside the 41. The importer lists the reason, and other charts of the same map still convert. When no chart of a map converts, the map is not converted.
 
@@ -410,7 +410,7 @@ On export, `time` is `exactSeconds` when the point has one, else the ticks divid
 | `name` | 1 `name` | A missing value becomes `Normal`. |
 | `overallDifficulty` | play map 1 `overallDifficulty` | Always a float. A missing value becomes 5. |
 | `diffId` | 2 `onlineId` | Left out when empty. |
-| `bgFile` | 3 `background` | Kept when the entry exists in the archive, with the same lookup as the map's media. |
+| `bgFile` | 3 `background` | Kept when the entry exists in the archive, with the same lookup as the map's media. The image of a chart that is not converted is not copied for it. |
 | `notes` | play map 2 to 6, and 5 `hitsounds` | See the next table. |
 | `typingSections` | play map 7 to 9 | See the table after next. |
 | `mapsetId` | none | It repeats the map's id. Export writes the map's `onlineId`. |
