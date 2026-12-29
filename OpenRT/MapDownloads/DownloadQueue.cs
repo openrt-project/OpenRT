@@ -411,11 +411,15 @@ namespace OpenRT.MapDownloads
                 long after = i == place && i + 1 < jobs.Count ? jobs[i + 1].Record.Order : long.MaxValue;
                 jobs[i].Record.Order = after > before && after - before > 1 ? before + Math.Min(PlaceRoom, (after - before) / 2) : before + PlaceRoom;
                 order = Math.Max(order, jobs[i].Record.Order);
-                // The record of one that is over is gone or on its way out, and a new one would bring the download back. That of one
-                // being put into the library is written by that work alone, which takes the number from here.
-                if (!jobs[i].IsOver && jobs[i].State is not DownloadState.Installing) Save(jobs[i].Record);
+                if (KeepsRecord(jobs[i])) Save(jobs[i].Record);
             }
         }
+
+        // The record of one that is over is gone or on its way out, and a new one would bring the download back. That of one being
+        // put into the library is written by that work alone, which takes the number from here. After a failure that another try
+        // cannot mend nothing is kept, or the files are those of another window.
+        private static bool KeepsRecord(Job job) => !job.IsOver && job.State is not DownloadState.Installing
+            && (job.Record.Failure is not { } failure || CanMend(failure));
 
         private void ForAll(Action<long> action, Func<Job, bool>? which = null)
         {
@@ -537,6 +541,7 @@ namespace OpenRT.MapDownloads
                 if (reason == DownloadFailure.UsedByAnotherWindow)
                 {
                     // The files are the other window's: nothing of them is written or removed.
+                    job.Record.Failure = reason;
                     written = Task.CompletedTask;
                 }
                 else if (CanMend(reason))

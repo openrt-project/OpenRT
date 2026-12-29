@@ -1303,6 +1303,46 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void MovingDownloadsWritesNothingForAMapThatAnotherWindowHad()
+        {
+            world.At = DateTimeOffset.UtcNow;
+            world.Server.Hold = (0, new TaskCompletionSource().Task);
+            FakeMap Map(long number) => DownloadWorld.RhythmTyper(number, mapsetId: "set" + number);
+            string record = Path.Combine(world.Staging, "4", DownloadStore.JobFileName);
+            world.Add(Map(4));
+            HangGuard.Until(() =>
+            {
+                world.Step();
+                return File.Exists(record) && File.ReadAllText(record).Contains("meta.json", StringComparison.Ordinal);
+            }, "the first window to know the files");
+            using var second = world.Open();
+            void AddPaused(long number)
+            {
+                second.Downloads.Add(world.Listed(Map(number)));
+                second.Downloads.Pause(number);
+            }
+            AddPaused(1);
+            AddPaused(2);
+            second.Downloads.Add(world.Listed(Map(4)));
+            HangGuard.Until(() =>
+            {
+                second.Update(world.Library, playing: false);
+                return second.Downloads.Items.Any(i => i.State is DownloadState.Failed { Reason: DownloadFailure.UsedByAnotherWindow });
+            }, "the second window to give the map up");
+            AddPaused(3);
+            world.Service.Dispose();
+            string kept = File.ReadAllText(record);
+
+            // On a clock that stands no number is left between them, so those behind are numbered anew, the failed one too.
+            Assert.That(second.Downloads.Move(3, -1), Is.True);
+            Assert.That(second.Downloads.Items.Select(i => i.Number), Is.EqualTo(new long[] { 1, 3, 2, 4 }));
+            second.Dispose();
+
+            Assert.That(File.Exists(Path.Combine(world.Staging, "3", DownloadStore.JobFileName)), Is.True, "the folder is free, and the move was written");
+            Assert.That(File.ReadAllText(record), Is.EqualTo(kept));
+        }
+
+        [Test]
         public void AWindowThatGetsTheLockLateDoesNotTakeANewerDownloadBack()
         {
             world.Add(DownloadWorld.RhythmTyper(1, mapsetId: "set1"));
