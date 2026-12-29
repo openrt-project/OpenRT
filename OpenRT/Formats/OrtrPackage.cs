@@ -1757,11 +1757,12 @@ namespace OpenRT.Formats
             ArgumentNullException.ThrowIfNull(chart);
             replay = replay.MovedTo(chart.ChartHash, chart.FirstTicks);
 
+            int[]? ranks = NotesIdentity.RanksOf(JudgedChart.From(chart.Play));
             var notes = new TickJudgeNote[chart.Notes.Count];
             for (int i = 0; i < chart.Notes.Count; i++)
             {
                 var n = chart.Notes[i];
-                notes[i] = new TickJudgeNote(n.StartTicks, n.EndTicks, n.Key, n.Kind == OrtmNoteKind.Hold);
+                notes[i] = new TickJudgeNote(n.StartTicks, n.EndTicks, n.Key, n.Kind == OrtmNoteKind.Hold, ranks?[i] ?? 0);
             }
 
             var typingSections = new TickJudgeTypingSection[chart.TypingSections.Count];
@@ -1793,7 +1794,7 @@ namespace OpenRT.Formats
                 var n = difficulty.Notes[i];
                 if (!FormatKeys.TryFromPlayfield(n.Key, out byte key))
                     throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chart note {i} key '{n.Key}' is outside the 41 positional keys.");
-                notes[i] = new TickJudgeNote(n.StartTime.Ticks, n.EffectiveEndTime.Ticks, key, n.Type == NoteType.Hold);
+                notes[i] = new TickJudgeNote(n.StartTime.Ticks, n.EffectiveEndTime.Ticks, key, n.Type == NoteType.Hold, n.JudgingRank);
             }
 
             var typingSections = new TickJudgeTypingSection[difficulty.TypingSections.Count];
@@ -1822,11 +1823,12 @@ namespace OpenRT.Formats
             ArgumentNullException.ThrowIfNull(chart);
             replay = replay.MovedTo(chart.ChartHash, chart.FirstTicks);
 
+            int[]? ranks = NotesIdentity.RanksOf(JudgedChart.From(chart.Play));
             var notes = new VsrgNoteEntry[chart.Notes.Count];
             for (int i = 0; i < chart.Notes.Count; i++)
             {
                 var n = chart.Notes[i];
-                notes[i] = new VsrgNoteEntry(i, n.Key, MapOrtmNoteKind(n.Kind), n.StartTicks, n.EndTicks);
+                notes[i] = new VsrgNoteEntry(i, n.Key, MapOrtmNoteKind(n.Kind), n.StartTicks, n.EndTicks, ranks?[i] ?? 0);
             }
             return RejudgeVsrgCore(replay, notes, chart.OverallDifficulty, odOverride, onResult: onResult);
         }
@@ -1845,7 +1847,7 @@ namespace OpenRT.Formats
             for (int i = 0; i < difficulty.Notes.Count; i++)
             {
                 var n = difficulty.Notes[i];
-                notes[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks);
+                notes[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks, n.JudgingRank);
             }
             return RejudgeVsrgCore(replay, notes, difficulty.OverallDifficulty, odOverride);
         }

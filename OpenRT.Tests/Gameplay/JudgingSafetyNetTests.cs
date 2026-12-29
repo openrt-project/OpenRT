@@ -18,7 +18,7 @@ namespace OpenRT.Tests.Gameplay
     /// Holds judging rules 0 to 3 to the results they have given so far. Thousands of plays are made up from fixed seeds,
     /// judged, and every result goes into one hash per ruleset; a second hash holds the bytes each replay is written as.
     /// A changed value means that a stored play would now be judged or written differently, which needs a new rules
-    /// version, not a new value here.
+    /// version, not a new value here, unless that version is still a draft (<c>docs/versions/README.md</c>).
     /// </summary>
     [TestFixture]
     public class JudgingSafetyNetTests
@@ -32,16 +32,16 @@ namespace OpenRT.Tests.Gameplay
         private static readonly Dictionary<ulong, (string Results, string Bytes)> Expected = new()
         {
             [OrtrReplay.RulesetOpenRt] = (
-                "8ac4d40de5a8b929a0eb172be5a3a17fc49dedb35abf58dcde13d7e683bbebfb",
+                "dc6eefad559d572010e4307df64521e2b9328e75c5a4163ca102b745999d826e",
                 "5c223752f02ce3ed9e6cae34f83c2d0017c09ed7ae608cbcc3dd17fdaba725b2"),
             [OrtrReplay.RulesetRhythmTyper] = (
                 "593d9bae3c5063952085e262141322285d7a6f307967bb1444fdcbf7c0c0f421",
                 "aac313055e247e9191d19d0542d489d7b8d0742334f07cc4661421cea5328628"),
             [OrtrReplay.RulesetVsrgContinuous] = (
-                "6a5fb38c84e1ca14d5129b3915c0ddd918c43e30889bb606b1ab3707722c6502",
+                "b27dd46b4b432269db96c4d2db1dc9f8bc78881fdb11f9a55620784c3a2e8ce0",
                 "a07371ddbbc03f6a59cd0e9f785e211313132bebabeef284e3dad9af072742b8"),
             [OrtrReplay.RulesetVsrgTimedOd] = (
-                "d96feeb6bd391f84794de802f859a12771f6b892f220e6a363bb7d96c3ab89dd",
+                "38df2e1a97c884924387d85808f38c947d1d34f674a420729b0f69a783832a11",
                 "8e483e97ed74b13399dbdb0932ae49999dfca54f71c745b8b4ce87c87ee874cb")
         };
 

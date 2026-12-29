@@ -1783,12 +1783,14 @@ namespace OpenRT.Formats
         {
             bool isVsrg = chart.Mode == GameMode.Vsrg;
             var notes = new List<HitNote>(chart.Notes.Count);
+            int[]? ranks = NotesIdentity.RanksOf(JudgedChart.From(chart.Play));
             for (int i = 0; i < chart.Notes.Count; i++)
             {
                 var n = chart.Notes[i];
                 var hit = new HitNote
                 {
                     Column = n.Key,
+                    JudgingRank = ranks?[i] ?? 0,
                     Key = isVsrg ? "" : FormatKeys.ToRtmKey(n.Key),
                     TypeString = NoteKindToRtmType(n.Kind),
                     Sound = n.Sound,

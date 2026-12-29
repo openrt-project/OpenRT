@@ -225,6 +225,7 @@ namespace OpenRT.Gameplay.Scoring
                 long CountedObjects);
 
             private readonly VsrgNoteEntry[] notes;
+            private readonly int[] places;
             private readonly Dictionary<int, int>? noteIndexToSlot;
             private readonly bool[] noteJudged;
             private readonly bool[] holdTailJudged;
@@ -331,7 +332,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     var n = sourceNotes[i];
                     long endTicks = n.Type.HasLength() ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
-                    notes[i] = new VsrgNoteEntry(n.NoteIndex, n.Column, n.Type, n.StartTicks, endTicks);
+                    notes[i] = new VsrgNoteEntry(n.NoteIndex, n.Column, n.Type, n.StartTicks, endTicks, n.Rank);
                     if (n.NoteIndex != i) contiguous = false;
 
                     if (n.Column >= keyCount) continue;
@@ -348,20 +349,19 @@ namespace OpenRT.Gameplay.Scoring
                 }
 
                 totalScorableObjects = scorable;
-                rolls = new LiveRolls(notes, ratePermille);
+                places = JudgingOrder.PlacesOf(notes);
+                rolls = new LiveRolls(notes, places, ratePermille);
                 if (!contiguous)
                 {
                     noteIndexToSlot = new Dictionary<int, int>(notes.Length);
                     for (int i = 0; i < notes.Length; i++)
                         noteIndexToSlot[notes[i].NoteIndex] = i;
                 }
-
                 Comparison<int> byStart = (a, b) =>
                 {
                     int cmp = notes[a].StartTicks.CompareTo(notes[b].StartTicks);
                     if (cmp != 0) return cmp;
-                    cmp = notes[a].NoteIndex.CompareTo(notes[b].NoteIndex);
-                    return cmp != 0 ? cmp : a.CompareTo(b);
+                    return places[a].CompareTo(places[b]);
                 };
 
                 nonMines.Sort(byStart);
@@ -650,7 +650,7 @@ namespace OpenRT.Gameplay.Scoring
                     Int128 bestJudgedExpiry = 0;
                     int bestPos = -1;
                     int bestTailList = -1;
-                    int bestNoteIndex = int.MaxValue;
+                    int bestPlace = int.MaxValue;
 
                     if (nextExpiringNotePos < noteOrderByStart.Length)
                     {
@@ -663,16 +663,16 @@ namespace OpenRT.Gameplay.Scoring
                             bestRawExpiry = expRaw;
                             bestJudgedExpiry = expJudged;
                             bestPos = slot;
-                            bestNoteIndex = notes[slot].NoteIndex;
+                            bestPlace = places[slot];
                         }
                     }
 
                     ConsiderHoldTailList(activeHolds, 0, rawChartTicks, drainAll,
-                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestNoteIndex);
+                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestPlace);
                     ConsiderHoldTailList(relitHolds, 1, rawChartTicks, drainAll,
-                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestNoteIndex);
+                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestPlace);
                     ConsiderHoldTailList(droppedHolds, 2, rawChartTicks, drainAll,
-                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestNoteIndex);
+                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestPlace);
 
                     for (int i = 0; i < suspendedHolds.Count; i++)
                     {
@@ -682,13 +682,13 @@ namespace OpenRT.Gameplay.Scoring
                         if ((drainAll || expRaw < rawChartTicks)
                             && (bestKind < 0
                                 || expRaw < bestRawExpiry
-                                || (expRaw == bestRawExpiry && bestKind == 2 && notes[hold.Slot].NoteIndex < bestNoteIndex)))
+                                || (expRaw == bestRawExpiry && bestKind == 2 && places[hold.Slot] < bestPlace)))
                         {
                             bestKind = 2;
                             bestRawExpiry = expRaw;
                             bestJudgedExpiry = expJudged;
                             bestPos = i;
-                            bestNoteIndex = notes[hold.Slot].NoteIndex;
+                            bestPlace = places[hold.Slot];
                         }
                     }
 
@@ -792,7 +792,7 @@ namespace OpenRT.Gameplay.Scoring
                 ref Int128 bestJudgedExpiry,
                 ref int bestPos,
                 ref int bestTailList,
-                ref int bestNoteIndex)
+                ref int bestPlace)
             {
                 for (int i = 0; i < list.Count; i++)
                 {
@@ -803,7 +803,7 @@ namespace OpenRT.Gameplay.Scoring
 
                     bool better = bestKind < 0
                         || expRaw < bestRawExpiry
-                        || (expRaw == bestRawExpiry && bestKind == 1 && notes[slot].NoteIndex < bestNoteIndex);
+                        || (expRaw == bestRawExpiry && bestKind == 1 && places[slot] < bestPlace);
                     if (better)
                     {
                         bestKind = 1;
@@ -811,7 +811,7 @@ namespace OpenRT.Gameplay.Scoring
                         bestJudgedExpiry = expJudged;
                         bestPos = i;
                         bestTailList = listId;
-                        bestNoteIndex = notes[slot].NoteIndex;
+                        bestPlace = places[slot];
                     }
                 }
             }
@@ -1087,7 +1087,7 @@ namespace OpenRT.Gameplay.Scoring
             }
 
             // Misses the release of every dropped hold of the column that ended before a note that was hit, earliest start
-            // first and then in chart order.
+            // first and then in the judging order.
             private void MissPassedHolds(int column, long judgedTicks)
             {
                 if (!scoring.HitsPassDroppedHolds) return;
@@ -1099,7 +1099,7 @@ namespace OpenRT.Gameplay.Scoring
                     {
                         if (notes[slot].Column != column || holdTailJudged[slot] || notes[slot].EndTicks >= latestHit[column]) continue;
                         if (passed < 0 || notes[slot].StartTicks < notes[passed].StartTicks
-                            || (notes[slot].StartTicks == notes[passed].StartTicks && notes[slot].NoteIndex < notes[passed].NoteIndex))
+                            || (notes[slot].StartTicks == notes[passed].StartTicks && places[slot] < places[passed]))
                             passed = slot;
                     }
 

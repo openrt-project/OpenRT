@@ -105,12 +105,14 @@ namespace OpenRT.Gameplay.Scoring
     }
 
     /// <summary>One chart note in exact 100 ns ticks for a VSRG judging session.</summary>
+    /// <param name="Rank">Which of two notes comes first where their times do not say it (<see cref="JudgingOrder"/>).</param>
     public readonly record struct VsrgNoteEntry(
         int NoteIndex,
         byte Column,
         NoteType Type,
         long StartTicks,
-        long EndTicks);
+        long EndTicks,
+        int Rank = 0);
 
     /// <summary>One chronological judgment or mine-hit event emitted by a VSRG judging session.</summary>
     public readonly record struct VsrgJudgeEvent(

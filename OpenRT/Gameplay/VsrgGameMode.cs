@@ -223,7 +223,7 @@ namespace OpenRT.Gameplay
             for (int i = 0; i < activeDifficulty.Notes.Count; i++)
             {
                 HitNote n = activeDifficulty.Notes[i];
-                noteEntries[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks);
+                noteEntries[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks, n.JudgingRank);
             }
 
             if (watchingReplay && activeReplayPlayer!.Replay.WindowsTicks is { Length: 6 } storedWt)

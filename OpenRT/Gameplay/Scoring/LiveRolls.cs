@@ -29,7 +29,7 @@ namespace OpenRT.Gameplay.Scoring
         private struct Roll
         {
             public int Slot;
-            public int NoteIndex;
+            public int Place;
             public byte Column;
             public long EndTicks;
             public long Deadline;
@@ -38,6 +38,7 @@ namespace OpenRT.Gameplay.Scoring
         private readonly long lifeTicks;
         private readonly long reachTicks;
         private readonly IReadOnlyList<VsrgNoteEntry> notes;
+        private readonly int[] places;
         private readonly Roll[] alive;
         // By slot, for drawing and for the result of the end.
         private readonly long[] deadlines;
@@ -46,10 +47,12 @@ namespace OpenRT.Gameplay.Scoring
         private int count;
 
         /// <param name="notes">The notes of the play by slot.</param>
+        /// <param name="places">The place of each slot in the judging order (<see cref="JudgingOrder.PlacesOf(IReadOnlyList{VsrgNoteEntry})"/>).</param>
         /// <param name="ratePermille">The speed of the play, 1000 for 1.0x.</param>
-        public LiveRolls(IReadOnlyList<VsrgNoteEntry> notes, int ratePermille)
+        public LiveRolls(IReadOnlyList<VsrgNoteEntry> notes, int[] places, int ratePermille)
         {
             this.notes = notes;
+            this.places = places;
             lifeTicks = LifeTicks(ratePermille);
             reachTicks = ReachTicks(ratePermille);
 
@@ -82,7 +85,7 @@ namespace OpenRT.Gameplay.Scoring
             alive[count++] = new Roll
             {
                 Slot = slot,
-                NoteIndex = note.NoteIndex,
+                Place = places[slot],
                 Column = note.Column,
                 EndTicks = note.EndTicks,
                 Deadline = deadline
@@ -140,7 +143,7 @@ namespace OpenRT.Gameplay.Scoring
 
         /// <summary>
         /// The roll that is settled first among those overdue at the raw tick <paramref name="rawTicks"/>: at its end when
-        /// its life reaches it, else when its life runs out. Of equal ticks the first in chart order goes first.
+        /// its life reaches it, else when its life runs out. Of equal ticks the first in the judging order goes first.
         /// </summary>
         /// <param name="offsetTicks">What lies between the press clock and the raw clock.</param>
         /// <param name="drainAll">Settles every live roll, at the end of a play.</param>
@@ -157,7 +160,7 @@ namespace OpenRT.Gameplay.Scoring
                 bool reaches = alive[i].Deadline >= alive[i].EndTicks;
                 long due = reaches ? alive[i].EndTicks : alive[i].Deadline;
                 if (!drainAll && (Int128)due + offsetTicks >= rawTicks) continue;
-                if (index >= 0 && (due > atTicks || (due == atTicks && alive[i].NoteIndex > alive[index].NoteIndex))) continue;
+                if (index >= 0 && (due > atTicks || (due == atTicks && alive[i].Place > alive[index].Place))) continue;
 
                 index = i;
                 atTicks = due;

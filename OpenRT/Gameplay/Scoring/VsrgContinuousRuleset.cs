@@ -92,6 +92,7 @@ namespace OpenRT.Gameplay.Scoring
                 double ScoreEarned);
 
             private readonly VsrgNoteEntry[] notes;
+            private readonly int[] places;
             private readonly Dictionary<int, int>? noteIndexToSlot;
             private readonly bool[] noteJudged;
             private readonly VsrgHoldVisualState[] holdStates;
@@ -176,7 +177,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     var n = sourceNotes[i];
                     long endTicks = n.Type.HasLength() ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
-                    notes[i] = new VsrgNoteEntry(n.NoteIndex, n.Column, n.Type, n.StartTicks, endTicks);
+                    notes[i] = new VsrgNoteEntry(n.NoteIndex, n.Column, n.Type, n.StartTicks, endTicks, n.Rank);
                     if (n.NoteIndex != i) contiguous = false;
 
                     if (n.Column >= keyCount) continue;
@@ -191,20 +192,19 @@ namespace OpenRT.Gameplay.Scoring
                     }
                 }
 
-                rolls = new LiveRolls(notes, ratePermille);
+                places = JudgingOrder.PlacesOf(notes);
+                rolls = new LiveRolls(notes, places, ratePermille);
                 if (!contiguous)
                 {
                     noteIndexToSlot = new Dictionary<int, int>(notes.Length);
                     for (int i = 0; i < notes.Length; i++)
                         noteIndexToSlot[notes[i].NoteIndex] = i;
                 }
-
                 Comparison<int> byStart = (a, b) =>
                 {
                     int cmp = notes[a].StartTicks.CompareTo(notes[b].StartTicks);
                     if (cmp != 0) return cmp;
-                    cmp = notes[a].NoteIndex.CompareTo(notes[b].NoteIndex);
-                    return cmp != 0 ? cmp : a.CompareTo(b);
+                    return places[a].CompareTo(places[b]);
                 };
 
                 nonMines.Sort(byStart);
@@ -532,7 +532,7 @@ namespace OpenRT.Gameplay.Scoring
                         if (drainAll || endTicks <= judgedTicks)
                         {
                             Int128 exp = endTicks;
-                            if (bestKind < 0 || exp < bestExpiry || (exp == bestExpiry && bestKind == 0 && notes[activeHolds[i]].NoteIndex < notes[activeHolds[bestPos]].NoteIndex))
+                            if (bestKind < 0 || exp < bestExpiry || (exp == bestExpiry && bestKind == 0 && places[activeHolds[i]] < places[activeHolds[bestPos]]))
                             {
                                 bestKind = 0;
                                 bestExpiry = exp;

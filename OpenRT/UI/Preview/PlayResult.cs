@@ -715,7 +715,7 @@ namespace OpenRT.UI.Preview
                 for (int i = 0; i < difficulty.Notes.Count; i++)
                 {
                     var n = difficulty.Notes[i];
-                    raw[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks);
+                    raw[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks, n.JudgingRank);
                 }
                 return replayMods != null && VsrgChartTransforms.TryParseFromMods(replayMods, out var transformOptions)
                     ? VsrgChartTransforms.ApplyToNoteEntries(raw, difficulty.KeyCount, playedScratchMask ?? difficulty.Keymode.ScratchMask, transformOptions)
@@ -728,7 +728,7 @@ namespace OpenRT.UI.Preview
                 var n = difficulty.Notes[i];
                 byte column = FormatKeys.TryParse(n.Key, out byte parsed) ? parsed : n.Column;
                 if (!FormatKeys.IsValidKey(column)) continue;
-                typing.Add(new VsrgNoteEntry(typing.Count, column, n.Type == NoteType.Typing ? NoteType.Tap : n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks));
+                typing.Add(new VsrgNoteEntry(typing.Count, column, n.Type == NoteType.Typing ? NoteType.Tap : n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks, n.JudgingRank));
             }
             return typing;
         }

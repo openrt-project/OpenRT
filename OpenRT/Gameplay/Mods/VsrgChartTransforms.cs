@@ -139,7 +139,7 @@ namespace OpenRT.Gameplay.Mods
                 NoteType newType = flattenHold ? NoteType.Tap : entry.Type;
                 long newEndTicks = flattenHold ? entry.StartTicks : entry.EndTicks;
 
-                result.Add(new VsrgNoteEntry(result.Count, mappedColumn, newType, entry.StartTicks, newEndTicks));
+                result.Add(new VsrgNoteEntry(result.Count, mappedColumn, newType, entry.StartTicks, newEndTicks, entry.Rank));
             }
 
             return result;
@@ -290,6 +290,7 @@ namespace OpenRT.Gameplay.Mods
             {
                 Key = note.Key,
                 Column = mappedColumn,
+                JudgingRank = note.JudgingRank,
                 Time = note.Time,
                 RawStartTime = note.RawStartTime,
                 EndTime = flattenHold ? note.StartTime : note.EndTime,

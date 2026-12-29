@@ -889,7 +889,7 @@ namespace OpenRT.Storage
                 var n = difficulty.Notes[i];
                 if (!FormatKeys.TryFromPlayfield(n.Key, out byte key))
                     throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chart note {i} key '{n.Key}' is outside the 41 positional keys.");
-                notes[i] = new TickJudgeNote(n.StartTime.Ticks, n.EffectiveEndTime.Ticks, key, n.Type == NoteType.Hold);
+                notes[i] = new TickJudgeNote(n.StartTime.Ticks, n.EffectiveEndTime.Ticks, key, n.Type == NoteType.Hold, n.JudgingRank);
             }
             return notes;
         }

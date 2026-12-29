@@ -10,7 +10,7 @@ namespace OpenRT.Gameplay.Scoring
 
     /// <summary>
     /// Chooses the note a press counts for among the open notes of its lane or key that lie within the press window. They
-    /// are offered in order of start, and in chart order on equal starts.
+    /// are offered in order of start, and in the judging order (<see cref="JudgingOrder"/>) on equal starts.
     /// </summary>
     /// <remarks>
     /// Without a switch point the first one offered is chosen. With one, of the nearest note at or before the press and the

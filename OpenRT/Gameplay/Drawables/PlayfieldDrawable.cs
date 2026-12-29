@@ -886,7 +886,7 @@ namespace OpenRT.Gameplay.Drawables
                 note.ResetPlayState();
                 noteIndex[note] = i;
                 byte keyNum = ResolveKeyNumber(note.Key, registerIfMissing: true);
-                tickNotes[i] = new TickJudgeNote(note.StartTime.Ticks, note.EffectiveEndTime.Ticks, keyNum, note.Type == NoteType.Hold);
+                tickNotes[i] = new TickJudgeNote(note.StartTime.Ticks, note.EffectiveEndTime.Ticks, keyNum, note.Type == NoteType.Hold, note.JudgingRank);
             }
 
             var tickSections = new TickJudgeTypingSection[difficulty.TypingSections.Count];

@@ -25,6 +25,7 @@ namespace OpenRT.Judge.CaseMaking
     /// </summary>
     internal static class RuleCases
     {
+        private const string Order = "The judging order";
         private const string Typing = "Re-judging a Typing replay";
         private const string Lanes = "Re-judging a VSRG replay";
         private const string Worth = "What one hit is worth";
@@ -126,7 +127,7 @@ namespace OpenRT.Judge.CaseMaking
             c.Release(0, Ms(1005));
             c.Press(0, Ms(1010));
             yield return Case($"{mode}-choice-equal-starts", c, "0+marvelous:10000000@10000000 1+marvelous:9950713@10100000",
-                (NoteChoice, "Of equal starts the first in chart order is taken."),
+                (NoteChoice, "Of equal starts the first in the judging order is taken."),
                 (NoteChoice, "With only one candidate the press takes it."));
 
             c = make();
@@ -387,7 +388,7 @@ namespace OpenRT.Judge.CaseMaking
             c.Press(1, Ms(5200));
             yield return Case($"{mode}-passed-order", c,
                 "0+marvelous:10000000@10000000 1+marvelous:10000000@12000000 2+marvelous:10000000@21800000 0-miss:0@21800000 1-miss:0@21800000 3+good:620183@39000000 4+good:2649442@39200000 5+marvelous:10000000@52000000 3-miss:0@52000000 4-miss:0@52000000",
-                (Passed, "Of several passed holds the earlier start misses first, then chart order."));
+                (Passed, "Of several passed holds the earlier start misses first, then the judging order."));
 
             c = make();
             c.Hold(0, Ms(1000), Ms(3000));
@@ -401,7 +402,7 @@ namespace OpenRT.Judge.CaseMaking
             yield return Case($"{mode}-takeup-earliest", c, "0+marvelous:10000000@10000000 1+good:620183@11000000 0-bad:591958@30000000 1-miss:0@32047500",
                 (mode == "typing" ? Typing : Lanes, "Of several holds that can be taken up, the earliest start is taken."));
 
-            // Equal starts: RhythmTyper then takes chart order, Mania the hold waiting longest.
+            // Equal starts: RhythmTyper then takes the judging order, Mania the hold waiting longest.
             c = make();
             c.Hold(0, Ms(1000), Ms(3000));
             c.Hold(0, Ms(1000), Ms(3000));
@@ -418,7 +419,7 @@ namespace OpenRT.Judge.CaseMaking
                     ? "0+good:620183@9000000 1+good:2649442@9200000 0-bad:591958@30000000 1-miss:0@32047500"
                     : "0+good:620183@9000000 1+good:2649442@9200000 1-bad:591958@30000000 0-miss:0@32047500",
                 mode == "typing"
-                    ? (Typing, "Of equal starts the hold first in chart order is taken up.")
+                    ? (Typing, "Of equal starts the hold first in the judging order is taken up.")
                     : (Lanes, "Of equal starts the hold waiting longest is taken up."));
 
             c = make();
@@ -454,8 +455,19 @@ namespace OpenRT.Judge.CaseMaking
             c.Press(1, Ms(2000));
             c.Press(0, Ms(2000));
             yield return Case($"{mode}-expiry-order", c, "0+miss:0@10245000 1+miss:0@11245000 2+miss:0@11245000 4+marvelous:10000000@20000000 3+marvelous:10000000@20000000 3-miss:0@32047500 4-miss:0@32047500",
-                (mode == "typing" ? Typing : Lanes, "Of notes not pressed with one deadline, the earlier start and then chart order goes first."),
-                (mode == "typing" ? Typing : Lanes, "Of held holds with one release deadline, chart order decides."));
+                (mode == "typing" ? Typing : Lanes, "Of notes not pressed with one deadline, the earlier start and then the judging order goes first."),
+                (mode == "typing" ? Typing : Lanes, "Of held holds with one release deadline, the judging order decides."));
+
+            c = make();
+            c.Tap(1, Ms(1000));
+            c.Tap(0, Ms(1000));
+            c.Tap(2, Ms(3000));
+            c.Hold(2, Ms(3000), Ms(4000));
+            c.Press(2, Ms(3000));
+            c.Release(2, Ms(4000));
+            yield return Case($"{mode}-judging-order", c,
+                "1+miss:0@11245000 0+miss:0@11245000 3+marvelous:10000000@30000000 2+miss:0@31245000 3-marvelous:10000000@40000000",
+                (Order, "The judging order is that of the identity's text, not that of the chart."));
 
             c = make();
             c.Hold(0, Ms(1000), Ms(1700));
@@ -481,7 +493,7 @@ namespace OpenRT.Judge.CaseMaking
                         + "2+marvelous:10000000@30000000 3+marvelous:10000000@30000000 3-bad:21435@35000000 2-great:5898214@36000000",
                 mode == "typing"
                     ? (Typing, "Holds set aside go by the earlier pause, then in the order they were set aside.")
-                    : (Lanes, "Holds set aside with one deadline go by chart order, after the earlier pause."));
+                    : (Lanes, "Holds set aside with one deadline go by the judging order, after the earlier pause."));
 
             c = make();
             c.Hold(0, Ms(1000), Ms(3000));
@@ -844,6 +856,13 @@ namespace OpenRT.Judge.CaseMaking
             c.Release(0, Ms(1010));
             yield return Case("mania-no-ln", c, "0+marvelous:10000000@10000000",
                 (Lanes, "no-ln turns every hold into a tap at its start."));
+
+            c = Make();
+            c.Mods.Add("mirror");
+            c.Tap(3, Ms(1000));
+            c.Tap(0, Ms(1000));
+            yield return Case("mania-judging-order-mirror", c, "1+miss:0@11245000 0+miss:0@11245000",
+                (Order, "A note keeps the place it had before the chart mods."));
 
             // Where the notes of each lane end up, by the document: the press of lane i's note goes to the lane at place i.
             foreach (var (id, mods, lanes, rule) in new[]
@@ -1217,7 +1236,7 @@ namespace OpenRT.Judge.CaseMaking
             yield return Case("mania-roll-order", c,
                 "0+marvelous:10000000@10000000 1+marvelous:10000000@10000000 2+miss:0@20000000 "
                     + "0>marvelous:10000000@20000000 1>marvelous:10000000@20000000 | combo=2",
-                (Rolls, "Of everything overdue on one raw tick, rolls are settled last, and among themselves in chart order."));
+                (Rolls, "Of everything overdue on one raw tick, rolls are settled last, and among themselves in the judging order."));
 
             // A hold inside a roll of its lane, which the roll's presses leave alone.
             c = Make();

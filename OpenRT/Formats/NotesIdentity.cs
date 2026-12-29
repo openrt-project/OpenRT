@@ -55,16 +55,20 @@ namespace OpenRT.Formats
         }
 
         /// <summary>
-        /// Gives a chart whose notes were just read the identity of these notes, or none
+        /// Gives a chart whose notes were just read the identity of these notes and the order they are judged in, or none
         /// (<see cref="BeatmapDifficulty.HasNoIdentity"/>), whatever identity it had before.
         /// </summary>
         public static void Give(BeatmapDifficulty difficulty)
         {
             ArgumentNullException.ThrowIfNull(difficulty);
-            TryCompute(JudgedChart.From(difficulty), out NotesIdentity? identity, out _);
+            var chart = JudgedChart.From(difficulty);
+            TryCompute(chart, out NotesIdentity? identity, out _);
             difficulty.ChartHash = identity?.Hash ?? "";
             difficulty.FirstTicks = identity?.FirstTicks ?? 0;
             difficulty.HasNoIdentity = identity == null;
+            int[]? ranks = RanksOf(chart);
+            for (int i = 0; i < difficulty.Notes.Count; i++)
+                difficulty.Notes[i].JudgingRank = ranks?[i] ?? 0;
         }
 
         /// <summary>
@@ -95,6 +99,28 @@ namespace OpenRT.Formats
 
             identity = new NotesIdentity(HashOf(lines), firstTicks);
             return true;
+        }
+
+        /// <summary>
+        /// The place of each note in the text, by its position in the chart: the order in which a judge takes notes that their
+        /// times do not tell apart (<see cref="JudgingOrder"/>). Notes with equal lines keep the order of the chart. Null when
+        /// the chart lists its notes in this order already, or when it has no identity: it then keeps its order throughout.
+        /// </summary>
+        internal static int[]? RanksOf(JudgedChart chart)
+        {
+            ArgumentNullException.ThrowIfNull(chart);
+            if (FaultOf(chart) != null) return null;
+            IReadOnlyList<JudgedNote> notes = chart.Notes;
+            bool isInOrder = true;
+            for (int i = 1; i < notes.Count && isInOrder; i++) isInOrder = CompareLines(notes[i - 1], notes[i]) <= 0;
+            if (isInOrder) return null;
+
+            var order = new int[notes.Count];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Array.Sort(order, (a, b) => CompareLines(notes[a], notes[b]) is int line && line != 0 ? line : a.CompareTo(b));
+            var ranks = new int[order.Length];
+            for (int i = 0; i < order.Length; i++) ranks[order[i]] = i;
+            return ranks;
         }
 
         /// <summary>The text whose SHA-256 is the identity. It is ASCII, and every line ends with a line feed.</summary>
@@ -139,45 +165,19 @@ namespace OpenRT.Formats
             ArgumentNullException.ThrowIfNull(chart);
             lines = null;
             firstTicks = 0;
-
-            bool isKeyboard = chart.Mode == GameMode.Typing;
-            if (isKeyboard ? chart.KeyCount != FormatKeys.KeyCount : chart.Mode != GameMode.Vsrg || !FormatKeys.IsValidVsrgKeyCount(chart.KeyCount))
-            {
-                fault = $"ERR_NOTES_IDENTITY_KEYMODE_INVALID: mode {(byte)chart.Mode} has no charts of {chart.KeyCount} keys.";
-                return false;
-            }
-
-            if (chart.HasUnknownPlayData)
-            {
-                fault = "ERR_NOTES_IDENTITY_PLAY_DATA_UNKNOWN: the play data of the chart has a key this version does not know.";
-                return false;
-            }
+            fault = FaultOf(chart);
+            if (fault != null) return false;
 
             var notes = new JudgedNote[chart.Notes.Count];
-            for (int i = 0; i < notes.Length; i++)
-            {
-                notes[i] = chart.Notes[i];
-                fault = FaultOf(notes[i], chart);
-                if (fault == null) continue;
-                fault = string.Create(CultureInfo.InvariantCulture, $"{fault} (note {i})");
-                return false;
-            }
+            for (int i = 0; i < notes.Length; i++) notes[i] = chart.Notes[i];
             Array.Sort(notes, CompareLines);
 
             // Only the keyboard is typed on. A section is here with the text and the end it is played with, and one that
             // cannot be typed is not here at all.
-            IReadOnlyList<TickJudgePreparedTypingSection> sections = Array.Empty<TickJudgePreparedTypingSection>();
-            if (isKeyboard)
-            {
-                // Before any is left out: one with a broken time would still end the section before it.
-                for (int i = 0; i < chart.TypingSections.Count; i++)
-                {
-                    if (IsChartTime(chart.TypingSections[i].StartTicks) && IsChartTime(chart.TypingSections[i].EndTicks)) continue;
-                    fault = string.Create(CultureInfo.InvariantCulture, $"{TimeOutOfRange} (typing section {i})");
-                    return false;
-                }
-                sections = TickJudge.PrepareTypingSections(chart.TypingSections);
-            }
+            bool isKeyboard = chart.Mode == GameMode.Typing;
+            IReadOnlyList<TickJudgePreparedTypingSection> sections = isKeyboard
+                ? TickJudge.PrepareTypingSections(chart.TypingSections)
+                : Array.Empty<TickJudgePreparedTypingSection>();
 
             firstTicks = (notes.Length, sections.Count) switch
             {
@@ -210,6 +210,29 @@ namespace OpenRT.Formats
         private static string TimeOutOfRange =>
             string.Create(CultureInfo.InvariantCulture, $"ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE: a time is beyond {ChartTime.MaxMagnitudeTicks} ticks");
 
+        // Why no text can stand for the chart, or null: a chart has an identity exactly when nothing is wrong here.
+        private static string? FaultOf(JudgedChart chart)
+        {
+            bool isKeyboard = chart.Mode == GameMode.Typing;
+            if (isKeyboard ? chart.KeyCount != FormatKeys.KeyCount : chart.Mode != GameMode.Vsrg || !FormatKeys.IsValidVsrgKeyCount(chart.KeyCount))
+                return $"ERR_NOTES_IDENTITY_KEYMODE_INVALID: mode {(byte)chart.Mode} has no charts of {chart.KeyCount} keys.";
+            if (chart.HasUnknownPlayData)
+                return "ERR_NOTES_IDENTITY_PLAY_DATA_UNKNOWN: the play data of the chart has a key this version does not know.";
+
+            for (int i = 0; i < chart.Notes.Count; i++)
+            {
+                if (FaultOf(chart.Notes[i], chart) is { } fault) return string.Create(CultureInfo.InvariantCulture, $"{fault} (note {i})");
+            }
+
+            // All of them, also those that are never played: one with a broken time would still end the section before it.
+            for (int i = 0; isKeyboard && i < chart.TypingSections.Count; i++)
+            {
+                if (!IsChartTime(chart.TypingSections[i].StartTicks) || !IsChartTime(chart.TypingSections[i].EndTicks))
+                    return string.Create(CultureInfo.InvariantCulture, $"{TimeOutOfRange} (typing section {i})");
+            }
+            return null;
+        }
+
         // The end of a note without a length and the flags of a note that is no hold mean nothing, so they are not looked at.
         // A hold or a roll of no length is judged like any other: its start and its end, both at one time.
         private static string? FaultOf(in JudgedNote note, JudgedChart chart)
@@ -222,7 +245,7 @@ namespace OpenRT.Formats
                 return $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: {new KeymodeKey(chart.Mode, chart.KeyCount).Label} has no note of kind {(byte)note.Kind}";
             if (!IsChartTime(note.StartTicks))
                 return TimeOutOfRange;
-            if (!note.Kind.HasLength())
+            if (!HasEnd(note.Kind))
                 return null;
             if (note.Kind == OrtmNoteKind.Hold && (note.HoldFlags & ~(OrtmHoldFlags.CatchStart | OrtmHoldFlags.CatchEnd)) != 0)
                 return $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: {(byte)note.HoldFlags} is no kind of hold";
@@ -237,15 +260,16 @@ namespace OpenRT.Formats
         private static bool IsChartTime(long ticks) => ticks is >= -ChartTime.MaxMagnitudeTicks and <= ChartTime.MaxMagnitudeTicks;
 
         // By start, lane, name of the kind and then property by property as they are written, by name and then by value: a
-        // hold without catchEnd has a later name in that place, so it comes after one with it. The flags of a roll are not
-        // written, so they must not order it. Notes without a length can differ in their end, which is not written either; their
-        // lines are equal, so any order of them gives one text.
+        // hold without catchEnd has a later name in that place, so it comes after one with it. What is not written is not
+        // compared (the flags of a roll, the end of a note without one): notes whose lines are equal are equal here, and keep
+        // the order of the chart.
         private static int CompareLines(JudgedNote a, JudgedNote b)
         {
             int order = a.StartTicks.CompareTo(b.StartTicks);
             if (order == 0) order = a.Lane.CompareTo(b.Lane);
             if (order == 0) order = string.CompareOrdinal(NameOf(a.Kind), NameOf(b.Kind));
-            if (order == 0 && a.Kind == OrtmNoteKind.Hold)
+            if (order != 0 || !HasEnd(a.Kind)) return order;
+            if (a.Kind == OrtmNoteKind.Hold)
             {
                 order = b.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd).CompareTo(a.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd));
                 if (order == 0) order = b.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart).CompareTo(a.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart));
@@ -253,6 +277,15 @@ namespace OpenRT.Formats
             if (order == 0) order = a.EndTicks.CompareTo(b.EndTicks);
             return order;
         }
+
+        // Whether a note of this kind has an end in its line. The check, the order and the text all ask here, and a kind
+        // that is not in the list fails instead of losing its end.
+        private static bool HasEnd(OrtmNoteKind kind) => kind switch
+        {
+            OrtmNoteKind.Hold or OrtmNoteKind.Roll => true,
+            OrtmNoteKind.Tap or OrtmNoteKind.Catch or OrtmNoteKind.Typing or OrtmNoteKind.Mine => false,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "ERR_NOTES_IDENTITY_KIND_UNKNOWN: it is not said whether the kind has an end.")
+        };
 
         private static string NameOf(OrtmNoteKind kind) => kind switch
         {
@@ -271,7 +304,7 @@ namespace OpenRT.Formats
             lines.Append(' ');
             AppendNumber(lines, note.Lane);
             lines.Append(' ').Append(NameOf(note.Kind));
-            if (note.Kind.HasLength())
+            if (HasEnd(note.Kind))
             {
                 bool hold = note.Kind == OrtmNoteKind.Hold;
                 if (hold && note.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd)) lines.Append(" catchEnd=true");

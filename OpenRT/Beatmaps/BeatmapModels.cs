@@ -360,6 +360,13 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public byte Column { get; set; }
 
+        /// <summary>
+        /// The place of the note in the order the chart is judged in (<see cref="Gameplay.Scoring.JudgingOrder"/>), which mods that move notes
+        /// to other lanes keep; 0 on every note of a chart that lists them in that order.
+        /// </summary>
+        [JsonIgnore]
+        public int JudgingRank { get; set; }
+
         /// <summary>A tap or catch note's time.</summary>
         [JsonProperty("time", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
