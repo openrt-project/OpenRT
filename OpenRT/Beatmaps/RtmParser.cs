@@ -200,6 +200,9 @@ namespace OpenRT.Beatmaps
 
                 if (FindEntry(files, "meta.json") is { } metaEntry)
                     set.Meta = Cleaned(Deserialize<BeatmapMeta>(metaEntry));
+                // A map can say that it brings hit sounds and have none. Its package and its export bring none then, and all of
+                // them have to sound alike.
+                if (set.Meta.HasCustomHitsounds) set.Meta.HasCustomHitsounds = HitSoundFiles.FindInMap(files, out _).Count > 0;
 
                 set.SetKey = string.IsNullOrEmpty(set.Meta.MapsetId) ? Path.GetFileNameWithoutExtension(rtmFilePath) : set.Meta.MapsetId;
                 set.TimingPoints = TimingPointsFor(set.Meta);
@@ -258,6 +261,8 @@ namespace OpenRT.Beatmaps
                     set.FolderPath = Path.GetDirectoryName(fullPath) ?? "";
                 set.SourceKind = 1;
                 set.HasStoryboard = result.HasStoryboard;
+                // The package keeps the files themselves and no flag for them.
+                set.Meta.HasCustomHitsounds = HitSoundFiles.FindInPackage(files, out _).Count > 0;
                 set.Meta.TitleRomanized = result.Map.TitleRomanized ?? "";
                 set.Meta.ArtistRomanized = result.Map.ArtistRomanized ?? "";
                 set.Meta.Source = result.Map.Source ?? "";

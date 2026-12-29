@@ -14,7 +14,8 @@ namespace OpenRT.Formats
     /// Which files of a map are hit sounds, by the rules of Rhythm Typer: a set (<c>normal</c>, <c>soft</c>,
     /// <c>drum</c>) and a sound (<c>hitnormal</c>, <c>hitclap</c>, <c>hitwhistle</c>, <c>hitfinish</c>, or
     /// <c>sliderslide</c> for the loop of a hold), a number after the sound for the map's own variants, in any folder below
-    /// <see cref="Folder"/>. A name is only ever compared with these, never used as a path of its own.
+    /// <see cref="Folder"/> (an <c>.ortm</c> package keeps them directly in it). A name is only ever compared with these,
+    /// never used as a path of its own.
     /// </summary>
     public static class HitSoundFiles
     {
@@ -25,6 +26,12 @@ namespace OpenRT.Formats
         public const int MaxFiles = 2_000;
 
         public const long MaxFileBytes = 16L * 1024 * 1024;
+
+        /// <summary>
+        /// A file below this many bytes is one its mapper wants unheard, as in Rhythm Typer. Its size alone says so, whatever it
+        /// holds.
+        /// </summary>
+        public const int SilentBelowBytes = 100;
 
         /// <summary>The most bytes the hit sound files of one map may hold together.</summary>
         public const long MaxTotalBytes = 200L * 1024 * 1024;
@@ -69,14 +76,35 @@ namespace OpenRT.Formats
         /// and whatever goes past <see cref="MaxFiles"/> or <see cref="MaxTotalBytes"/>, is left out.
         /// </summary>
         /// <param name="leftOut">How many sounds have a file that is left out for its size or for the number of files.</param>
-        public static IReadOnlyList<HitSoundFile> Find(ISongFiles files, string folder, out int leftOut)
+        public static IReadOnlyList<HitSoundFile> Find(ISongFiles files, string folder, out int leftOut) =>
+            Find(files, folder, foldersBelow: true, out leftOut);
+
+        /// <summary>
+        /// <see cref="Find(ISongFiles, string, out int)"/> for a Rhythm Typer map, whose files can sit in a folder inside its
+        /// archive, beside its <c>meta.json</c>.
+        /// </summary>
+        public static IReadOnlyList<HitSoundFile> FindInMap(ISongFiles map, out int leftOut)
+        {
+            ArgumentNullException.ThrowIfNull(map);
+            string meta = (map.Find("meta.json") ?? map.FindByFileName("meta.json"))?.Name ?? "meta.json";
+            return Find(map, meta[..^"meta.json".Length] + Folder, out leftOut);
+        }
+
+        /// <summary>
+        /// <see cref="Find(ISongFiles, string, out int)"/> for an <c>.ortm</c> package, in which only an entry directly in
+        /// <see cref="Folder"/> is a hit sound (docs/formats/ortm.md).
+        /// </summary>
+        public static IReadOnlyList<HitSoundFile> FindInPackage(ISongFiles package, out int leftOut) =>
+            Find(package, Folder, foldersBelow: false, out leftOut);
+
+        private static IReadOnlyList<HitSoundFile> Find(ISongFiles files, string folder, bool foldersBelow, out int leftOut)
         {
             ArgumentNullException.ThrowIfNull(files);
             var found = new SortedDictionary<string, (int Rank, string Entry)>(StringComparer.Ordinal);
             foreach (string entry in files.Names)
             {
                 if (!entry.StartsWith(folder, StringComparison.Ordinal)) continue;
-                string file = entry[(entry.LastIndexOf('/') + 1)..];
+                string file = foldersBelow ? entry[(entry.LastIndexOf('/') + 1)..] : entry[folder.Length..];
                 int dot = file.LastIndexOf('.');
                 if (dot < 0) continue;
                 int rank = Array.IndexOf(Extensions, file[dot..]);

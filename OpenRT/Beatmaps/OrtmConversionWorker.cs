@@ -96,8 +96,12 @@ namespace OpenRT.Beatmaps
             this.converter = converter ?? OrtmConverter.ConvertRtmToOrtm;
         }
 
-        /// <summary>Deterministic cache path <c>Cache/Maps/&lt;sha256-12hex&gt;-&lt;slug&gt;.ortm</c> for <paramref name="rtmPath"/>.</summary>
-        public static string ConvertedPathFor(string dataRoot, string rtmPath)
+        /// <summary>
+        /// Deterministic cache path <c>Cache/Maps/&lt;sha256-12hex&gt;-&lt;slug&gt;.ortm</c> for <paramref name="rtmPath"/>,
+        /// with <c>-sounds</c> before the extension for a map that brings hit sounds. The name is part of what makes a
+        /// package current, so one written without the map's sounds is made again; it is pruned at a later start.
+        /// </summary>
+        public static string ConvertedPathFor(string dataRoot, string rtmPath, bool hasHitSounds = false)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
             ArgumentException.ThrowIfNullOrWhiteSpace(rtmPath);
@@ -105,7 +109,8 @@ namespace OpenRT.Beatmaps
             string fullPath = Path.GetFullPath(rtmPath);
             string hash12 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(fullPath)))[..12];
             string slug = BuildSlug(Path.GetFileNameWithoutExtension(fullPath));
-            return Path.Combine(ChartLibrary.ConvertedMapsDirectory(dataRoot), $"{hash12}-{slug}{OrtmPackage.Extension}");
+            string sounds = hasHitSounds ? "-sounds" : "";
+            return Path.Combine(ChartLibrary.ConvertedMapsDirectory(dataRoot), $"{hash12}-{slug}{sounds}{OrtmPackage.Extension}");
         }
 
         /// <summary>
@@ -142,7 +147,7 @@ namespace OpenRT.Beatmaps
 
                     long length = info.Length;
                     long writeTicks = info.LastWriteTimeUtc.Ticks;
-                    string outputPath = Path.GetFullPath(ConvertedPathFor(dataRoot, fullPath));
+                    string outputPath = Path.GetFullPath(ConvertedPathFor(dataRoot, fullPath, set.Meta.HasCustomHitsounds));
                     var item = new WorkItem(set, fullPath, outputPath, length, writeTicks);
                     if (!candidates.TryAdd(fullPath, item)) continue;
                     wantedPaths.Add(fullPath);

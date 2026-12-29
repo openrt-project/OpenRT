@@ -99,10 +99,19 @@ namespace OpenRT.Library
         // Another program, such as the game the songs came from, may change or delete a file OpenRT holds open.
         private const FileShare Sharing = FileShare.ReadWrite | FileShare.Delete;
 
+        [ThreadStatic] private static long filesOpened;
+
+        /// <summary>How many times this thread has opened a file, or an archive, through <see cref="OpenShared"/>.</summary>
+        internal static long FilesOpenedOnThisThread => filesOpened;
+
         private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
         /// <summary>Opens a file for reading so that other programs can still write and delete it.</summary>
-        public static FileStream OpenShared(string path) => new(path, FileMode.Open, FileAccess.Read, Sharing);
+        public static FileStream OpenShared(string path)
+        {
+            filesOpened++;
+            return new FileStream(path, FileMode.Open, FileAccess.Read, Sharing);
+        }
 
         /// <summary>The files of the song folder <paramref name="path"/>. Nothing is listed until it is asked for.</summary>
         /// <param name="listFolder">Lists the entries of one folder; null reads the disk.</param>
