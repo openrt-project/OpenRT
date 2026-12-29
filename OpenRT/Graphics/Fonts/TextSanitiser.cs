@@ -45,15 +45,24 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public static string CapForFit(string text, bool keepEnd)
         {
+            int bodyBudget = MaxDisplayLength - Ellipsis.Length;
             if (keepEnd)
             {
                 string bounded = CapFromEnd(text, MaxDisplayLength, out bool truncated);
-                return truncated ? Ellipsis + bounded.TrimStart() : bounded;
+                if (!truncated) return bounded;
+                bounded = bounded.TrimStart();
+                if (bounded.Length > bodyBudget)
+                    bounded = CapFromEnd(bounded, bodyBudget, out _).TrimStart();
+                return Ellipsis + bounded;
             }
             else
             {
                 string bounded = CapFromStart(text, MaxDisplayLength, out bool truncated);
-                return truncated ? bounded.TrimEnd() + Ellipsis : bounded;
+                if (!truncated) return bounded;
+                bounded = bounded.TrimEnd();
+                if (bounded.Length > bodyBudget)
+                    bounded = CapFromStart(bounded, bodyBudget, out _).TrimEnd();
+                return bounded + Ellipsis;
             }
         }
 
@@ -212,8 +221,21 @@ namespace OpenRT.Graphics.Fonts
                     truncated = true;
                     if (writePos == maxLength)
                     {
-                        int fromBase = Math.Min(baseSlice.Length, maxLength);
-                        int fromMarks = Math.Min(keptMarks.Length, maxLength - fromBase);
+                        int fromBase = baseSlice.Length <= maxLength ? baseSlice.Length : 0;
+                        int fromMarks = 0;
+                        if (fromBase == baseSlice.Length)
+                        {
+                            int markBudget = maxLength - fromBase;
+                            while (fromMarks < keptMarks.Length)
+                            {
+                                int step = fromMarks + 1 < keptMarks.Length
+                                    && char.IsHighSurrogate(keptMarks[fromMarks])
+                                    && char.IsLowSurrogate(keptMarks[fromMarks + 1]) ? 2 : 1;
+                                if (fromMarks + step > markBudget) break;
+                                fromMarks += step;
+                            }
+                        }
+
                         if (fromMarks > 0)
                         {
                             keptMarks[..fromMarks].CopyTo(buffer.AsSpan(writePos - fromMarks, fromMarks));
@@ -224,6 +246,8 @@ namespace OpenRT.Graphics.Fonts
                             baseSlice[..fromBase].CopyTo(buffer.AsSpan(writePos - fromBase, fromBase));
                             writePos -= fromBase;
                         }
+                        if (fromBase > 0 || fromMarks > 0)
+                            pos = nextPos;
                     }
                     break;
                 }
@@ -406,7 +430,9 @@ namespace OpenRT.Graphics.Fonts
             {
                 if ((CountTrailingRegionalIndicators(preceding) & 1) == 1)
                 {
-                    int trim = candidate.Length >= 2 && char.IsHighSurrogate(candidate[0]) && char.IsLowSurrogate(candidate[1]) ? 2 : 1;
+                    int trim = candidate.Length >= 4 && IsRegionalIndicatorAtStart(candidate.AsSpan(2))
+                        ? 2
+                        : StringInfo.GetNextTextElementLength(candidate, 0);
                     return trim < candidate.Length ? candidate[trim..] : candidate;
                 }
                 return candidate;

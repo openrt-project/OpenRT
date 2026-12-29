@@ -168,7 +168,7 @@ namespace OpenRT.Graphics.Fonts
             return new RasterisedLine(pixels, width, height, new TextMetrics(advance, line.LineHeight, line.Ascender, line.CapHeight), spec.Key);
         }
 
-        private static int ClampTextureDimension(float pixels, int minimum)
+        internal static int ClampTextureDimension(float pixels, int minimum)
         {
             if (!float.IsFinite(pixels) || pixels <= minimum) return minimum;
             return pixels >= MaxTextureDimension ? MaxTextureDimension : (int)MathF.Ceiling(pixels);

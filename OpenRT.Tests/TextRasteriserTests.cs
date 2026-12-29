@@ -301,5 +301,30 @@ namespace OpenRT.Tests
             Assert.That(giantAdvances[^1], Is.EqualTo(0f));
             Assert.That(watch.ElapsedMilliseconds, Is.LessThan(5000));
         }
+
+        [Test]
+        public void WideFitTruncatedStringsKeepTheirEllipsisAndEndCharacterThroughLayoutAndRasterisation()
+        {
+            string source = "A" + new string('x', 600) + "Z";
+            Func<string, float> measure = s => Layout.Advance(s, 14f);
+
+            string endFit = OpenRT.UI.Kit.TextFit.End(source, 100_000f, measure);
+            string startFit = OpenRT.UI.Kit.TextFit.Start(source, 100_000f, measure);
+
+            Assert.That(endFit.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(startFit.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(endFit, Does.EndWith(OpenRT.UI.Kit.TextFit.Ellipsis));
+            Assert.That(startFit, Does.StartWith(OpenRT.UI.Kit.TextFit.Ellipsis).And.EndWith("Z"));
+
+            Assert.That(TextSanitiser.Sanitise(endFit), Is.EqualTo(endFit));
+            Assert.That(TextSanitiser.Sanitise(startFit), Is.EqualTo(startFit));
+
+            var endLine = Rasteriser.Rasterise(new TextLineSpec(endFit, 14f, FontFace.Text, FontWeight.Regular, false));
+            var startLine = Rasteriser.Rasterise(new TextLineSpec(startFit, 14f, FontFace.Text, FontWeight.Regular, false));
+            Assert.That(endLine.Metrics.Width, Is.EqualTo(Layout.Advance(endFit, 14f)));
+            Assert.That(startLine.Metrics.Width, Is.EqualTo(Layout.Advance(startFit, 14f)));
+            Assert.That(endLine.PixelWidth, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+            Assert.That(startLine.PixelWidth, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+        }
     }
 }

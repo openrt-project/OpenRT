@@ -198,7 +198,7 @@ namespace OpenRT.Tests
             string startCut = TextFit.Start(giant, 300f, measure);
             watch.Stop();
 
-            Assert.That(maxMeasured, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength + 1));
+            Assert.That(maxMeasured, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
             Assert.That(endCut, Does.StartWith("Start ").And.EndWith(TextFit.Ellipsis));
             Assert.That(startCut, Does.StartWith(TextFit.Ellipsis).And.EndWith(" End"));
             Assert.That(Layout.Advance(endCut, 17f, FontFace.Text, FontWeight.SemiBold), Is.LessThanOrEqualTo(300f));
@@ -211,12 +211,33 @@ namespace OpenRT.Tests
         {
             string giant = new string('x', 150_000);
             Func<string, float> measure = s => s.Length;
+            int bodyLength = TextSanitiser.MaxDisplayLength - TextFit.Ellipsis.Length;
 
             string endCut = TextFit.End(giant, 100_000f, measure);
             string startCut = TextFit.Start(giant, 100_000f, measure);
 
-            Assert.That(endCut, Is.EqualTo(new string('x', TextSanitiser.MaxDisplayLength) + TextFit.Ellipsis));
-            Assert.That(startCut, Is.EqualTo(TextFit.Ellipsis + new string('x', TextSanitiser.MaxDisplayLength)));
+            Assert.That(endCut, Is.EqualTo(new string('x', bodyLength) + TextFit.Ellipsis));
+            Assert.That(startCut, Is.EqualTo(TextFit.Ellipsis + new string('x', bodyLength)));
+            Assert.That(endCut.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(startCut.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+        }
+
+        [Test]
+        public void CapForFitStaysWithinMaxDisplayLengthAndIsIdempotent()
+        {
+            string longText = "A" + new string('x', 600) + "Z";
+
+            string cappedEnd = TextSanitiser.CapForFit(longText, keepEnd: false);
+            string cappedStart = TextSanitiser.CapForFit(longText, keepEnd: true);
+
+            Assert.That(cappedEnd.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(cappedStart.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(cappedEnd, Does.StartWith("A").And.EndWith(TextFit.Ellipsis));
+            Assert.That(cappedStart, Does.StartWith(TextFit.Ellipsis).And.EndWith("Z"));
+            Assert.That(TextSanitiser.CapForFit(cappedEnd, keepEnd: false), Is.EqualTo(cappedEnd));
+            Assert.That(TextSanitiser.CapForFit(cappedStart, keepEnd: true), Is.EqualTo(cappedStart));
+            Assert.That(TextSanitiser.Sanitise(cappedEnd), Is.EqualTo(cappedEnd));
+            Assert.That(TextSanitiser.Sanitise(cappedStart), Is.EqualTo(cappedStart));
         }
 
         [Test]
@@ -276,6 +297,35 @@ namespace OpenRT.Tests
             string withAccent = "abe\u0301z";
             Assert.That(TextSanitiser.CapFromStart(withAccent, 3, out _), Is.EqualTo("ab"));
             Assert.That(TextSanitiser.CapFromEnd(withAccent, 2, out _), Is.EqualTo("z"));
+        }
+
+        [Test]
+        public void CapFromEndNeverSplitsSurrogatePairsOrLeavesOrphanedRegionalIndicatorMarks()
+        {
+            string singleEmoji = TextSanitiser.CapFromEnd("🎵", 1, out bool emojiTruncated);
+            Assert.That(singleEmoji, Is.Empty);
+            Assert.That(emojiTruncated, Is.True);
+
+            string supplementaryMarksTight = TextSanitiser.CapFromEnd("a\U000E0100\U000E0101", 2, out bool tightTruncated);
+            Assert.That(supplementaryMarksTight, Is.EqualTo("a"));
+            Assert.That(tightTruncated, Is.True);
+
+            string supplementaryMarksRoom = TextSanitiser.CapFromEnd("a\U000E0100\U000E0101", 3, out bool roomTruncated);
+            Assert.That(supplementaryMarksRoom, Is.EqualTo("a\U000E0100"));
+            Assert.That(roomTruncated, Is.True);
+
+            string flagWithMarks = TextSanitiser.CapFromEnd("🇯🇵" + new string('\u0301', 10), 5, out bool flagTruncated);
+            Assert.That(flagTruncated, Is.True);
+            Assert.That(flagWithMarks.Length, Is.LessThanOrEqualTo(5));
+            Assert.That(flagWithMarks.EnumerateRunes().All(r => r != System.Text.Rune.ReplacementChar), Is.True);
+
+            string splitFlagWithMarksAndTail = TextSanitiser.CapFromEnd("🇯🇵\u0301\u0301xyz", 7, out bool splitTruncated);
+            Assert.That(splitTruncated, Is.True);
+            Assert.That(splitFlagWithMarksAndTail, Is.EqualTo("xyz"));
+
+            string splitFlagBeforeCompleteFlag = TextSanitiser.CapFromEnd("a🇯🇵🇰🇷xyz", 9, out bool pairTruncated);
+            Assert.That(pairTruncated, Is.True);
+            Assert.That(splitFlagBeforeCompleteFlag, Is.EqualTo("🇰🇷xyz"));
         }
     }
 }

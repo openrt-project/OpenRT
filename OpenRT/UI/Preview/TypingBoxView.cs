@@ -644,7 +644,10 @@ namespace OpenRT.UI.Preview
                 if (customFont == null)
                     return defaultAtlas.GetPinnedText(text, fontSize, bold);
 
-                char ch = string.IsNullOrEmpty(text) ? ' ' : text[0];
+                text = string.IsNullOrEmpty(text) ? " " : TextSanitiser.Sanitise(text);
+                if (text.Length == 0) text = " ";
+
+                char ch = text[0];
                 var key = (customFont.AssetIndex, bold, ch, fontSize);
                 lock (cacheLock)
                 {
@@ -655,8 +658,8 @@ namespace OpenRT.UI.Preview
                 var options = CreateOptions(customFont, fontSize, bold);
                 FontRectangle rect = TextMeasurer.MeasureBounds(text, options);
                 FontRectangle capital = TextMeasurer.MeasureBounds("H", options);
-                int width = Math.Max(8, (int)MathF.Ceiling(rect.Right + 4));
-                int height = Math.Max(8, (int)MathF.Ceiling(rect.Bottom + 4));
+                int width = TextRasteriser.ClampTextureDimension(rect.Right + 4, minimum: 8);
+                int height = TextRasteriser.ClampTextureDimension(rect.Bottom + 4, minimum: 8);
 
                 using var image = new Image<Rgba32>(width, height);
                 image.Mutate(ctx => ctx.DrawText(options, text, Color.White));
@@ -692,12 +695,17 @@ namespace OpenRT.UI.Preview
                 var advances = new float[text.Length];
                 if (text.Length == 0) return advances;
 
-                if (TextMeasurer.TryMeasureCharacterAdvances(text, CreateOptions(customFont, fontSize, bold), out var measured))
+                string sanitised = TextSanitiser.SanitiseWithMap(text, TextSanitiser.MaxCharacterAdvancesLength, out int[]? indexMap);
+                if (sanitised.Length == 0) return advances;
+
+                if (TextMeasurer.TryMeasureCharacterAdvances(sanitised, CreateOptions(customFont, fontSize, bold), out var measured))
                 {
                     foreach (var g in measured)
                     {
-                        if (g.StringIndex >= 0 && g.StringIndex < advances.Length)
-                            advances[g.StringIndex] += g.Bounds.Width;
+                        if (g.StringIndex < 0 || g.StringIndex >= sanitised.Length) continue;
+                        int target = indexMap != null ? indexMap[g.StringIndex] : g.StringIndex;
+                        if (target >= 0 && target < advances.Length)
+                            advances[target] += g.Bounds.Width;
                     }
                 }
                 return advances;

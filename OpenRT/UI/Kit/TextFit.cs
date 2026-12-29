@@ -24,7 +24,20 @@ namespace OpenRT.UI.Kit
         public static string End(string text, float maxWidth, Func<string, float> measure)
         {
             string bounded = TextSanitiser.CapFromStart(text, TextSanitiser.MaxDisplayLength, out bool truncated);
-            string candidate = truncated ? bounded.TrimEnd() + Ellipsis : bounded;
+            string candidate;
+            if (truncated)
+            {
+                int bodyBudget = TextSanitiser.MaxDisplayLength - Ellipsis.Length;
+                bounded = bounded.TrimEnd();
+                if (bounded.Length > bodyBudget)
+                    bounded = TextSanitiser.CapFromStart(bounded, bodyBudget, out _).TrimEnd();
+                candidate = bounded + Ellipsis;
+            }
+            else
+            {
+                candidate = bounded;
+            }
+
             float full = measure(candidate);
             if (full <= maxWidth) return candidate;
             int[] starts = CharacterStarts(bounded);
@@ -40,7 +53,20 @@ namespace OpenRT.UI.Kit
         public static string Start(string text, float maxWidth, Func<string, float> measure)
         {
             string bounded = TextSanitiser.CapFromEnd(text, TextSanitiser.MaxDisplayLength, out bool truncated);
-            string candidate = truncated ? Ellipsis + bounded.TrimStart() : bounded;
+            string candidate;
+            if (truncated)
+            {
+                int bodyBudget = TextSanitiser.MaxDisplayLength - Ellipsis.Length;
+                bounded = bounded.TrimStart();
+                if (bounded.Length > bodyBudget)
+                    bounded = TextSanitiser.CapFromEnd(bounded, bodyBudget, out _).TrimStart();
+                candidate = Ellipsis + bounded;
+            }
+            else
+            {
+                candidate = bounded;
+            }
+
             float full = measure(candidate);
             if (full <= maxWidth) return candidate;
             int[] starts = CharacterStarts(bounded);
