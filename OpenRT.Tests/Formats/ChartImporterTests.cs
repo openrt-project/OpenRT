@@ -361,7 +361,24 @@ namespace OpenRT.Tests.Formats
                     ((byte)0, OrtmNoteKind.Roll, 5_000_000L)
                 }));
             var leftOut = result.Warnings.Single(w => w.Code == "ERR_IMPORT_NOTES_LEFT_OUT");
-            Assert.That(leftOut.Message, Does.StartWith("Left out 1 lift notes and 1 fake notes"));
+            Assert.That(leftOut.Message, Does.StartWith("Left out 1 lift note and 1 fake note, "));
+        }
+
+        [TestCase("L001", "Left out 1 lift note, ")]
+        [TestCase("LL01", "Left out 2 lift notes, ")]
+        [TestCase("0FF1", "Left out 2 fake notes, ")]
+        [TestCase("LFF1", "Left out 1 lift note and 2 fake notes, ")]
+        public void StepImporterNamesOnlyWhatItLeftOut(string row, string message)
+        {
+            string smPath = Path.Combine(root, "left-out.sm");
+            File.WriteAllText(Path.Combine(root, "audio.mp3"), "audio");
+            File.WriteAllText(smPath,
+                "#TITLE:Left out;\n#MUSIC:audio.mp3;\n#BPMS:0.000=120.000;\n#NOTES:\ndance-single:\n:\nHard:\n9:\n0,0,0,0,0:\n" + row + "\n;\n");
+
+            var result = ChartImporterRegistry.Default.ImportFile(smPath);
+
+            Assert.That(result.Map!.Charts[0].Notes.Select(n => (n.Key, n.Kind)), Is.EqualTo(new[] { ((byte)3, OrtmNoteKind.Tap) }));
+            Assert.That(result.Warnings.Single(w => w.Code == "ERR_IMPORT_NOTES_LEFT_OUT").Message, Does.StartWith(message));
         }
 
         [Test]

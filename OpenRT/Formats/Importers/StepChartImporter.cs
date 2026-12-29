@@ -339,10 +339,14 @@ namespace OpenRT.Formats.Importers
 
             StepTimeline timeline = timing.Timeline;
             var notes = ParseNoteData(noteData, keyCount, timeline, out int lifts, out int fakes);
-            if (lifts > 0 || fakes > 0)
+            string[] leftOut = new[] { (Count: lifts, Name: "lift note"), (Count: fakes, Name: "fake note") }
+                .Where(kind => kind.Count > 0)
+                .Select(kind => $"{kind.Count} {kind.Name}{(kind.Count == 1 ? "" : "s")}")
+                .ToArray();
+            if (leftOut.Length > 0)
             {
                 warnings.Add(new OrtmDiagnostic("ERR_IMPORT_NOTES_LEFT_OUT",
-                    $"Left out {lifts} lift notes and {fakes} fake notes, which OpenRT does not play.", chartName));
+                    $"Left out {string.Join(" and ", leftOut)}, which OpenRT does not play.", chartName));
             }
 
             var chart = new OrtmChart
