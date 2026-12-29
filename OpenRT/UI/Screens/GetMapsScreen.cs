@@ -482,8 +482,12 @@ namespace OpenRT.UI.Screens
             {
                 LoadMoreWhenNear(state);
                 // While maps are on their way the focus stays where it is, so that it is on the list once that is there, and it
-                // waits for the line above the list in the same way.
-                if (page != GetMapsPage.Loading && focus != GetMapsFocus.Banner && !Offers(focus)) focus = DefaultFocus();
+                // waits for the line above the list in the same way. A page that cannot be used has its own button to try again.
+                if (page != GetMapsPage.Loading && (focus != GetMapsFocus.Banner || IsUnavailable) && !Offers(focus))
+                {
+                    focus = DefaultFocus();
+                    focusIndex = 0;
+                }
                 published = new Snapshot(BuildModel(service.Search.State));
             }
             covers.Want(wantedCovers);

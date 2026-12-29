@@ -45,6 +45,38 @@ namespace OpenRT.Tests.MapDownloads
             maps.Until(() => maps.World.Service.Downloads.Items.Any(i => i.State is DownloadState.Done), "the map to arrive");
         }
 
+        // The keyboard is on the second button of the warning of a full drive. The page that takes its place has a second button
+        // too, which leaves for the player's own maps.
+        [TestCase(HttpStatusCode.ServiceUnavailable, true, GetMapsPage.Closed)]
+        [TestCase(HttpStatusCode.BadGateway, true, GetMapsPage.Unreachable)]
+        [TestCase(HttpStatusCode.BadGateway, false, GetMapsPage.Offline)]
+        public void APageThatFailsUnderTheLineCanBeAskedAgainAtOnce(HttpStatusCode status, bool network, GetMapsPage page)
+        {
+            bool down = false;
+            maps = new GetMapsWorld();
+            maps.World.Disk.Free = 10;
+            maps.Intercept = request => !down || request.RequestUri!.AbsolutePath != "/api/v1/maps" ? null
+                : network ? FakeMapServer.Status(status) : throw new HttpRequestException("no route");
+            maps.OpenWith(Map(1), Map(2));
+            maps.World.Add(Map(1));
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DriveFull, "the drive to be full");
+
+            maps.World.Network = network;
+            down = true;
+            maps.Screen.HandleText('a');
+            maps.Focus(GetMapsFocus.Banner);
+            maps.Press(Key.Right);
+            maps.Step(400.0);
+            maps.Until(() => maps.Model.Page == page, "the page that cannot be used");
+            Assert.That((maps.Model.Focus, maps.Model.FocusIndex), Is.EqualTo(((GetMapsFocus?)GetMapsFocus.State, 0)));
+
+            down = false;
+            maps.World.Network = true;
+            maps.Press(Key.Enter);
+            maps.Until(() => maps.Model.Page is not GetMapsPage.Loading && maps.Model.Page != page, "the answer to another try");
+            Assert.That(maps.PlayedOwn, Is.Zero);
+        }
+
         [Test]
         public void AKeptSignInTheServerDidNotAnswerForIsAskedAboutAgain()
         {
