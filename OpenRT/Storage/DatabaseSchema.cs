@@ -7,7 +7,7 @@ namespace OpenRT.Storage
     /// <summary>What the database file of a data folder is to this build.</summary>
     internal enum StoredDatabase
     {
-        /// <summary>There is none, or an empty one that nothing was ever written to.</summary>
+        /// <summary>There is none, or one whose tables were never saved, such as that of a start that ended early.</summary>
         Nothing,
 
         /// <summary>It has the tables of this build.</summary>

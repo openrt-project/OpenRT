@@ -15,7 +15,7 @@ messages-database-unreadable = Your saved songs and plays could not be opened. C
 # Room: free, the system wraps it
 messages-database-newer = Your songs and plays were last used with a newer version of OpenRT. Please update the game. Nothing was deleted.
 
-# Where: title of the system's own message box, shown once at the start of a game that finds scores of an earlier version
+# Where: title of the system's own message box, shown at every start that finds scores of an earlier version, until the new database is made
 # Means: scores begin anew; messages-scores-start-again explains it
 # Room: about 40 letters, one line
 messages-scores-start-again-title = Your scores start over

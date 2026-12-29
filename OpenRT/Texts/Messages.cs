@@ -29,7 +29,7 @@ namespace OpenRT
             public static partial string DatabaseNewer();
 
             /// <summary>
-            /// Where: title of the system's own message box, shown once at the start of a game that finds scores of an earlier version
+            /// Where: title of the system's own message box, shown at every start that finds scores of an earlier version, until the new database is made
             /// Means: scores begin anew; messages-scores-start-again explains it
             /// Room: about 40 letters, one line
             /// </summary>
