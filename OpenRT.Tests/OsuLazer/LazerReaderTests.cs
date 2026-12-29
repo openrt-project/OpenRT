@@ -42,6 +42,13 @@ namespace OpenRT.Tests.OsuLazer
             NothingIsLeft();
         }
 
+        /// <summary>The mark of a reading that this computer spoiled says nothing against the library.</summary>
+        private void TheNextReadingOfTheSameStateSucceeds(LazerReading failed)
+        {
+            Assert.That(LazerReader.HasChanged(library.Folder, failed.Mark!.Value), Is.False);
+            Assert.That(Read().Changed, Is.Not.Empty);
+        }
+
         private static Dictionary<Guid, string> KnownFrom(LazerSongs songs) => songs.Changed.ToDictionary(set => set.Id, set => set.ComputeMark());
 
         private static string[] Texts(IEnumerable<LazerSet> sets) => [.. sets.Select(LazerTestLibrary.Text).Order(StringComparer.Ordinal)];
@@ -274,7 +281,10 @@ namespace OpenRT.Tests.OsuLazer
         {
             library.Save(LazerTestLibrary.Example(1), LazerTestLibrary.Example(2));
 
-            Refused(Reader(() => LazerStandIn.That(goesWrong)).Read(library.Folder, Nothing), LazerOutcome.Unreadable, problem);
+            LazerReading reading = Reader(() => LazerStandIn.That(goesWrong)).Read(library.Folder, Nothing);
+
+            Refused(reading, LazerOutcome.Unreadable, problem);
+            TheNextReadingOfTheSameStateSucceeds(reading);
         }
 
         [Test]
@@ -285,6 +295,7 @@ namespace OpenRT.Tests.OsuLazer
             LazerReading reading = Reader(() => LazerStandIn.That(LazerStandIn.Hangs), TimeSpan.FromMilliseconds(50)).Read(library.Folder, Nothing);
 
             Refused(reading, LazerOutcome.Unreadable, "did not end within");
+            TheNextReadingOfTheSameStateSucceeds(reading);
         }
 
         [Test]
@@ -293,7 +304,10 @@ namespace OpenRT.Tests.OsuLazer
             library.Save(LazerTestLibrary.Example(1));
             string missing = Path.Combine(library.Folder, "missing");
 
-            Refused(Reader(() => new ProcessStartInfo(missing)).Read(library.Folder, Nothing), LazerOutcome.Unreadable, "Win32Exception");
+            LazerReading reading = Reader(() => new ProcessStartInfo(missing)).Read(library.Folder, Nothing);
+
+            Refused(reading, LazerOutcome.Unreadable, "Win32Exception");
+            TheNextReadingOfTheSameStateSucceeds(reading);
         }
 
         [Test]
@@ -313,11 +327,52 @@ namespace OpenRT.Tests.OsuLazer
             NothingIsLeft();
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CancellingEndsTheWaitForAnotherReading(bool tidying)
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            using CancellationTokenSource first = new(), second = new();
+            LazerReader reader = Reader(() => LazerStandIn.That(LazerStandIn.Hangs), Timeout.InfiniteTimeSpan);
+            Task<LazerReading> running = Task.Run(() => reader.Read(library.Folder, Nothing, first.Token));
+            using Process process = LazerStandIn.HangingBelow(library.WorkFolder);
+            Exception? ended = null;
+            var waiting = new Thread(() =>
+            {
+                try
+                {
+                    if (tidying) reader.RemoveLeftovers(second.Token);
+                    else reader.Read(library.Folder, Nothing, second.Token);
+                }
+                catch (Exception ex)
+                {
+                    ended = ex;
+                }
+            }) { IsBackground = true };
+
+            try
+            {
+                waiting.Start();
+                HangGuard.Until(() => waiting.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin), "the second one to wait for the first");
+                second.Cancel();
+
+                HangGuard.Until(() => waiting.Join(0), "the second one to end");
+                Assert.That(ended, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(running.IsCompleted, Is.False, "the first one goes on");
+            }
+            finally
+            {
+                first.Cancel();
+                Assert.That(() => HangGuard.Wait("the first one to end", running), Throws.InstanceOf<AggregateException>());
+            }
+        }
+
         [Test]
         public void TheReadingProcessEndsWithTheGameAndTheNextReadingDeletesItsCopy()
         {
             library.Save(LazerTestLibrary.Example(1));
-            Directory.CreateDirectory(Path.Combine(library.WorkFolder, "something else"));
+            string[] others = ["osu-lazer-example", "something else"];
+            foreach (string other in others) Directory.CreateDirectory(Path.Combine(library.WorkFolder, other));
             using (Process game = LazerStandIn.StartGame(library.Folder, library.WorkFolder))
             {
                 using Process process = LazerStandIn.HangingBelow(library.WorkFolder);
@@ -328,7 +383,7 @@ namespace OpenRT.Tests.OsuLazer
 
             Assert.That(Reader().Read(library.Folder, Nothing).Outcome, Is.EqualTo(LazerOutcome.Read));
 
-            Assert.That(Directory.GetFileSystemEntries(library.WorkFolder).Select(Path.GetFileName), Is.EqualTo(new[] { "something else" }));
+            Assert.That(Directory.GetFileSystemEntries(library.WorkFolder).Select(Path.GetFileName), Is.EquivalentTo(others));
         }
 
         [Test]

@@ -19,15 +19,16 @@ namespace OpenRT.Library.OsuLazer
         /// <summary>This version of osu! stores its library in a way this game cannot read.</summary>
         OtherLayout,
 
-        /// <summary>The library is damaged or cannot be read.</summary>
+        /// <summary>The library is damaged, cannot be read, or went away meanwhile; ask <see cref="LazerLocation"/> again.</summary>
         Unreadable
     }
 
     /// <summary>How one reading of the library ended.</summary>
     /// <param name="Songs">What was found, only with <see cref="LazerOutcome.Read"/>.</param>
     /// <param name="Mark">
-    /// The state of the library that was read or that failed, null when there was no copy. As long as it stays the same, reading
-    /// again brings nothing new.
+    /// The state of the library that was copied, null when there was no copy. After <see cref="LazerOutcome.Read"/> and
+    /// <see cref="LazerOutcome.OtherLayout"/>, reading the same state again brings nothing new. After
+    /// <see cref="LazerOutcome.Unreadable"/> the cause can be this computer, such as a full drive, so try again, only less often.
     /// </param>
     /// <param name="Problem">What went wrong, for the log; it names no folder and no file. Null after a reading.</param>
     public sealed record LazerReading(LazerOutcome Outcome, LazerSongs? Songs, LazerMark? Mark, string? Problem);
@@ -48,7 +49,7 @@ namespace OpenRT.Library.OsuLazer
         private const int MaxProblemLength = 200;
         private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
-        private readonly object reading = new();
+        private readonly SemaphoreSlim reading = new(1, 1);
         private readonly string workFolder;
         private readonly Func<ProcessStartInfo> program;
         private readonly TimeSpan limit;
@@ -90,62 +91,65 @@ namespace OpenRT.Library.OsuLazer
         /// The songs of the library in <paramref name="folder"/> that <paramref name="known"/> does not hold with the same mark.
         /// </summary>
         /// <param name="known">The ID and <see cref="LazerSet.ComputeMark"/> of every set the caller has; empty gives all.</param>
-        /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the reading.</exception>
+        /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the reading, or the wait for another one.</exception>
         public LazerReading Read(string folder, IReadOnlyDictionary<Guid, string> known, CancellationToken cancel = default)
         {
-            lock (reading)
+            RemoveLeftovers(cancel);
+            string own = Path.Combine(workFolder, FolderPrefix + Guid.NewGuid().ToString("N"));
+            LazerMark? mark = null;
+            reading.Wait(cancel);
+            try
             {
-                RemoveLeftovers();
-                string own = Path.Combine(workFolder, FolderPrefix + Guid.NewGuid().ToString("N"));
-                LazerMark? mark = null;
-                try
-                {
-                    // The copy holds more of the player than their songs, so other users of the computer cannot open the folder.
-                    if (OperatingSystem.IsWindows()) Directory.CreateDirectory(own);
-                    else Directory.CreateDirectory(own, OwnerOnly);
-                    mark = LiveDatabase.Copy(Path.Combine(folder, LazerLocation.DatabaseName), Path.Combine(own, LazerReadCommand.CopyName), cancel, Pause, Copied);
-                    if (mark == null) return new LazerReading(LazerOutcome.Busy, null, null, "ERR_OSU_LAZER_BUSY: the library was saved during every copy");
-                    File.WriteAllBytes(Path.Combine(own, LazerReadCommand.KnownName), JsonSerializer.SerializeToUtf8Bytes(known));
+                // The copy holds more of the player than their songs, so other users of the computer cannot open the folder.
+                if (OperatingSystem.IsWindows()) Directory.CreateDirectory(own);
+                else Directory.CreateDirectory(own, OwnerOnly);
+                mark = LiveDatabase.Copy(Path.Combine(folder, LazerLocation.DatabaseName), Path.Combine(own, LazerReadCommand.CopyName), cancel, Pause, Copied);
+                if (mark == null) return new LazerReading(LazerOutcome.Busy, null, null, "ERR_OSU_LAZER_BUSY: the library was saved during every copy");
+                File.WriteAllBytes(Path.Combine(own, LazerReadCommand.KnownName), JsonSerializer.SerializeToUtf8Bytes(known));
 
-                    return RunProgram(own, cancel) switch
-                    {
-                        LazerReadCommand.ExitRead => new LazerReading(LazerOutcome.Read, LazerList.Read(Path.Combine(own, LazerReadCommand.ListName)), mark, null),
-                        LazerReadCommand.ExitOtherLayout => new LazerReading(LazerOutcome.OtherLayout, null, mark, $"ERR_OSU_LAZER_LAYOUT: {ProblemIn(own)}"),
-                        LazerReadCommand.ExitUnreadable => Unreadable(mark, ProblemIn(own)),
-                        null => Unreadable(mark, $"the reading process did not end within {limit.TotalSeconds:0.#} seconds"),
-                        var code => Unreadable(mark, $"the reading process ended with {code}")
-                    };
-                }
-                catch (InvalidDataException ex)
+                return RunProgram(own, cancel) switch
                 {
-                    return Unreadable(mark, ex.Message);
-                }
-                // The system's own text can name the folder, which holds the player's name.
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is Win32Exception)
-                {
-                    return Unreadable(mark, ex.GetType().Name);
-                }
-                finally
-                {
-                    Remove(own);
-                }
+                    LazerReadCommand.ExitRead => new LazerReading(LazerOutcome.Read, LazerList.Read(Path.Combine(own, LazerReadCommand.ListName)), mark, null),
+                    LazerReadCommand.ExitOtherLayout => new LazerReading(LazerOutcome.OtherLayout, null, mark, $"ERR_OSU_LAZER_LAYOUT: {ProblemIn(own)}"),
+                    LazerReadCommand.ExitUnreadable => Unreadable(mark, ProblemIn(own)),
+                    null => Unreadable(mark, $"the reading process did not end within {limit.TotalSeconds:0.#} seconds"),
+                    var code => Unreadable(mark, $"the reading process ended with {code}")
+                };
+            }
+            catch (InvalidDataException ex)
+            {
+                return Unreadable(mark, ex.Message);
+            }
+            // The system's own text can name the folder, which holds the player's name.
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is Win32Exception)
+            {
+                return Unreadable(mark, ex.GetType().Name);
+            }
+            finally
+            {
+                Remove(own);
+                reading.Release();
             }
         }
 
         /// <summary>Deletes the copies of a game that ended while it read. Each reading does it first.</summary>
-        public void RemoveLeftovers()
+        /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the wait for a reading.</exception>
+        public void RemoveLeftovers(CancellationToken cancel = default)
         {
-            lock (reading)
+            reading.Wait(cancel);
+            try
             {
-                try
-                {
-                    if (!Directory.Exists(workFolder)) return;
-                    foreach (string left in Directory.GetDirectories(workFolder, FolderPrefix + "*")) Remove(left);
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                    Console.WriteLine($"[WARN] ERR_OSU_LAZER_CLEANUP: old copies cannot be listed: {ex.GetType().Name}");
-                }
+                if (!Directory.Exists(workFolder)) return;
+                foreach (string left in Directory.GetDirectories(workFolder, FolderPrefix + "*"))
+                    if (Guid.TryParseExact(Path.GetFileName(left)[FolderPrefix.Length..], "N", out _)) Remove(left);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_OSU_LAZER_CLEANUP: old copies cannot be listed: {ex.GetType().Name}");
+            }
+            finally
+            {
+                reading.Release();
             }
         }
 
