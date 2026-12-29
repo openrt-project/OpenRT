@@ -295,6 +295,7 @@ namespace OpenRT.Tests
         [TestCase("invented-hard.rtm.json", false)]
         [TestCase("./Invented-Hard.rtm.json", false)]
         [TestCase("././META.json", false)]
+        [TestCase(".", false)]
         [TestCase("meta.json/cover.png", false)]
         [TestCase("./invented-hard.rtm.json/cover.png", false)]
         [TestCase("pictures/meta.json/cover.png", true)]
@@ -321,12 +322,17 @@ namespace OpenRT.Tests
             Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(stays ? Array.Empty<string>() : new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
         }
 
-        // A file called like the folder of the hit sounds keeps all of them from being unpacked.
+        // The same holds for the hit sounds and their folder.
         [TestCase("hitsounds", true, false)]
         [TestCase("./HitSounds", true, false)]
+        [TestCase("hitsounds/soft-hitclap.wav/cover.png", true, false)]
+        [TestCase("hitsounds/./soft-hitclap.wav", true, false)]
+        [TestCase("HitSounds/Soft-HitClap.wav", true, false)]
         [TestCase("hitsounds", false, true)]
+        [TestCase("hitsounds/soft-hitclap.wav/cover.png", false, true)]
         [TestCase("hitsounds/cover.png", true, true)]
-        public void AnExportKeepsItsFolderOfHitSoundsInsteadOfAPictureOfThatName(string name, bool withHitSound, bool stays)
+        [TestCase("hitsounds/soft-hitclap.wav.png", true, true)]
+        public void AnExportKeepsItsHitSoundsInsteadOfAPictureOfTheirName(string name, bool withHitSound, bool stays)
         {
             const string sound = "hitsounds/soft-hitclap.wav";
             var files = new List<(string, byte[])> { (name, new byte[] { 0x89, 0x50, 0x4E, 0x47 }) };

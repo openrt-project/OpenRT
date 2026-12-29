@@ -1057,10 +1057,8 @@ namespace OpenRT.Formats
                                 WriteJsonEntry(zip, diffFileNames[idx], w =>
                                     WriteDifficultyJson(w, map, map.Charts[idx], starRatings[idx], starRatingsNc[idx], starRatingsHt[idx]));
                             }
-                            // Names that differ only in case are one file when the archive is unpacked on Windows.
-                            var own = new HashSet<string>(diffFileNames, StringComparer.OrdinalIgnoreCase) { "meta.json" };
-                            if (hitSounds.Count > 0) own.Add(HitSoundFiles.Folder);
-                            HashSet<string> copied = CopyExportAssets(package, zip, map, own, warnings);
+                            var soundNames = hitSounds.Select(sound => HitSoundFiles.Folder + sound.Name + sound.Extension).ToHashSet(StringComparer.Ordinal);
+                            HashSet<string> copied = CopyExportAssets(package, zip, map, diffFileNames.Append("meta.json"), soundNames, warnings);
                             bool hasHitSounds = false;
                             foreach (var sound in hitSounds)
                             {
@@ -1265,11 +1263,12 @@ namespace OpenRT.Formats
             }
         }
 
-        // Gives the names of the files it wrote. Those in own are kept for the files the export writes itself, and those that
-        // end in '/' for its folders.
+        // Gives the names of the files it wrote. One that cannot be unpacked beside the files the export writes itself is left
+        // out. A song that is one of the hit sounds is written here.
         private static HashSet<string> CopyExportAssets(
-            ISongFiles package, ZipArchive targetZip, OrtmMap map, HashSet<string> own, List<OrtmDiagnostic> warnings)
+            ISongFiles package, ZipArchive targetZip, OrtmMap map, IEnumerable<string> own, HashSet<string> hitSounds, List<OrtmDiagnostic> warnings)
         {
+            string[] taken = own.Concat(hitSounds).Select(PlaceOf).ToArray();
             var names = new List<string> { map.Audio };
             names.AddRange(map.Backgrounds);
             if (!string.IsNullOrEmpty(map.Video)) names.Add(map.Video);
@@ -1284,10 +1283,11 @@ namespace OpenRT.Formats
                 // A map names its entries exactly, so a name that differs in case is not the entry.
                 if (string.IsNullOrEmpty(name) || package.Find(name) is not { } file || file.Name != name)
                     continue;
-                // A "." in a name is the folder itself, so it names nothing else. Unpacked, a file cannot lie where a folder of its
-                // name is, nor a folder where a file is.
-                string[] parts = name.Split('/').Where(part => part != ".").ToArray();
-                if (parts.Length == 0 || own.Contains(parts[0]) || (parts.Length == 1 && own.Contains(parts[0] + "/")))
+                // Two files of one name take each other's place, and a file cannot lie where a folder of its name is. Names that
+                // differ only in case are one on Windows.
+                string place = PlaceOf(name);
+                if (!hitSounds.Contains(name)
+                    && taken.Any(other => other.StartsWith(place, StringComparison.OrdinalIgnoreCase) || place.StartsWith(other, StringComparison.OrdinalIgnoreCase)))
                 {
                     warnings.Add(new OrtmDiagnostic("ERR_ORTM_EXPORT_NAME_TAKEN", $"{name} has a name the export needs for itself and is left out."));
                     continue;
@@ -1300,6 +1300,9 @@ namespace OpenRT.Formats
             }
             return copied;
         }
+
+        // The folders and the file of a name, each with a '/' behind it. A "." is the folder it stands in, so it is left out.
+        private static string PlaceOf(string name) => string.Concat(name.Split('/').Where(part => part != ".").Select(part => part + "/"));
 
         private static string[] BuildExportDifficultyFilenames(OrtmMap map)
         {
