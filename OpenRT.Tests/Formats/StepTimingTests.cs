@@ -129,6 +129,8 @@ namespace OpenRT.Tests.Formats
         [TestCase("#WARPS:2=1.5;\n#STOPS:2.5=1;", "0 0 0 0 0 2 3 1", "0:960-1960 0:1960", TestName = "a hold over a stop in a warp")]
         [TestCase("#WARPS:2=1;", "M 0 0 0 M M M 0", "0:0M 0:960M", TestName = "mines in a warp are left out")]
         [TestCase("#FAKES:1=1;", "M 0 2 M M 3 1 0", "0:0M 0:960M 0:1440", TestName = "mines and holds in a fake stretch are left out")]
+        [TestCase("#WARPS:2=1;", "0 0 0 0 4 0 0 3", "", TestName = "a roll that starts in a warp is left out")]
+        [TestCase("#FAKES:1=1;", "0 0 4 0 0 3 1 0", "0:1440", TestName = "a roll in a fake stretch is left out")]
         [TestCase("", "1 L F 1 0 0 0 0", "0:0 0:720", TestName = "lifts and fakes are no notes")]
         public void HoldsAndMinesFollowTheRowTheyStartOn(string timing, string lane, string expected)
         {
