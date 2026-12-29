@@ -1129,6 +1129,25 @@ namespace OpenRT.Tests
             Assert.That(Rig.Call("KeepsMusic", set), Is.False, "the next selection of the song opens it afresh");
         }
 
+        // Going on from where the music stopped would meet the same unreadable place of a damaged file again.
+        [Test]
+        public void ASongLostInSongSelectStartsAfreshWhenItIsChosenAgain()
+        {
+            var set = NewGame();
+            audio.OpenSong = _ => song = new DyingFile(Wave(60));
+            Rig.Call("SwitchBeatmap", set, set.Difficulties[0], false, OpenRT.Gameplay.PlayStart.First);
+            TickUntilTheMusicPlays();
+            var lost = Rig.Track!;
+            lost.CurrentTime = 50_000;
+            song!.Gone = true;
+            TickUntil(() => lost is { ReadFailed: true, IsStopped: true }, "the music to stop");
+
+            Rig.Call("RequestPreview", set, set.Difficulties[0]);
+            TickUntil(() => Rig.Track is { } opened && opened != lost, "the song to be opened again");
+
+            Assert.That(Rig.Track!.CurrentTime, Is.LessThan(40_000));
+        }
+
         // ---------------------------------------------------------------- the menu
 
         [Test]

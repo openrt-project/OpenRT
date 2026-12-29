@@ -5082,8 +5082,9 @@ namespace OpenRT
         // plays, its music goes on where it was; one read anew is taken up by ShowLibrary, which knows what it was before.
         private void ReleaseToReopen(BeatmapSet set)
         {
-            // Releasing clears the pause, so it is read first.
-            if (PlaysSong(set)) previewResume = (set, currentTrack!.CurrentTime, PausedByPlayer);
+            // Releasing clears the pause, so it is read first. A song whose file failed starts afresh: the place where it stopped
+            // may still be unreadable.
+            if (PlaysSong(set) && !currentTrack!.ReadFailed) previewResume = (set, currentTrack.CurrentTime, PausedByPlayer);
             ReleaseTrack();
         }
 
