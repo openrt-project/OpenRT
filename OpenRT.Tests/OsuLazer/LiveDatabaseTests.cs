@@ -1,3 +1,4 @@
+using OpenRT.Library;
 using OpenRT.Library.OsuLazer;
 using Realms;
 
@@ -67,7 +68,11 @@ namespace OpenRT.Tests.OsuLazer
 
             Assert.That(pauses, Is.EqualTo(3));
             Assert.That(mark, Is.EqualTo(LiveDatabase.Mark(library.Database)));
-            Assert.That(File.ReadAllBytes(copy), Is.EqualTo(File.ReadAllBytes(library.Database)));
+            // Realm still has the database open for writing, and Windows refuses a reader that does not allow that.
+            using FileStream live = SongFiles.OpenShared(library.Database);
+            var saved = new byte[live.Length];
+            live.ReadExactly(saved);
+            Assert.That(File.ReadAllBytes(copy), Is.EqualTo(saved));
         }
 
         [Test]
