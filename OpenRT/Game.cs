@@ -7516,9 +7516,9 @@ namespace OpenRT
             found.SelectMany(song => song.Difficulties, (song, difficulty) => new ChartListItem(song.Set, difficulty)).ToList();
 
         /// <summary>
-        /// Whether the list may take new rows (update thread). New rows can choose a chart, and with it its music and clock. A
-        /// play, a watched replay and the results keep theirs, so whatever a search, an order, a rating, a reading of the
-        /// library or the mode lists bring waits until song select is back.
+        /// Whether the list may take new rows. New rows can choose a chart, and with it its music and clock. A play, a watched
+        /// replay and the results keep theirs, so whatever a search, an order, a rating, a reading of the library or the mode
+        /// lists bring waits until song select is back.
         /// </summary>
         private bool ListFollows => currentScreen == ScreenState.SongSelect;
 
@@ -7526,8 +7526,8 @@ namespace OpenRT
         /// Shows <paramref name="rows"/>, which the active tab lists for a search and an order (update thread). A search, a
         /// tab and a library all bring their rows here, and only here the chosen chart is looked up in the library: it stays,
         /// listed or not, and when it is gone, the one playing takes its place. The rows choose a chart when they are the
-        /// first with a song for the search and the mode as they stand and no play has begun since the player asked for them, or
-        /// when no chart is left.
+        /// first with a song for the search and the mode as they stand and no play or result has opened since the player asked
+        /// for them, or when no chart is left.
         /// </summary>
         /// <param name="rows">The new rows.</param>
         /// <param name="query">The search the rows were made for, which the player may have changed since.</param>
