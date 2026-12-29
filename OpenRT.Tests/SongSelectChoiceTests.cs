@@ -584,6 +584,28 @@ namespace OpenRT.Tests
             Assert.That((Chosen, Track?.ReadFailed), Is.EqualTo(("Bravo", (bool?)false)));
         }
 
+        // The music of an archive is unpacked elsewhere, so it can play while the notes cannot be read.
+        [Test]
+        public void NotesThatCouldNotBeReadAreReadOnceTheLibraryIsReadAndTheMusicPlaysOn()
+        {
+            var (song, chart) = (sets[1], sets[1].Difficulties[0]);
+            (song.ArchivePath, song.SourceKind) = (null, RtmParser.ExternalFolderSourceKind);
+            song.FolderPath = Path.Combine(library.Root, "away");
+            (chart.IsLoaded, chart.ChartHash) = (false, "");
+            Choose("Bravo", mouse: false);
+            Settle();
+            var track = Track;
+            Assert.That((track != null, chart.IsLoaded), Is.EqualTo((true, false)));
+
+            Directory.CreateDirectory(song.FolderPath);
+            File.WriteAllText(Path.Combine(song.FolderPath, "chart.osu"), StepManiaMusicTests.Mania);
+            Call("ApplyLibrary", sets.ToList(), true);
+            Settle();
+
+            Assert.That((chart.IsLoaded, chart.Notes.Count), Is.EqualTo((true, 1)));
+            Assert.That(Track, Is.SameAs(track));
+        }
+
         // The archives of these songs do not exist, so no picture is unpacked.
         [Test]
         public void ASongsPictureIsAskedForAgainOnceTheLibraryIsRead()

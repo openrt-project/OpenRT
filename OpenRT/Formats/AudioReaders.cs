@@ -23,7 +23,7 @@ namespace OpenRT.Formats
             if (set.AudioReader is { } known) return known.Value;
             try
             {
-                AudioReader found = Find(set);
+                if (Find(set) is not { } found) return AudioReader.Default;
                 set.AudioReader = new StrongBox<AudioReader>(found);
                 return found;
             }
@@ -35,7 +35,8 @@ namespace OpenRT.Formats
             }
         }
 
-        private static AudioReader Find(BeatmapSet set)
+        // Null when the folder shows no charts, as while its drive is away: that says nothing about the music.
+        private static AudioReader? Find(BeatmapSet set)
         {
             if (set.ArchivePath is { } archive)
             {
@@ -44,9 +45,12 @@ namespace OpenRT.Formats
                 return OrtmPackage.Read(files).Map.AudioReader;
             }
 
-            return ChartImporterRegistry.Default.FindForDirectory(set.FolderPath) is StepChartImporter
-                ? AudioReader.StepMania
-                : AudioReader.Default;
+            return ChartImporterRegistry.Default.FindForDirectory(set.FolderPath) switch
+            {
+                null => null,
+                StepChartImporter => AudioReader.StepMania,
+                _ => AudioReader.Default
+            };
         }
     }
 }

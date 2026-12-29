@@ -22,7 +22,7 @@ namespace OpenRT.Tests
             "#TITLE:Made Up;\n#ARTIST:Made Up;\n#MUSIC:song.mp3;\n#OFFSET:-0.250;\n#BPMS:0.000=120.000;\n"
             + "#NOTES:\n     dance-single:\n     :\n     Hard:\n     9:\n     0,0,0,0,0:\n1000\n0100\n0010\n0001\n;\n";
 
-        private const string Mania =
+        internal const string Mania =
             "osu file format v14\n\n[General]\nAudioFilename: song.mp3\nMode: 3\n\n"
             + "[Metadata]\nTitle:Made Up\nArtist:Made Up\nCreator:Made Up\nVersion:4K\n\n"
             + "[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n\n[TimingPoints]\n0,500,4,1,0,100,1,0\n\n[HitObjects]\n"
@@ -86,6 +86,19 @@ namespace OpenRT.Tests
             var set = Load(Folder("mania", "chart.osu", Mania));
 
             Assert.That(AudioReaders.Of(set), Is.EqualTo(AudioReader.Default));
+            Assert.That(set.AudioReader?.Value, Is.EqualTo(AudioReader.Default), "its folder is not searched again");
+        }
+
+        [Test]
+        public void ASongWhoseFolderWasAwayIsReadForStepManiaOnceItIsBack()
+        {
+            string folder = Folder("steps", "chart.sm", Steps), away = folder + " away";
+            var set = Load(folder);
+            Directory.Move(folder, away);
+            Assert.That(AudioReaders.Of(set), Is.EqualTo(AudioReader.Default));
+            Directory.Move(away, folder);
+
+            Assert.That(AudioReaders.Of(set), Is.EqualTo(AudioReader.StepMania));
         }
 
         [Test]

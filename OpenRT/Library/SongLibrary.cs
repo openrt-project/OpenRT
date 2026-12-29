@@ -30,8 +30,9 @@ namespace OpenRT.Library
         private readonly CancellationTokenSource stop = new();
         private readonly object hookLock = new();
         // The set made of each song by the last scan, handed out again while the song is as it was, so that a library read
-        // again keeps the objects the game has in hand. Only the thread of a scan writes here: a reader left behind by a
-        // stopped scan must not replace what a later one handed out.
+        // again keeps the objects the game has in hand. A set or chart therefore remembers no load that failed: it would stay
+        // failed until the game is restarted. Only the thread of a scan writes here: a reader left behind by a stopped scan
+        // must not replace what a later one handed out.
         private readonly ConcurrentDictionary<string, Kept> kept = new(StringComparer.Ordinal);
         // Whether each folder the player named was away when a scan last looked for it.
         private readonly ConcurrentDictionary<string, bool> foldersAway = new(StringComparer.Ordinal);

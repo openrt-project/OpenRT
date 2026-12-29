@@ -317,8 +317,8 @@ namespace OpenRT
 
         /// <summary>
         /// Tries again to load what could not be loaded, as while its drive was away (update thread). A song that did not
-        /// change is the same object after a reading, so nothing else asks for its music, sounds and picture once more. What
-        /// did load is left alone.
+        /// change is the same object after a reading, so nothing else asks for its notes, music, sounds and picture once more.
+        /// What did load is left alone.
         /// </summary>
         /// <param name="kept">Whether the current song is in the library as it was before.</param>
         private void RetryFailedLoads(bool kept)
@@ -327,8 +327,8 @@ namespace OpenRT
             chartSoundLoader?.RetryFailed();
             // The first mix is number 1, so this lets one that could not be opened be opened again.
             if (soundsTrack == null) soundsTrackVersion = 0;
-            if (kept && !SelectionPending && !musicPlayer.IsListening && currentTrack is null or { IsLost: true }
-                && currentBeatmapSet is { } set && currentDifficulty is { PlaysNoMusic: false } diff)
+            if (kept && !SelectionPending && !musicPlayer.IsListening && currentBeatmapSet is { } set && currentDifficulty is { } diff
+                && (!diff.IsLoaded || (!diff.PlaysNoMusic && currentTrack is null or { IsLost: true })))
             {
                 RequestPreview(set, diff);
             }
