@@ -171,7 +171,8 @@ namespace OpenRT.UI.Screens
             if (preferredKeymode is KeymodeKey pref && TryFindIndex(pref, out int prefIndex))
             {
                 activeIndex = prefIndex;
-                Pinned |= tabs[prefIndex].ChartCount > 0;
+                // A tab that only takes the place of one that is gone has neither shown songs nor been chosen.
+                Pinned = tabs[prefIndex].ChartCount > 0 || (Pinned && pref == previous);
                 return;
             }
 

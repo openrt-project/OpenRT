@@ -151,9 +151,6 @@ namespace OpenRT
             /// <summary>The mode lists those tabs were built by.</summary>
             public ModeLists Lists { get; init; } = ModeLists.Default;
 
-            /// <summary>Whether <see cref="ActiveKeymode"/> stays when other songs come (<see cref="SongSelectKeymodeTabs.Pinned"/>).</summary>
-            public bool Pinned { get; init; }
-
             public static readonly KeymodeTabSnapshot Empty = new(Array.Empty<string>(), 0, null);
         }
         private volatile KeymodeTabSnapshot keymodeTabSnapshot = new(
@@ -7323,8 +7320,7 @@ namespace OpenRT
                 activeKm)
             {
                 ModeTabs = keymodeTabs.Tabs,
-                Lists = keymodeTabs.Lists,
-                Pinned = keymodeTabs.Pinned
+                Lists = keymodeTabs.Lists
             };
             songSelectScreen?.SyncTopControls(
                 keymodeTabs.VisibleLabels.Count,

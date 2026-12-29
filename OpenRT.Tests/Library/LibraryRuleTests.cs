@@ -41,8 +41,7 @@ namespace OpenRT.Tests.Library
         private object? made;
         private List<BeatmapSet> madeOf = null!;
         private bool madeWhole;
-        private (string Query, SortMode Sort, KeymodeKey Mode, ModeLists Lists, DroppedFile? Drop) madeFor;
-        private KeymodeKey? madeWithChosen;
+        private (string Query, SortMode Sort, KeymodeKey Mode, bool Settled, KeymodeKey? Chosen, ModeLists Lists, DroppedFile? Drop) madeFor;
         private BeatmapSet? brought;
 
         // What the rules say.
@@ -101,7 +100,8 @@ namespace OpenRT.Tests.Library
         private string Typed => rig.Get<string>("searchQuery");
         private SortMode Sort => rig.Get<SortMode>("searchSort");
         private VsrgSettings Settings => rig.Get<VsrgSettings>("vsrgSettings");
-        private (string, SortMode, KeymodeKey, ModeLists, DroppedFile?) Asked => (Typed, Sort, Mode, Settings.Lists, rig.Get<DroppedFile?>("dropSelection"));
+        private (string, SortMode, KeymodeKey, bool, KeymodeKey?, ModeLists, DroppedFile?) Asked =>
+            (Typed, Sort, Mode, settled, chosen?.Difficulty.Keymode, Settings.Lists, rig.Get<DroppedFile?>("dropSelection"));
 
         private T Pick<T>(IReadOnlyList<T> from) => from[random.Next(from.Count)];
 
@@ -279,7 +279,6 @@ namespace OpenRT.Tests.Library
         private void MadeNow(string what)
         {
             madeFor = Asked;
-            madeWithChosen = chosen?.Difficulty.Keymode;
             brought = madeOf.SingleOrDefault(song => song.ArchivePath == madeFor.Drop?.Destination);
             // A portion that has the song from before does not bring the dropped file yet.
             if (!madeWhole && brought != null && Loaded.Contains(brought)) brought = null;
@@ -317,11 +316,15 @@ namespace OpenRT.Tests.Library
             if (running is { } old) running = (old.Query, false);
             KeymodeKey? wanted = brought != null ? Settings.Lists.PlayIn(brought.Difficulties[0].Keymode, before.Mode) : settled ? before.Mode : null;
             story.Add($"the library is shown in {Mode.Label}");
-            Assert.That(Mode, Is.EqualTo(TabToShow(wanted, madeWithChosen)), Story);
-            settled |= Loaded.SelectMany(song => song.Difficulties).Any(chart => Tabs.Lists.Lists(Mode, chart.Keymode));
+            Assert.That(Mode, Is.EqualTo(TabToShow(wanted, chosen?.Difficulty.Keymode)), Story);
+            SettleTheTab(before.Mode);
             if (brought != null) Assert.That(Typed, Is.Empty, "a dropped chart ends the search");
             Shown(Typed, brought == null ? null : new ChartListItem(brought, brought.Difficulties.First(chart => Tabs.Lists.Lists(Mode, chart.Keymode))));
         }
+
+        // A tab without songs that only takes the place of one that is gone is not settled.
+        private void SettleTheTab(KeymodeKey before) =>
+            settled = Loaded.SelectMany(song => song.Difficulties).Any(chart => Tabs.Lists.Lists(Mode, chart.Keymode)) || (settled && Mode == before);
 
         // A file that a reading still has to bring, or one that the library has already.
         private void DropAChart()
@@ -342,10 +345,11 @@ namespace OpenRT.Tests.Library
 
         private void TakeTheModeLists()
         {
-            var before = Tabs.Lists;
+            var before = (Tabs.Lists, Mode);
             rig.Call("TakeModeLists");
             if (rig.Get<Task?>("modeListsTask") is { } task) HangGuard.Wait("the new mode lists", task);
-            if (ReferenceEquals(before, Tabs.Lists)) return;
+            if (ReferenceEquals(before.Lists, Tabs.Lists)) return;
+            SettleTheTab(before.Mode);
             if (running is { } old) running = (old.Query, false);
             story.Add("the new mode lists are shown");
             Shown(Typed);

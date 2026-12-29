@@ -300,6 +300,30 @@ namespace OpenRT.Tests.Library
             AssertAgrees(rig, "after the portion");
         }
 
+        // The only chart of the tab's own layout is deleted, and the tab is told to leave the other layout out. The player goes
+        // to a chart of that one while the songs are made ready.
+        [Test]
+        public void ATabThatGoesHandsOverToTheKeymodeOfTheChartChosenMeanwhile()
+        {
+            var four = Song(0, FourK);
+            var six = Song(1, SixK);
+            var five = Song(2, FiveOne);
+            Portion(rig, new List<BeatmapSet> { four, six, five });
+            Choose(rig, SixK);
+            Assert.That(List(rig).SelectedSet, Is.SameAs(six));
+            Settings(rig).SetListed(FiveOne, FiveOne, true);
+            Settings(rig).SetListed(SixK, FiveOne, false);
+            var songs = new List<BeatmapSet> { four, five };
+            object ready = Prepare(rig, songs, final: true);
+
+            Choose(rig, five.Difficulties[0]);
+            rig.Call("Hand", ready);
+            TickUntil(rig, () => ReferenceEquals(Loaded(rig), songs), "the songs to be shown");
+
+            Assert.That((Tabs(rig).ActiveKeymode, List(rig).SelectedSet), Is.EqualTo(((KeymodeKey?)FiveOne, five)));
+            AssertAgrees(rig, "after the reload");
+        }
+
         [Test]
         public void ADroppedChartIsChosenInTheTabThatListsIt()
         {

@@ -507,6 +507,52 @@ namespace OpenRT.Tests.Library
             Assert.That((Mode, List.Items.Count), Is.EqualTo(chosen ? (KeymodeKey.Vsrg(7), 0) : (KeymodeKey.Vsrg(4), 8)));
         }
 
+        // The player comes back to the tab they started on, or asks for a chart of its mode on their profile, before the first
+        // songs are made ready or meanwhile.
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        public void AnEmptyTabThePlayerChoseStaysWhenTheFirstSongsCome(bool fromTheProfile, bool madeReadyBefore)
+        {
+            rig.Call("ApplyLibrary", new List<BeatmapSet>(), true);
+            var songs = SongsOfTwoMappers();
+            object? ready = madeReadyBefore ? MadeReady(songs) : null;
+            if (fromTheProfile)
+            {
+                rig.Call("FindChartFromProfile", KeymodeKey.Typing);
+            }
+            else
+            {
+                rig.Call("CycleKeymodeTab", 1);
+                rig.Call("CycleKeymodeTab", -1);
+            }
+
+            rig.Call("ShowLibrary", ready ?? MadeReady(songs));
+            Settle();
+
+            Assert.That(Loaded, Is.SameAs(songs));
+            Assert.That((Mode, List.Items.Count), Is.EqualTo((KeymodeKey.Typing, 0)));
+
+            rig.Call("ApplyLibrary", SongsOfTwoMappers(), true);
+
+            Assert.That(Mode, Is.EqualTo(KeymodeKey.Typing), "after another reading");
+        }
+
+        // Every song is of a mode that has a tab only while it has songs, and lies on a drive that is away for one reading.
+        [Test]
+        public void ATabThatStandsInForALostOneGivesWayWhenTheSongsComeBack()
+        {
+            var songs = new List<BeatmapSet> { With(Song(1), ("Hard", 5, "one")), With(Song(2), ("Hard", 5, "two")) };
+            rig.Call("ApplyLibrary", songs, true);
+            Assert.That(Mode, Is.EqualTo(KeymodeKey.Vsrg(5)));
+
+            rig.Call("ApplyLibrary", new List<BeatmapSet>(), true);
+            Assert.That(Mode, Is.EqualTo(KeymodeKey.Typing));
+            rig.Call("ApplyLibrary", songs, true);
+
+            Assert.That((Mode, List.Items.Count), Is.EqualTo((KeymodeKey.Vsrg(5), 2)));
+        }
+
         // ---------------------------------------------------------------- a chart that is handed in
 
         // The search lists the song, and may leave this difficulty of it out.

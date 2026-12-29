@@ -21,11 +21,14 @@ namespace OpenRT
         private const double QuietScanMs = 500.0;
         private const int FolderNameRoom = 40;
 
-        /// <summary>What the player looks at and has asked for, which the tab and the rows of a library are made for.</summary>
-        private sealed record LibraryQuestion(KeymodeKey? Tab, ModeLists Lists, string Query, SortMode Sort, DroppedFile? DropRequest);
+        /// <summary>All that decides the tab and the rows of a library besides its songs: what the player looks at and has asked for.</summary>
+        private sealed record LibraryQuestion(
+            KeymodeKey? Tab, bool TabStays, KeymodeKey? Chosen, ModeLists Lists, string Query, SortMode Sort, DroppedFile? DropRequest);
 
+        // Any thread: what a worker reads while it changes no longer fits when the update thread compares.
         private LibraryQuestion QuestionNow() =>
-            new(keymodeTabSnapshot.ActiveKeymode, vsrgSettings.Lists, searchQuery, searchSort, dropSelection);
+            new(keymodeTabSnapshot.ActiveKeymode, keymodeTabs.Pinned, highlighted?.Difficulty.Keymode, vsrgSettings.Lists,
+                searchQuery, searchSort, dropSelection);
 
         /// <summary>
         /// A library ready to be shown: the sets with their mode tabs, the tab to show and its rows, all as
@@ -167,7 +170,7 @@ namespace OpenRT
         private PreparedLibrary PrepareLibrary(int scan, List<BeatmapSet> sets, bool final, bool everyFolderPresent)
         {
             long order = Interlocked.Increment(ref libraryOrder);
-            // Read once: the tabs, the rows and the takeover go by the same question.
+            // Read once: the tab, the rows and the takeover go by the same question.
             var asked = QuestionNow();
             var lists = asked.Lists;
             var tabs = SongSelectKeymodeTabs.Build(sets, lists);
@@ -176,8 +179,8 @@ namespace OpenRT
             var dropped = asked.DropRequest == null ? null : FindDroppedSet(sets, asked.DropRequest);
             if (dropped != null && !final && Volatile.Read(ref loadedBeatmaps).Contains(dropped)) dropped = null;
             KeymodeKey? wanted = dropped?.Difficulties.FirstOrDefault() is { } first ? lists.PlayIn(first.Keymode, asked.Tab)
-                : keymodeTabSnapshot.Pinned ? asked.Tab : null;
-            var tab = TabFor(wanted, highlighted?.Difficulty.Keymode, tabs, lists);
+                : asked.TabStays ? asked.Tab : null;
+            var tab = TabFor(wanted, asked.Chosen, tabs, lists);
             // Read before the rows are sorted, so that a rating which arrives meanwhile counts as after them.
             int ratingsSeen = Volatile.Read(ref ratingChanges);
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
