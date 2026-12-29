@@ -234,8 +234,9 @@ namespace OpenRT.Beatmaps
                     diff.EntryName = name;
                     diff.BackgroundEntryName = FindEntry(files, diff.BgFile)?.Name ?? set.BackgroundEntryName;
                     diff.Summarize();
-                    diff.Notes.Clear();
-                    diff.TypingSections.Clear();
+                    // New lists, since a cleared one keeps room for every note.
+                    diff.Notes = new List<HitNote>();
+                    diff.TypingSections = new List<TypingSection>();
                     diff.IsLoaded = false;
                     set.Difficulties.Add(diff);
                 }

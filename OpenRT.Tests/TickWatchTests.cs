@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using OpenRT.Threading;
 
@@ -41,6 +42,57 @@ namespace OpenRT.Tests
             Assert.That(lines, Has.Count.EqualTo(1));
             Assert.That(lines[0], Does.Contain("ERR_TICK_SLOW").And.Contain("update thread took 310 ms")
                 .And.Contain("longest step: library, 300 ms").And.Contain("screen: SongSelect"));
+        }
+
+        [Test]
+        public void TheOtherStepsOfASlowTickAreNamedWithTheirTimes()
+        {
+            watch.Begin();
+            watch.Step("uploads");
+            time += 30;
+            watch.Step("record");
+            time += 100;
+            watch.Step("uploads");
+            time += 40;
+            watch.Step("present");
+            time += 2;
+            watch.End();
+
+            Assert.That(lines.Single(), Does.Contain("longest step: record, 100 ms; also: uploads 70 ms, present 2 ms;"));
+        }
+
+        [Test]
+        public void APartNamedFromInsideATickCountsApartFromTheStepAroundIt()
+        {
+            using (TickWatch.Within("upload")) time += 500;
+            watch.Begin();
+            watch.Step("record");
+            time += 30;
+            using (TickWatch.Within("upload")) time += 200;
+            time += 10;
+            watch.End();
+
+            Assert.That(lines.Single(), Does.Contain("longest step: upload, 200 ms; also: record 40 ms;"));
+        }
+
+        [Test]
+        public void WhatTheDriverWasGivenSinceTheTickBeforeIsNamed()
+        {
+            var made = new DriverWork(5, 1 << 20, 1);
+            var drawing = new TickWatch("draw", () => "Gameplay", lines.Add, limitMs: 100, now: () => time, ticksPerSecond: 1000)
+            {
+                Work = () => made
+            };
+            drawing.Begin();
+            drawing.End();
+            // Made between two ticks, as by another thread.
+            made = new DriverWork(7, 4 << 20, 1);
+            drawing.Begin();
+            made = new DriverWork(8, 5 << 20, 2);
+            time += 200;
+            drawing.End();
+
+            Assert.That(lines.Single(), Does.Contain("new textures: 3 (4.0 MB); shaders drawn for the first time: 1; screen: Gameplay"));
         }
 
         [Test]

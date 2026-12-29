@@ -269,14 +269,18 @@ namespace OpenRT.Storage
             ArgumentNullException.ThrowIfNull(songs);
             ArgumentNullException.ThrowIfNull(sets);
 
+            if (songs.Count == 0) return new Dictionary<string, string>(StringComparer.Ordinal);
             var listed = new HashSet<string>(StringComparer.Ordinal);
             var byName = new Dictionary<(string Title, string Artist), HashSet<string>>();
+            // Only what a remembered song can match is noted: this runs on the update thread and passes over every song.
+            var wanted = new HashSet<(string Title, string Artist)>(songs.Values.Select(song => (song.Title, song.Artist)));
             foreach (var set in sets)
             {
-                listed.Add(set.SetKey);
+                if (songs.ContainsKey(set.SetKey)) listed.Add(set.SetKey);
                 // A set without a key cannot be named by likes or the queue, so nothing moves to it.
                 if (string.IsNullOrEmpty(set.SetKey) || !string.IsNullOrEmpty(set.Meta.MapsetId) || string.IsNullOrEmpty(set.Meta.SongName)) continue;
                 var name = (set.Meta.SongName, set.Meta.ArtistName ?? "");
+                if (!wanted.Contains(name)) continue;
                 if (!byName.TryGetValue(name, out var keys)) byName[name] = keys = new HashSet<string>(StringComparer.Ordinal);
                 keys.Add(set.SetKey);
             }

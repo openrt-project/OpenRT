@@ -39,17 +39,22 @@ namespace OpenRT.Beatmaps.Filtering
     {
         private sealed class Entry
         {
-            public Entry(FilteredSet filtered, int index)
+            private readonly SearchContext context;
+            private DateTime? added;
+
+            public Entry(FilteredSet filtered, int index, SearchContext context)
             {
                 Filtered = filtered;
                 Index = index;
+                this.context = context;
             }
 
             public FilteredSet Filtered { get; }
             public int Index { get; }
             public GameMode PrimaryMode { get; set; }
             public double Number { get; set; }
-            public DateTime Added { get; set; }
+            // Asked for only where the order needs it: for a song on disk it reads the file's time.
+            public DateTime Added => added ??= context.DateAddedFor(Filtered.Set);
         }
 
         /// <summary>
@@ -69,11 +74,10 @@ namespace OpenRT.Beatmaps.Filtering
             {
                 var filtered = sets[i];
                 GameMode primaryMode = filtered.Difficulties.Count > 0 ? filtered.Difficulties[0].Mode : GameMode.Typing;
-                entries[i] = new Entry(filtered, i)
+                entries[i] = new Entry(filtered, i, context)
                 {
                     PrimaryMode = primaryMode,
-                    Number = PrimaryNumber(mode, filtered, context, primaryMode),
-                    Added = context.DateAddedFor(filtered.Set)
+                    Number = PrimaryNumber(mode, filtered, context, primaryMode)
                 };
             }
 

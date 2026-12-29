@@ -161,7 +161,7 @@ namespace OpenRT
             // ---------------------------------------------------------------- while the charts load
 
             /// <summary>
-            /// Where: Song Select, strip between the search box and the list, at its left, above a progress bar
+            /// Where: Song Select, strip between the search box and the list, at its left, above a progress bar; also in the middle of the list while the charts of a mode are read
             /// Means: the game is loading the charts after it started
             /// Room: about 40 letters, one line
             /// </summary>

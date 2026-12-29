@@ -110,6 +110,8 @@ namespace OpenRT
                     // would look renamed or gone.
                     if (stop.IsCancellationRequested || songLibrary.Stopped) return;
                     Console.WriteLine($"[INFO] chart library: {sets.Count} sets, {sets.Sum(s => s.Difficulties.Count)} difficulties in {watch.Elapsed.TotalSeconds:F1} s");
+                    // Preparing the rows costs time too, so it waits for a play as well.
+                    if (!songLibrary.WaitForTurn(stop.Token)) return;
                     // Before the rows are made, which can be in the order of these dates.
                     dateAdded.Clear();
                     // Likes follow renamed songs only when the list holds every song there is.
@@ -258,6 +260,7 @@ namespace OpenRT
                 if (!kept) shuffle.Clear();
             }
 
+            updateWatch?.Step("library tabs");
             var shownBefore = keymodeTabs.ActiveKeymode;
             keymodeTabs.Lists = lists;
             keymodeTabs.Rebuild(library.Tabs, library.Tab);
@@ -273,6 +276,7 @@ namespace OpenRT
             // Stops a glide, and drops a row held over from a list that is gone.
             if (listsChanged) songSelectScreen.CancelPointer();
 
+            updateWatch?.Step("library rows");
             Interlocked.Increment(ref searchGeneration);
             if (asAsked) searchDueMs = double.NaN;
             ListCharts(library.Rows, dropped != null ? "" : library.Asked.Query, library.Asked.Sort, keepView: kept && !listsChanged,
@@ -304,6 +308,7 @@ namespace OpenRT
             }
             if (!final) return;
 
+            updateWatch?.Step("library music list");
             musicPlayer.LibraryLoaded(sets, library.EveryFolderPresent && UnlistedSongsAreGone);
             if (!library.Failed && (firstLoad || libraryRefreshRequested))
             {
@@ -328,7 +333,7 @@ namespace OpenRT
             // The first mix is number 1, so this lets one that could not be opened be opened again.
             if (soundsTrack == null) soundsTrackVersion = 0;
             if (kept && !SelectionPending && !musicPlayer.IsListening && currentBeatmapSet is { } set && currentDifficulty is { } diff
-                && (!diff.IsLoaded || (!diff.PlaysNoMusic && currentTrack is null or { IsLost: true })))
+                && (!diff.IsLoaded || (!diff.PlaysNoMusic && currentTrack is null or { ReadFailed: true })))
             {
                 RequestPreview(set, diff);
             }

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using OpenRT.Graphics.Textures;
+using OpenRT.Threading;
 using OpenRT.UI.Kit;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
@@ -390,7 +391,11 @@ namespace OpenRT.Graphics.Fonts
             return cut;
         }
 
-        private TextGlyph RenderLine(TextLineSpec spec) => ToGlyph(rasteriser.Rasterise(spec));
+        private TextGlyph RenderLine(TextLineSpec spec)
+        {
+            using var part = TickWatch.Within("draw new text");
+            return ToGlyph(rasteriser.Rasterise(spec));
+        }
 
         private TextGlyph ToGlyph(RasterisedLine line) => new()
         {
@@ -482,6 +487,7 @@ namespace OpenRT.Graphics.Fonts
         public FontGlyph CreateText(string text, float fontSize = 20f, bool isBold = false)
         {
             if (string.IsNullOrEmpty(text)) text = " ";
+            using var part = TickWatch.Within("draw new text");
             var drawn = rasteriser.RasteriseGlyph(text, fontSize, isBold);
             return new FontGlyph
             {

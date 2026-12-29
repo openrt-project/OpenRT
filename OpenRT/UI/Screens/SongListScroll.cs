@@ -63,6 +63,8 @@ namespace OpenRT.UI.Screens
             target = Clamp(target, totalRows, pitch, listHeight);
             // A list that shrank under the view would otherwise ease back from past its end, drawing no rows on the way.
             position = Clamp(position, totalRows, pitch, listHeight);
+            // A list with nothing in it, such as one whose rows are still being made, has no place to ease from.
+            if (totalRows == 0) hasFollowed = false;
         }
 
         /// <summary>

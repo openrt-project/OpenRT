@@ -1,4 +1,5 @@
 using System;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using OpenRT.Audio;
 using OpenRT.Configuration;
@@ -112,6 +113,9 @@ namespace OpenRT
             storageWarnings.ForEach(Console.WriteLine);
             Console.WriteLine($"[INFO] data folder: {storage.Root} ({storage.Kind.ToString().ToLowerInvariant()})");
             TextStore.Load();
+            // A full collection that stops the game takes longer the larger the library is, up to a second. In this mode the
+            // collector does that work beside the game unless memory runs short, at the cost of a somewhat larger heap.
+            GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
             bool crashed = false;
             Game? game = null;
 

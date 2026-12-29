@@ -556,6 +556,37 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
+        public void AListedChartCountsItsNotesAsALoadedOneDoes()
+        {
+            var map = CreateWorkedExampleMap();
+            map.Charts[0].Notes.Add(new OrtmNote(60_000_000L, FormatKeys.FromRhythmTyper("j"), OrtmNoteKind.Mine));
+            map.Charts[0].Notes.Add(new OrtmNote(61_000_000L, FormatKeys.FromRhythmTyper("k"), OrtmNoteKind.Typing));
+            string path = WritePackage("counts.ortm", map);
+            var read = OrtmPackage.Read(path);
+
+            var listed = OrtmPackage.ToBeatmapSet(read, path, loadNotes: false).Difficulties.Single();
+            var loaded = OrtmPackage.ToBeatmapSet(read, path, loadNotes: true).Difficulties.Single();
+
+            static object Counts(BeatmapDifficulty d) => (d.NoteCount, d.TapCount, d.HoldCount, d.CatchCount, d.MineCount,
+                d.TypingSectionCount, d.Length, d.NumberRowEnabled, d.SpacebarEnabled);
+            Assert.That(Counts(listed), Is.EqualTo(Counts(loaded)));
+            Assert.That(listed.MineCount, Is.EqualTo(1));
+        }
+
+        // A library lists every chart it holds, so a listed chart keeps no room for the notes it does not hold.
+        [Test]
+        public void AListedChartKeepsNoRoomForItsNotes()
+        {
+            var map = CreateWorkedExampleMap();
+            string path = WritePackage("listed.ortm", map);
+
+            var listed = OrtmPackage.ToBeatmapSet(OrtmPackage.Read(path), path, loadNotes: false).Difficulties.Single();
+
+            Assert.That((listed.Notes.Capacity, listed.TypingSections.Capacity, listed.TimingPoints.Capacity, listed.ScrollVelocities.Capacity),
+                Is.EqualTo((0, 0, 0, 0)));
+        }
+
+        [Test]
         public void ToBeatmapSetLoadDifficultyAndTryExtractAssetPreserveSecondsOnlyFidelity()
         {
             const double exactSecondsOnly = 1.6849999999999998;
