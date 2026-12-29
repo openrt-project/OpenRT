@@ -287,19 +287,23 @@ namespace OpenRT.Tests
         }
 
         // A map names its files as it likes. Unpacked on Windows, names that differ in case are one file, and "." is the folder
-        // itself everywhere. Files of the map among themselves are told apart by their exact names.
+        // itself everywhere. A file and a folder of one name cannot be unpacked at all. Files of the map among themselves are told
+        // apart by their exact names.
         [TestCase("meta.json", false)]
         [TestCase("Meta.json", false)]
         [TestCase("Invented-Hard.rtm.json", false)]
         [TestCase("invented-hard.rtm.json", false)]
         [TestCase("./Invented-Hard.rtm.json", false)]
         [TestCase("././META.json", false)]
+        [TestCase("meta.json/cover.png", false)]
+        [TestCase("./invented-hard.rtm.json/cover.png", false)]
+        [TestCase("pictures/meta.json/cover.png", true)]
         [TestCase("pictures/meta.json", true)]
         [TestCase("Audio.wav", true)]
         public void AnExportKeepsItsOwnFileInsteadOfAPictureOfThatName(string name, bool stays)
         {
             byte[] picture = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
-            string ortm = PackageWith(map => map.Backgrounds = new List<string> { name }, name, picture);
+            string ortm = PackageWith(map => map.Backgrounds = new List<string> { name }, (name, picture));
             string back = Path.Combine(root, "back.rtm");
 
             OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
@@ -317,11 +321,35 @@ namespace OpenRT.Tests
             Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(stays ? Array.Empty<string>() : new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
         }
 
+        // A file called like the folder of the hit sounds keeps all of them from being unpacked.
+        [TestCase("hitsounds", true, false)]
+        [TestCase("./HitSounds", true, false)]
+        [TestCase("hitsounds", false, true)]
+        [TestCase("hitsounds/cover.png", true, true)]
+        public void AnExportKeepsItsFolderOfHitSoundsInsteadOfAPictureOfThatName(string name, bool withHitSound, bool stays)
+        {
+            const string sound = "hitsounds/soft-hitclap.wav";
+            var files = new List<(string, byte[])> { (name, new byte[] { 0x89, 0x50, 0x4E, 0x47 }) };
+            if (withHitSound) files.Add((sound, Tone(880)));
+            string ortm = PackageWith(map => map.Backgrounds = new List<string> { name }, files.ToArray());
+            string back = Path.Combine(root, "back.rtm");
+
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
+
+            using (var zip = ZipFile.OpenRead(back))
+            {
+                Assert.That(zip.GetEntry(name), stays ? Is.Not.Null : Is.Null);
+                Assert.That(zip.GetEntry(sound), withHitSound ? Is.Not.Null : Is.Null);
+            }
+            Assert.That(RtmParser.LoadFromArchive(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
+            Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(stays ? Array.Empty<string>() : new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
+        }
+
         [Test]
         public void ASongWithTheNameOfAHitSoundIsExportedOnce()
         {
             const string song = "hitsounds/soft-hitclap.wav";
-            string ortm = PackageWith(map => map.Audio = song, song, Tone(880));
+            string ortm = PackageWith(map => map.Audio = song, (song, Tone(880)));
             string back = Path.Combine(root, "back.rtm");
 
             Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True);
@@ -331,14 +359,14 @@ namespace OpenRT.Tests
             Assert.That(Played(back, out _), Is.EqualTo(Played(ortm, out _)));
         }
 
-        // The package of a map with one note, changed and with one more file.
-        private string PackageWith(Action<OrtmMap> change, string entry, byte[] bytes)
+        // The package of a map with one note, changed and with more files.
+        private string PackageWith(Action<OrtmMap> change, params (string Name, byte[] Bytes)[] files)
         {
             string from = Path.Combine(root, "from.ortm"), changed = Path.Combine(root, "changed.ortm");
             OrtmMap map = OrtmConverter.ConvertRtmToOrtm(Write(root, new[] { Tap(1000, Clap) }, false), from).Map!;
             change(map);
             using var package = PackageArchive.Open(from);
-            package.SetEntry(entry, bytes);
+            foreach (var (name, bytes) in files) package.SetEntry(name, bytes);
             OrtmPackage.Write(changed, map, package);
             return changed;
         }

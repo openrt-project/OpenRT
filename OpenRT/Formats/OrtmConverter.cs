@@ -1059,6 +1059,7 @@ namespace OpenRT.Formats
                             }
                             // Names that differ only in case are one file when the archive is unpacked on Windows.
                             var own = new HashSet<string>(diffFileNames, StringComparer.OrdinalIgnoreCase) { "meta.json" };
+                            if (hitSounds.Count > 0) own.Add(HitSoundFiles.Folder);
                             HashSet<string> copied = CopyExportAssets(package, zip, map, own, warnings);
                             bool hasHitSounds = false;
                             foreach (var sound in hitSounds)
@@ -1264,7 +1265,8 @@ namespace OpenRT.Formats
             }
         }
 
-        // Gives the names of the files it wrote. Those in own are kept for the entries the export writes itself.
+        // Gives the names of the files it wrote. Those in own are kept for the files the export writes itself, and those that
+        // end in '/' for its folders.
         private static HashSet<string> CopyExportAssets(
             ISongFiles package, ZipArchive targetZip, OrtmMap map, HashSet<string> own, List<OrtmDiagnostic> warnings)
         {
@@ -1282,10 +1284,12 @@ namespace OpenRT.Formats
                 // A map names its entries exactly, so a name that differs in case is not the entry.
                 if (string.IsNullOrEmpty(name) || package.Find(name) is not { } file || file.Name != name)
                     continue;
-                // A "." in a name is the folder itself, so it names no other file.
-                if (own.Contains(string.Join('/', name.Split('/').Where(part => part != "."))))
+                // A "." in a name is the folder itself, so it names nothing else. Unpacked, a file cannot lie where a folder of its
+                // name is, nor a folder where a file is.
+                string[] parts = name.Split('/').Where(part => part != ".").ToArray();
+                if (parts.Length == 0 || own.Contains(parts[0]) || (parts.Length == 1 && own.Contains(parts[0] + "/")))
                 {
-                    warnings.Add(new OrtmDiagnostic("ERR_ORTM_EXPORT_NAME_TAKEN", $"{name} has the name of a file the export writes itself and is left out."));
+                    warnings.Add(new OrtmDiagnostic("ERR_ORTM_EXPORT_NAME_TAKEN", $"{name} has a name the export needs for itself and is left out."));
                     continue;
                 }
                 var entry = targetZip.CreateEntry(name, CompressionLevel.NoCompression);
