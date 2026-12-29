@@ -98,6 +98,8 @@ namespace OpenRT.Tests.Library
                 SongLibrary library = null!;
                 library = new SongLibrary(folder.Root, rig.Store)
                 {
+                    // One at a time, so that the liked song is not read beside the one the scan is held at.
+                    Readers = 1,
                     Reading = path =>
                     {
                         if (Path.GetFileName(path) != "a-third.rtm") return;

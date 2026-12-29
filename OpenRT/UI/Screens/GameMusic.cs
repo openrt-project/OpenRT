@@ -55,6 +55,7 @@ namespace OpenRT
             musicScreen = new MusicScreen(new MusicScreenEnvironment
             {
                 Player = musicPlayer,
+                // Counts only while there are no songs to list, so a library read again stays in use meanwhile.
                 LibraryLoading = () => libraryLoading || !libraryApplied,
                 Volume = () => (float)(audioManager.MusicVolume.Value / 100.0),
                 SetVolume = volume => audioManager.MusicVolume.Value = Math.Round(volume * 100.0),

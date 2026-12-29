@@ -27,18 +27,31 @@ namespace OpenRT.Library
         /// <summary>The directory the songs lie under.</summary>
         public string Root { get; }
 
+        /// <summary>Whether songs are missing when the directory is not there, as for one the player named.</summary>
+        public bool MustBeThere { get; init; }
+
         /// <summary>Whether a song of this source is a folder rather than an archive.</summary>
         public abstract bool HoldsFolders { get; }
 
+        /// <summary>Whether the player added the directory, so that song settings show how far it is read.</summary>
+        public virtual bool IsAddedFolder => false;
+
         /// <summary>
-        /// The full paths of the songs, in the order they enter the library; none when the directory is not there.
-        /// <paramref name="unreadable"/> is told of each folder below it that cannot be listed.
+        /// The full paths of the songs, as they are found; none when the directory is not there.
+        /// <paramref name="skipped"/> is told of each folder below it that is left out.
         /// </summary>
         /// <exception cref="IOException">The directory cannot be listed.</exception>
         /// <exception cref="UnauthorizedAccessException">The directory may not be listed.</exception>
-        public abstract IEnumerable<string> List(Action<string>? unreadable = null);
+        public abstract IEnumerable<string> List(Action<string, FolderSkip>? skipped = null);
+
+        /// <summary>
+        /// The same, for a source that searches many folders on the way to a song: <paramref name="goOn"/> is asked before
+        /// each of them, may hold the search, and ends it with false.
+        /// </summary>
+        public virtual IEnumerable<string> List(Action<string, FolderSkip>? skipped, Func<bool> goOn) => List(skipped);
 
         /// <summary>The song at <paramref name="path"/> without reading it, or null when it is gone.</summary>
+        /// <exception cref="InvalidDataException">One of its files has a date that no calendar has.</exception>
         public abstract FoundSong? Look(string path);
 
         /// <summary>The song with summaries of its charts, or null when it holds none that can be read.</summary>
@@ -54,21 +67,37 @@ namespace OpenRT.Library
         protected static (string Stamp, DateTime Written) Examine(string folder, string salt)
         {
             var directory = new DirectoryInfo(folder);
-            DateTime written = directory.LastWriteTimeUtc;
+            DateTime written = WrittenAt(directory);
             var described = new StringBuilder(salt).Append('\n');
             foreach (var entry in directory.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 // Windows lists a folder with the time its parent last noted, which lags behind a file added inside it.
                 if (entry is DirectoryInfo) entry.Refresh();
-                if (entry is FileInfo && entry.LastWriteTimeUtc > written) written = entry.LastWriteTimeUtc;
+                if (entry is FileInfo && WrittenAt(entry) is var changed && changed > written) written = changed;
 
                 FileSystemInfo target = TargetOf(entry);
                 described.Append(entry.Name).Append('\0');
                 if (target is FileInfo file && file.Exists)
                     described.Append(file.Length.ToString(CultureInfo.InvariantCulture)).Append('\0');
-                described.Append(target.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                described.Append(WrittenAt(target).Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
             }
             return (Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(described.ToString()))), written);
+        }
+
+        /// <summary>
+        /// When a file or folder was last written. A damaged disk or archive can leave one with a date past the year 9999, for
+        /// which .NET has no number.
+        /// </summary>
+        protected static DateTime WrittenAt(FileSystemInfo entry)
+        {
+            try
+            {
+                return entry.LastWriteTimeUtc;
+            }
+            catch (ArgumentOutOfRangeException ex)
+            {
+                throw new InvalidDataException($"{entry.Name} has a date that no calendar has", ex);
+            }
         }
 
         // A link that leads in a circle stands for itself: it must not keep the song beside it out of the library.
@@ -94,15 +123,15 @@ namespace OpenRT.Library
 
         public override bool HoldsFolders => false;
 
-        public override IEnumerable<string> List(Action<string>? unreadable = null) =>
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) =>
             ChartLibrary.ArchivesIn(Root).Select(Path.GetFullPath);
 
         public override FoundSong? Look(string path)
         {
             var info = new FileInfo(path);
-            return info.Exists
-                ? new FoundSong(info.Length, info.LastWriteTimeUtc.Ticks, "", info.LastWriteTimeUtc)
-                : null;
+            if (!info.Exists) return null;
+            var written = WrittenAt(info);
+            return new FoundSong(info.Length, written.Ticks, "", written);
         }
 
         public override BeatmapSet? Read(string path) => RtmParser.ReadArchive(path);
@@ -117,7 +146,7 @@ namespace OpenRT.Library
 
         public override bool HoldsFolders => true;
 
-        public override IEnumerable<string> List(Action<string>? unreadable = null) => Directory.Exists(Root)
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => Directory.Exists(Root)
             ? Directory.GetDirectories(Root).Select(Path.GetFullPath).OrderBy(p => p, StringComparer.Ordinal)
             : Enumerable.Empty<string>();
 
@@ -125,7 +154,7 @@ namespace OpenRT.Library
         {
             if (!Directory.Exists(path)) return null;
             var (stamp, _) = Examine(path, "extracted");
-            return new FoundSong(0, 0, stamp, Directory.GetLastWriteTimeUtc(path));
+            return new FoundSong(0, 0, stamp, WrittenAt(new DirectoryInfo(path)));
         }
 
         public override BeatmapSet? Read(string path) => RtmParser.LoadFromDirectory(path);
@@ -145,8 +174,12 @@ namespace OpenRT.Library
 
         public override bool HoldsFolders => true;
 
-        public override IEnumerable<string> List(Action<string>? unreadable = null) => Directory.Exists(Root)
-            ? ExternalFolderChartSource.DiscoverChartFolders(Root, registry, unreadable, listSubfolders)
+        public override bool IsAddedFolder => true;
+
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => List(skipped, () => true);
+
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped, Func<bool> goOn) => Directory.Exists(Root)
+            ? ExternalFolderChartSource.WalkChartFolders(Root, registry, skipped, listSubfolders, goOn)
             : Enumerable.Empty<string>();
 
         public override FoundSong? Look(string path)

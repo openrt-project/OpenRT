@@ -34,6 +34,16 @@ namespace OpenRT.Formats
         BeatmapDifficulty? LoadDifficulty(BeatmapSet set, BeatmapDifficulty difficulty);
     }
 
+    /// <summary>Why a folder inside a song folder was not searched.</summary>
+    public enum FolderSkip
+    {
+        /// <summary>It lies deeper than the search goes.</summary>
+        TooDeep,
+
+        /// <summary>It cannot be listed.</summary>
+        Unreadable
+    }
+
     /// <summary>
     /// Read-only, zero-copy chart source that mounts an external directory containing chart folders
     /// (<c>.osu</c>, <c>.sm</c>/<c>.ssc</c>, <c>.bms</c>/<c>.bme</c>/<c>.bml</c>/<c>.pms</c>), emitting
@@ -45,7 +55,14 @@ namespace OpenRT.Formats
         /// <summary><see cref="BeatmapSet.SourceKind"/> value for mounted read-only external folders.</summary>
         public const int ExternalSourceKind = 3;
 
-        private const int MaxScanDepth = 4;
+        /// <summary>
+        /// How many folders below an added one the search goes. Packs sorted by source, table, level, artist and song
+        /// reach about seven; this is more than twice that, and still ends on a drive added by mistake.
+        /// </summary>
+        internal const int MaxScanDepth = 16;
+
+        // More links than this on the way to one folder lead in a circle.
+        private const int MaxLinksOnTheWay = 63;
 
         private readonly ChartImporterRegistry registry;
         private readonly bool loadNotesOnScan;
@@ -223,45 +240,170 @@ namespace OpenRT.Formats
             return match;
         }
 
-        internal static List<string> DiscoverChartFolders(
-            string rootPath,
-            ChartImporterRegistry registry,
-            Action<string>? unreadable = null,
-            Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null)
+        /// <summary>Every chart folder under <paramref name="rootPath"/>, sorted by path.</summary>
+        internal static List<string> DiscoverChartFolders(string rootPath, ChartImporterRegistry registry)
         {
-            listSubfolders ??= folder => folder.EnumerateDirectories();
-            var found = new List<string>();
-            var visited = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            Walk(rootPath, depth: 0);
+            var found = WalkChartFolders(rootPath, registry, skipped: null).ToList();
             found.Sort(StringComparer.Ordinal);
             return found;
+        }
 
-            void Walk(string dir, int depth)
+        /// <summary>
+        /// Every chart folder under <paramref name="rootPath"/>, one at a time as the search reaches it. Each real folder
+        /// is searched once, whatever links lead to it: links are followed after everything else, so that a song keeps the
+        /// place it really lies at, and a link to the added folder or to one above it is not followed.
+        /// </summary>
+        /// <param name="rootPath">The added folder.</param>
+        /// <param name="registry">Tells which folders hold charts.</param>
+        /// <param name="skipped">Told of each folder that is left out, and why.</param>
+        /// <param name="listSubfolders">Lists the folders directly in a folder; null reads the disk.</param>
+        /// <param name="goOn">
+        /// Asked before each folder is searched and at each folder that is found in it; the search ends when it says no.
+        /// </param>
+        internal static IEnumerable<string> WalkChartFolders(
+            string rootPath,
+            ChartImporterRegistry registry,
+            Action<string, FolderSkip>? skipped,
+            Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null,
+            Func<bool>? goOn = null)
+        {
+            listSubfolders ??= folder => folder.EnumerateDirectories();
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var visited = new HashSet<string>(comparer);
+            var linksSeen = new Dictionary<string, string?>(comparer);
+            string root = Path.GetFullPath(rootPath);
+            string top = Path.GetPathRoot(root)!;
+            string realRoot = RealPath(top, root[top.Length..], linksSeen) ?? root;
+            var folders = new Stack<(string Path, string Real, int Depth)>();
+            var links = new Queue<(string Path, string Real, int Depth)>();
+            folders.Push((root, realRoot, 0));
+
+            while (folders.Count > 0 || links.Count > 0)
             {
-                if (depth > MaxScanDepth) return;
-                string full = Path.GetFullPath(dir);
-                if (!visited.Add(full)) return;
+                var (folder, real, depth) = folders.Count > 0 ? folders.Pop() : links.Dequeue();
+                if (!visited.Add(real)) continue;
+                if (goOn != null && !goOn()) yield break;
 
+                bool holdsCharts = false;
+                var below = new List<DirectoryInfo>();
                 try
                 {
-                    if (registry.FindForDirectory(full) != null)
+                    holdsCharts = registry.FindForDirectory(folder) != null;
+                    if (!holdsCharts)
                     {
-                        found.Add(full);
-                        return;
-                    }
-
-                    foreach (string sub in listSubfolders(new DirectoryInfo(full)).Select(d => d.FullName).OrderBy(p => p, StringComparer.Ordinal))
-                    {
-                        string name = Path.GetFileName(sub);
-                        if (name.Length > 0 && name[0] == '.') continue;
-                        Walk(sub, depth + 1);
+                        // One folder can hold thousands, and the system hands them out one after another.
+                        foreach (var sub in listSubfolders(new DirectoryInfo(folder)))
+                        {
+                            if (goOn != null && !goOn()) yield break;
+                            if (sub.Name.Length > 0 && sub.Name[0] != '.') below.Add(sub);
+                        }
+                        below.Sort((one, other) => string.CompareOrdinal(other.Name, one.Name));
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_UNREADABLE: {full}: {ex.Message}");
-                    unreadable?.Invoke(full);
+                    Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_UNREADABLE: {folder}: {ex.Message}");
+                    skipped?.Invoke(folder, FolderSkip.Unreadable);
+                    continue;
                 }
+
+                if (holdsCharts)
+                {
+                    yield return folder;
+                    continue;
+                }
+
+                if (depth >= MaxScanDepth)
+                {
+                    foreach (var sub in below)
+                    {
+                        Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_TOO_DEEP: {sub.FullName}: more than {MaxScanDepth} folders down");
+                        skipped?.Invoke(sub.FullName, FolderSkip.TooDeep);
+                    }
+                    continue;
+                }
+
+                // Listed last name first, so that the stack gives the first name first. Links wait in line, first name first.
+                var linked = new Stack<(string Path, string Real, int Depth)>();
+                foreach (var sub in below)
+                {
+                    if (goOn != null && !goOn()) yield break;
+                    // Only a link can lie elsewhere than under the folder that lists it, so nothing else is looked up. Windows
+                    // marks more than links this way.
+                    string place = Path.Join(real, sub.Name);
+                    bool mayBeLink = sub.Exists && (sub.Attributes & FileAttributes.ReparsePoint) != 0;
+                    if (!mayBeLink || RealPath(real, sub.Name, linksSeen) is not { } target || comparer.Equals(target, place))
+                    {
+                        folders.Push((sub.FullName, place, depth + 1));
+                        continue;
+                    }
+                    // A folder that holds the added one would lead the search back to where it is.
+                    if (!WithSeparator(realRoot).StartsWith(WithSeparator(target), comparison))
+                        linked.Push((sub.FullName, target, depth + 1));
+                }
+                foreach (var link in linked) links.Enqueue(link);
+            }
+        }
+
+        // The top of a disk ends in a separator already.
+        private static string WithSeparator(string folder) =>
+            Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+
+        /// <summary>
+        /// Where <paramref name="path"/>, taken from the real folder <paramref name="from"/>, really leads: every link on the
+        /// way is followed, not only the last one, so one folder has one real path however the links to it are written. Null
+        /// when a link cannot be followed.
+        /// </summary>
+        /// <param name="from">A folder whose own path holds no link.</param>
+        /// <param name="path">The way from there.</param>
+        /// <param name="linksSeen">What each folder on earlier ways links to, null for none, so that the disk is asked once.</param>
+        private static string? RealPath(string from, string path, Dictionary<string, string?> linksSeen)
+        {
+            string at = from;
+            var ahead = new Stack<string>();
+            void GoAlong(string way)
+            {
+                string[] names = way.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = names.Length - 1; i >= 0; i--) ahead.Push(names[i]);
+            }
+
+            try
+            {
+                GoAlong(path);
+                int followed = 0;
+                while (ahead.TryPop(out string? name))
+                {
+                    if (name == ".") continue;
+                    if (name == "..")
+                    {
+                        at = Path.GetDirectoryName(at) ?? at;
+                        continue;
+                    }
+                    string next = Path.Join(at, name);
+                    if (!linksSeen.TryGetValue(next, out string? target))
+                        linksSeen[next] = target = new DirectoryInfo(next).LinkTarget;
+                    if (target == null)
+                    {
+                        at = next;
+                        continue;
+                    }
+                    if (++followed > MaxLinksOnTheWay) throw new IOException("the links on the way lead in a circle");
+                    // Windows takes ".." in a link as text, before it follows the links in front of it; Linux follows them first.
+                    if (OperatingSystem.IsWindows()) target = Path.GetFullPath(target, at);
+                    if (Path.IsPathRooted(target))
+                    {
+                        at = Path.GetPathRoot(target)!;
+                        target = target[at.Length..];
+                    }
+                    GoAlong(target);
+                }
+                return at;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_LINK_UNRESOLVED: {Path.Join(from, path)}: {ex.Message}");
+                return null;
             }
         }
 

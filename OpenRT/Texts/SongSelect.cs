@@ -177,6 +177,59 @@ namespace OpenRT
             public static partial string LibraryProgress(int done, int total);
 
             /// <summary>
+            /// Where: Song Select, left of the strip of song-select-library-loading, in its place
+            /// Means: the game is reading the song in the named folder
+            /// Room: about 40 letters, one line
+            /// </summary>
+            /// <param name="folder">the folder's or file's name, at most 40 letters</param>
+            public static partial string LibraryReadingFolder(string folder);
+
+            /// <summary>
+            /// Where: Song Select, right end of the strip of song-select-library-loading
+            /// Means: the folders are still searched; how many songs were found so far
+            /// Room: about 24 letters
+            /// </summary>
+            /// <param name="count">a number, such as 1,200</param>
+            public static partial string LibraryFound(int count);
+
+            /// <summary>
+            /// Where: Song Select, right end of the strip of song-select-library-loading
+            /// Means: how many songs are read, out of all, and about how long the rest takes
+            /// Room: about 36 letters
+            /// </summary>
+            /// <param name="done">a number, such as 250</param>
+            /// <param name="total">a number, such as 1,830</param>
+            /// <param name="minutes">a whole number of minutes, such as 3</param>
+            public static partial string LibraryProgressLeft(int done, int total, int minutes);
+
+            /// <summary>
+            /// Where: Song Select with songs, bottom right, in place of song-select-library-count
+            /// Means: folders are still searched for more songs; how many were found so far
+            /// Room: about 40 letters, one line
+            /// </summary>
+            /// <param name="count">a number, such as 1,200</param>
+            public static partial string LibraryReadingFound(int count);
+
+            /// <summary>
+            /// Where: Song Select with songs, bottom right, in place of song-select-library-count
+            /// Means: more songs are still being read; how many are done, out of all
+            /// Room: about 40 letters, one line
+            /// </summary>
+            /// <param name="done">a number, such as 250</param>
+            /// <param name="total">a number, such as 1,830</param>
+            public static partial string LibraryReading(int done, int total);
+
+            /// <summary>
+            /// Where: Song Select with songs, bottom right, in place of song-select-library-count
+            /// Means: as song-select-library-reading, with about how long the rest takes
+            /// Room: about 50 letters, one line
+            /// </summary>
+            /// <param name="done">a number, such as 250</param>
+            /// <param name="total">a number, such as 1,830</param>
+            /// <param name="minutes">a whole number of minutes, such as 3</param>
+            public static partial string LibraryReadingLeft(int done, int total, int minutes);
+
+            /// <summary>
             /// Where: Song Select, button at the right of the card that says the charts could not be loaded
             /// Means: shows more about what went wrong
             /// Room: about 10 letters, one line

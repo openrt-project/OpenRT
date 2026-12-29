@@ -32,6 +32,7 @@ namespace OpenRT.UI.Screens
     /// <param name="Mods">The mods, whose OD override the Timing rows edit (the same state as the mod menu's row); the rows are left out when null.</param>
     /// <param name="Toasts">Where a kept colour change and a reset post their undo toast; no toast is posted when null.</param>
     /// <param name="IsExternalFolderAway">Whether an added song folder was missing when the songs were last read, which its row then says.</param>
+    /// <param name="FolderNote">What the row of an added song folder says in place of its path while the folder is read, or once parts of it were left out; null for the path.</param>
     /// <param name="AccentSkin">The UI skin whose ready accent colours the Accent color rows offer; the rows are left out when null.</param>
     /// <param name="ScreenRefreshHz">The refresh rate of the screen the window is on, for the Frame limit row's numbers; unknown when null or 0.</param>
     /// <param name="SongSelectSkinDim">
@@ -63,6 +64,7 @@ namespace OpenRT.UI.Screens
         Action? AddExternalFolder = null,
         Action<string>? RemoveExternalFolder = null,
         Func<string, bool>? IsExternalFolderAway = null,
+        Func<string, string?>? FolderNote = null,
         Action? OpenRulesets = null,
         Func<UiSkin>? AccentSkin = null,
         Func<double>? ScreenRefreshHz = null,
@@ -400,7 +402,9 @@ namespace OpenRT.UI.Screens
                     : () => Texts.Settings.SongFolderRepeated(shortName, number);
                 string target = folder;
                 yield return new ActionRow(label, () => target, Texts.Common.RemoveEntry, () => env.RemoveExternalFolder?.Invoke(target),
-                    describe: () => env.IsExternalFolderAway?.Invoke(target) == true ? Texts.Settings.SongFolderAway(target) : target,
+                    describe: () => env.IsExternalFolderAway?.Invoke(target) == true
+                        ? Texts.Settings.SongFolderAway(target)
+                        : env.FolderNote?.Invoke(target) ?? target,
                     enabled: () => env.RemoveExternalFolder != null)
                 {
                     SearchWords = Texts.Settings.SongFolderSearch

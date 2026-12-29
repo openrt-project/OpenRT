@@ -205,6 +205,37 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void SoundsThatCouldNotBeHadAreLoadedWhenTheyAreTriedAgain()
+        {
+            BeatmapSet set = BmsTestSong.Write(root);
+            string folder = set.FolderPath!, away = folder + " away";
+            Directory.Move(folder, away);
+            Load(Request(set));
+            Assert.That(loader.Music, Is.Null);
+            Directory.Move(away, folder);
+
+            loader.RetryFailed();
+            Load(Request(set));
+
+            Assert.That((loader.Bank!.LoadedCount, loader.Music != null), Is.EqualTo((8, true)));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryingAgainLeavesSoundsAloneThatAreThere(bool someAreMissing)
+        {
+            BeatmapSet set = BmsTestSong.Write(root);
+            if (someAreMissing) File.Delete(Path.Combine(set.FolderPath!, "s03.wav"));
+            Load(Request(set));
+            var before = (loader.Bank, loader.Music, loader.MusicVersion);
+
+            loader.RetryFailed();
+            loader.Update();
+
+            Assert.That((loader.Bank, loader.Music, loader.MusicVersion), Is.EqualTo(before));
+        }
+
+        [Test]
         public void WithoutAnAudioDeviceTheChartIsReadyWithoutSounds()
         {
             BeatmapSet set = BmsTestSong.Write(root);

@@ -62,6 +62,15 @@ namespace OpenRT.UI.Kit
             queue.Clear();
         }
 
+        /// <summary>Lets the art that a set names and that could not be unpacked be asked for again.</summary>
+        public void RetryFailed()
+        {
+            lock (sync) unpacked.RemoveWhere(LacksItsArt);
+        }
+
+        private static bool LacksItsArt(BeatmapSet set) => set.Difficulties.Any(difficulty => difficulty.BackgroundFilePath == null
+            && !(string.IsNullOrEmpty(difficulty.BackgroundEntryName) && string.IsNullOrEmpty(set.BackgroundEntryName)));
+
         /// <summary>Whether the set's art is unpacked, or the set has none to unpack.</summary>
         public bool IsUnpacked(BeatmapSet set)
         {

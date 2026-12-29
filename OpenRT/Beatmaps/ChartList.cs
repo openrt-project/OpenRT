@@ -28,18 +28,20 @@ namespace OpenRT.Beatmaps
         public bool KeptView => keptView;
 
         /// <summary>
-        /// The row the arrow keys step from: the selected chart's, or for a chart selected beside the list, a row of its
-        /// song, else the row that was selected before it.
+        /// The row the arrow keys step from: the selected chart's, else the first of its song, else -1, from where the down key
+        /// goes to the first row and the up key to the last.
         /// </summary>
-        public int SelectedIndex { get; private set; }
+        public int SelectedIndex { get; private set; } = -1;
+
+        public ChartListItem? Selected => selected;
 
         public BeatmapDifficulty? SelectedDifficulty => selected?.Difficulty;
 
         public BeatmapSet? SelectedSet => selected?.Set;
 
         /// <summary>
-        /// Asked for the chart to select when a new list leaves out the selected one (it shows another mode, the search
-        /// excludes it, or the library was read again); without an answer the first row is selected.
+        /// Asked for the chart to select when a new list has to choose one (see <see cref="PopulatePrepared"/>); without an
+        /// answer the first row is selected.
         /// </summary>
         public Func<IReadOnlyList<ChartListItem>, ChartListItem?>? Remembered { get; init; }
 
@@ -49,7 +51,7 @@ namespace OpenRT.Beatmaps
 
         /// <summary>
         /// Lists every difficulty of <paramref name="beatmapSets"/>. Selects <paramref name="preferred"/> when listed, else
-        /// keeps the selection as <see cref="PopulateFiltered"/> does.
+        /// keeps the selected difficulty when it is listed, else chooses one of the rows.
         /// </summary>
         public void PopulateBeatmaps(IEnumerable<BeatmapSet> beatmapSets, BeatmapDifficulty? preferred = null)
         {
@@ -58,61 +60,82 @@ namespace OpenRT.Beatmaps
             {
                 foreach (var diff in set.Difficulties) list.Add(new ChartListItem(set, diff));
             }
-            Replace(list, preferred, keepView: false);
+            int row = RowOf(list, preferred);
+            PopulatePrepared(list, row >= 0 ? list[row] : selected, chooses: true, keepView: false);
         }
 
         /// <summary>
-        /// Lists only the given difficulties of each set, in order (search results). The selected difficulty stays
-        /// selected when it is listed, and through a list with nothing in it, so the music keeps playing; a list that leaves
-        /// it out selects the one <see cref="Remembered"/> names, or the first.
+        /// Lists only the given difficulties of each set, in order (search results), for the chart selected now; see
+        /// <see cref="PopulatePrepared"/>.
         /// </summary>
-        /// <param name="keepView">True when the same search ran again only because ratings arrived (see <see cref="KeptView"/>).</param>
-        public void PopulateFiltered(IEnumerable<(BeatmapSet Set, IReadOnlyList<BeatmapDifficulty> Difficulties)> groups, bool keepView = false)
+        public void PopulateFiltered(
+            IEnumerable<(BeatmapSet Set, IReadOnlyList<BeatmapDifficulty> Difficulties)> groups,
+            bool keepView = false,
+            bool chooses = false)
         {
             var list = new List<ChartListItem>();
             foreach (var (set, difficulties) in groups)
             {
                 foreach (var diff in difficulties) list.Add(new ChartListItem(set, diff));
             }
-            Replace(list, preferred: null, keepView);
+            PopulatePrepared(list, selected, chooses, keepView);
         }
 
-        private void Replace(List<ChartListItem> list, BeatmapDifficulty? preferred, bool keepView)
+        /// <summary>
+        /// Takes over <paramref name="rows"/>, which the caller no longer changes, and decides which chart is selected from
+        /// then on:
+        /// <list type="bullet">
+        /// <item><paramref name="chosen"/>, when it is listed.</item>
+        /// <item>Else a row, when the list <paramref name="chooses"/> or nothing is chosen: the one <see cref="Remembered"/>
+        /// names, or the first.</item>
+        /// <item>Else <paramref name="chosen"/> all the same. That goes for every list with nothing in it, so that the music
+        /// keeps playing.</item>
+        /// </list>
+        /// </summary>
+        /// <param name="rows">The new list.</param>
+        /// <param name="chosen">
+        /// The chart to keep, as the library has it now: the one chosen until now, or the one that takes its place; null when
+        /// there is none.
+        /// </param>
+        /// <param name="chooses">
+        /// Whether the player asked for these rows, by what they typed or by showing another mode. False when the same rows
+        /// only come in another order or with other songs.
+        /// </param>
+        /// <param name="keepView">
+        /// True when the same search ran again only because ratings or songs arrived (see <see cref="KeptView"/>).
+        /// </param>
+        public void PopulatePrepared(List<ChartListItem> rows, ChartListItem? chosen, bool chooses, bool keepView)
         {
-            int row = RowOf(list, preferred);
-            if (row < 0) row = RowOf(list, selected?.Difficulty);
-            // A chart selected beside the list (a difficulty the search left out) stays while the row it was chosen from does.
-            bool beside = row < 0 && selected != null && SelectedIndex < items.Count && RowOf(items, selected.Difficulty) < 0;
-            if (beside) row = RowOf(list, items[SelectedIndex].Difficulty);
-            beside &= row >= 0;
-            if (row < 0 && list.Count > 0) row = Math.Max(0, RowOf(list, Remembered?.Invoke(list)?.Difficulty));
+            int row = RowOf(rows, chosen?.Difficulty);
+            if (row < 0 && rows.Count > 0 && (chooses || chosen == null))
+                row = Math.Max(0, RowOf(rows, Remembered?.Invoke(rows)?.Difficulty));
 
-            SelectedIndex = Math.Max(0, row);
+            var before = selected;
+            selected = row >= 0 ? rows[row] : chosen;
+            SelectedIndex = row >= 0 ? row : RowOfSong(rows, selected?.Set);
             keptView = keepView;
-            items = list;
-            if (row >= 0 && !beside && list[row].Difficulty != selected?.Difficulty) Select(list[row].Set, list[row].Difficulty);
+            items = rows;
+            if (selected != null && selected.Difficulty != before?.Difficulty) OnDifficultySelected?.Invoke(selected.Set, selected.Difficulty);
         }
 
         private static int RowOf(List<ChartListItem> list, BeatmapDifficulty? difficulty) =>
             difficulty == null ? -1 : list.FindIndex(i => i.Difficulty == difficulty);
 
+        private static int RowOfSong(List<ChartListItem> list, BeatmapSet? set) => set == null ? -1 : list.FindIndex(i => i.Set == set);
+
         /// <summary>Selects <paramref name="difficulty"/> (marked in the list when it is listed) and raises <see cref="OnDifficultySelected"/>.</summary>
         public void Select(BeatmapSet set, BeatmapDifficulty difficulty)
         {
             int row = RowOf(items, difficulty);
-            if (row < 0 && (SelectedIndex >= items.Count || items[SelectedIndex].Set != set)) row = items.FindIndex(i => i.Set == set);
-            if (row >= 0) SelectedIndex = row;
+            SelectedIndex = row >= 0 ? row : RowOfSong(items, set);
             selected = new ChartListItem(set, difficulty);
             OnDifficultySelected?.Invoke(set, difficulty);
         }
 
-        /// <summary>Leaves nothing selected, as on a mode's tab that has nothing to list.</summary>
-        public void Deselect() => selected = null;
-
         public void SelectPrevious()
         {
             if (items.Count == 0) return;
-            var item = items[(SelectedIndex - 1 + items.Count) % items.Count];
+            var item = items[SelectedIndex > 0 ? SelectedIndex - 1 : items.Count - 1];
             Select(item.Set, item.Difficulty);
         }
 

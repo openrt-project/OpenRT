@@ -52,7 +52,6 @@ namespace OpenRT.UI.Screens
         private readonly Dictionary<KeymodeKey, SelectionBookmark> rememberedByKeymode = new();
         private SongSelectKeymodeTab[] tabs;
         private int activeIndex;
-        private bool selectionPinned;
 
         public SongSelectKeymodeTabs()
         {
@@ -81,7 +80,11 @@ namespace OpenRT.UI.Screens
 
         public GameMode ActiveMode => ActiveKeymode?.Mode ?? GameMode.Typing;
 
-        public bool HasMultipleTabs => tabs.Length > 1;
+        /// <summary>
+        /// Whether the active tab stays when the library changes, because it has shown songs or was chosen; else the first tab
+        /// with songs takes its place.
+        /// </summary>
+        public bool Pinned { get; private set; }
 
         public int ActiveChartCount => tabs.Length > 0 ? tabs[activeIndex].ChartCount : 0;
 
@@ -168,11 +171,12 @@ namespace OpenRT.UI.Screens
             if (preferredKeymode is KeymodeKey pref && TryFindIndex(pref, out int prefIndex))
             {
                 activeIndex = prefIndex;
-                selectionPinned = true;
+                // A tab that only takes the place of one that is gone has neither shown songs nor been chosen.
+                Pinned = tabs[prefIndex].ChartCount > 0 || (Pinned && pref == previous);
                 return;
             }
 
-            if (selectionPinned && previous is KeymodeKey prev && TryFindIndex(prev, out int prevIndex))
+            if (Pinned && previous is KeymodeKey prev && TryFindIndex(prev, out int prevIndex))
             {
                 activeIndex = prevIndex;
                 return;
@@ -183,7 +187,7 @@ namespace OpenRT.UI.Screens
                 if (tabs[i].ChartCount > 0)
                 {
                     activeIndex = i;
-                    selectionPinned = true;
+                    Pinned = true;
                     return;
                 }
             }
@@ -197,7 +201,7 @@ namespace OpenRT.UI.Screens
             if (tabs.Length <= 1 || index < 0 || index >= tabs.Length || index == activeIndex)
                 return false;
             activeIndex = index;
-            selectionPinned = true;
+            Pinned = true;
             return true;
         }
 
@@ -206,7 +210,7 @@ namespace OpenRT.UI.Screens
         {
             if (!TryFindIndex(keymode, out int idx))
                 return false;
-            selectionPinned = true;
+            Pinned = true;
             if (idx == activeIndex)
                 return false;
             activeIndex = idx;
@@ -220,7 +224,7 @@ namespace OpenRT.UI.Screens
                 return false;
             int step = direction >= 0 ? 1 : -1;
             activeIndex = (activeIndex + step + tabs.Length) % tabs.Length;
-            selectionPinned = true;
+            Pinned = true;
             return true;
         }
 

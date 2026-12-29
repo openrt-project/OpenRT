@@ -346,7 +346,10 @@ namespace OpenRT.Beatmaps
         public static List<BeatmapSet> LoadAll(string dataRoot, LibraryStore store, IProgress<(int Done, int Total)>? progress = null)
         {
             using var library = new SongLibrary(dataRoot, store);
-            return library.Load(progress);
+            return library.Load(progress == null ? null : now =>
+            {
+                if (!now.Searching) progress.Report((now.Done, now.Found));
+            });
         }
 
         internal static IEnumerable<string> ArchivesIn(string directory)

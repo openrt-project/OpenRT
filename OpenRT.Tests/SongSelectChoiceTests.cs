@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Reflection;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
+using OpenRT.Beatmaps.Filtering;
 using OpenRT.Configuration;
 using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Drawables;
@@ -472,6 +473,211 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AReadLibraryWithoutTheChosenSongChoosesTheOnePlaying()
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            // Chosen, and not yet loaded: the music is still Bravo's.
+            Choose("Charlie", mouse: false);
+
+            Call("ApplyLibrary", ReadLibrary().Where(set => set.Meta.SongName != "Charlie").ToList(), true);
+
+            Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Bravo", 1)));
+        }
+
+        // Takes the library that is made ready again for what the player asks for by now.
+        private void TakeTheLibrary(List<BeatmapSet> read)
+        {
+            if (ReferenceEquals(Get<List<BeatmapSet>>("loadedBeatmaps"), read)) return;
+            HangGuard.Until(() => Field("pendingLibrary").GetValue(game) != null, "the library to be made ready again");
+            object ready = Field("pendingLibrary").GetValue(game)!;
+            Field("pendingLibrary").SetValue(game, null);
+            Call("ShowLibrary", ready);
+        }
+
+        // The order or the search changes while the library is made ready, and the music plays on for ten seconds.
+        [TestCase(null, 3)]
+        [TestCase("bra", 1)]
+        [TestCase("zzz", 0)]
+        public void TheMusicGoesOnWhereItWasWhenTheSongPlayingIsReadAnew(string? types, int rows)
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            var read = ReadLibrary();
+            object ready = Call("PrepareLibrary", Get<int>("libraryScan"), read, true, true)!;
+            Track!.CurrentTime = 20_000;
+            if (types != null) Type(types);
+            else Press(Key.F3);
+
+            Call("ShowLibrary", ready);
+            Track!.CurrentTime = 30_000;
+            Search();
+            TakeTheLibrary(read);
+            Settle();
+
+            Assert.That(((BeatmapSet?)Field("currentBeatmapSet").GetValue(game), List.Items.Count), Is.EqualTo((read[1], rows)));
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
+        // Another difficulty of the song that plays has just been chosen, and is not loaded yet.
+        [Test]
+        public void TheMusicGoesOnWhenTheSongIsReadAnewRightAfterAnotherDifficultyIsChosen()
+        {
+            List<BeatmapSet> Read()
+            {
+                var songs = ReadLibrary();
+                AddHard(songs[1]);
+                return songs;
+            }
+            var first = Read();
+            Call("ApplyLibrary", first, true);
+            Choose("Bravo", mouse: false);
+            Settle();
+            Track!.CurrentTime = 30_000;
+            List.Select(first[1], first[1].Difficulties[1]);
+
+            var second = Read();
+            Call("ApplyLibrary", second, true);
+            Settle();
+
+            Assert.That((BeatmapDifficulty?)Field("currentDifficulty").GetValue(game), Is.SameAs(second[1].Difficulties[1]));
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
+        // The song that plays is the same as before, so its music is neither opened again nor moved.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheMusicPlaysOnWhenOnlyTheSongChosenAMomentAgoIsDeleted(bool paused)
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            var track = Track!;
+            track.CurrentTime = 30_000;
+            if (paused) Call("TogglePlayerPause");
+            Choose("Charlie", mouse: false);
+
+            Call("ApplyLibrary", sets.Where(set => set.Meta.SongName != "Charlie").ToList(), true);
+            Settle();
+
+            Assert.That((Chosen, Loaded, Get<SongSelectMusic>("songMusic").Paused), Is.EqualTo(("Bravo", "Bravo", paused)));
+            Assert.That(Track, Is.SameAs(track));
+            Assert.That(track.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
+        // The song that plays is the same as before, but its drive was away for a while.
+        [Test]
+        public void ASongWithoutItsMusicIsOpenedAgainOnceTheLibraryIsRead([Values] bool played)
+        {
+            UnreadableMusicTests.DyingFile? file = null;
+            library.Audio.OpenSong = path => played
+                ? file = new UnreadableMusicTests.DyingFile(File.ReadAllBytes(path))
+                : throw new IOException("the drive is gone");
+            Choose("Bravo", mouse: false);
+            Settle();
+            if (file != null) file.Gone = true;
+            WaitFor(() => played ? Track!.IsLost : Track == null, "the song to be silent");
+
+            library.Audio.OpenSong = path => new MemoryStream(File.ReadAllBytes(path));
+            Call("ApplyLibrary", sets.ToList(), true);
+            Settle();
+
+            Assert.That((Chosen, Track?.ReadFailed), Is.EqualTo(("Bravo", (bool?)false)));
+        }
+
+        // The music of an archive is unpacked elsewhere, so it can play while the notes cannot be read.
+        [Test]
+        public void NotesThatCouldNotBeReadAreReadOnceTheLibraryIsReadAndTheMusicPlaysOn()
+        {
+            var (song, chart) = (sets[1], sets[1].Difficulties[0]);
+            (song.ArchivePath, song.SourceKind) = (null, RtmParser.ExternalFolderSourceKind);
+            song.FolderPath = Path.Combine(library.Root, "away");
+            (chart.IsLoaded, chart.ChartHash) = (false, "");
+            Choose("Bravo", mouse: false);
+            Settle();
+            var track = Track;
+            Assert.That((track != null, chart.IsLoaded), Is.EqualTo((true, false)));
+
+            Directory.CreateDirectory(song.FolderPath);
+            File.WriteAllText(Path.Combine(song.FolderPath, "chart.osu"), StepManiaMusicTests.Mania);
+            Call("ApplyLibrary", sets.ToList(), true);
+            Settle();
+
+            Assert.That((chart.IsLoaded, chart.Notes.Count), Is.EqualTo((true, 1)));
+            Assert.That(Track, Is.SameAs(track));
+        }
+
+        // The archives of these songs do not exist, so no picture is unpacked.
+        [Test]
+        public void ASongsPictureIsAskedForAgainOnceTheLibraryIsRead()
+        {
+            var (named, without) = (sets[0], sets[1]);
+            named.BackgroundEntryName = "picture.png";
+            var art = Screen.Art;
+            art.Synchronous = true;
+            art.Request(named, 0);
+            art.Request(without, 0);
+            art.Drain();
+            Assert.That((art.IsUnpacked(named), art.IsUnpacked(without)), Is.EqualTo((true, true)), "neither is asked for on every frame");
+
+            Call("ApplyLibrary", sets.ToList(), true);
+
+            Assert.That((art.IsUnpacked(named), art.IsUnpacked(without)), Is.EqualTo((false, true)));
+        }
+
+        public enum NextReading
+        {
+            DueBeforeTheLibraryIsShown,
+            DueOnceItIsShown,
+            RunningOnceItIsShown
+        }
+
+        // Another reading may write the song's audio again, so its music is let go and opened anew: as the song is chosen, or
+        // when its choice has stayed long enough.
+        [Test]
+        public void TheMusicGoesOnWhereItWasWhenOnlyTheChosenSongIsDeletedAndAnotherReadingFollows([Values] NextReading next, [Values] bool paused)
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            var track = Track!;
+            track.CurrentTime = 30_000;
+            if (paused) Call("TogglePlayerPause");
+            Choose("Charlie", mouse: false);
+
+            if (next == NextReading.DueBeforeTheLibraryIsShown) Set("libraryReloadDue", true);
+            Call("ApplyLibrary", sets.Where(set => set.Meta.SongName != "Charlie").ToList(), true);
+            if (next == NextReading.DueOnceItIsShown) Set("libraryReloadDue", true);
+            if (next == NextReading.RunningOnceItIsShown) Set("libraryLoading", true);
+            Settle();
+
+            Assert.That((Chosen, Loaded, Get<SongSelectMusic>("songMusic").Paused), Is.EqualTo(("Bravo", "Bravo", paused)));
+            Assert.That(Track, Is.Not.SameAs(track), "the music is opened anew");
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
+        // The first choice lets the music go, and the second comes before it is opened again.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheMusicGoesOnWhenTwoDifficultiesOfItsSongAreChosenDuringAReading(bool paused)
+        {
+            var normal = sets[1].Difficulties[0];
+            var hard = AddHard(sets[1]);
+            Call("ApplyLibrary", sets.ToList(), true);
+            List.Select(sets[1], normal);
+            Settle();
+            Track!.CurrentTime = 30_000;
+            if (paused) Call("TogglePlayerPause");
+            Set("libraryLoading", true);
+
+            List.Select(sets[1], hard);
+            List.Select(sets[1], normal);
+            Settle();
+
+            Assert.That((BeatmapDifficulty?)Field("currentDifficulty").GetValue(game), Is.SameAs(normal));
+            Assert.That(Get<SongSelectMusic>("songMusic").Paused, Is.EqualTo(paused));
+            Assert.That(Track!.CurrentTime, Is.GreaterThanOrEqualTo(29_000));
+        }
+
+        [Test]
         public void AReadLibraryKeepsTheChosenSongThroughASearchWithoutAMatch()
         {
             Choose("Bravo", mouse: false);
@@ -584,20 +790,145 @@ namespace OpenRT.Tests
             Assert.That((State, starts.FirstOrDefault()), Is.EqualTo((ScreenState.Gameplay, "Bravo")));
         }
 
+        // The list changes while the button is held, and another chart then lies under the pointer.
         [Test]
         public void AClickActsOnTheRowPressedThoughTheListChangedUnderIt()
         {
-            Choose("Bravo", mouse: false);
+            Choose("Charlie", mouse: false);
+            Settle();
+            Draw();
+            PointerDown(Row("Bravo"));
+            Call("ApplyLibrary", sets.Where(set => set.Meta.SongName != "Alpha").ToList(), true);
+            Draw();
+            Assert.That(Row("Charlie"), Is.EqualTo(RowRect(1)));
+
+            PointerUp(RowRect(1));
+
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, "Bravo")));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ARowPressedAndNotListedAnyMoreIsNotChosenOnRelease(bool deleted)
+        {
+            Choose("Charlie", mouse: false);
+            Settle();
             Draw();
             PointerDown(Row("Alpha"));
-            // The search runs while the button is held, and another chart now lies under the pointer.
-            Type("li");
+            if (deleted) Call("ApplyLibrary", sets.Where(set => set.Meta.SongName != "Alpha").ToList(), true);
+            else Type("li");
             Search();
             Draw();
+            Assert.That(Listed, Does.Not.Contain("Alpha"));
 
             PointerUp(RowRect(0));
 
-            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, "Alpha")));
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, "Charlie")));
+        }
+
+        // The buttons are still those of the frame before the reload, which has new objects of every song.
+        [Test]
+        public void ADifficultyButtonOfASongReadAnewChoosesNothingUntilItIsDrawnAgain()
+        {
+            var first = ReadLibrary();
+            AddHard(first[0]);
+            Call("ApplyLibrary", first, true);
+            Draw();
+            var second = ReadLibrary();
+            AddHard(second[0]);
+            Call("ApplyLibrary", second, true);
+
+            Click(PillRect(1));
+            Assert.That(List.SelectedDifficulty, Is.SameAs(second[0].Difficulties[0]));
+            Draw();
+            Click(PillRect(1));
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(second[0].Difficulties[1]));
+        }
+
+        // Clicks a difficulty button of the frame drawn last, or goes to it with the arrow keys and presses Enter.
+        private void PressPill(int pill, bool mouse)
+        {
+            if (mouse)
+            {
+                Click(PillRect(pill));
+                return;
+            }
+            // As the drawn frame would count the buttons.
+            typeof(SongSelectScreen).GetField("pillCount", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(Screen, pill + 1);
+            Screen.SetFocus(SongSelectFocus.Difficulties);
+            for (int i = 0; i < pill; i++) Screen.MovePill(1);
+            Press(Key.Enter);
+        }
+
+        // The buttons are still those of the frame before the player went to another song or mode.
+        [Test]
+        public void ADifficultyButtonOfASongLeftSinceItWasDrawnChoosesNothing([Values] bool mouse, [Values] bool otherMode)
+        {
+            AddHard(sets[0]);
+            Call("ApplyLibrary", sets.ToList(), true);
+            Assert.That(List.SelectedDifficulty, Is.SameAs(sets[0].Difficulties[0]));
+            Draw();
+            if (otherMode) SwitchTab("7K", 1, mouse: false);
+            else List.Select(sets[1], sets[1].Difficulties[0]);
+            var chosen = List.SelectedDifficulty;
+
+            PressPill(1, mouse);
+
+            Assert.That((State, List.SelectedDifficulty), Is.EqualTo((ScreenState.SongSelect, chosen)));
+        }
+
+        // The tab is told to leave the layout of the second difficulty out after its button was drawn.
+        [Test]
+        public void ADifficultyButtonOfALayoutTheTabLeavesOutChoosesNothing()
+        {
+            var six = KeymodeKey.Vsrg(6);
+            var fiveAndScratch = KeymodeKey.Vsrg(6, 1UL);
+            var settings = Get<VsrgSettings>("vsrgSettings");
+            settings.SetListed(six, fiveAndScratch, true);
+            var read = ReadLibrary();
+            read[0].Difficulties[0].KeyCount = 6;
+            var other = AddHard(read[0]);
+            other.KeyCount = 6;
+            other.ScratchMask = 1UL;
+            Call("ApplyLibrary", read, true);
+            var tabs = Get<SongSelectKeymodeTabs>("keymodeTabs");
+            Assert.That(tabs.SelectKeymode(six), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+            Assert.That(List.Items.Select(item => item.Difficulty), Is.EquivalentTo(read[0].Difficulties));
+            List.Select(read[0], read[0].Difficulties[0]);
+            Draw();
+            settings.SetListed(fiveAndScratch, fiveAndScratch, true);
+            settings.SetListed(six, fiveAndScratch, false);
+            WaitFor(() =>
+            {
+                Call("TakeModeLists");
+                return ReferenceEquals(tabs.Lists, settings.Lists);
+            }, "the lists to be shown");
+
+            PressPill(1, mouse: true);
+
+            Assert.That((tabs.ActiveKeymode, List.SelectedDifficulty), Is.EqualTo(((KeymodeKey?)six, read[0].Difficulties[0])));
+        }
+
+        // The search matches nothing, and the player comes back from a mode that lists nothing either: no chart is chosen, and
+        // the screen shows the song that plays.
+        [Test]
+        public void ADifficultyButtonOfTheSongThatPlaysChoosesItWhenNoSongIsChosen()
+        {
+            var hard = AddHard(sets[0]);
+            Call("ApplyLibrary", sets.ToList(), true);
+            Settle();
+            Draw();
+            Type("zzz");
+            Search();
+            SwitchTab("7K", 1, mouse: false);
+            SwitchTab("4K", -1, mouse: false);
+            Assert.That((List.Selected, Input.Selected?.Set), Is.EqualTo(((ChartListItem?)null, sets[0])));
+
+            PressPill(1, mouse: true);
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(hard));
         }
 
         [TestCase(false)]
@@ -608,17 +939,7 @@ namespace OpenRT.Tests
             int selections = Selections;
             Draw();
 
-            if (mouse)
-            {
-                Click(PillRect(0));
-            }
-            else
-            {
-                // As the drawn frame would count the buttons, then Enter on the focused one.
-                typeof(SongSelectScreen).GetField("pillCount", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(Screen, 1);
-                Screen.SetFocus(SongSelectFocus.Difficulties);
-                Press(Key.Enter);
-            }
+            PressPill(0, mouse);
 
             Assert.That((State, Chosen, Selections), Is.EqualTo((ScreenState.SongSelect, "Bravo", selections)));
         }

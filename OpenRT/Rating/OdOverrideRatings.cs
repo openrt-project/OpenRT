@@ -134,6 +134,10 @@ namespace OpenRT.Rating
         /// <summary>Makes <paramref name="difficulties"/> (the ones in view, nearest the middle first) the next to be rated.</summary>
         public void Prioritize(IEnumerable<BeatmapDifficulty> difficulties) => Volatile.Read(ref cache)?.Prioritize(difficulties);
 
+        /// <summary><see cref="Prioritize"/> without waiting; false while the queue is busy.</summary>
+        internal bool TryPrioritize(IEnumerable<BeatmapDifficulty> difficulties) =>
+            Volatile.Read(ref cache)?.TryPrioritize(difficulties) ?? true;
+
         /// <summary>Rates <paramref name="difficulty"/> now on the calling thread when it has no ratings at the override yet (visual snapshots).</summary>
         public ChartRatings? RateNow(BeatmapDifficulty difficulty) => Volatile.Read(ref cache)?.RateNow(difficulty);
 

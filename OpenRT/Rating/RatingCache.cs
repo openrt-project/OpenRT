@@ -348,9 +348,35 @@ namespace OpenRT.Rating
         /// <summary>
         /// Makes <paramref name="difficulties"/> (the ones in view, nearest the middle first) the next to be rated, in place
         /// of an earlier call's. Those that already have ratings are left out and at most <see cref="MaxUrgent"/> are kept,
-        /// so calling it as the list scrolls never grows anything.
+        /// so calling it as the list scrolls never grows anything. A chart the library did not have at the last
+        /// <see cref="Start"/>, such as one of a scan that still runs, is rated and kept like any other.
         /// </summary>
         public void Prioritize(IEnumerable<BeatmapDifficulty> difficulties)
+        {
+            var wanted = Unrated(difficulties);
+            lock (gate) Urge(wanted);
+        }
+
+        /// <summary>
+        /// <see cref="Prioritize"/> without waiting: false, and nothing changed, while the queue is busy, as while it is
+        /// rebuilt for a large library.
+        /// </summary>
+        internal bool TryPrioritize(IEnumerable<BeatmapDifficulty> difficulties)
+        {
+            var wanted = Unrated(difficulties);
+            if (!Monitor.TryEnter(gate)) return false;
+            try
+            {
+                Urge(wanted);
+            }
+            finally
+            {
+                Monitor.Exit(gate);
+            }
+            return true;
+        }
+
+        private List<BeatmapDifficulty> Unrated(IEnumerable<BeatmapDifficulty> difficulties)
         {
             var wanted = new List<BeatmapDifficulty>();
             foreach (var difficulty in difficulties)
@@ -358,12 +384,20 @@ namespace OpenRT.Rating
                 if (wanted.Count >= MaxUrgent) break;
                 if (!TryGet(difficulty, out _)) wanted.Add(difficulty);
             }
-            lock (gate)
+            return wanted;
+        }
+
+        // Called with gate held.
+        private void Urge(List<BeatmapDifficulty> wanted)
+        {
+            urgent.Clear();
+            urgent.AddRange(wanted);
+            foreach (var difficulty in wanted)
             {
-                urgent.Clear();
-                urgent.AddRange(wanted);
-                EnsureWorkers();
+                activeWantedKeys?.Add(KeyOf(difficulty));
+                activeWantedKeys?.Add(PlaceKeyOf(difficulty));
             }
+            EnsureWorkers();
         }
 
         /// <summary>

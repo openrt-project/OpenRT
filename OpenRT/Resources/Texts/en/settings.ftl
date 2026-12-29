@@ -1762,6 +1762,29 @@ settings-song-folder = Song folder: { $folder }
 # $number: 2, 3 and so on
 settings-song-folder-repeated = Song folder: { $folder } ({ $number })
 
+# Where: Settings, under the name settings-song-folder, in place of the path
+# Means: the folder is being searched; how many songs were found so far
+# Room: description about 48 letters a line, 3 lines at most
+# $count: a number, such as 1,200
+settings-song-folder-searching = Searching: { $count } found
+
+# Where: Settings, under the name settings-song-folder, in place of the path
+# Means: the folder's songs are being read; how many are done, out of all
+# Room: description about 48 letters a line, 3 lines at most
+# $done: a number, such as 250
+# $total: a number, such as 1,830
+settings-song-folder-reading = Reading { $done } of { $total }
+
+# Where: Settings, under the name settings-song-folder, in place of the path
+# Means: some folders inside were not searched: too deep down, or the game may not open them
+# Room: description about 48 letters a line, 3 lines at most
+# $count: how many folders were left out
+# $folder: the full path of the added folder
+settings-song-folder-skipped = { $count ->
+    [one] { $count } folder not read in { $folder }
+   *[other] { $count } folders not read in { $folder }
+}
+
 # Where: Settings, section settings-section-bring-over, one setting row
 # Means: stands in for a folder name when the path is blank; not expected to show in normal use
 # Room: about 20 letters
