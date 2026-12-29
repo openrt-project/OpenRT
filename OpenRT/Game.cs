@@ -6500,6 +6500,7 @@ namespace OpenRT
             int? playedRhythmJudgeLevel = scoreProcessor.ActiveRhythmJudgeLevel;
             bool rhythmJudgePlay = playedRhythmJudgeLevel != null;
             double windowBadMs = Math.Round(scoreProcessor.WindowBad / rate);
+            double windowMarvelousMs = scoreProcessor.WindowMarvelous / rate;
             double windowPerfectMs = scoreProcessor.WindowPerfect / rate;
             double windowGreatMs = scoreProcessor.WindowGreat / rate;
             double windowGoodMs = scoreProcessor.WindowGood / rate;
@@ -6570,7 +6571,9 @@ namespace OpenRT
                 AvatarPath: isAutoplay ? null : resultIdentity.AvatarPath,
                 AvatarWriteTicks: isAutoplay ? 0L : resultIdentity.AvatarWriteTicks,
                 ActiveRulesetWords: typingActiveRuleset,
-                AvailableRulesetNames: typingAvailableRulesets);
+                AvailableRulesetNames: typingAvailableRulesets,
+                UseOfficialJudgmentColours: official,
+                MarvelousWindowMs: windowMarvelousMs);
             playResult = result;
             resultsChart = null;
             resultsButtons = null;
@@ -8150,6 +8153,7 @@ namespace OpenRT
                 {
                     HitErrors = eval.HitErrorsMs,
                     TimingRangeMs = wt is { Length: 6 } ? Math.Round(InputTiming.TicksToMilliseconds(wt[4]) / rate) : cur.TimingRangeMs,
+                    MarvelousWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[0]) / rate : cur.MarvelousWindowMs,
                     PerfectWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[1]) / rate : cur.PerfectWindowMs,
                     GreatWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[2]) / rate : cur.GreatWindowMs,
                     GoodWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[3]) / rate : cur.GoodWindowMs,
@@ -8564,11 +8568,22 @@ namespace OpenRT
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)
                 : new TextBuilt<string>(() => RatingWords.Unrated());
 
-            double timingRangeMs, perfectMs, greatMs, goodMs;
-            if (record.JudgeLevel is int level)
+            double timingRangeMs, marvelousMs, perfectMs, greatMs, goodMs;
+            if (IsRhythmJudgePlay(record))
+            {
+                int rjLevel = record.RhythmJudgeLevel is int rj && RhythmJudgeRules.IsValidLevel(rj) ? rj : RhythmJudgeRules.DefaultLevel;
+                var w = RhythmJudgeRules.PressWindows(rjLevel, InputTiming.RatePermilleScale);
+                timingRangeMs = Math.Round(InputTiming.TicksToMilliseconds(w.Bad));
+                marvelousMs = InputTiming.TicksToMilliseconds(w.Marvelous);
+                perfectMs = InputTiming.TicksToMilliseconds(w.Perfect);
+                greatMs = InputTiming.TicksToMilliseconds(w.Great);
+                goodMs = InputTiming.TicksToMilliseconds(w.Good);
+            }
+            else if (record.JudgeLevel is int level)
             {
                 var w = JudgeLevels.WindowsOf(level);
                 timingRangeMs = Math.Round(w.Bad);
+                marvelousMs = w.Marvelous;
                 perfectMs = w.Perfect;
                 greatMs = w.Great;
                 goodMs = w.Good;
@@ -8585,6 +8600,7 @@ namespace OpenRT
                     SpeedMultiplier = rate
                 };
                 timingRangeMs = Math.Round(sp.WindowBad / rate);
+                marvelousMs = sp.WindowMarvelous / rate;
                 perfectMs = sp.WindowPerfect / rate;
                 greatMs = sp.WindowGreat / rate;
                 goodMs = sp.WindowGood / rate;
@@ -8624,7 +8640,9 @@ namespace OpenRT
                 StoredUnstableRate: record.UnstableRate,
                 PlayerNameWords: PlayerWords(record.Player, currentPlayerName),
                 AvatarPath: identity.AvatarPath,
-                AvatarWriteTicks: identity.AvatarWriteTicks);
+                AvatarWriteTicks: identity.AvatarWriteTicks,
+                UseOfficialJudgmentColours: official,
+                MarvelousWindowMs: marvelousMs);
         }
 
         // The words in use when the header's mod labels and rules button were last looked at (update thread).
@@ -9519,7 +9537,8 @@ namespace OpenRT
             typingBoxes.Draw(renderer, ThemeOfChart, skinManager.CurrentSkin.Value.Colors, keyboardTop, sections, renderMs, skinManager.TypingFadeMs.Value * rate, rate,
                 skinManager.ShowMarvelousJudgments.Value, skinManager.HidePerfectJudgments.Value, playfield.LatestNoteJudgmentAtOrBefore(renderMs),
                 skinManager.ShowCapsLockIndicator.Value, capsLockOn,
-                styleOf, sbState?.TypingSections, sbRenderer?.Assets);
+                styleOf, sbState?.TypingSections, sbRenderer?.Assets,
+                officialJudgmentColours: playfield.UsesOfficialJudgmentColours);
             typingBoxes.DrawFree(renderer, ThemeOfChart, skinManager.CurrentSkin.Value.Colors, keyboardTop, freeTyping);
             if (manageViewport) renderer.ResetViewport();
         }

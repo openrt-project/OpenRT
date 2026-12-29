@@ -112,7 +112,8 @@ namespace OpenRT.UI.Preview
         /// </summary>
         public void Draw(VeldridRenderer renderer, Func<UiSkin> skinOf, SkinColors skinColours, float keyboardTop, IReadOnlyList<TypingSectionPlay> sections, double timeMs, double fadeChartMs, double playbackRate,
             bool showMarvelous, bool hidePerfect, double latestNoteJudgedMs, bool capsLockIndicatorOn = false, bool capsLockOn = false,
-            Func<int, ResolvedTypingStyle?>? storyboardStyleOf = null, OrtbTypingState[]? storyboardTypingStates = null, StoryboardAssetStore? storyboardAssets = null)
+            Func<int, ResolvedTypingStyle?>? storyboardStyleOf = null, OrtbTypingState[]? storyboardTypingStates = null, StoryboardAssetStore? storyboardAssets = null,
+            bool officialJudgmentColours = false)
         {
             lock (customGlyphLock)
             {
@@ -219,7 +220,7 @@ namespace OpenRT.UI.Preview
             // The judgment outlives its box: it stacks above whichever box is on screen, which is the next section's when that has
             // begun to show, and above its own box's place when none shows. It is drawn last, over the boxes.
             if (popup != null && skin != null && painter != null)
-                DrawJudgment(painter, skin, popup, popupParts, float.IsNaN(boxOnScreenTop) ? popupOwnBoxTop : boxOnScreenTop, renderer.ViewportWidth, timeMs, playbackRate);
+                DrawJudgment(painter, skin, skinColours, officialJudgmentColours, popup, popupParts, float.IsNaN(boxOnScreenTop) ? popupOwnBoxTop : boxOnScreenTop, renderer.ViewportWidth, timeMs, playbackRate);
         }
 
         /// <summary>
@@ -567,7 +568,11 @@ namespace OpenRT.UI.Preview
         /// are the ones <paramref name="parts"/> says to draw, so a hidden word leaves the speed line alone in its place. It lasts as
         /// long as the indicator does and fades the same way.
         /// </summary>
-        private void DrawJudgment(UiPainter p, UiSkin skin, TypingProgress progress, TypingPopupParts parts, float boxTop, float width, double timeMs, double playbackRate)
+        /// <summary>Resolves the colour of a typing-section judgment word under <paramref name="skinColours"/> and the active scoring mode.</summary>
+        internal static Colour4 JudgmentColour(SkinColors skinColours, HitResult result, bool officialJudgmentColours) =>
+            DefaultColours.TypingJudgmentColour(skinColours, result, officialJudgmentColours);
+
+        private void DrawJudgment(UiPainter p, UiSkin skin, SkinColors skinColours, bool officialJudgmentColours, TypingProgress progress, TypingPopupParts parts, float boxTop, float width, double timeMs, double playbackRate)
         {
             if (progress.Result is not { } result) return;
             double elapsed = JudgmentIndicator.ElapsedRealMs(timeMs, progress.JudgedAtMs, playbackRate);
@@ -578,14 +583,7 @@ namespace OpenRT.UI.Preview
             float speedY = boxTop - GapToBox - SpeedSize * 0.5f;
             float wordSize = JudgmentIndicator.SizePx(result);
             float wordY = (progress.Wpm != null ? speedY - SpeedSize * 0.5f - 12f : boxTop - GapToBox) - wordSize * 0.35f;
-            var j = skin.Judgements;
-            var colour = result switch
-            {
-                HitResult.Marvelous => j.Marvelous,
-                HitResult.Good => j.Good,
-                HitResult.Bad => j.Bad,
-                _ => j.Miss
-            };
+            var colour = JudgmentColour(skinColours, result, officialJudgmentColours);
             string word = JudgmentIndicator.Text(result);
             var face = skin.Type.TitleFace;
 

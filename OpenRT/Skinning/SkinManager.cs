@@ -438,6 +438,8 @@ namespace OpenRT.Skinning
                     HitGlowIntensity = 0f
                 }
             };
+            // The built-in skin carries the standard palette without counting as an explicit override, so RhythmTyper follows official vs Rhythm Judge colours.
+            openRtSkin.Colors.StatedJudgments = 0;
             loadedSkins[openRtSkin.Name] = openRtSkin;
 
             var classicSkin = new SkinData
@@ -515,6 +517,7 @@ namespace OpenRT.Skinning
                 },
                 Vsrg = VsrgSkinData.CreateDefault()
             };
+            openRtVsrgSkin.Colors.StatedJudgments = 0;
             loadedSkins[openRtVsrgSkin.Name] = openRtVsrgSkin;
             availableVsrgSkinNames.Add(openRtVsrgSkin.Name);
 

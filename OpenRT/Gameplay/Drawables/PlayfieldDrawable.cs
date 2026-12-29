@@ -58,6 +58,8 @@ namespace OpenRT.Gameplay.Drawables
         private readonly List<HitParticle> activeParticles = new();
         private readonly object popupLock = new();
         private readonly Random random = new();
+        private readonly Colour4[] judgmentColours = new Colour4[6];
+        private readonly string?[] judgmentHexes = new string?[6];
 
         // The judgment shown at the top of the playfield. The judging thread replaces the whole record and the draw thread
         // reads one snapshot of it, so the pair of fields never tears.
@@ -1335,16 +1337,33 @@ namespace OpenRT.Gameplay.Drawables
             }
         }
 
-        private static Colour4 JudgmentColour(SkinData skin, HitResult result) => result switch
+        /// <summary>
+        /// Whether a RhythmTyper play (or watched replay) draws with official Rhythm Typer judgment colours instead of
+        /// Mania's 6-tier palette when the active skin does not override judgment colours.
+        /// </summary>
+        internal static bool UseOfficialJudgmentColours(ScoreProcessor scoreProcessor, SkinManager skinManager, bool hasRulesetOverride = false) =>
+            scoreProcessor.HasReplayOverride
+                ? scoreProcessor.ActiveRhythmJudgeLevel == null && !hasRulesetOverride
+                : scoreProcessor.ActiveRhythmJudgeLevel == null && scoreProcessor.JudgeLevel == null && skinManager.ShowOfficialRatings.Value;
+
+        /// <summary>Whether this playfield currently resolves default judgment colours from the official Rhythm Typer palette.</summary>
+        public bool UsesOfficialJudgmentColours => UseOfficialJudgmentColours(scoreProcessor, skinManager, URBar.HasActiveRuleset);
+
+        /// <summary>The colour this playfield draws for <paramref name="result"/> under the active skin and scoring mode.</summary>
+        public Colour4 JudgmentColour(HitResult result) => JudgmentColour(skinManager.CurrentSkin.Value, result);
+
+        private Colour4 JudgmentColour(SkinData skin, HitResult result)
         {
-            HitResult.Marvelous => skin.Colors.JudgmentMarvelous,
-            HitResult.Perfect => skin.Colors.Judgment300,
-            HitResult.Great => skin.Colors.Judgment200,
-            HitResult.Good => skin.Colors.Judgment100,
-            HitResult.Bad => skin.Colors.Judgment50,
-            HitResult.Miss => skin.Colors.JudgmentMiss,
-            _ => Colour4.White
-        };
+            int tier = DefaultColours.JudgmentTier(result);
+            if (tier < 0) return Colour4.White;
+            string hex = DefaultColours.TypingJudgmentHex(skin.Colors, tier, UsesOfficialJudgmentColours);
+            if (!ReferenceEquals(judgmentHexes[tier], hex))
+            {
+                judgmentColours[tier] = Colour4.FromHex(hex);
+                judgmentHexes[tier] = hex;
+            }
+            return judgmentColours[tier];
+        }
 
         /// <summary>
         /// Where the top-of-playfield judgment is centred in a viewport, in its pixels, and the canvas scale it is drawn at: it

@@ -289,7 +289,7 @@ namespace OpenRT.Tests
             package.Save(Path.Combine(skinsDirectory, "Lanes.orts"));
         }
 
-        [TestCase("skin.json", "#F472B6")]
+        [TestCase("skin.json", "#2EF0F5")]
         [TestCase(".orts", "#C3B5FF")]
         public void ALaneSkinThatNamesNoColoursLooksAsItDidInPlay(string format, string textDefault)
         {
@@ -504,7 +504,7 @@ namespace OpenRT.Tests
             {
                 Assert.That(bare.Colors.AccentHex, Is.EqualTo("#8B5CF6"));
                 Assert.That(bare.Colors.KeyPressedHex, Is.EqualTo("#8B5CF6"));
-                Assert.That(bare.Colors.JudgmentMarvelousHex, Is.EqualTo("#F472B6"));
+                Assert.That(bare.Colors.JudgmentMarvelousHex, Is.EqualTo("#2EF0F5"));
                 Assert.That(bare.Colors.JudgmentMissHex, Is.EqualTo("#EF4444"));
                 Assert.That(bare.Vsrg!.ReceptorPressedColor, Is.EqualTo("#FF6A3D"));
                 Assert.That(bare.Vsrg.ScratchColor, Is.EqualTo("#FF6A3D"));

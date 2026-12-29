@@ -26,6 +26,7 @@ namespace OpenRT.Gameplay.Drawables
 
         private readonly ScoreProcessor scoreProcessor;
         private readonly SkinManager skinManager;
+        private readonly GameMode mode;
         private readonly List<URErrorTick> ticks = new();
         private readonly object tickLock = new();
         private CustomRulesetDefinition? activeRuleset;
@@ -33,18 +34,13 @@ namespace OpenRT.Gameplay.Drawables
         private readonly Colour4[] tierColours = new Colour4[6];
         private readonly string?[] tierHexes = new string?[6];
 
-        private static readonly string[] StandardHexes =
-        {
-            DefaultColours.Marvelous, DefaultColours.Perfect, DefaultColours.Great,
-            DefaultColours.Good, DefaultColours.Bad, DefaultColours.Miss
-        };
-
         /// <param name="mode">The mode whose plays the bar shows.</param>
         /// <param name="colourSkin">The skin whose judgment colours the bar draws with; the current typing skin when null.</param>
         public URBarDrawable(ScoreProcessor scoreProcessor, SkinManager skinManager, GameMode mode = GameMode.Typing, Func<SkinData>? colourSkin = null)
         {
             this.scoreProcessor = scoreProcessor;
             this.skinManager = skinManager;
+            this.mode = mode;
             this.colourSkin = colourSkin ?? (() => skinManager.CurrentSkin.Value);
             scoreProcessor.Listen(mode, HandleJudgment);
 
@@ -112,6 +108,15 @@ namespace OpenRT.Gameplay.Drawables
             }
         }
 
+        /// <summary>Whether an explicit ruleset override is currently active on this bar.</summary>
+        internal bool HasActiveRuleset
+        {
+            get
+            {
+                lock (tickLock) return activeRuleset != null;
+            }
+        }
+
         /// <summary>
         /// Sets the active timing ruleset so the live gameplay UR bar dynamically resizes to its timing windows,
         /// or clears it (<c>null</c>) to fall back to <see cref="ScoreProcessor"/> windows. Only built-in rules judge a play,
@@ -147,15 +152,18 @@ namespace OpenRT.Gameplay.Drawables
 
         /// <summary>
         /// The six judgment colours the bar draws with, Marvelous first: the whole set of a skin that names any of them, and
-        /// the standard set for one that names none, so two sets never mix. A colour is parsed only when its text changes, so
-        /// drawing a frame allocates nothing for it.
+        /// the mode's default set for one that names none (official Rhythm Typer colours in official Typing mode, Mania's
+        /// 6-tier palette otherwise), so two sets never mix. A colour is parsed only when its text changes, so drawing a frame
+        /// allocates nothing for it.
         /// </summary>
         private Colour4[] TierColours()
         {
             var colors = colourSkin().Colors;
+            bool official = mode == GameMode.Typing
+                && PlayfieldDrawable.UseOfficialJudgmentColours(scoreProcessor, skinManager, HasActiveRuleset);
             for (int tier = 0; tier < tierColours.Length; tier++)
             {
-                string hex = colors.StatedJudgmentHex(tier) ?? StandardHexes[tier];
+                string hex = DefaultColours.TypingJudgmentHex(colors, tier, official);
                 if (ReferenceEquals(tierHexes[tier], hex)) continue;
                 tierColours[tier] = Colour4.FromHex(hex);
                 tierHexes[tier] = hex;

@@ -111,7 +111,7 @@ namespace OpenRT.Skinning
     {
         // A setter runs only for a value a file or the code gives, so it also records that the skin states the colour.
         private string accentHex = "#8B5CF6";
-        private string judgmentMarvelousHex = "#F472B6";
+        private string judgmentMarvelousHex = DefaultColours.Marvelous;
         private string judgment300Hex = "#34D399";
         private string judgment200Hex = "#38BDF8";
         private string judgment100Hex = "#60A5FA";

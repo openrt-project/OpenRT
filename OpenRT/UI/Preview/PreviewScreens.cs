@@ -1491,6 +1491,57 @@ namespace OpenRT.UI.Preview
         // ================================================================== results
 
         /// <summary>
+        /// Resolves the judgment palette for <paramref name="result"/> on <paramref name="skin"/>: official RhythmTyper plays
+        /// use official Rhythm Typer judgment colours (adjusted for contrast on light surfaces); Rhythm Judge, Mania, R7 views,
+        /// and temporary rescores use the UI skin's 6-tier palette.
+        /// </summary>
+        public static JudgementColours ResolveResultsJudgements(UiSkin skin, PlayResult result)
+        {
+            ArgumentNullException.ThrowIfNull(skin);
+            ArgumentNullException.ThrowIfNull(result);
+
+            bool showingOfficial = result.UseOfficialJudgmentColours
+                && result.TemporaryRescore == null
+                && !(result.IsR7Selected && result.AlternateR7 != null);
+            if (!showingOfficial)
+                return skin.Judgements;
+
+            bool darkSurface = UiColourMath.Luminance(skin.Colours.Surface) < 0.5f;
+            Colour4 Adapt(string hex)
+            {
+                var colour = Colour4.FromHex(hex);
+                return darkSurface ? colour : UiColourMath.ReadableOn(colour, UiContrastCheck.LargeTextAndShapes, skin.Colours.Surface);
+            }
+
+            return new JudgementColours
+            {
+                Marvelous = Adapt(DefaultColours.OfficialMarvelous),
+                Perfect = Adapt(DefaultColours.OfficialPerfect),
+                Great = Adapt(DefaultColours.OfficialGreat),
+                Good = Adapt(DefaultColours.OfficialGood),
+                Bad = Adapt(DefaultColours.OfficialBad),
+                Miss = Adapt(DefaultColours.OfficialMiss)
+            };
+        }
+
+        /// <summary>The colour of a hit-error histogram bin at <paramref name="absMs"/> milliseconds from zero.</summary>
+        public static Colour4 ResultsErrorBinColour(
+            JudgementColours judgements,
+            double absMs,
+            double marvelousWindowMs,
+            double perfectWindowMs,
+            double greatWindowMs,
+            double goodWindowMs,
+            bool hasMarvelous)
+        {
+            if (hasMarvelous && marvelousWindowMs > 0.0 && absMs <= marvelousWindowMs) return judgements.Marvelous;
+            if (absMs <= perfectWindowMs) return judgements.Perfect;
+            if (absMs <= greatWindowMs) return judgements.Great;
+            if (absMs <= goodWindowMs) return judgements.Good;
+            return judgements.Bad;
+        }
+
+        /// <summary>
         /// The results screen of <paramref name="result"/> played on <paramref name="chart"/>; returns its interactive controls
         /// in Tab order (canvas units): primary action (<see cref="PlayResult.RetryAction"/> or <see cref="PlayResult.PlayAction"/>),
         /// replay actions, optional Played | R7 mode segments, and <see cref="PlayResult.DoneAction"/>.
@@ -1500,7 +1551,7 @@ namespace OpenRT.UI.Preview
             var skin = skinFor(chart);
             var p = new UiPainter(renderer, skin, images);
             var c = skin.Colours;
-            var j = skin.Judgements;
+            var j = ResolveResultsJudgements(skin, result);
             float pad = Math.Max(22f, skin.Shape.Gap * 1.5f);
             var rescore = result.TemporaryRescore;
             var r7 = rescore == null && result.IsR7Selected ? result.AlternateR7 : null;
@@ -1683,9 +1734,13 @@ namespace OpenRT.UI.Preview
                     var inner = UiPainter.Inset(r, pad);
                     p.Label(Texts.Results.ErrorGraph(), inner.X, inner.Y);
                     double rawTimingRange = rescore?.TimingRangeMs ?? result.TimingRangeMs;
+                    double marvelousWindowMs = rescore?.MarvelousWindowMs ?? result.MarvelousWindowMs;
                     double perfectWindowMs = rescore?.PerfectWindowMs ?? result.PerfectWindowMs;
                     double greatWindowMs = rescore?.GreatWindowMs ?? result.GreatWindowMs;
                     double goodWindowMs = rescore?.GoodWindowMs ?? result.GoodWindowMs;
+                    bool hasMarvelous = rescore != null
+                        ? rescore.Judgements.Count >= 6
+                        : (r7 != null ? r7.Marvelous : result.Marvelous).HasValue;
                     double range = double.IsFinite(rawTimingRange) && rawTimingRange >= 1.0 ? rawTimingRange : 180.0;
                     p.Text(Texts.Results.ErrorGraphAxis(range.ToString("0", Invariant)), inner.Right, inner.Y, 14f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Right);
                     var graph = new RectangleF(inner.X, inner.Y + 36f, inner.Width, inner.Height - 36f);
@@ -1707,10 +1762,7 @@ namespace OpenRT.UI.Preview
                     for (int b = 0; b < bins; b++)
                     {
                         double ms = -range + 2 * range * b / (bins - 1);
-                        var colour = Math.Abs(ms) <= perfectWindowMs ? j.Perfect
-                            : Math.Abs(ms) <= greatWindowMs ? j.Great
-                            : Math.Abs(ms) <= goodWindowMs ? j.Good
-                            : j.Bad;
+                        var colour = ResultsErrorBinColour(j, Math.Abs(ms), marvelousWindowMs, perfectWindowMs, greatWindowMs, goodWindowMs, hasMarvelous);
                         float h = graph.Height * counts[b] / (float)max;
                         p.Fill(new RectangleF(graph.X + b * bw + 1.5f, graph.Bottom - h, bw - 3f, h), colour.MultiplyAlpha(0.9f), Math.Min(3f, skin.Shape.Radius));
                     }
