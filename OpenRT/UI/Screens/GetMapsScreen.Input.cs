@@ -54,7 +54,8 @@ namespace OpenRT.UI.Screens
             // AltGr, which types letters on some keyboards, is Control and Alt together.
             if (key == Key.J && control && !modifiers.HasFlag(ModifierKeys.Alt) && panel != GetMapsPanel.CancelAll)
             {
-                if (IsInDownloads) LeaveDownloads();
+                // From the tabs over the facts about a map it goes to the downloads like from anywhere else.
+                if (IsInDownloads && side == GetMapsSide.Downloads) LeaveDownloads();
                 else if (!IsUnavailable) EnterDownloads();
                 return true;
             }
@@ -216,7 +217,7 @@ namespace OpenRT.UI.Screens
             {
                 GetMapsFocus.Sort => (int)sort,
                 GetMapsFocus.SideTabs => (int)side,
-                GetMapsFocus.QueueDone when list.Open.Count == 0 => 1,
+                GetMapsFocus.QueueDone when !list.FoldsFinished => 1,
                 GetMapsFocus.Player => (int)MusicPlayerAction.PlayPause,
                 _ => 0
             };
@@ -255,7 +256,7 @@ namespace OpenRT.UI.Screens
                     focusIndex = Math.Clamp(focusIndex + direction, 0, 1);
                     break;
                 case GetMapsFocus.QueueDone:
-                    focusIndex = list.Open.Count == 0 ? 1 : Math.Clamp(focusIndex + direction, 0, 1);
+                    focusIndex = list.FoldsFinished ? Math.Clamp(focusIndex + direction, 0, 1) : 1;
                     break;
                 case GetMapsFocus.Queue:
                     AcrossDownload(direction);

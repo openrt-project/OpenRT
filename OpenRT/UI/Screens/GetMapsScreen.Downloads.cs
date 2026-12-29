@@ -44,7 +44,7 @@ namespace OpenRT.UI.Screens
 
         private bool HasQueueHeader => side == GetMapsSide.Downloads && list.HasTools && summary.Unfinished > 1;
 
-        private bool HasQueueLines => side == GetMapsSide.Downloads && (list.Open.Count > 0 || FinishedShown);
+        private bool HasQueueLines => !IsUnavailable && side == GetMapsSide.Downloads && (list.Open.Count > 0 || FinishedShown);
 
         private bool HasFinishedLine => side == GetMapsSide.Downloads && summary.Finished > 0;
 
@@ -54,6 +54,7 @@ namespace OpenRT.UI.Screens
         {
             side = GetMapsSide.Map;
             cameFromMap = false;
+            focusedButton = DownloadButton.Main;
             held = false;
             awaySinceMs = null;
             pace.Reset();
@@ -94,8 +95,8 @@ namespace OpenRT.UI.Screens
             var before = list;
             list = held && !settling ? list.Kept(queue, places) : DownloadList.Sorted(queue, places);
             if (focus == GetMapsFocus.Queue && !IsLine(focusedMap)) FocusNearest(before);
-            // With nothing else in the list the line of the finished ones has only its second button.
-            if (focus == GetMapsFocus.QueueDone && list.Open.Count == 0) focusIndex = 1;
+            // With nothing to fold the line of the finished ones has only its second button.
+            if (focus == GetMapsFocus.QueueDone && !list.FoldsFinished) focusIndex = 1;
         }
 
         private void UpdateScroll()
@@ -179,8 +180,7 @@ namespace OpenRT.UI.Screens
         private void FocusFinishedLine()
         {
             focus = GetMapsFocus.QueueDone;
-            // With nothing else in the list there is nothing to fold.
-            focusIndex = list.Open.Count == 0 ? 1 : 0;
+            focusIndex = list.FoldsFinished ? 0 : 1;
             changes++;
         }
 

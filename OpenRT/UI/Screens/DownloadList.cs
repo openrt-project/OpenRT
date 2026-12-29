@@ -88,8 +88,8 @@ namespace OpenRT.UI.Screens
             }
             AllRefused = failed > 0 && all;
             CanRetryAll = failed > 1 && active;
-            WaitingCount = waiting.ToString("N0", CultureInfo.InvariantCulture);
-            FailedCount = failed.ToString("N0", CultureInfo.InvariantCulture);
+            WaitingCount = waiting > 0 ? waiting.ToString("N0", CultureInfo.InvariantCulture) : null;
+            FailedCount = failed > 0 ? failed.ToString("N0", CultureInfo.InvariantCulture) : null;
 
             var rows = new List<DownloadRow>();
             var headings = new List<(DownloadRow, float)>();
@@ -146,8 +146,11 @@ namespace OpenRT.UI.Screens
         /// <summary>Whether the heading of the failed downloads has a button that tries all of them again.</summary>
         public bool CanRetryAll { get; }
 
-        public string WaitingCount { get; }
-        public string FailedCount { get; }
+        /// <summary>How many still wait; null when none of those on the lines below the heading does.</summary>
+        public string? WaitingCount { get; }
+
+        /// <summary>How many have still failed; null when all of those on the lines below the heading are being tried again.</summary>
+        public string? FailedCount { get; }
 
         public static DownloadGroup GroupOf(DownloadState state) => state switch
         {
@@ -214,6 +217,12 @@ namespace OpenRT.UI.Screens
         }
 
         private static List<long>[] NewGroups() => new List<long>[] { new(), new(), new(), new() };
+
+        /// <summary>
+        /// Whether the finished downloads can be shown and hidden. With nothing else in the list they are always there, and those
+        /// that still have their line among the others are not folded.
+        /// </summary>
+        public bool FoldsFinished => Open.Count > 0 && Finished.Count > 0;
 
         /// <summary>Whether the finished downloads are listed: when the player asked for it, and when there is nothing else.</summary>
         public bool ShowsFinished(bool asked) => Finished.Count > 0 && (asked || Open.Count == 0);

@@ -490,6 +490,8 @@ namespace OpenRT.UI.Screens
             else
             {
                 LoadMoreWhenNear(state);
+                // What lay open over the page is gone with it and takes no more keys. The account's panel is on this page too.
+                if (IsUnavailable && panel is not (GetMapsPanel.None or GetMapsPanel.Account)) panel = GetMapsPanel.None;
                 // While maps are on their way the focus stays where it is, so that it is on the list once that is there, and it
                 // waits for the line above the list in the same way. A page that cannot be used has its own button to try again.
                 if (page != GetMapsPage.Loading && (focus != GetMapsFocus.Banner || IsUnavailable) && !Offers(focus))

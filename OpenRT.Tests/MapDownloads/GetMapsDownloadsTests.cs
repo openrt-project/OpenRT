@@ -117,6 +117,33 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void CtrlJOnTheTabsOverTheMapGoesToTheDownloads()
+        {
+            Download(2);
+            maps.Focus(GetMapsFocus.SideTabs);
+
+            ShowDownloads();
+
+            Assert.That(Focused, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void APageOpenedAgainForgetsWhichButtonWasChosen()
+        {
+            Download(2);
+            ShowDownloads();
+            maps.Press(Key.Right);
+            Assert.That(Button, Is.EqualTo(DownloadButton.Cancel));
+
+            maps.Screen.Close();
+            maps.Screen.Open();
+            maps.Until(() => maps.Model.Page == GetMapsPage.Results, "the maps");
+            ShowDownloads();
+
+            Assert.That(Button, Is.EqualTo(DownloadButton.Main));
+        }
+
+        [Test]
         public void CtrlJWithAltTypesALetterAndLeavesThePageAlone()
         {
             maps.OpenWith(Map(1));
@@ -347,6 +374,44 @@ namespace OpenRT.Tests.MapDownloads
             maps.Step(300.0);
             Assert.That(maps.Model.Downloads.Open, Is.Empty);
             Assert.That(maps.Model.Downloads.Finished.Select(r => r.Number), Is.EqualTo(new long[] { 1, 2, 3, 4, 5 }));
+        }
+
+        [Test]
+        public void WhatStillHasItsLineIsNotFolded()
+        {
+            maps.World.Server.Hold = (1, release.Task);
+            maps.OpenWith(Map(1), Map(2), Map(3));
+            for (int number = 1; number <= 2; number++) Queue.Add(maps.World.Listed(Map(number)));
+            // With a byte of each here, both are held whatever holds the next one.
+            maps.Until(() => Queue.Items.Count(i => i.ReceivedBytes > 0) == 2, "the first two to begin");
+            ShowDownloads();
+            var third = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            maps.World.Server.Hold = (1, third.Task);
+            Queue.Add(maps.World.Listed(Map(3)));
+            maps.Until(() => Of(DownloadGroup.Running).Contains(3), "the third to get its line");
+            third.SetResult();
+            maps.Until(() => maps.Model.Queue.Any(j => j.Finished), "it to finish");
+            Assert.That((Of(DownloadGroup.Running), Of(DownloadGroup.Finished)), Is.EqualTo((new long[] { 1, 2, 3 }, Array.Empty<long>())));
+
+            maps.Press(Key.End);
+            maps.Press(Key.Down);
+            Assert.That((maps.Model.Focus, maps.Model.FocusIndex), Is.EqualTo(((GetMapsFocus?)GetMapsFocus.QueueDone, 1)), "there is nothing to show");
+            maps.Press(Key.Left);
+            Assert.That(maps.Model.FocusIndex, Is.EqualTo(1));
+            maps.Press(Key.Tab, ModifierKeys.Shift);
+            maps.Press(Key.Tab);
+            Assert.That((maps.Model.Focus, maps.Model.FocusIndex), Is.EqualTo(((GetMapsFocus?)GetMapsFocus.QueueDone, 1)));
+
+            maps.Press(Key.J, ModifierKeys.Control);
+            maps.Step(1_000.0);
+            maps.Step();
+            Assert.That(Of(DownloadGroup.Finished), Is.EqualTo(new long[] { 3 }));
+            maps.Focus(GetMapsFocus.SideTabs);
+            maps.Press(Key.Right);
+            maps.Press(Key.Enter);
+            maps.Focus(GetMapsFocus.QueueDone);
+            maps.Press(Key.Enter);
+            Assert.That((maps.Model.FocusIndex, maps.Model.ShowFinished), Is.EqualTo((0, true)));
         }
 
         [Test]

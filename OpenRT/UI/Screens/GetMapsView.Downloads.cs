@@ -294,8 +294,7 @@ namespace OpenRT.UI.Screens
             p.Divider(line.X, line.Y, line.Width);
             float cy = line.Y + 24f, right = line.Right;
             right = WordKey(p, Texts.GetMaps.ClearFinished(), KeyIcon.None, right, cy, 32f, GetMapsHitKind.Button, (int)GetMapsButton.ClearFinished);
-            // With nothing else in the list the finished ones are always there.
-            if (m.Downloads.Open.Count > 0)
+            if (m.Downloads.FoldsFinished)
             {
                 WordKey(p, m.ShowFinished ? Texts.GetMaps.HideFinished() : Texts.GetMaps.ShowFinished(),
                     m.ShowFinished ? KeyIcon.Down : KeyIcon.Up, right, cy, 32f, GetMapsHitKind.Button, (int)GetMapsButton.ShowFinished);
@@ -348,7 +347,7 @@ namespace OpenRT.UI.Screens
                 : m.Summary.AllPaused ? Texts.GetMaps.DownloadPaused() : Texts.GetMaps.DownloadWaiting();
             float cy = r.Y + r.Height / 2f, x = r.X + 8f;
             x += p.TextMiddle(name, x, cy, 14f, failed ? Loud(p, surface) : c.Text, FontFace.Text, FontWeight.Bold) + 9f;
-            p.TextMiddle(failed ? list.FailedCount : list.WaitingCount, x, cy, 14f, Quiet(p, surface), FontFace.Mono);
+            if ((failed ? list.FailedCount : list.WaitingCount) is { } count) p.TextMiddle(count, x, cy, 14f, Quiet(p, surface), FontFace.Mono);
             if (failed && list.CanRetryAll)
                 WordKey(p, Texts.GetMaps.TryAllAgain(), KeyIcon.Retry, r.Right - 8f, cy - 1f, 26f, GetMapsHitKind.Button, (int)GetMapsButton.RetryAll, area);
         }

@@ -252,6 +252,61 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void TheQuestionBeforeAllAreCancelledGoesWithItsPage()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Enumerable.Range(1, 3).Select(i => Map(i)).ToArray());
+            page.Maps.World.Server.Hold = (0, new TaskCompletionSource().Task);
+            var queue = page.Maps.World.Service.Downloads;
+            for (int number = 1; number <= 3; number++) queue.Add(page.Maps.World.Listed(Map(number)));
+            page.Until(() => page.Maps.Model.Queue.Count == 3, "the downloads");
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            page.Maps.Intercept = request => request.RequestUri!.AbsolutePath == "/api/v1/maps"
+                ? FakeMapServer.Status(HttpStatusCode.ServiceUnavailable) : null;
+
+            // The search waits for a pause in the typing, and is refused while the question is there.
+            page.Screen.HandleText('i');
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.CancelAll));
+            page.Until(() => page.Maps.Model.Page == GetMapsPage.Closed, "the page that says so");
+
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.None));
+            page.Maps.Press(Key.Right);
+            page.Maps.Press(Key.Enter);
+            Assert.That((page.Maps.PlayedOwn, queue.Items.Count), Is.EqualTo((1, 3)), "the keys work the buttons of the page");
+        }
+
+        [Test]
+        public void ADownloadThatHasJustFinishedOffersNothingToShow()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Map(1), Map(2));
+            page.Maps.World.Server.Hold = (1, new TaskCompletionSource().Task);
+            var queue = page.Maps.World.Service.Downloads;
+            queue.Add(page.Maps.World.Listed(Map(1)));
+            // With a byte of it here, the first is held whatever holds the next one.
+            page.Until(() => queue.Items[0].ReceivedBytes > 0, "the first to begin");
+            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.Maps.World.Server.Hold = (1, second.Task);
+            queue.Add(page.Maps.World.Listed(Map(2)));
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            var area = GetMapsView.DownloadsArea;
+            page.Screen.PointerMoved(new Vector2(area.X + 40f, area.Y + 200f));
+            page.Until(() => page.Maps.Model.Queue.Count(j => j.Item.State is DownloadState.Downloading) == 2, "both to run");
+
+            second.SetResult();
+            page.Until(() => page.Maps.Model.Queue.Any(j => j.Finished), "one to finish");
+            Assert.That((page.Shows(GetMapsHitKind.Button, (int)GetMapsButton.ShowFinished), page.Shows(GetMapsHitKind.Button, (int)GetMapsButton.ClearFinished)),
+                Is.EqualTo((false, true)));
+
+            page.Screen.PointerMoved(new Vector2(300f, 300f));
+            page.Draw();
+            page.Maps.Step(1_000.0);
+            page.Draw();
+            Assert.That(page.Shows(GetMapsHitKind.Button, (int)GetMapsButton.ShowFinished), Is.True, "in its own list it can be folded");
+        }
+
+        [Test]
         public void ThePointerWorksTheSearchRowAndItsFilters()
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");

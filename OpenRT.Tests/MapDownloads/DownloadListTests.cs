@@ -84,6 +84,18 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void AHeadingSaysNoNumberOnceAllBelowItHaveMovedOn()
+        {
+            var list = Sorted(Queue(Running, Queued, Queued, Broken));
+
+            var kept = Kept(list, Queue(Running, Running, Done, Queued));
+
+            Assert.That((list.WaitingCount, list.FailedCount), Is.EqualTo(("2", "1")));
+            Assert.That((kept.HasHeading(DownloadGroup.Waiting), kept.HasHeading(DownloadGroup.Failed)), Is.EqualTo((true, true)));
+            Assert.That((kept.WaitingCount, kept.FailedCount), Is.EqualTo(((string?)null, (string?)null)));
+        }
+
+        [Test]
         public void AKeptListLosesWhatIsCancelledAndTakesNewOnesAtTheEndOfTheLine()
         {
             var list = Sorted(Queue(Running, Queued, Broken));
