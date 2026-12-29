@@ -263,7 +263,8 @@ namespace OpenRT
             if (asAsked) searchDueMs = double.NaN;
             ListCharts(library.Rows, dropped != null ? "" : library.Asked.Query, library.Asked.Sort, keepView: kept && !listsChanged,
                 wanted: dropped?.Difficulties.FirstOrDefault(IsListedNow) is { } added ? new ChartListItem(dropped, added) : null);
-            // Ratings or mods changed since the rows were made; their re-sort ran on the rows before these or is dropped with them.
+            // Shown as it was made though the question has changed, or ratings or mods changed since the rows were made: their
+            // re-sort ran on the rows before these or is dropped with them.
             if (!asAsked || library.RatingChanges != ratingChanges) RefreshSearch();
             if (resumeAt is double position && previewWanted is { } wanted && ReferenceEquals(wanted.Set, playing))
             {
@@ -296,6 +297,7 @@ namespace OpenRT
                 else notificationOverlay.Post(Texts.Messages.LibraryReloadedTitle(), Texts.Messages.LibrarySize(sets.Count, difficulties), ToastType.Success);
             }
             libraryRefreshRequested = false;
+            TellOfUnreadSongFolders();
         }
 
         // The loading strip of an empty song select: the folder being read, how far it is, and the time left when known.

@@ -6,6 +6,7 @@ using System.Text;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Beatmaps.Filtering;
 using OpenRT.Storage;
 using OpenRT.UI.Notifications;
 
@@ -90,6 +91,29 @@ namespace OpenRT.Tests.Library
             var toasts = (IEnumerable<NotificationToast>)ScreenRig.Peek(rig.Get<NotificationOverlay>("notificationOverlay"), "activeToasts")!;
             Assert.That(toasts.Count(toast => toast.Description == Texts.Import.SongFoldersUnreadable()), Is.EqualTo(told ? 1 : 0));
             Assert.That(File.ReadAllText(ListPath), Is.EqualTo(list), "reading leaves the file alone");
+        }
+
+        [Test]
+        public void ThePlayerIsToldOfAnUnreadListOnceTheSongsAreShown()
+        {
+            WriteList("");
+            using var rig = new LibraryGameRig(folder.Root);
+            bool Told() => ((IEnumerable<NotificationToast>)ScreenRig.Peek(rig.Get<NotificationOverlay>("notificationOverlay"), "activeToasts")!)
+                .Any(toast => toast.Description == Texts.Import.SongFoldersUnreadable());
+            rig.Call("DiscoverBeatmaps");
+            HangGuard.Until(() => rig.Get<object?>("pendingLibrary") != null, "the library to be made ready");
+
+            // Another order is asked for, so the library is made ready once more.
+            rig.Set("searchSort", SortMode.Mapper);
+            rig.Tick();
+            Assert.That((rig.Get<bool>("libraryApplied"), Told()), Is.EqualTo((false, false)));
+            HangGuard.Until(() =>
+            {
+                rig.Tick();
+                return rig.Get<bool>("libraryApplied");
+            }, "the library to be taken");
+
+            Assert.That(Told(), Is.True);
         }
 
         [TestCaseSource(nameof(PartlyRead))]

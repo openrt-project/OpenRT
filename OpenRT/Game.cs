@@ -1077,10 +1077,7 @@ namespace OpenRT
             if ((currentScreen == ScreenState.SongSelect || (!libraryApplied && loadedBeatmaps.Count == 0))
                 && preparingAgain is not { IsCompleted: false }
                 && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
-            {
                 ShowLibrary(library);
-                if (library.Final) TellOfUnreadSongFolders();
-            }
             updateWatch?.Step("dropped files");
             UpdateDroppedFiles();
             AnswerCloseRequest();
