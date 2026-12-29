@@ -12,7 +12,8 @@ namespace OpenRT.Library.OsuLazer
     /// </summary>
     internal static class LazerList
     {
-        public const long MaxBytes = 1024L * 1024 * 1024;
+        // A damaged list can be one single line, and .NET holds no text of 1 GiB.
+        public const long MaxBytes = 1_000_000_000;
 
         private static readonly JsonSerializerOptions Options = new()
         {

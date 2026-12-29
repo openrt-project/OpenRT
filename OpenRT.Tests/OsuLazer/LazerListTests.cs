@@ -31,13 +31,14 @@ namespace OpenRT.Tests.OsuLazer
         {
             LazerSet first = LazerTestLibrary.Expected(1);
             LazerSet bare = new(LazerTestLibrary.IdOf(2), null, -20, DateTimeOffset.UnixEpoch, [new LazerChart(LazerTestLibrary.Sha("a"), null, "", null)], []);
+            LazerSet foreign = LazerTestLibrary.Expected(3) with { Files = [new LazerFile("\u591c\u660e\u3051/\u00e9 \U0001F3B5.osu", LazerTestLibrary.Sha("b"))] };
 
-            Write(first, bare);
+            Write(first, bare, foreign);
             LazerSongs read = LazerList.Read(path);
 
-            Assert.That(read.Changed.Select(LazerTestLibrary.Text), Is.EqualTo(new[] { first, bare }.Select(LazerTestLibrary.Text)));
+            Assert.That(read.Changed.Select(LazerTestLibrary.Text), Is.EqualTo(new[] { first, bare, foreign }.Select(LazerTestLibrary.Text)));
             Assert.That(read.Gone, Is.EqualTo(new[] { LazerTestLibrary.IdOf(9) }));
-            Assert.That((read.Total, read.LeftOut), Is.EqualTo((7, 3)));
+            Assert.That((read.Total, read.LeftOut), Is.EqualTo((8, 3)));
         }
 
         [Test]
@@ -94,6 +95,15 @@ namespace OpenRT.Tests.OsuLazer
             using (FileStream file = File.Create(path)) file.SetLength(LazerList.MaxBytes + 1);
 
             Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>().With.Message.Contains("too large"));
+        }
+
+        [Test]
+        public void AListOfOneLineStillFitsIntoOneText()
+        {
+            // The most letters .NET gives a string, on every system.
+            long longest = 0x3FFFFFDF;
+
+            Assert.That(longest, Is.GreaterThanOrEqualTo(LazerList.MaxBytes));
         }
 
         [Test]
