@@ -351,6 +351,48 @@ namespace OpenRT.Tests
             Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(stays ? Array.Empty<string>() : new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
         }
 
+        // A damaged hit sound is not written, so nothing lies in the folder and its name is free.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AFileCalledLikeTheFolderStaysWhenNoHitSoundCanBeRead(bool isTheSong)
+        {
+            const string sound = "hitsounds/soft-hitclap.wav", name = "hitsounds";
+            byte[] file = Tone(440);
+            string ortm = PackageWith(map =>
+            {
+                if (isTheSong) map.Audio = name;
+                else map.Backgrounds = new List<string> { name };
+            }, (name, file), (sound, Tone(880)));
+            ZipDamage.BreakData(ortm, sound);
+            string back = Path.Combine(root, "back.rtm");
+
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
+
+            using (var zip = ZipFile.OpenRead(back))
+            {
+                using var kept = new MemoryStream();
+                Assert.That(zip.GetEntry(name), Is.Not.Null);
+                zip.GetEntry(name)!.Open().CopyTo(kept);
+                Assert.That(kept.ToArray(), Is.EqualTo(file));
+                Assert.That(zip.GetEntry(sound), Is.Null);
+            }
+            Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(new[] { "ERR_ORTM_HITSOUND_DAMAGED" }));
+            Assert.That(RtmParser.LoadFromArchive(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
+        }
+
+        [Test]
+        public void ASongThatIsADamagedHitSoundEndsTheExport()
+        {
+            const string song = "hitsounds/soft-hitclap.wav";
+            string ortm = PackageWith(map => map.Audio = song, (song, Tone(880)));
+            ZipDamage.BreakData(ortm, song);
+            string back = Path.Combine(root, "back.rtm");
+
+            Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.False);
+
+            Assert.That(File.Exists(back), Is.False);
+        }
+
         [Test]
         public void ASongWithTheNameOfAHitSoundIsExportedOnce()
         {

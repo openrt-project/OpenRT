@@ -1057,23 +1057,18 @@ namespace OpenRT.Formats
                                 WriteJsonEntry(zip, diffFileNames[idx], w =>
                                     WriteDifficultyJson(w, map, map.Charts[idx], starRatings[idx], starRatingsNc[idx], starRatingsHt[idx]));
                             }
-                            var soundNames = hitSounds.Select(sound => HitSoundFiles.Folder + sound.Name + sound.Extension).ToHashSet(StringComparer.Ordinal);
-                            HashSet<string> copied = CopyExportAssets(package, zip, map, diffFileNames.Append("meta.json"), soundNames, warnings);
-                            bool hasHitSounds = false;
+                            // Before the map's other files, because one that cannot be read is not written and takes no name.
+                            var written = new HashSet<string>(StringComparer.Ordinal);
                             foreach (var sound in hitSounds)
                             {
                                 string name = HitSoundFiles.Folder + sound.Name + sound.Extension;
-                                // The map's song can have the name of a hit sound. Then it is both, and it is there already.
-                                if (!copied.Contains(name))
-                                {
-                                    if (ReadHitSound(name, sound.File, warnings) is not { } bytes) continue;
-                                    using var target = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
-                                    target.Write(bytes);
-                                }
-                                hasHitSounds = true;
+                                if (ReadHitSound(name, sound.File, warnings) is not { } bytes) continue;
+                                using var target = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
+                                target.Write(bytes);
+                                written.Add(name);
                             }
-                            // Last, because only now it is known whether a hit sound could be read.
-                            WriteJsonEntry(zip, "meta.json", w => WriteMetaJson(w, map, diffFileNames, starRatings, hasHitSounds));
+                            CopyExportAssets(package, zip, map, diffFileNames.Append("meta.json"), written, warnings);
+                            WriteJsonEntry(zip, "meta.json", w => WriteMetaJson(w, map, diffFileNames, starRatings, hasHitSounds: written.Count > 0));
                         }
                         fs.Flush(flushToDisk: true);
                     }
@@ -1263,9 +1258,9 @@ namespace OpenRT.Formats
             }
         }
 
-        // Gives the names of the files it wrote. One that cannot be unpacked beside the files the export writes itself is left
-        // out. A song that is one of the hit sounds is written here.
-        private static HashSet<string> CopyExportAssets(
+        // Copies the song, the pictures and the video. One that cannot be unpacked beside the files the export writes itself is
+        // left out. The hit sounds are those in the archive already, and a song can be one of them.
+        private static void CopyExportAssets(
             ISongFiles package, ZipArchive targetZip, OrtmMap map, IEnumerable<string> own, HashSet<string> hitSounds, List<OrtmDiagnostic> warnings)
         {
             string[] taken = own.Concat(hitSounds).Select(PlaceOf).ToArray();
@@ -1277,17 +1272,15 @@ namespace OpenRT.Formats
                 if (!string.IsNullOrEmpty(chart.Background)) names.Add(chart.Background);
             }
 
-            var copied = new HashSet<string>(StringComparer.Ordinal);
             foreach (string name in names.Distinct(StringComparer.Ordinal))
             {
                 // A map names its entries exactly, so a name that differs in case is not the entry.
-                if (string.IsNullOrEmpty(name) || package.Find(name) is not { } file || file.Name != name)
+                if (string.IsNullOrEmpty(name) || hitSounds.Contains(name) || package.Find(name) is not { } file || file.Name != name)
                     continue;
                 // Two files of one name take each other's place, and a file cannot lie where a folder of its name is. Names that
                 // differ only in case are one on Windows.
                 string place = PlaceOf(name);
-                if (!hitSounds.Contains(name)
-                    && taken.Any(other => other.StartsWith(place, StringComparison.OrdinalIgnoreCase) || place.StartsWith(other, StringComparison.OrdinalIgnoreCase)))
+                if (taken.Any(other => other.StartsWith(place, StringComparison.OrdinalIgnoreCase) || place.StartsWith(other, StringComparison.OrdinalIgnoreCase)))
                 {
                     warnings.Add(new OrtmDiagnostic("ERR_ORTM_EXPORT_NAME_TAKEN", $"{name} has a name the export needs for itself and is left out."));
                     continue;
@@ -1296,9 +1289,7 @@ namespace OpenRT.Formats
                 using var src = file.OpenRead(PackageArchive.MaxUnpackedBytes);
                 using var dst = entry.Open();
                 src.CopyTo(dst);
-                copied.Add(name);
             }
-            return copied;
         }
 
         // The folders and the file of a name, each with a '/' behind it. A "." is the folder it stands in, so it is left out.
