@@ -346,8 +346,9 @@ namespace OpenRT.Tests.Formats
         [TestCase("#BPMS:0=125//,4=250;", FasterFromBeatFour, TestName = "a list has no comments")]
         [TestCase("#CREDIT:https://example.com;#BPMS:0=125,4=250;", FasterFromBeatFour, TestName = "a link does not take the rest of its line with it")]
         [TestCase("// #BPMS:0=60;\n#BPMS:0=125; // #STOPS:2=1;\n", AsWritten, TestName = "a comment between tags hides a tag")]
-        [TestCase("\\#BPMS:0=60;\n#BPMS:0=125;", AsWritten, TestName = "a backslash hides the start of a tag")]
-        [TestCase("#CREDIT:a\\;\\:b;\n#BPMS:0=125,4=250;", FasterFromBeatFour, TestName = "a backslash takes the meaning from the next sign")]
+        [TestCase("#BPMS:0=125;\n\\#BPMS:0=60;", AsWritten, TestName = "a backslash hides the start of a tag")]
+        [TestCase("#BPMS:0=125;\n#CREDIT:a\\;#STOPS:2=1;", AsWritten, TestName = "a backslash takes the meaning from the next sign")]
+        [TestCase("#BPMS:0=125,4=2\\50;", FasterFromBeatFour, TestName = "a backslash is no part of a tag")]
         [TestCase("#CREDIT:a\\\n#BPMS:0=125;", AsWritten, TestName = "a line end behind a backslash is a line end")]
         [TestCase("#BPMS:0=125;\n#CREDIT:a\n\u00a0#STOPS:2=1;", AsWritten, TestName = "a no-break space is no blank")]
         [TestCase("#BPMS:0=125;\n#CREDIT:\u3000#STOPS:2=1;", AsWritten, TestName = "an ideographic space is no blank")]
@@ -374,6 +375,7 @@ namespace OpenRT.Tests.Formats
 
         // A .sm file is put in the order of its beats before a tempo is compared with the one that runs, a .ssc file is not.
         [TestCase("#BPMS:0=125,6=125,4=250;", FasterFromBeatFour, "0 480 960 1440 1920 2160 2400 2880", TestName = "a tempo that runs already is passed over when it is read")]
+        [TestCase("#BPMS:0=125,6=250,4=250,4=125;", AsWritten, "0 480 960 1440 1920 2400 2880 3120", TestName = "a tempo that the next one brings is that one, only earlier")]
         [TestCase("#BPMS:0=60;\n#BPMS:4=250;", "0 1000 2000 3000 4000 4240 4480 4720", "0 240 480 720 960 1200 1440 1680", TestName = "tempos of a second tag join or replace the first")]
         [TestCase("#BPMS:0=125;\n#STOPS:2=1;\n#STOPS:4=1;", "0 480 960 2440 2920 4400 4880 5360", "0 480 960 1440 1920 3400 3880 4360", TestName = "stops of a second tag join or replace the first")]
         [TestCase("#BPMS:0=125;\n#DELAYS:2=1;\n#DELAYS:4=1;", "0 480 1960 2440 3920 4400 4880 5360", "0 480 1960 2440 3920 4400 4880 5360", TestName = "delays of a second tag join the first")]
@@ -416,7 +418,7 @@ namespace OpenRT.Tests.Formats
         [TestCase("  // first\n  \n,\n1000\n", "0:1920", TestName = "a first measure of comment and blanks is one")]
         [TestCase("m000\nM000\n0000\n1000\n", "0:480M 0:1440", TestName = "only a large M is a mine")]
         [TestCase("1[12]000\n01[x]00\n00[]10\n0001[\n", "0:0 1:480 2:960 3:1440", TestName = "the sound of a note takes no lane")]
-        [TestCase("1 00\n0100\n0010\n0001\n", "0:0 1:480 2:960 3:1440", TestName = "a blank in a line takes a lane")]
+        [TestCase("1 10\n0100\n0010\n0001\n", "0:0 2:0 1:480 2:960 3:1440", TestName = "a blank in a line takes a lane")]
         public void NotesAreTakenApartAsInEtterna(string notes, string expected)
         {
             Assert.That(Notes(Ssc("#BPMS:0=125;", notes)), Is.EqualTo(expected), ".ssc");
