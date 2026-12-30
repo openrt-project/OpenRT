@@ -38,7 +38,7 @@ namespace OpenRT.Library
         private readonly ConcurrentDictionary<string, bool> foldersAway = new(StringComparer.Ordinal);
         private volatile bool foldersUnread;
 
-        internal readonly record struct Kept(long Length, long WriteTicks, string Stamp, BeatmapSet Set);
+        internal readonly record struct Kept(long Length, long WriteTicks, string Stamp, bool IsFolder, BeatmapSet Set);
 
         public SongLibrary(string dataRoot, LibraryStore store)
         {
@@ -214,7 +214,7 @@ namespace OpenRT.Library
             {
                 if (source.Look(path) is not { } now) return default;
 
-                if (known.TryGetValue(path, out var entry) && IsCurrent(entry, path, source, now))
+                if (known.TryGetValue(path, out var entry) && IsCurrent(entry, path, now))
                 {
                     StoredSongState? state = entry.State == StoredSongState.Missing ? StoredSongState.Here : null;
                     Kept? listed = entry.State == StoredSongState.Unreadable ? null : KeptOf(path, now, () => entry.ToSet(path));
@@ -239,15 +239,15 @@ namespace OpenRT.Library
                 {
                     // The key stays, so that a song listed once is not taken for one that has gone.
                     upsert = !readable ? new ChartIndexEntry { State = StoredSongState.Unreadable, SetKey = entry?.SetKey ?? "" }
-                        : source.HoldsFolders ? ChartIndexEntry.FromFolder(set!)
-                        : ChartIndexEntry.From(set!, new FileInfo(path));
-                    upsert.IsFolder = source.HoldsFolders;
+                        : now.IsFolder ? ChartIndexEntry.FromFolder(set!)
+                        : ChartIndexEntry.From(set!, now.Length, now.WriteTicks);
+                    upsert.IsFolder = now.IsFolder;
                     upsert.Length = now.Length;
                     // The newest write of a folder is worked out on every scan and only recorded here.
-                    upsert.WriteTicks = source.HoldsFolders ? now.Written.Ticks : now.WriteTicks;
+                    upsert.WriteTicks = now.IsFolder ? now.Written.Ticks : now.WriteTicks;
                     upsert.Stamp = now.Stamp;
                     upsert.ReadBy = ReadBy;
-                    if (readable) keep = new Kept(now.Length, now.WriteTicks, now.Stamp, set!);
+                    if (readable) keep = new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, set!);
                 }
                 return new Taken(readable ? set : null, now.Written, There: true, Upsert: upsert, Held: !readable && !recorded, Keep: keep);
             }
@@ -261,9 +261,10 @@ namespace OpenRT.Library
 
         private Kept KeptOf(string path, FoundSong now, Func<BeatmapSet> make) =>
             kept.TryGetValue(path, out var old)
+            && old.IsFolder == now.IsFolder
             && old.Length == now.Length && old.WriteTicks == now.WriteTicks && old.Stamp == now.Stamp
                 ? old
-                : new Kept(now.Length, now.WriteTicks, now.Stamp, make());
+                : new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, make());
 
         internal void Keep(string path, Kept song) => kept[path] = song;
 
@@ -332,9 +333,9 @@ namespace OpenRT.Library
             }
         }
 
-        private bool IsCurrent(ChartIndexEntry entry, string path, SongSource source, FoundSong now)
+        private bool IsCurrent(ChartIndexEntry entry, string path, FoundSong now)
         {
-            if (entry.IsFolder != source.HoldsFolders) return false;
+            if (entry.IsFolder != now.IsFolder) return false;
             if (!entry.IsFolder && (entry.Length != now.Length || entry.WriteTicks != now.WriteTicks)) return false;
             if (!string.Equals(entry.Stamp, now.Stamp, StringComparison.Ordinal)) return false;
             // An .osz archive is converted as it is read, as a folder's charts are; the game's own archives are not.

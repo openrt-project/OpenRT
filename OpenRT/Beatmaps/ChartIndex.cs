@@ -79,11 +79,14 @@ namespace OpenRT.Beatmaps
         [JsonIgnore] public bool AudioIsKeySound { get; set; }
         [JsonIgnore] public string? VideoEntryName { get; set; }
 
-        public static ChartIndexEntry From(BeatmapSet set, FileInfo archive)
+        public static ChartIndexEntry From(BeatmapSet set, FileInfo archive) =>
+            From(set, archive.Length, archive.LastWriteTimeUtc.Ticks);
+
+        internal static ChartIndexEntry From(BeatmapSet set, long length, long writeTicks)
         {
             var entry = Summarize(set);
-            entry.Length = archive.Length;
-            entry.WriteTicks = archive.LastWriteTimeUtc.Ticks;
+            entry.Length = length;
+            entry.WriteTicks = writeTicks;
             return entry;
         }
 

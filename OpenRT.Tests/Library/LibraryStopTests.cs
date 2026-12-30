@@ -241,8 +241,6 @@ namespace OpenRT.Tests.Library
 
             public int Listings => Volatile.Read(ref listings);
 
-            public override bool HoldsFolders => true;
-
             public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null)
             {
                 Interlocked.Increment(ref listings);
@@ -319,8 +317,6 @@ namespace OpenRT.Tests.Library
             public LateSource() : base(Path.Combine(Path.GetTempPath(), "openrt-made-up", "late")) { }
 
             public Func<bool> SearchEnded { get; set; } = () => true;
-
-            public override bool HoldsFolders => true;
 
             // Asked by each report after it has taken the number of songs found.
             public override bool IsAddedFolder

@@ -11,15 +11,14 @@ Charts
   game. The first start indexes them in the background; later starts reuse the index.
 
   To play songs from another folder without copying them:
-    Unpacked osu!mania, StepMania, Etterna or BMS songs: add the folder in the game, under
-    Settings, Import, Song folders.
-    Rhythm Typer chart files (.rtm): put that folder's path into a file named library.json here,
-    then restart the game:
+    Add the folder in the game, under Settings, Import, Song folders. It reads unpacked osu!mania,
+    StepMania, Etterna, and BMS songs as well as .rtm, .ortm, and .osz archives in place.
+    If the game cannot open a folder window there, put the folder's path into a file named
+    library.json here, then restart the game:
 
-      { "chartFolders": [ "D:/Charts" ] }
+      { "externalFolders": [ "D:/Songs" ] }
 
-    On Linux a path looks like "/mnt/charts". If the game cannot open a folder window there, add
-    unpacked songs in the same file, with "externalFolders" instead of "chartFolders".
+    On Linux a path looks like "/mnt/songs".
 
 What the game keeps in this folder
   openrt.db        your plays, likes, song list and chart ratings (keep together with
