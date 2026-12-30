@@ -430,7 +430,7 @@ namespace OpenRT.UI.Screens
 
         private bool HasScoreModeLocked() => hasLibraryForScores && ((scoreState == ScoreListState.Ready && scoreCount > 0) || isR7Scores);
 
-        private bool HasScoreScopeLocked() => hasLibraryForScores && (showScoreSpeedScope || allSpeedsScores);
+        private bool HasScoreScopeLocked() => hasLibraryForScores && showScoreSpeedScope;
 
         /// <summary>
         /// A click on <paramref name="action"/> (a <see cref="SongSelectHit"/> constant): a row or a difficulty button leaves the

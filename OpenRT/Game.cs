@@ -9511,6 +9511,27 @@ namespace OpenRT
             string currentPlayer,
             string selectedAvatar,
             AvatarStore? avatars,
+            int generation) =>
+            ExecuteSongSelectScoreRead(
+                () => key.AllSpeeds
+                    ? store.GetTopPlaysForChartByRhythmScore(key.ChartHash, key.SourceFileSha256, key.SourceChart, limit: 50)
+                    : store.GetTopPlaysForChartAtRate(key.ChartHash, key.RatePermille, key.SourceFileSha256, key.SourceChart, limit: 50),
+                key,
+                hasNoIdentity,
+                currentProfileId,
+                currentPlayer,
+                selectedAvatar,
+                avatars,
+                generation);
+
+        private void ExecuteSongSelectScoreRead(
+            Func<List<PlayRecord>> fetchRecords,
+            ScoreQueryKey key,
+            bool hasNoIdentity,
+            string currentProfileId,
+            string currentPlayer,
+            string selectedAvatar,
+            AvatarStore? avatars,
             int generation)
         {
             if (scoreReadsEnded || Volatile.Read(ref scoreReadGeneration) != generation)
@@ -9518,9 +9539,7 @@ namespace OpenRT
 
             try
             {
-                var records = key.AllSpeeds
-                    ? store.GetTopPlaysForChartByRhythmScore(key.ChartHash, key.SourceFileSha256, key.SourceChart, limit: 50)
-                    : store.GetTopPlaysForChartAtRate(key.ChartHash, key.RatePermille, key.SourceFileSha256, key.SourceChart, limit: 50);
+                var records = fetchRecords();
                 if (scoreReadsEnded || Volatile.Read(ref scoreReadGeneration) != generation)
                     return;
 
@@ -9542,20 +9561,28 @@ namespace OpenRT
                 }
                 var listState = rows.Length > 0 ? ScoreListState.Ready : ScoreListState.Empty;
                 string? statusText = rows.Length == 0 && hasNoIdentity ? Texts.SongSelect.PlaysUnsavable() : null;
-                if (!scoreReadsEnded && Volatile.Read(ref scoreReadGeneration) == generation)
-                    cachedSongSelectScores = new CachedChartScores(key, listState, statusText, records, rows);
+                var published = new CachedChartScores(key, listState, statusText, records, rows);
+                lock (scoreReadsLock)
+                {
+                    if (!scoreReadsEnded && scoreReadGeneration == generation)
+                        cachedSongSelectScores = published;
+                }
             }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {
                 Console.WriteLine($"[WARN] ERR_PLAY_STORE_READ_FAILED: {ex.Message}");
-                if (!scoreReadsEnded && Volatile.Read(ref scoreReadGeneration) == generation)
-                    cachedSongSelectScores = new CachedChartScores(key, ScoreListState.Error, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
+                var published = new CachedChartScores(key, ScoreListState.Error, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
+                lock (scoreReadsLock)
+                {
+                    if (!scoreReadsEnded && scoreReadGeneration == generation)
+                        cachedSongSelectScores = published;
+                }
             }
             finally
             {
                 lock (scoreReadsLock)
                 {
-                    if (pendingScoreQueryKey == key)
+                    if (scoreReadGeneration == generation && pendingScoreQueryKey == key)
                         pendingScoreQueryKey = null;
                 }
             }

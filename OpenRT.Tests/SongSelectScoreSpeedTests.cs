@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
@@ -12,6 +13,7 @@ using OpenRT.Graphics;
 using OpenRT.Localization;
 using OpenRT.Storage;
 using OpenRT.Tests.Localization;
+using OpenRT.UI.Audit;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -56,31 +58,39 @@ namespace OpenRT.Tests
             string profileId = LocalProfileId,
             string mods = "",
             string sourceFileSha256 = "",
-            string sourceChart = "") => new()
+            string sourceChart = "",
+            long? r7Score = null,
+            int? r7AccE5 = null,
+            string r7Grade = "A")
         {
-            ReplayPath = $"Replays/2026-12/{name}.ortr",
-            ReplaySha256 = name.PadRight(64, 'a')[..64],
-            ChartHash = chartHash,
-            SourceFileSha256 = sourceFileSha256,
-            SourceChart = sourceChart,
-            ProfileId = profileId,
-            PlayedAtUtc = "2026-12-29T12:00:00Z",
-            Ruleset = (int)OrtrReplay.RulesetOpenRt,
-            Score = score,
-            Accuracy = accE5 / 100_000.0,
-            AccuracyE5 = accE5,
-            MaxCombo = 300,
-            Grade = "S",
-            JudgeLevel = 7,
-            RatePermille = ratePermille,
-            Mods = mods,
-            RhythmScore = rhythmScore,
-            R7Version = R7Evaluator.Version,
-            R7Score = score,
-            R7Accuracy = accE5 / 100_000.0,
-            R7AccuracyE5 = accE5,
-            R7Grade = "S"
-        };
+            long actualR7Score = r7Score ?? Math.Max(0L, score - 50_000L);
+            int actualR7AccE5 = r7AccE5 ?? Math.Max(0, accE5 - 250_000);
+            return new()
+            {
+                ReplayPath = $"Replays/2026-12/{name}.ortr",
+                ReplaySha256 = name.PadRight(64, 'a')[..64],
+                ChartHash = chartHash,
+                SourceFileSha256 = sourceFileSha256,
+                SourceChart = sourceChart,
+                ProfileId = profileId,
+                PlayedAtUtc = "2026-12-29T12:00:00Z",
+                Ruleset = (int)OrtrReplay.RulesetOpenRt,
+                Score = score,
+                Accuracy = accE5 / 100_000.0,
+                AccuracyE5 = accE5,
+                MaxCombo = 300,
+                Grade = "S",
+                JudgeLevel = 7,
+                RatePermille = ratePermille,
+                Mods = mods,
+                RhythmScore = rhythmScore,
+                R7Version = R7Evaluator.Version,
+                R7Score = actualR7Score,
+                R7Accuracy = actualR7AccE5 / 100_000.0,
+                R7AccuracyE5 = actualR7AccE5,
+                R7Grade = r7Grade
+            };
+        }
 
         private static SongSelectInput LoadScores(ScreenRig rig)
         {
@@ -170,13 +180,37 @@ namespace OpenRT.Tests
                 sourceFileSha256: selected.Difficulty.SourceFileSha256, sourceChart: selected.Difficulty.SourceChart)).GetAwaiter().GetResult();
             store.UpsertAsync(MakePlay("unrated150", hash, 1500, 900_000, 94_000_00, null, profileId: ForeignProfileId)).GetAwaiter().GetResult();
 
-            // At 1.00x chosen speed, both the current 1.00x play and the earlier-reading 1.00x play appear.
+            // At 1.00x chosen speed, both the current 1.00x play and the earlier-reading 1.00x play appear with Played values.
             var at100 = LoadScores(rig);
-            Assert.That(at100.Scores!.Select(s => (s.ReplayPath, s.IsEarlierReading, s.IsOwnPlay)), Is.EqualTo(new[]
+            Assert.Multiple(() =>
             {
-                ("Replays/2026-12/normal100.ortr", false, true),
-                ("Replays/2026-12/earlier100.ortr", true, true)
-            }));
+                Assert.That(at100.IsR7Scores, Is.False);
+                Assert.That(at100.Scores!.Select(s => (s.ReplayPath, s.IsEarlierReading, s.IsOwnPlay)), Is.EqualTo(new[]
+                {
+                    ("Replays/2026-12/normal100.ortr", false, true),
+                    ("Replays/2026-12/earlier100.ortr", true, true)
+                }));
+                Assert.That(at100.Scores![0].Score, Is.EqualTo(950_000));
+                Assert.That(at100.Scores![0].Accuracy, Is.EqualTo(98.5).Within(0.001));
+                Assert.That(at100.Scores![0].Grade, Is.EqualTo("S"));
+            });
+
+            // Switching to R7 in speed-filtered mode projects distinct R7 score/accuracy/grade values.
+            rig.SongSelect.SelectScoreMode(r7: true);
+            var at100R7 = LoadScores(rig);
+            Assert.Multiple(() =>
+            {
+                Assert.That(at100R7.IsR7Scores, Is.True);
+                Assert.That(at100R7.Scores!.Select(s => s.ReplayPath), Is.EqualTo(new[]
+                {
+                    "Replays/2026-12/normal100.ortr",
+                    "Replays/2026-12/earlier100.ortr"
+                }));
+                Assert.That(at100R7.Scores![0].Score, Is.EqualTo(900_000));
+                Assert.That(at100R7.Scores![0].Accuracy, Is.EqualTo(96.0).Within(0.001));
+                Assert.That(at100R7.Scores![0].Grade, Is.EqualTo("A"));
+            });
+            rig.SongSelect.SelectScoreMode(r7: false);
 
             // Switch to All speeds: ordered by Rhythm Score DESC, null RS last, every row shows unified 0.00x speed.
             rig.SongSelect.SelectScoreSpeedScope(allSpeeds: true);
@@ -184,6 +218,7 @@ namespace OpenRT.Tests
             Assert.Multiple(() =>
             {
                 Assert.That(all.AllSpeedsScores, Is.True);
+                Assert.That(all.IsR7Scores, Is.False);
                 Assert.That(all.ScoreState, Is.EqualTo(ScoreListState.Ready));
                 Assert.That(all.Scores!.Select(s => s.ReplayPath), Is.EqualTo(new[]
                 {
@@ -193,6 +228,9 @@ namespace OpenRT.Tests
                     "Replays/2026-12/slow50.ortr",
                     "Replays/2026-12/unrated150.ortr"
                 }));
+                Assert.That(all.Scores![0].Score, Is.EqualTo(920_000));
+                Assert.That(all.Scores![0].Accuracy, Is.EqualTo(96.0).Within(0.001));
+                Assert.That(all.Scores![0].Grade, Is.EqualTo("S"));
                 Assert.That(all.Scores![0].Mods, Is.EqualTo($"{Texts.Mods.FadingNotesBadge()} {PlaybackSpeed.Format(1250)}"));
                 Assert.That(all.Scores![1].Mods, Is.EqualTo(PlaybackSpeed.Format(1000)));
                 Assert.That(all.Scores![2].Mods, Is.EqualTo(PlaybackSpeed.Format(1000)));
@@ -202,6 +240,21 @@ namespace OpenRT.Tests
                 Assert.That(all.Scores![3].PlayerName, Is.EqualTo(Texts.Common.OtherPlayer()));
                 Assert.That(all.Scores![4].Mods, Is.EqualTo(PlaybackSpeed.Format(1500)));
             });
+
+            // Switching to R7 in All speeds keeps Rhythm Score order while projecting distinct R7 values.
+            rig.SongSelect.SelectScoreMode(r7: true);
+            var allR7 = LoadScores(rig);
+            Assert.Multiple(() =>
+            {
+                Assert.That(allR7.AllSpeedsScores, Is.True);
+                Assert.That(allR7.IsR7Scores, Is.True);
+                Assert.That(allR7.Scores!.Select(s => s.ReplayPath), Is.EqualTo(all.Scores!.Select(s => s.ReplayPath)));
+                Assert.That(allR7.Scores![0].Score, Is.EqualTo(870_000));
+                Assert.That(allR7.Scores![0].Accuracy, Is.EqualTo(93.5).Within(0.001));
+                Assert.That(allR7.Scores![0].Grade, Is.EqualTo("A"));
+            });
+            rig.SongSelect.SelectScoreMode(r7: false);
+            all = LoadScores(rig);
 
             // Selecting row 0 opens Results for the 1.25x top Rhythm Score play.
             rig.SongSelect.SyncScores(all.Scores, all.ScoreState, r7Mode: false, chartKey: all.ScoreChartKey,
@@ -418,6 +471,237 @@ namespace OpenRT.Tests
                     "Replays/2026-12/fast125.ortr",
                     "Replays/2026-12/normal100.ortr"
                 }));
+            });
+        }
+
+        [Test]
+        public void ScoreScopeDemotesToListAndIsOmittedFromTabOrderWhenNoChartSelectedEvenInAllSpeeds()
+        {
+            var screen = new SongSelectScreen(Path.GetTempPath());
+            screen.SyncScores(Array.Empty<ScoreRow>(), ScoreListState.Empty, r7Mode: false, chartKey: "c1",
+                viewportHeight: 260f, hasLibrary: true, allSpeeds: true, showSpeedScope: true, ratePermille: 1250);
+            screen.SetFocus(SongSelectFocus.ScoreScope);
+            Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.ScoreScope));
+
+            // With a library present and All speeds active but no chart selected, ScoreScope is hidden and must demote.
+            screen.SyncScores(Array.Empty<ScoreRow>(), ScoreListState.Empty, r7Mode: false, chartKey: null,
+                viewportHeight: 260f, hasLibrary: true, allSpeeds: true, showSpeedScope: false, ratePermille: 1250);
+            Assert.Multiple(() =>
+            {
+                Assert.That(screen.AllSpeedsScores, Is.True);
+                Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.List));
+            });
+
+            screen.SetFocus(SongSelectFocus.ScoreScope);
+            Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.List));
+
+            var visitedForward = new List<SongSelectFocus>();
+            for (int i = 0; i < 12; i++)
+            {
+                screen.MoveFocus(1);
+                visitedForward.Add(screen.FocusedStop);
+            }
+            var visitedBackward = new List<SongSelectFocus>();
+            for (int i = 0; i < 12; i++)
+            {
+                screen.MoveFocus(-1);
+                visitedBackward.Add(screen.FocusedStop);
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(visitedForward, Does.Not.Contain(SongSelectFocus.ScoreScope));
+                Assert.That(visitedBackward, Does.Not.Contain(SongSelectFocus.ScoreScope));
+            });
+        }
+
+        [Test]
+        public void StaleWorkerAbaGenerationDoesNotOverwriteCacheOrClearNewerPendingKey()
+        {
+            using var rig = new ScreenRig();
+            SelectFirstChart(rig);
+            string hash = rig.Charts.Items[0].Difficulty.ChartHash!;
+
+            var keyType = typeof(Game).GetNestedType("ScoreQueryKey", BindingFlags.NonPublic)!;
+            var cacheType = typeof(Game).GetNestedType("CachedChartScores", BindingFlags.NonPublic)!;
+            object key1 = Activator.CreateInstance(keyType, new object?[]
+            {
+                hash, "", "", KeymodeKey.Vsrg(4), false, false, 1000, 0, 0, 0, null
+            })!;
+            object key2 = Activator.CreateInstance(keyType, new object?[]
+            {
+                hash, "", "", KeymodeKey.Vsrg(4), false, false, 1250, 0, 0, 0, null
+            })!;
+            object sentinel = Activator.CreateInstance(cacheType, new object?[]
+            {
+                key2, ScoreListState.Ready, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>()
+            })!;
+            object scoreReadsLock = rig.Get<object>("scoreReadsLock");
+
+            // Case 1: ABA on normal path (K1 gen 1 -> K2 gen 2 -> K1 gen 3). Stale gen 1 must not overwrite cache or clear pending K1.
+            rig.Set("scoreReadGeneration", 1);
+            rig.Set("pendingScoreQueryKey", key1);
+            rig.Set("cachedSongSelectScores", null);
+            Func<List<PlayRecord>> staleNormal = () =>
+            {
+                lock (scoreReadsLock)
+                {
+                    rig.Set("scoreReadGeneration", 3);
+                    rig.Set("pendingScoreQueryKey", key1);
+                    rig.Set("cachedSongSelectScores", sentinel);
+                }
+                return new List<PlayRecord> { MakePlay("stale100", hash, 1000, 950_000, 98_500_00, 22.0) };
+            };
+            rig.Call("ExecuteSongSelectScoreRead", staleNormal, key1, false, LocalProfileId, "Nova", "", null, 1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(ReferenceEquals(rig.Get<object?>("cachedSongSelectScores"), sentinel), Is.True);
+                Assert.That(rig.Get<object?>("pendingScoreQueryKey"), Is.EqualTo(key1));
+            });
+
+            // Case 2: ABA on error/catch path. Stale gen 1 failing after gen 3 started must not publish Error or clear pending K1.
+            rig.Set("scoreReadGeneration", 1);
+            rig.Set("pendingScoreQueryKey", key1);
+            rig.Set("cachedSongSelectScores", null);
+            Func<List<PlayRecord>> staleError = () =>
+            {
+                lock (scoreReadsLock)
+                {
+                    rig.Set("scoreReadGeneration", 3);
+                    rig.Set("pendingScoreQueryKey", key1);
+                    rig.Set("cachedSongSelectScores", sentinel);
+                }
+                throw new IOException("simulated stale read failure");
+            };
+            rig.Call("ExecuteSongSelectScoreRead", staleError, key1, false, LocalProfileId, "Nova", "", null, 1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(ReferenceEquals(rig.Get<object?>("cachedSongSelectScores"), sentinel), Is.True);
+                Assert.That(rig.Get<object?>("pendingScoreQueryKey"), Is.EqualTo(key1));
+            });
+
+            // Case 3: Active generation (gen 3) publishes fresh cache and clears pendingScoreQueryKey.
+            Func<List<PlayRecord>> freshNormal = () => new List<PlayRecord>
+            {
+                MakePlay("fresh100", hash, 1000, 960_000, 99_000_00, 25.0)
+            };
+            rig.Call("ExecuteSongSelectScoreRead", freshNormal, key1, false, LocalProfileId, "Nova", "", null, 3);
+            object? published = rig.Get<object?>("cachedSongSelectScores");
+            Assert.Multiple(() =>
+            {
+                Assert.That(published, Is.Not.Null);
+                Assert.That(ReferenceEquals(published, sentinel), Is.False);
+                Assert.That(cacheType.GetProperty("Key")!.GetValue(published), Is.EqualTo(key1));
+                Assert.That(cacheType.GetProperty("State")!.GetValue(published), Is.EqualTo(ScoreListState.Ready));
+                Assert.That(rig.Get<object?>("pendingScoreQueryKey"), Is.Null);
+            });
+        }
+
+        [TestCase(1250, false, true, ThemeMode.Light)]
+        [TestCase(1250, true, true, ThemeMode.Dark)]
+        [TestCase(1250, false, false, ThemeMode.Dark)]
+        public void ScoresHeaderTogglesDoNotOverlapOnNarrow1280x720Canvas(
+            int ratePermille, bool allSpeeds, bool populated, ThemeMode mode)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var charts = UiCapture.BuildVsrgSampleCharts();
+            var now = new DateTimeOffset(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
+            ScoreRow[] rows = populated
+                ? new[]
+                {
+                    Game.ProjectScoreRow(MakePlay("a", "h", 1250, 960_000, 98_400_00, 31.2), false, now, LocalProfileId, "Nova", alwaysShowSpeed: allSpeeds),
+                    Game.ProjectScoreRow(MakePlay("b", "h", 1000, 940_000, 97_200_00, 24.5, ForeignProfileId), false, now, LocalProfileId, "Nova", alwaysShowSpeed: allSpeeds)
+                }
+                : Array.Empty<ScoreRow>();
+
+            var view = MenuRailScenes.Build(charts, MenuRailScenes.FourModes) with
+            {
+                Scores = rows,
+                ScoreState = populated ? ScoreListState.Ready : ScoreListState.Empty,
+                PlaybackRatePermille = ratePermille,
+                AllSpeedsScores = allSpeeds
+            };
+            var (_, theme) = canvas.ThemesFor(mode).First();
+
+            using var target = Stage3UiAuditTests.HeadlessCanvas.ReducedTarget(canvas.Device, 1280, 720);
+            using var renderer = new VeldridRenderer(canvas.Device, 1280, 720, target.Framebuffer.OutputDescription);
+            using var images = new UiImageCache(renderer.TextureManager);
+
+            IReadOnlyList<SongSelectHit> hits = Array.Empty<SongSelectHit>();
+            var recorder = new UiTextRecorder();
+            recorder.Begin();
+            UiPainter.Audit = recorder;
+            try
+            {
+                renderer.Begin(target.Framebuffer, new RgbaFloat(0f, 0f, 0f, 1f));
+                hits = PreviewScreens.SongSelect(renderer, theme, view, images, 1280f, 720f);
+                renderer.End(present: false);
+            }
+            finally
+            {
+                UiPainter.Audit = null;
+            }
+            var texts = recorder.End();
+
+            var speedHit = hits.Single(h => h.Action == SongSelectHit.ScoreScopeSpeedAction);
+            var allHit = hits.Single(h => h.Action == SongSelectHit.ScoreScopeAllAction);
+            var heading = texts.First(t => string.Equals(t.Text, Texts.SongSelect.ScoreList(), StringComparison.OrdinalIgnoreCase));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(heading.Box.Right, Is.LessThan(speedHit.Rect.X), "scores heading must not collide with speed toggle at 1280x720");
+                Assert.That(speedHit.Rect.Right, Is.LessThanOrEqualTo(allHit.Rect.X), "speed and All speeds segments must not overlap at 1280x720");
+                if (populated)
+                {
+                    var playedHit = hits.Single(h => h.Action == SongSelectHit.ScoreModePlayedAction);
+                    var r7Hit = hits.Single(h => h.Action == SongSelectHit.ScoreModeR7Action);
+                    Assert.That(allHit.Rect.Right, Is.LessThan(playedHit.Rect.X), "speed scope toggle must stay left of Played | R7 at 1280x720");
+                    Assert.That(playedHit.Rect.Right, Is.LessThanOrEqualTo(r7Hit.Rect.X));
+                }
+                else if (!allSpeeds)
+                {
+                    Assert.That(texts.Select(t => t.Text), Does.Contain(Texts.SongSelect.ScoresEmptyAtSpeed(PlaybackSpeed.Format(ratePermille))));
+                    foreach (var emptyBtn in hits.Where(h => h.Action == SongSelectHit.ScoreShowAllSpeedsAction))
+                        Assert.That(emptyBtn.Rect.Y, Is.GreaterThan(speedHit.Rect.Bottom));
+                }
+            });
+
+            // Also verify production 1280x720 window scaling (virtual 1920x1080 viewport onto a 1280x720 framebuffer).
+            var ratingChips = new HashSet<string>(charts.Select(c => PreviewScreens.RatingChip(c.Rating)), StringComparer.Ordinal);
+            IReadOnlyList<SongSelectHit> scaledHits = Array.Empty<SongSelectHit>();
+            var scaledRecorder = new UiTextRecorder();
+            scaledRecorder.Begin();
+            UiPainter.Audit = scaledRecorder;
+            try
+            {
+                renderer.Begin(target.Framebuffer, new RgbaFloat(0f, 0f, 0f, 1f));
+                renderer.SetVirtualViewport(SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                scaledHits = PreviewScreens.SongSelect(renderer, theme, view, images, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                renderer.End(present: false);
+            }
+            finally
+            {
+                UiPainter.Audit = null;
+            }
+            var scaledTexts = scaledRecorder.End();
+            var scaledAudit = UiAudits.Run($"score-speed-1280x720-{ratePermille}-{allSpeeds}-{populated}-{mode}", scaledTexts, UiAuditRules.Default, scaledRecorder.Unattributed);
+            Stage3UiAuditTests.AssertAuditClean(scaledAudit, ignoreContrast: f => ratingChips.Contains(f.Text));
+
+            var scaledSpeedHit = scaledHits.Single(h => h.Action == SongSelectHit.ScoreScopeSpeedAction);
+            var scaledAllHit = scaledHits.Single(h => h.Action == SongSelectHit.ScoreScopeAllAction);
+            Assert.Multiple(() =>
+            {
+                Assert.That(scaledSpeedHit.Rect.Right, Is.LessThanOrEqualTo(scaledAllHit.Rect.X));
+                if (populated)
+                {
+                    var scaledPlayedHit = scaledHits.Single(h => h.Action == SongSelectHit.ScoreModePlayedAction);
+                    Assert.That(scaledAllHit.Rect.Right, Is.LessThan(scaledPlayedHit.Rect.X));
+                }
+                else if (!allSpeeds)
+                {
+                    var scaledEmptyBtn = scaledHits.Single(h => h.Action == SongSelectHit.ScoreShowAllSpeedsAction);
+                    Assert.That(scaledEmptyBtn.Rect.Y, Is.GreaterThan(scaledSpeedHit.Rect.Bottom));
+                }
             });
         }
     }
