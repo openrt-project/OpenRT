@@ -49,8 +49,10 @@ namespace OpenRT
             string? localName,
             int avatarGen)
         {
-            bool isSignedIn = accountState is AccountState.SignedIn { Name: var rawAccount } && !string.IsNullOrWhiteSpace(rawAccount);
-            string? accountName = isSignedIn ? ((AccountState.SignedIn)accountState!).Name.Trim() : null;
+            string? accountName = accountState is AccountState.SignedIn { Name: var rawAccount } && !string.IsNullOrWhiteSpace(rawAccount)
+                ? rawAccount.Trim()
+                : null;
+            bool isSignedIn = accountName != null;
             string local = localName ?? "";
             if (cached is { } prev
                 && Equals(prev.Rating, rating)

@@ -961,6 +961,67 @@ namespace OpenRT.Tests.Storage
                 $"Field {field} differed: actual={actual:R}, expected={expected:R}");
         }
 
+        [Test]
+        public async Task UpsertPreservesPlayerOnSameReplayReEvaluationAndUpdatesOnReplacement()
+        {
+            using var db = OpenRtDatabase.Open(root);
+            var store = new PlayStore(db);
+            const string replayPath = "Replays/2026-12/sample-play.ortr";
+            string chartHash = new string('d', 64);
+            string hashA = new string('1', 64);
+            string hashB = new string('2', 64);
+            string hashC = new string('3', 64);
+
+            PlayRecord Make(string replaySha256, string? player, long score) => new()
+            {
+                ReplayPath = replayPath,
+                ReplaySha256 = replaySha256,
+                ChartHash = chartHash,
+                Player = player,
+                PlayedAtUtc = "2026-12-29T12:00:00Z",
+                Score = score,
+                Accuracy = 99.0,
+                AccuracyE5 = 99_000_00,
+                MaxCombo = 250,
+                Grade = "S",
+                RatePermille = 1000,
+                R7Version = R7Evaluator.Version,
+                R7Score = score,
+                R7Accuracy = 99.0,
+                R7AccuracyE5 = 99_000_00,
+                R7Grade = "S"
+            };
+
+            await store.UpsertAsync(Make(hashA, "Nova", 950_000));
+            PlayRecord initial = store.GetByReplayPath(replayPath)!;
+            Assert.That(initial.Player, Is.EqualTo("Nova"));
+
+            // Re-evaluating the same replay file without a player name (as ReplayRepairScanner does) keeps plays.player.
+            await store.UpsertAsync(Make(hashA, null, 960_000));
+            PlayRecord reEvaluated = store.GetByReplayPath(replayPath)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(reEvaluated.Player, Is.EqualTo("Nova"));
+                Assert.That(reEvaluated.Score, Is.EqualTo(960_000));
+            });
+
+            // A different replay file at the same path replaces plays.player, including clearing it to null.
+            await store.UpsertAsync(Make(hashB, null, 910_000));
+            PlayRecord replacedNull = store.GetByReplayPath(replayPath)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(replacedNull.ReplaySha256, Is.EqualTo(hashB));
+                Assert.That(replacedNull.Player, Is.Null);
+            });
+
+            await store.UpsertAsync(Make(hashC, "Aria", 970_000));
+            PlayRecord replacedNamed = store.GetByReplayPath(replayPath)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(replacedNamed.ReplaySha256, Is.EqualTo(hashC));
+                Assert.That(replacedNamed.Player, Is.EqualTo("Aria"));
+            });
+        }
         private static void AssertNullableDoubleBitExact(double? actual, double? expected, string field)
         {
             Assert.That(actual.HasValue, Is.EqualTo(expected.HasValue), $"Field {field} nullability differed.");

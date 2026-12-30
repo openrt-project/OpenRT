@@ -278,9 +278,9 @@ namespace OpenRT.UI.Screens
                 Colour4 pillFg = UiColourMath.ReadableOn(emerald, UiContrastCheck.NormalText, pillBg);
                 Colour4 dotCol = UiColourMath.ReadableOn(emerald, UiContrastCheck.LargeTextAndShapes, pillBg);
 
-                string signedInText = Texts.Account.SignedIn();
+                string signedInText = p.Fit(Texts.Account.SignedIn(), MathF.Max(0f, width - 36f), 14f, FontFace.Text, FontWeight.SemiBold);
                 float labelW = p.Measure(signedInText, 14f, FontFace.Text, FontWeight.SemiBold);
-                float pillW = 24f + labelW + 12f;
+                float pillW = MathF.Min(width, 24f + labelW + 12f);
                 float pillRadius = p.Skin.Shape.Style == SurfaceStyle.Hairline ? p.Skin.Shape.Radius : badgeH / 2f;
                 var pillRect = new RectangleF(left, badgeY, pillW, badgeH);
                 p.Fill(pillRect, pillBg, pillRadius);
