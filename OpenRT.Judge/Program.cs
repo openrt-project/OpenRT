@@ -62,7 +62,8 @@ namespace OpenRT.Judge
             string game = typeof(OrtrPackage).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
                 ?.InformationalVersion ?? GameVersion.Fallback;
             return $"[INFO] OpenRT.Judge program {ReplayJudge.ProgramVersion}, game {game}, " +
-                $"Rhythm Judge rules version {OrtrPackage.RhythmJudgeRulesVersion}, R{R7Evaluator.Level} version {R7Evaluator.Version}";
+                $"Rhythm Judge RhythmTyper '{RhythmJudgeRules.RhythmTyperVersion}', " +
+                $"Mania '{VsrgRhythmJudgeRuleset.Version}', R{R7Evaluator.Level} '{R7Evaluator.Version}'";
         }
     }
 }

@@ -54,7 +54,7 @@ namespace OpenRT.Judge.Judging
             if (judged.ChartMatches is bool matches) json.WriteBoolean("chartMatches", matches);
             else json.WriteNull("chartMatches");
             json.WriteNumber("ruleset", judged.Ruleset);
-            json.WriteNumber("rulesVersion", judged.RulesVersion);
+            json.WriteString("rulesVersion", judged.RulesVersion);
             json.WriteNumber("level", judged.Level);
 
             json.WriteStartObject("own");
@@ -64,7 +64,7 @@ namespace OpenRT.Judge.Judging
             if (judged.AtR7 is { } atR7)
             {
                 json.WriteStartObject("r7");
-                json.WriteNumber("version", R7Evaluator.Version);
+                json.WriteString("version", R7Evaluator.Version);
                 Play(json, atR7);
                 json.WriteEndObject();
             }

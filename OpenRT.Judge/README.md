@@ -38,7 +38,7 @@ rule) and `r7` (judged at R7, with the `version` of that evaluation). Both hold:
   [the tick of the result](../docs/formats/ortr.md#the-tick-of-a-result).
 - `counts` (Marvelous to Miss), `score`, `maxCombo`, `accuracy` (hundred-thousandths of a percent), `mineHits` and `grade`.
 
-All numbers are whole. Only Rhythm Judge is offered: rulesets `4` and `5`, rules version 1. A job that cannot be judged gives
+All numbers are whole. Only Rhythm Judge is offered: rulesets `4` and `5`, with their dated rules versions (`docs/versions/rhythm-judge-rhythmtyper.md` and `docs/versions/rhythm-judge-mania.md`). A job that cannot be judged gives
 `{"id": "a", "program": 1, "error": "<code>"}`, and the others go on:
 
 | Code | Meaning |
