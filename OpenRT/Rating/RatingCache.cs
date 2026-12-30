@@ -748,8 +748,8 @@ namespace OpenRT.Rating
             {
                 if (set.ArchivePath != null)
                 {
-                    var info = new FileInfo(set.ArchivePath);
-                    return info.Exists ? (info.Length, info.LastWriteTimeUtc.Ticks) : (0, 0);
+                    var info = ChartLibrary.ResolveArchiveFile(set.ArchivePath);
+                    return info != null ? (info.Length, info.LastWriteTimeUtc.Ticks) : (0, 0);
                 }
 
                 if (string.IsNullOrEmpty(set.FolderPath) || !Directory.Exists(set.FolderPath)) return (0, 0);

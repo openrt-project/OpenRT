@@ -170,8 +170,6 @@ namespace OpenRT.Tests.Library
             /// <summary>Called with the number of each song before it is listed, and with the number of songs at the end.</summary>
             public Action<int>? Listing { get; set; }
 
-            public override bool HoldsFolders => true;
-
             public override bool IsAddedFolder => true;
 
             public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null)

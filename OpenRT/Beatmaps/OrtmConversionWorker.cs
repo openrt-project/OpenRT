@@ -142,8 +142,8 @@ namespace OpenRT.Beatmaps
                         continue;
 
                     string fullPath = Path.GetFullPath(set.ArchivePath);
-                    var info = new FileInfo(fullPath);
-                    if (!info.Exists) continue;
+                    var info = ChartLibrary.ResolveArchiveFile(fullPath);
+                    if (info == null) continue;
 
                     long length = info.Length;
                     long writeTicks = info.LastWriteTimeUtc.Ticks;
@@ -350,8 +350,8 @@ namespace OpenRT.Beatmaps
 
         private bool ConvertOne(WorkItem item, int claimedGeneration)
         {
-            var before = new FileInfo(item.SourcePath);
-            if (!before.Exists)
+            var before = ChartLibrary.ResolveArchiveFile(item.SourcePath);
+            if (before == null)
                 return false;
 
             long length = before.Length;
@@ -369,8 +369,8 @@ namespace OpenRT.Beatmaps
                     return false;
                 }
 
-                var after = new FileInfo(item.SourcePath);
-                if (!after.Exists)
+                var after = ChartLibrary.ResolveArchiveFile(item.SourcePath);
+                if (after == null)
                 {
                     CleanupRemovedOutput(item.SourcePath, item.OutputPath);
                     return false;
@@ -420,7 +420,7 @@ namespace OpenRT.Beatmaps
         {
             lock (outputLock)
             {
-                if (!IsRemovedFromLibrary(sourcePath) && File.Exists(sourcePath))
+                if (!IsRemovedFromLibrary(sourcePath) && ChartLibrary.ResolveArchiveFile(sourcePath) != null)
                     return;
                 TryDeleteFile(outputPath);
                 TryClearConversion(sourcePath);
@@ -445,15 +445,8 @@ namespace OpenRT.Beatmaps
 
         private static WorkItem? TryRefreshItem(WorkItem item)
         {
-            try
-            {
-                var info = new FileInfo(item.SourcePath);
-                return info.Exists ? item with { Length = info.Length, WriteTicks = info.LastWriteTimeUtc.Ticks } : null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return null;
-            }
+            var info = ChartLibrary.ResolveArchiveFile(item.SourcePath);
+            return info != null ? item with { Length = info.Length, WriteTicks = info.LastWriteTimeUtc.Ticks } : null;
         }
 
         private Dictionary<string, ConversionState> ReadConversionStates()
@@ -484,7 +477,7 @@ namespace OpenRT.Beatmaps
                 // Each forgotten copy is a write of its own, and with a drive away there can be thousands.
                 if (stop.IsCancellationRequested) return;
                 if (string.IsNullOrEmpty(state.ConvertedOrtmPath)) continue;
-                if (File.Exists(state.SourcePath))
+                if (ChartLibrary.ResolveArchiveFile(state.SourcePath) != null)
                     keptFromLiveDbRows.Add(Path.GetFullPath(state.ConvertedOrtmPath));
                 else if (state.SourceKind == 0 && !stop.IsCancellationRequested)
                     TryClearConversion(state.SourcePath);

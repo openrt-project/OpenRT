@@ -12,9 +12,10 @@ namespace OpenRT.Library
 {
     /// <summary>
     /// What a listed song is like now. An archive is told apart from an earlier one by its length and write time, a song
-    /// folder by its stamp. <paramref name="Written"/> decides which of two copies of a song is shown.
+    /// folder by its stamp. <paramref name="Written"/> decides which of two copies of a song is shown, and
+    /// <paramref name="IsFolder"/> tells a song folder from an archive file.
     /// </summary>
-    internal readonly record struct FoundSong(long Length, long WriteTicks, string Stamp, DateTime Written);
+    internal readonly record struct FoundSong(long Length, long WriteTicks, string Stamp, DateTime Written, bool IsFolder);
 
     /// <summary>
     /// One place songs come from. It only lists its songs and reads one of them; the library remembers them and decides
@@ -29,9 +30,6 @@ namespace OpenRT.Library
 
         /// <summary>Whether songs are missing when the directory is not there, as for one the player named.</summary>
         public bool MustBeThere { get; init; }
-
-        /// <summary>Whether a song of this source is a folder rather than an archive.</summary>
-        public abstract bool HoldsFolders { get; }
 
         /// <summary>Whether the player added the directory, so that song settings show how far it is read.</summary>
         public virtual bool IsAddedFolder => false;
@@ -100,6 +98,14 @@ namespace OpenRT.Library
             }
         }
 
+        /// <summary>The archive at <paramref name="path"/> (following links to the real file), or null when it is gone.</summary>
+        protected static FoundSong? LookArchive(string path)
+        {
+            if (ChartLibrary.ResolveArchiveFile(path) is not { } file) return null;
+            var written = WrittenAt(file);
+            return new FoundSong(file.Length, written.Ticks, "", written, IsFolder: false);
+        }
+
         // A link that leads in a circle stands for itself: it must not keep the song beside it out of the library.
         private static FileSystemInfo TargetOf(FileSystemInfo entry)
         {
@@ -108,7 +114,7 @@ namespace OpenRT.Library
             {
                 return entry.ResolveLinkTarget(returnFinalTarget: true) ?? entry;
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Console.WriteLine($"[WARN] ERR_LIBRARY_LINK_UNRESOLVED: {entry.FullName}: {ex.Message}");
                 return entry;
@@ -121,18 +127,10 @@ namespace OpenRT.Library
     {
         public ArchiveSource(string root) : base(root) { }
 
-        public override bool HoldsFolders => false;
-
         public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) =>
             ChartLibrary.ArchivesIn(Root).Select(Path.GetFullPath);
 
-        public override FoundSong? Look(string path)
-        {
-            var info = new FileInfo(path);
-            if (!info.Exists) return null;
-            var written = WrittenAt(info);
-            return new FoundSong(info.Length, written.Ticks, "", written);
-        }
+        public override FoundSong? Look(string path) => LookArchive(path);
 
         public override BeatmapSet? Read(string path) => RtmParser.ReadArchive(path);
 
@@ -144,8 +142,6 @@ namespace OpenRT.Library
     {
         public ExtractedSource(string root) : base(root) { }
 
-        public override bool HoldsFolders => true;
-
         public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => Directory.Exists(Root)
             ? Directory.GetDirectories(Root).Select(Path.GetFullPath).OrderBy(p => p, StringComparer.Ordinal)
             : Enumerable.Empty<string>();
@@ -154,7 +150,7 @@ namespace OpenRT.Library
         {
             if (!Directory.Exists(path)) return null;
             var (stamp, _) = Examine(path, "extracted");
-            return new FoundSong(0, 0, stamp, WrittenAt(new DirectoryInfo(path)));
+            return new FoundSong(0, 0, stamp, WrittenAt(new DirectoryInfo(path)), IsFolder: true);
         }
 
         public override BeatmapSet? Read(string path) => RtmParser.LoadFromDirectory(path);
@@ -163,7 +159,10 @@ namespace OpenRT.Library
             Directory.EnumerateFiles(path).Where(file => file.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>The chart folders under one folder the player added, which stay where they are and are only read.</summary>
+    /// <summary>
+    /// The chart folders and chart archives (<c>.rtm</c>, <c>.ortm</c>, <c>.osz</c>) under one folder the player added,
+    /// which stay where they are and are only read.
+    /// </summary>
     internal sealed class ExternalSource : SongSource
     {
         private readonly ChartImporterRegistry registry = ChartImporterRegistry.Default;
@@ -172,28 +171,37 @@ namespace OpenRT.Library
         public ExternalSource(string root, Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null) : base(root) =>
             this.listSubfolders = listSubfolders;
 
-        public override bool HoldsFolders => true;
-
         public override bool IsAddedFolder => true;
 
         public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => List(skipped, () => true);
 
         public override IEnumerable<string> List(Action<string, FolderSkip>? skipped, Func<bool> goOn) => Directory.Exists(Root)
-            ? ExternalFolderChartSource.WalkChartFolders(Root, registry, skipped, listSubfolders, goOn)
+            ? ExternalFolderChartSource.WalkSongs(Root, registry, skipped, listSubfolders, goOn)
             : Enumerable.Empty<string>();
 
         public override FoundSong? Look(string path)
         {
-            if (!Directory.Exists(path)) return null;
-            // A song without an online id is named by its place under the added folder, so another folder reads it again.
-            var (stamp, written) = Examine(path, Root);
-            return new FoundSong(0, 0, stamp, written);
+            if (Directory.Exists(path))
+            {
+                // A song without an online id is named by its place under the added folder, so another folder reads it again.
+                var (stamp, written) = Examine(path, Root);
+                return new FoundSong(0, 0, stamp, written, IsFolder: true);
+            }
+            return ChartLibrary.IsChartArchive(path) ? LookArchive(path) : null;
         }
 
-        public override BeatmapSet? Read(string path) =>
-            ExternalFolderChartSource.LoadFolder(path, Root, loadNotes: false, registry);
+        public override BeatmapSet? Read(string path)
+        {
+            if (Directory.Exists(path))
+                return ExternalFolderChartSource.LoadFolder(path, Root, loadNotes: false, registry);
+            return ChartLibrary.IsChartArchive(path) ? RtmParser.ReadArchive(path) : null;
+        }
 
-        public override IEnumerable<string> ChartFiles(string path) =>
-            Directory.EnumerateFiles(path).Where(registry.IsSupportedFile);
+        public override IEnumerable<string> ChartFiles(string path)
+        {
+            if (Directory.Exists(path))
+                return Directory.EnumerateFiles(path).Where(file => !ChartLibrary.IsChartArchive(file) && registry.IsSupportedFile(file));
+            return ChartLibrary.IsChartArchive(path) ? new[] { path } : Enumerable.Empty<string>();
+        }
     }
 }

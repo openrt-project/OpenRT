@@ -45,10 +45,11 @@ namespace OpenRT.Formats
     }
 
     /// <summary>
-    /// Read-only, zero-copy chart source that mounts an external directory containing chart folders
-    /// (<c>.osu</c>, <c>.sm</c>/<c>.ssc</c>, <c>.bms</c>/<c>.bme</c>/<c>.bml</c>/<c>.pms</c>), emitting
-    /// <see cref="BeatmapSet"/> entries with <see cref="BeatmapSet.SourceKind"/> set to <c>3</c> and media
-    /// paths pointing directly to the source files.
+    /// Read-only, zero-copy chart source that mounts an external directory containing unpacked chart folders
+    /// (<c>.osu</c>, <c>.sm</c>/<c>.ssc</c>, <c>.bms</c>/<c>.bme</c>/<c>.bml</c>/<c>.pms</c>) and chart archives
+    /// (<c>.rtm</c>, <c>.ortm</c>, <c>.osz</c>). Unpacked folders emit <see cref="BeatmapSet"/> entries with
+    /// <see cref="BeatmapSet.SourceKind"/> set to <c>3</c> and media paths pointing directly to the source files;
+    /// archives are read in place the same way as chart folders.
     /// </summary>
     public sealed class ExternalFolderChartSource : IChartSource
     {
@@ -84,29 +85,50 @@ namespace OpenRT.Formats
             if (!Directory.Exists(RootPath))
                 return Array.Empty<BeatmapSet>();
 
-            var folders = DiscoverChartFolders(RootPath, registry);
-            var sets = new List<BeatmapSet>(folders.Count);
+            var entries = DiscoverSongs(RootPath, registry);
+            var sets = new List<BeatmapSet>(entries.Count);
 
-            for (int i = 0; i < folders.Count; i++)
+            for (int i = 0; i < entries.Count; i++)
             {
                 try
                 {
-                    var set = LoadFolder(folders[i], RootPath, loadNotesOnScan, registry);
+                    string path = entries[i];
+                    var set = Directory.Exists(path)
+                        ? LoadFolder(path, RootPath, loadNotesOnScan, registry)
+                        : ChartLibrary.IsChartArchive(path) && File.Exists(path)
+                            ? LoadArchive(path, loadNotesOnScan)
+                            : null;
                     if (set != null && set.Difficulties.Count > 0)
                         sets.Add(set);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException or FormatException)
                 {
-                    Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_SKIPPED: {folders[i]}: {ex.Message}");
+                    Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_SKIPPED: {entries[i]}: {ex.Message}");
                 }
-                progress?.Report((i + 1, folders.Count));
+                progress?.Report((i + 1, entries.Count));
             }
 
             return sets;
         }
 
-        public BeatmapDifficulty? LoadDifficulty(BeatmapSet set, BeatmapDifficulty difficulty) =>
-            LoadDifficultyFromFolder(set, difficulty, registry);
+        public BeatmapDifficulty? LoadDifficulty(BeatmapSet set, BeatmapDifficulty difficulty)
+        {
+            ArgumentNullException.ThrowIfNull(set);
+            ArgumentNullException.ThrowIfNull(difficulty);
+            if (set.ArchivePath != null)
+                return RtmParser.ReadDetached(difficulty);
+            return LoadDifficultyFromFolder(set, difficulty, registry);
+        }
+
+        private static BeatmapSet? LoadArchive(string archivePath, bool loadNotes)
+        {
+            var set = RtmParser.ReadArchive(archivePath);
+            if (set == null || !loadNotes)
+                return set;
+            for (int i = 0; i < set.Difficulties.Count; i++)
+                RtmParser.LoadDifficulty(set.Difficulties[i]);
+            return set;
+        }
 
         /// <summary>
         /// Computes a deterministic 64-character lowercase SHA-256 content fingerprint of a chart folder from its
@@ -248,6 +270,14 @@ namespace OpenRT.Formats
             return found;
         }
 
+        /// <summary>Every chart folder and chart archive (<c>.rtm</c>, <c>.ortm</c>, <c>.osz</c>) under <paramref name="rootPath"/>, sorted by path.</summary>
+        internal static List<string> DiscoverSongs(string rootPath, ChartImporterRegistry registry)
+        {
+            var found = WalkSongs(rootPath, registry, skipped: null).ToList();
+            found.Sort(StringComparer.Ordinal);
+            return found;
+        }
+
         /// <summary>
         /// Every chart folder under <paramref name="rootPath"/>, one at a time as the search reaches it. Each real folder
         /// is searched once, whatever links lead to it: links are followed after everything else, so that a song keeps the
@@ -265,18 +295,41 @@ namespace OpenRT.Formats
             ChartImporterRegistry registry,
             Action<string, FolderSkip>? skipped,
             Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null,
-            Func<bool>? goOn = null)
+            Func<bool>? goOn = null) =>
+            Walk(rootPath, registry, includeArchives: false, skipped, listSubfolders, goOn);
+
+        /// <summary>
+        /// Every chart folder and chart archive (<c>.rtm</c>, <c>.ortm</c>, <c>.osz</c>) under <paramref name="rootPath"/>,
+        /// one at a time as the search reaches it, with the same depth and link guards as <see cref="WalkChartFolders"/>.
+        /// </summary>
+        internal static IEnumerable<string> WalkSongs(
+            string rootPath,
+            ChartImporterRegistry registry,
+            Action<string, FolderSkip>? skipped,
+            Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null,
+            Func<bool>? goOn = null) =>
+            Walk(rootPath, registry, includeArchives: true, skipped, listSubfolders, goOn);
+
+        private static IEnumerable<string> Walk(
+            string rootPath,
+            ChartImporterRegistry registry,
+            bool includeArchives,
+            Action<string, FolderSkip>? skipped,
+            Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders,
+            Func<bool>? goOn)
         {
             listSubfolders ??= folder => folder.EnumerateDirectories();
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             var visited = new HashSet<string>(comparer);
+            var visitedFiles = new HashSet<string>(comparer);
             var linksSeen = new Dictionary<string, string?>(comparer);
             string root = Path.GetFullPath(rootPath);
             string top = Path.GetPathRoot(root)!;
             string realRoot = RealPath(top, root[top.Length..], linksSeen) ?? root;
             var folders = new Stack<(string Path, string Real, int Depth)>();
             var links = new Queue<(string Path, string Real, int Depth)>();
+            var linkedArchives = new Queue<(string Path, string Real)>();
             folders.Push((root, realRoot, 0));
 
             while (folders.Count > 0 || links.Count > 0)
@@ -287,9 +340,20 @@ namespace OpenRT.Formats
 
                 bool holdsCharts = false;
                 var below = new List<DirectoryInfo>();
+                var archives = new List<FileInfo>();
                 try
                 {
                     holdsCharts = registry.FindForDirectory(folder) != null;
+                    if (includeArchives && Directory.Exists(folder))
+                    {
+                        foreach (var file in new DirectoryInfo(folder).EnumerateFiles())
+                        {
+                            if (goOn != null && !goOn()) yield break;
+                            if (file.Name.Length > 0 && file.Name[0] != '.' && ChartLibrary.IsChartArchive(file.Name))
+                                archives.Add(file);
+                        }
+                        archives.Sort((one, other) => string.CompareOrdinal(one.Name, other.Name));
+                    }
                     if (!holdsCharts)
                     {
                         // One folder can hold thousands, and the system hands them out one after another.
@@ -309,10 +373,34 @@ namespace OpenRT.Formats
                 }
 
                 if (holdsCharts)
-                {
                     yield return folder;
-                    continue;
+
+                foreach (var archive in archives)
+                {
+                    if (goOn != null && !goOn()) yield break;
+                    FileAttributes attrs = archive.Attributes;
+                    if (attrs == (FileAttributes)(-1)) continue;
+                    string place = Path.Join(real, archive.Name);
+                    bool mayBeLink = (attrs & FileAttributes.ReparsePoint) != 0;
+                    if (!mayBeLink)
+                    {
+                        if (visitedFiles.Add(place))
+                            yield return archive.FullName;
+                        continue;
+                    }
+                    if (RealPath(real, archive.Name, linksSeen, finalIsFile: true) is not { } target || !File.Exists(target))
+                        continue;
+                    if (comparer.Equals(target, place))
+                    {
+                        if (visitedFiles.Add(place))
+                            yield return archive.FullName;
+                        continue;
+                    }
+                    linkedArchives.Enqueue((archive.FullName, target));
                 }
+
+                if (holdsCharts)
+                    continue;
 
                 if (depth >= MaxScanDepth)
                 {
@@ -344,6 +432,14 @@ namespace OpenRT.Formats
                 }
                 foreach (var link in linked) links.Enqueue(link);
             }
+
+            while (linkedArchives.Count > 0)
+            {
+                if (goOn != null && !goOn()) yield break;
+                var (archivePath, realTarget) = linkedArchives.Dequeue();
+                if (visitedFiles.Add(realTarget))
+                    yield return archivePath;
+            }
         }
 
         // The top of a disk ends in a separator already.
@@ -358,7 +454,7 @@ namespace OpenRT.Formats
         /// <param name="from">A folder whose own path holds no link.</param>
         /// <param name="path">The way from there.</param>
         /// <param name="linksSeen">What each folder on earlier ways links to, null for none, so that the disk is asked once.</param>
-        private static string? RealPath(string from, string path, Dictionary<string, string?> linksSeen)
+        private static string? RealPath(string from, string path, Dictionary<string, string?> linksSeen, bool finalIsFile = false)
         {
             string at = from;
             var ahead = new Stack<string>();
@@ -382,7 +478,9 @@ namespace OpenRT.Formats
                     }
                     string next = Path.Join(at, name);
                     if (!linksSeen.TryGetValue(next, out string? target))
-                        linksSeen[next] = target = new DirectoryInfo(next).LinkTarget;
+                        linksSeen[next] = target = (finalIsFile && ahead.Count == 0
+                            ? (FileSystemInfo)new FileInfo(next)
+                            : new DirectoryInfo(next)).LinkTarget;
                     if (target == null)
                     {
                         at = next;

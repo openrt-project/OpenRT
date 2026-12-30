@@ -12,10 +12,11 @@ using OpenRT.Storage;
 namespace OpenRT.Beatmaps
 {
     /// <summary>
-    /// The player's chart library under a data root. Archives (.rtm and .ortm) are read in place from
-    /// <c>Beatmaps/</c> and from any folder listed in <c>library.json</c> ({"chartFolders": [...]}),
-    /// through an index cached in <c>Cache/chart-index.json</c>; sets already extracted into
-    /// <c>Cache/Songs/</c> load as folders. A set found twice (same mapset id) keeps its newest copy.
+    /// The player's chart library under a data root. Archives (.rtm, .ortm and .osz) are read in place
+    /// from <c>Beatmaps/</c>, from any folder listed under <c>"chartFolders"</c> or
+    /// <c>"externalFolders"</c> in <c>library.json</c>, through an index cached in
+    /// <c>Cache/chart-index.json</c>; sets already extracted into <c>Cache/Songs/</c> load as folders.
+    /// A set found twice (same mapset id) keeps its newest copy.
     /// </summary>
     public static class ChartLibrary
     {
@@ -54,7 +55,7 @@ namespace OpenRT.Beatmaps
             return folders.Distinct(StringComparer.Ordinal).ToList();
         }
 
-        /// <summary>Mounted read-only external chart folders configured under <c>"externalFolders"</c> in <c>library.json</c>.</summary>
+        /// <summary>Mounted read-only external song folders configured under <c>"externalFolders"</c> in <c>library.json</c>.</summary>
         public static List<string> ExternalFolders(string dataRoot) => ExternalFolders(dataRoot, unread: null);
 
         /// <summary><see cref="ExternalFolders(string)"/>; <paramref name="unread"/> is called when library.json, or an entry of the list, cannot be read.</summary>
@@ -324,7 +325,7 @@ namespace OpenRT.Beatmaps
             for (int i = 0; i < archives.Count; i++)
             {
                 var set = index.Get(archives[i]);
-                if (set != null) Add(set, File.GetLastWriteTimeUtc(archives[i]));
+                if (set != null) Add(set, ArchiveWriteUtc(archives[i]));
                 if ((i + 1) % ProgressEvery == 0 || i + 1 == archives.Count) progress?.Report((i + 1, archives.Count));
             }
 
@@ -368,11 +369,46 @@ namespace OpenRT.Beatmaps
                 if (!Directory.Exists(externalRoot)) continue;
                 var source = new ExternalFolderChartSource(externalRoot);
                 foreach (var set in source.ScanSets())
-                    add(set, ExternalFolderChartSource.GetFolderLatestWriteUtc(set.FolderPath));
+                {
+                    DateTime written = set.ArchivePath != null
+                        ? ArchiveWriteUtc(set.ArchivePath)
+                        : ExternalFolderChartSource.GetFolderLatestWriteUtc(set.FolderPath);
+                    add(set, written);
+                }
             }
         }
 
-        private static bool IsChartArchive(string path)
+        /// <summary>
+        /// Returns the resolved archive file for <paramref name="archivePath"/>, following file links to their final
+        /// target, or null when the file does not exist or cannot be inspected.
+        /// </summary>
+        internal static FileInfo? ResolveArchiveFile(string archivePath)
+        {
+            if (string.IsNullOrWhiteSpace(archivePath))
+                return null;
+
+            try
+            {
+                var info = new FileInfo(archivePath);
+                if (info.Attributes == (FileAttributes)(-1))
+                    return null;
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    if (info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                        return target is FileInfo targetFile && targetFile.Exists ? targetFile : null;
+                }
+                return info.Exists ? info : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        private static DateTime ArchiveWriteUtc(string archivePath) =>
+            ResolveArchiveFile(archivePath) is { } file ? file.LastWriteTimeUtc : DateTime.MinValue;
+
+        internal static bool IsChartArchive(string path)
         {
             string ext = Path.GetExtension(path);
             return string.Equals(ext, RtmParser.ArchiveExtension, StringComparison.OrdinalIgnoreCase)

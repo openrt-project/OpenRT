@@ -38,8 +38,6 @@ namespace OpenRT.Tests.Library
         /// <summary>The write time and set key of a song; by default each has its own key.</summary>
         public Func<int, (string SetKey, DateTime Written)>? Copy { get; init; }
 
-        public override bool HoldsFolders => true;
-
         public override bool IsAddedFolder => true;
 
         public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null)
@@ -51,7 +49,7 @@ namespace OpenRT.Tests.Library
             }
         }
 
-        public override FoundSong? Look(string path) => new FoundSong(0, 0, "as-listed", Named(NumberOf(path)).Written);
+        public override FoundSong? Look(string path) => new FoundSong(0, 0, "as-listed", Named(NumberOf(path)).Written, IsFolder: true);
 
         public override BeatmapSet? Read(string path)
         {

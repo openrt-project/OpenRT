@@ -134,8 +134,9 @@ namespace OpenRT.Beatmaps
         public static BeatmapSet? ReadArchive(string rtmFilePath)
         {
             // Taken before the read, so that a file replaced meanwhile is not taken for the one that was read.
-            var file = new FileInfo(rtmFilePath);
-            (long, long)? stamp = file.Exists ? (file.Length, file.LastWriteTimeUtc.Ticks) : null;
+            (long, long)? stamp = ChartLibrary.ResolveArchiveFile(rtmFilePath) is { } file
+                ? (file.Length, file.LastWriteTimeUtc.Ticks)
+                : null;
             var set = ReadArchiveSummaries(rtmFilePath);
             if (set != null) set.ListedFile = stamp;
             return set;
@@ -495,9 +496,9 @@ namespace OpenRT.Beatmaps
         {
             string folder = Path.Combine(mediaRoot, SafeFolderName(set.SetKey));
             string stampPath = Path.Combine(folder, ExtractionStampFile);
-            var archive = new FileInfo(archivePath);
+            var archive = ChartLibrary.ResolveArchiveFile(archivePath);
             // A set whose archive was deleted, or whose drive was unplugged while the game runs, keeps the media it has.
-            if (!archive.Exists)
+            if (archive == null)
             {
                 Console.WriteLine($"[ERROR] ERR_RTM_MEDIA_UNREADABLE: {archivePath} no longer exists");
                 return;
