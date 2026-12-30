@@ -1369,7 +1369,7 @@ settings-menu-click-volume = Buttons
     .search = ui, interface, sfx, mute
 
 # Where: Settings, section settings-section-sound, one setting row
-# Means: keeps song pitch steady when playback speed changes; off lets pitch rise and fall with speed. .search holds words that find this setting in the search box.
+# Means: keeps song pitch steady when playback speed changes; off lets pitch rise and fall with speed. The game also uses this entry as the name of the setting in the report of settings-section-bring-over (first column). .search holds words that find this setting in the search box.
 # Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
 # .description
 # Where: Settings, under the name settings-keep-pitch
@@ -2682,11 +2682,6 @@ settings-imported-mirror-upside-down = Mirror top to bottom
 # Means: the speed factor the player picked for songs
 # Room: about 36 letters, one line, fixed-width type, cut off beyond
 settings-imported-chosen-song-speed = Custom rate
-
-# Where: Report of settings-section-bring-over, first column of a line
-# Means: the sound keeps its pitch when the speed changes
-# Room: about 36 letters, one line, fixed-width type, cut off beyond
-settings-imported-tone-unchanged = Keep pitch
 
 # Where: Report of settings-section-bring-over, first column of a line
 # Means: here it is settings-forced-difficulty-value

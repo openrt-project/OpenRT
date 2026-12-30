@@ -26,6 +26,7 @@ namespace OpenRT.Configuration
         public double? MusicVolume { get; internal set; }
         public double? HitsoundVolume { get; internal set; }
         public double? ButtonVolume { get; internal set; }
+        public bool? PreservePitch { get; internal set; }
 
         public float? KeySize { get; internal set; }
         public float? KeySpacing { get; internal set; }

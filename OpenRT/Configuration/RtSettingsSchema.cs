@@ -164,7 +164,6 @@ namespace OpenRT.Configuration
             ["game.verticalMirror"] = new(IgnoreReason.NotSupportedYet, ImportNote.MirrorAbsent),
 
             ["mods.customPlaybackRate"] = new(IgnoreReason.NotSupportedYet, ImportNote.SpeedAbsent),
-            ["mods.preservePitch"] = new(IgnoreReason.NotSupportedYet, ImportNote.SpeedAbsent),
 
             ["ui.scale"] = new(IgnoreReason.NotSupportedYet, ImportNote.ScalingAbsent),
             ["ui.themeBackground"] = new(IgnoreReason.NotSupportedYet, ImportNote.LightDark),
@@ -288,7 +287,7 @@ namespace OpenRT.Configuration
             "game.verticalMirror" => Texts.Settings.ImportedMirrorUpsideDown(),
 
             "mods.customPlaybackRate" => Texts.Settings.ImportedChosenSongSpeed(),
-            "mods.preservePitch" => Texts.Settings.ImportedToneUnchanged(),
+            "mods.preservePitch" => Texts.Settings.KeepPitch(),
             "mods.customOD" => Texts.Settings.ImportedChosenDifficultyValue(),
 
             "ui.scale" => Texts.Settings.ImportedMenuZoom(),
