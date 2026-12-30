@@ -114,6 +114,7 @@ namespace OpenRT
             if (shownRatings != null)
             {
                 shownRatings.Rate = rate;
+                ratedViewItems = null;
                 RatingDisplayChanged();
             }
         }
