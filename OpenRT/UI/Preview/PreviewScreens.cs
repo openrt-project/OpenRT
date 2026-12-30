@@ -8,6 +8,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
@@ -273,13 +274,15 @@ namespace OpenRT.UI.Preview
 
         private static readonly ConcurrentDictionary<(int Seconds, double Bpm), RowNumbers> rowNumbers = new();
 
-        private static string RowFigures(PreviewChart chart)
+        private static string RowFigures(PreviewChart chart, int ratePermille = PlaybackSpeed.DefaultPermille)
         {
-            var key = (chart.LengthSeconds, chart.Bpm);
+            int lengthSeconds = PlaybackSpeed.ScaleLengthSeconds(chart.LengthSeconds, ratePermille);
+            double bpm = PlaybackSpeed.ScaleBpm(chart.Bpm, ratePermille);
+            var key = (lengthSeconds, bpm);
             if (!rowNumbers.TryGetValue(key, out var numbers))
             {
                 if (rowNumbers.Count >= MaxKeptRowNumbers) rowNumbers.Clear();
-                numbers = rowNumbers[key] = new RowNumbers(Clock(chart.LengthSeconds), chart.Bpm.ToString("0", Invariant));
+                numbers = rowNumbers[key] = new RowNumbers(Clock(lengthSeconds), bpm.ToString("0", Invariant));
             }
             return Texts.SongSelect.RowFigures(numbers.Length, numbers.Bpm, chart.Notes);
         }
@@ -420,6 +423,7 @@ namespace OpenRT.UI.Preview
             bool hasLibrary = state is LibraryState.Loaded or LibraryState.Error;
             var hits = new List<SongSelectHit>();
             RectangleF? rulesetPillRect = null;
+            RectangleF? speedChipRect = null;
 
             p.FillScreen(c.Background);
             if (hasLibrary) p.Backdrop(chart.BackgroundPath, view.BackdropDim);
@@ -430,7 +434,7 @@ namespace OpenRT.UI.Preview
                 {
                     if (view.ShowPersistentHeader)
                     {
-                        DrawPersistentHeader(p, r, view, hits, playerBar ?? SharedPlayerBar, out rulesetPillRect);
+                        DrawPersistentHeader(p, r, view, hits, playerBar ?? SharedPlayerBar, out rulesetPillRect, out speedChipRect);
                         return;
                     }
                     float cy = r.Y + r.Height / 2f;
@@ -543,6 +547,16 @@ namespace OpenRT.UI.Preview
                     }
 
                     Art(p, artRect, chart, Math.Max(0f, skin.Shape.Radius - 4f));
+                    int heroSpeed = PlaybackSpeed.NormalizePermille(view.PlaybackRatePermille);
+                    if (!PlaybackSpeed.IsNormal(heroSpeed))
+                    {
+                        string rateBadge = PlaybackSpeed.Format(heroSpeed);
+                        float badgeW = p.Measure(rateBadge, 14f, FontFace.Mono, FontWeight.Bold, tabular: true) + 16f;
+                        var badgeRect = new RectangleF(artRect.Right - badgeW - 8f, artRect.Bottom - 26f - 8f, badgeW, 26f);
+                        p.Fill(badgeRect, new Colour4(0.07f, 0.07f, 0.08f, 0.92f), 6f);
+                        p.Outline(badgeRect, 6f, 1f, c.Accent);
+                        p.TextMiddle(rateBadge, badgeRect.X + badgeW / 2f, badgeRect.Y + 13f, 14f, Colour4.White, FontFace.Mono, FontWeight.Bold, TextAlign.Centre, tabular: true);
+                    }
                     float tx = artRect.Right + 32f;
                     float tw = inner.Right - tx;
                     float titleSize = Math.Min(skin.Type.TitleSize, 54f);
@@ -589,17 +603,23 @@ namespace OpenRT.UI.Preview
                 ["stats"] = new(_ => 104f, r =>
                 {
                     using var scope = p.WithTextPriority(TextPriority.Budgeted, DetailsRank);
-                    var tiles = new (string Label, string Value)[]
+                    int speed = PlaybackSpeed.NormalizePermille(view.PlaybackRatePermille);
+                    bool scaled = !PlaybackSpeed.IsNormal(speed);
+                    int shownLength = PlaybackSpeed.ScaleLengthSeconds(chart.LengthSeconds, speed);
+                    double shownBpm = PlaybackSpeed.ScaleBpm(chart.Bpm, speed);
+                    var tiles = new (string Label, string Value, string? BaseSub)[]
                     {
-                        (Texts.Common.SongLength(), Clock(chart.LengthSeconds)),
-                        (Texts.Common.SongTempo(), chart.Bpm.ToString("0", Invariant)),
-                        (Texts.SongSelect.NoteCount(), Thousands(chart.Notes)),
-                        (Texts.SongSelect.OverallDifficulty(), chart.Od.ToString("0.0", Invariant)),
-                        (RatingLabel(chart.Rating), RatingValue(chart.Rating))
+                        (Texts.Common.SongLength(), Clock(shownLength), scaled ? Texts.SongSelect.BaseValue(Clock(chart.LengthSeconds)) : null),
+                        (Texts.Common.SongTempo(), shownBpm.ToString("0", Invariant), scaled ? Texts.SongSelect.BaseValue(chart.Bpm.ToString("0", Invariant)) : null),
+                        (Texts.SongSelect.NoteCount(), Thousands(chart.Notes), null),
+                        (Texts.SongSelect.OverallDifficulty(), chart.Od.ToString("0.0", Invariant), null),
+                        (RatingLabel(chart.Rating), RatingValue(chart.Rating), null)
                     };
                     float g = skin.Shape.Gap;
                     float w = (r.Width - g * (tiles.Length - 1)) / tiles.Length;
                     float h = r.Height - p.PanelDepth();
+                    var panelBg = p.PanelFace().Fill;
+                    var subAccent = c.AccentOn(panelBg, UiContrastCheck.NormalText);
                     for (int i = 0; i < tiles.Length; i++)
                     {
                         var tile = new RectangleF(r.X + i * (w + g), r.Y, w, h);
@@ -608,6 +628,14 @@ namespace OpenRT.UI.Preview
                         {
                             p.Skeleton(new RectangleF(tile.X + 20f, tile.Y + 22f, w * 0.4f, 12f));
                             p.Skeleton(new RectangleF(tile.X + 20f, tile.Y + 48f, w * 0.6f, 28f));
+                            continue;
+                        }
+                        if (tiles[i].BaseSub is { } baseSub)
+                        {
+                            p.Outline(tile, skin.Shape.Radius, 1.5f, c.Accent.MultiplyAlpha(0.6f));
+                            p.Label(tiles[i].Label, tile.X + 20f, tile.Y + 14f);
+                            p.Number(tiles[i].Value, tile.X + 20f, tile.Y + 34f, 28f, c.Text);
+                            p.Text(baseSub, tile.X + 20f, tile.Y + 70f, 14f, subAccent, FontFace.Mono, FontWeight.Medium, tabular: true);
                             continue;
                         }
                         p.Label(tiles[i].Label, tile.X + 20f, tile.Y + 18f);
@@ -717,7 +745,7 @@ namespace OpenRT.UI.Preview
                         // inside a frame; a row may show its text a frame or two late, upper rows first, while the selected row
                         // stays within the frame's synchronous budget.
                         using (p.WithTextPriority(active ? TextPriority.Budgeted : TextPriority.Deferred, active ? RowRankSelected : -i))
-                            DrawListRow(p, rowRect, view.Rows[i], active);
+                            DrawListRow(p, rowRect, view.Rows[i], active, view.PlaybackRatePermille);
                         // Only the visible part is clickable: a row scrolled half out lies under the search box or the hints.
                         var clickable = rowRect.Intersect(r);
                         if (clickable.Height > 0f) hits.Add(new SongSelectHit(SongSelectHit.RowAction, rowIndex, clickable));
@@ -771,6 +799,9 @@ namespace OpenRT.UI.Preview
                     hits.Add(new SongSelectHit(SongSelectHit.RulesetChoiceAction, geometry.First + slot, KitControls.DropdownOptionRect(geometry.List, slot)));
             }
             if (view.ModeMenuOpen) DrawModeMenu(p, view, height, hits);
+            if (view.ShowPersistentHeader && view.SpeedChipHovered && speedChipRect is { } chipAnchor
+                && !view.ModeMenuOpen && !view.RulesetMenuOpen && view.ScoringPopover is not { IsOpen: true })
+                DrawSpeedControlTooltip(p, chipAnchor, view.PlaybackRatePermille, width);
             if (view.ShowPersistentHeader && view.RailStyle == MenuRailStyle.IconsOnly)
                 MenuRail.DrawTooltip(p, view.RailTooltip, height);
             return hits;
@@ -786,9 +817,11 @@ namespace OpenRT.UI.Preview
         public const float ScoreRowHeight = 56f;
 
         private static void DrawPersistentHeader(
-            UiPainter p, RectangleF r, SongSelectView view, List<SongSelectHit> hits, MusicPlayerBar playerBar, out RectangleF? rulesetPillRect)
+            UiPainter p, RectangleF r, SongSelectView view, List<SongSelectHit> hits, MusicPlayerBar playerBar,
+            out RectangleF? rulesetPillRect, out RectangleF? speedChipRect)
         {
             rulesetPillRect = null;
+            speedChipRect = null;
             var skin = p.Skin;
             var c = skin.Colours;
             float cy = r.Y + r.Height / 2f;
@@ -803,7 +836,7 @@ namespace OpenRT.UI.Preview
             float left = r.X + padX;
             Colour4 pillBg = UiPainter.Over(c.Text.MultiplyAlpha(0.06f), c.Surface);
 
-            // Right group (right-to-left): User Pill, Mods button, Scoring System pill.
+            // Right group (right-to-left): User Pill, Mods button, Speed Control chip, Scoring System pill.
             float right = r.Right - padX;
 
             if (view.UserPill is { } user)
@@ -832,6 +865,10 @@ namespace OpenRT.UI.Preview
                 hits.Add(new SongSelectHit(SongSelectHit.ModsAction, -1, modsRect));
                 right = modsRect.X - 10f;
             }
+
+            var drawnSpeedChip = DrawSpeedControlChip(p, right, cy, view.PlaybackRatePermille, hits);
+            speedChipRect = drawnSpeedChip;
+            right = drawnSpeedChip.X - 10f;
 
             if (view.ScoringPopover is { } pop)
             {
@@ -870,6 +907,97 @@ namespace OpenRT.UI.Preview
                 foreach (var hit in playerBar.Draw(p, area, model, view.PlayerPointer))
                     hits.Add(SongSelectHit.OfPlayer(hit));
             }
+        }
+
+        /// <summary>Compact playback speed control chip beside Mods in the Song Select header: <c>[-] 1.00x [+]</c>.</summary>
+        private static RectangleF DrawSpeedControlChip(UiPainter p, float right, float cy, int ratePermille, List<SongSelectHit> hits)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            int speed = PlaybackSpeed.NormalizePermille(ratePermille);
+            bool modified = !PlaybackSpeed.IsNormal(speed);
+            bool canDecrease = speed > PlaybackSpeed.MinPermille;
+            bool canIncrease = speed < PlaybackSpeed.MaxPermille;
+
+            const float chipH = 38f;
+            const float pad = 2f;
+            const float innerH = chipH - pad * 2f;
+            const float stepW = 30f;
+            const float gap = 2f;
+            const float valW = 78f;
+            float chipW = pad * 2f + stepW + gap + valW + gap + stepW;
+            var chipRect = new RectangleF(right - chipW, cy - chipH / 2f, chipW, chipH);
+            float chipRadius = Math.Min(skin.Shape.Radius, 9f);
+
+            p.Panel(chipRect, raised: true);
+            Colour4 chipBg = p.PanelFace(raised: true).Fill;
+            if (modified)
+            {
+                chipBg = UiPainter.Over(c.AccentWash(chipBg, 0.18f, c.Text), chipBg);
+                p.Fill(UiPainter.Inset(chipRect, 1f), chipBg, Math.Max(0f, chipRadius - 1f));
+                p.Outline(chipRect, chipRadius, 1.5f, c.Accent);
+            }
+
+            var minusRect = new RectangleF(chipRect.X + pad, chipRect.Y + pad, stepW, innerH);
+            var valRect = new RectangleF(minusRect.Right + gap, chipRect.Y + pad, valW, innerH);
+            var plusRect = new RectangleF(valRect.Right + gap, chipRect.Y + pad, stepW, innerH);
+
+            Colour4 disabledColour = UiPainter.Over(c.Faint.MultiplyAlpha(0.38f), chipBg);
+            Colour4 minusColour = canDecrease ? c.Text : disabledColour;
+            Colour4 plusColour = canIncrease ? c.Text : disabledColour;
+
+            const float iconSpan = 12f;
+            const float iconBar = 2.2f;
+            float minusCx = minusRect.X + minusRect.Width / 2f;
+            p.Fill(new RectangleF(minusCx - iconSpan / 2f, cy - iconBar / 2f, iconSpan, iconBar), minusColour, iconBar / 2f);
+
+            string speedLabel = PlaybackSpeed.Format(speed);
+            Colour4 valueColour = modified ? c.AccentOn(chipBg, UiContrastCheck.NormalText) : c.Text;
+            if (modified)
+            {
+                float textW = p.Measure(speedLabel, 14f, FontFace.Mono, FontWeight.Bold, tabular: true);
+                const float iconSize = 12f;
+                const float iconGap = 5f;
+                float startX = valRect.X + (valRect.Width - (textW + iconGap + iconSize)) / 2f;
+                p.TextMiddle(speedLabel, startX, cy, 14f, valueColour, FontFace.Mono, FontWeight.Bold, TextAlign.Left, tabular: true);
+                p.RetryIcon(startX + textW + iconGap + iconSize / 2f, cy, iconSize, valueColour);
+            }
+            else
+            {
+                p.TextMiddle(speedLabel, valRect.X + valRect.Width / 2f, cy, 14f, valueColour, FontFace.Mono, FontWeight.Bold, TextAlign.Centre, tabular: true);
+            }
+
+            float plusCx = plusRect.X + plusRect.Width / 2f;
+            p.Fill(new RectangleF(plusCx - iconSpan / 2f, cy - iconBar / 2f, iconSpan, iconBar), plusColour, iconBar / 2f);
+            p.Fill(new RectangleF(plusCx - iconBar / 2f, cy - iconSpan / 2f, iconBar, iconSpan), plusColour, iconBar / 2f);
+
+            hits.Add(new SongSelectHit(SongSelectHit.SpeedChipAreaAction, -1, chipRect));
+            hits.Add(new SongSelectHit(SongSelectHit.SpeedDecreaseAction, -1, minusRect));
+            hits.Add(new SongSelectHit(SongSelectHit.SpeedResetAction, -1, valRect));
+            hits.Add(new SongSelectHit(SongSelectHit.SpeedIncreaseAction, -1, plusRect));
+            return chipRect;
+        }
+
+        private static void DrawSpeedControlTooltip(UiPainter p, RectangleF anchor, int ratePermille, float canvasWidth)
+        {
+            var c = p.Skin.Colours;
+            int speed = PlaybackSpeed.NormalizePermille(ratePermille);
+            string tip = speed <= PlaybackSpeed.MinPermille
+                ? Texts.Sidebar.SpeedMinimumTip(PlaybackSpeed.Format(PlaybackSpeed.MinPermille))
+                : speed >= PlaybackSpeed.MaxPermille
+                    ? Texts.Sidebar.SpeedMaximumTip(PlaybackSpeed.Format(PlaybackSpeed.MaxPermille))
+                    : !PlaybackSpeed.IsNormal(speed)
+                        ? Texts.Sidebar.SpeedResetTip(PlaybackSpeed.Format(PlaybackSpeed.DefaultPermille))
+                        : Texts.Sidebar.SpeedStepTip();
+
+            const float fontSize = 14f;
+            const float padX = 11f;
+            const float tipH = 28f;
+            float tipW = p.Measure(tip, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f;
+            float tipX = Math.Clamp(anchor.X + (anchor.Width - tipW) / 2f, MenuRail.Width + 12f, Math.Max(MenuRail.Width + 12f, canvasWidth - 12f - tipW));
+            var tipRect = new RectangleF(tipX, anchor.Bottom + 6f, tipW, tipH);
+            KitControls.TooltipBox(p, tipRect);
+            p.TextMiddle(tip, tipRect.X + padX, tipRect.Y + tipRect.Height / 2f, fontSize, c.Surface, FontFace.Text, FontWeight.SemiBold);
         }
 
         /// <summary>The player's pill at the right of a header, ending at <paramref name="right"/>; returns where it was drawn.</summary>
@@ -1117,7 +1245,7 @@ namespace OpenRT.UI.Preview
                 _ => 106f
             };
             float popH = Math.Min(MaxScoringPopoverHeight, pad + 22f + 8f + 34f + 10f + bodyH + 10f + 34f + pad);
-            float popX = Math.Clamp(anchor.Right - popW, margin, Math.Max(margin, width - margin - popW));
+            float popX = Math.Clamp(anchor.X + (anchor.Width - popW) / 2f, margin, Math.Max(margin, width - margin - popW));
             float popY = Math.Min(anchor.Bottom + 8f, Math.Max(PersistentHeaderHeight + 4f, height - margin - 52f - popH));
             var popRect = new RectangleF(popX, popY, popW, popH);
 
@@ -1576,13 +1704,13 @@ namespace OpenRT.UI.Preview
         }
 
         /// <summary>One song list row in the skin's list style.</summary>
-        private static void DrawListRow(UiPainter p, RectangleF row, PreviewChart item, bool active)
+        private static void DrawListRow(UiPainter p, RectangleF row, PreviewChart item, bool active, int playbackRatePermille = PlaybackSpeed.DefaultPermille)
         {
             switch (p.Skin.ListStyle)
             {
                 case ListStyle.Cover:
                 case ListStyle.Spotlight when active:
-                    DrawCoverRow(p, row, item, active);
+                    DrawCoverRow(p, row, item, active, playbackRatePermille);
                     break;
                 case ListStyle.Banner:
                     DrawBannerRow(p, row, item, active);
@@ -1664,7 +1792,7 @@ namespace OpenRT.UI.Preview
         /// tone of the art (of the accent on the selected row), so cap and art read as one piece. Tall rows (the
         /// spotlight) get large type.
         /// </summary>
-        private static void DrawCoverRow(UiPainter p, RectangleF row, PreviewChart item, bool active)
+        private static void DrawCoverRow(UiPainter p, RectangleF row, PreviewChart item, bool active, int playbackRatePermille = PlaybackSpeed.DefaultPermille)
         {
             var skin = p.Skin;
             var c = skin.Colours;
@@ -1737,7 +1865,7 @@ namespace OpenRT.UI.Preview
                 Draw(p.FittedGlyph(Texts.SongSelect.RowMaker(item.Artist, item.Mapper), textWidth, 17f, FontFace.Text, FontWeight.Medium), x, row.Y + 68f, subColour);
                 float cy = row.Bottom - 34f;
                 if (ArtChip(p, x, cy, item, alignRight: false) is not { } chip) return;
-                Draw(p.GlyphOf(RowFigures(item), 15f, FontFace.Text, FontWeight.Medium), chip.Right + 16f, cy - 9f, subColour);
+                Draw(p.GlyphOf(RowFigures(item, playbackRatePermille), 15f, FontFace.Text, FontWeight.Medium), chip.Right + 16f, cy - 9f, subColour);
                 return;
             }
 

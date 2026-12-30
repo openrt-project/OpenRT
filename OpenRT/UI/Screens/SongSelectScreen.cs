@@ -9,6 +9,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Beatmaps.Filtering;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Input;
@@ -30,6 +31,9 @@ namespace OpenRT.UI.Screens
 
         /// <summary>The top-bar quick ruleset switcher; only enters Tab order when multiple rulesets exist for the active mode.</summary>
         Ruleset,
+
+        /// <summary>The top-bar playback speed chip; enters Tab order in the persistent header, where Left/Right step speed and Enter resets to 1.00x.</summary>
+        Speed,
         Mods,
 
         /// <summary>The top-bar Settings button, on a screen without the menu rail.</summary>
@@ -95,7 +99,8 @@ namespace OpenRT.UI.Screens
         MenuRailStyle RailStyle = MenuRailStyle.IconsAndLabels,
         RailDestination RailActive = RailDestination.Play,
         double? BackdropDim = null,
-        LaneLayouts? Layouts = null);
+        LaneLayouts? Layouts = null,
+        int PlaybackRatePermille = PlaybackSpeed.DefaultPermille);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in
@@ -395,6 +400,7 @@ namespace OpenRT.UI.Screens
             if (hasRail) order.Add(SongSelectFocus.Rail);
             if (tabCount > 1) order.Add(SongSelectFocus.Tabs);
             if (hasRulesetSwitcher) order.Add(SongSelectFocus.Ruleset);
+            if (hasRail) order.Add(SongSelectFocus.Speed);
             order.Add(SongSelectFocus.Mods);
             // With the rail, Settings is one of its entries.
             if (!hasRail) order.Add(SongSelectFocus.Settings);
@@ -664,6 +670,8 @@ namespace OpenRT.UI.Screens
         {
             if (focusStop == SongSelectFocus.Rail && !hasRail)
                 focusStop = SongSelectFocus.List;
+            if (focusStop == SongSelectFocus.Speed && !hasRail)
+                focusStop = SongSelectFocus.List;
             if (focusStop == SongSelectFocus.Settings && hasRail)
                 focusStop = SongSelectFocus.List;
             if (focusStop == SongSelectFocus.Tabs && tabCount <= 1)
@@ -902,6 +910,17 @@ namespace OpenRT.UI.Screens
             return false;
         }
 
+        /// <summary>Whether <paramref name="canvasPoint"/> lies over the Song Select header speed control chip.</summary>
+        public bool IsOverSpeedChip(Vector2 canvasPoint)
+        {
+            foreach (var hit in drawn.Hits)
+            {
+                if (SongSelectHit.IsSpeedAction(hit.Action) && hit.Rect.Contains(canvasPoint))
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>Scrolls the local score rows by <paramref name="notches"/> of the wheel (positive is up), clamped to bounds.</summary>
         public void ScrollScores(float notches)
         {
@@ -1068,8 +1087,8 @@ namespace OpenRT.UI.Screens
         public (SongSelectHit Hit, ChartListItem? Item)? HitAt(Vector2 canvasPoint)
         {
             var frame = drawn;
-            // Specific controls win over their enclosing list or scores viewport rectangles regardless of insertion order.
-            foreach (var hit in frame.Hits.Where(h => h.Action is not (SongSelectHit.ListAction or SongSelectHit.ScoresAreaAction)).Reverse())
+            // Specific controls win over their enclosing list, scores viewport, or speed chip container regardless of insertion order.
+            foreach (var hit in frame.Hits.Where(h => h.Action is not (SongSelectHit.ListAction or SongSelectHit.ScoresAreaAction or SongSelectHit.SpeedChipAreaAction)).Reverse())
             {
                 if (!hit.Rect.Contains(canvasPoint)) continue;
                 ChartListItem? item = null;
@@ -1083,6 +1102,8 @@ namespace OpenRT.UI.Screens
                 }
                 return (hit, item);
             }
+            if (frame.Hits.FirstOrDefault(h => h.Action == SongSelectHit.SpeedChipAreaAction && h.Rect.Contains(canvasPoint)) is { Action: not null } speedArea)
+                return (speedArea, null);
             if (frame.Hits.FirstOrDefault(h => h.Action == SongSelectHit.ScoresAreaAction && h.Rect.Contains(canvasPoint)) is { Action: not null } scoresArea)
                 return (scoresArea, null);
             return frame.Hits.FirstOrDefault(h => h.Action == SongSelectHit.ListAction && h.Rect.Contains(canvasPoint)) is { Action: not null } list
@@ -1183,6 +1204,10 @@ namespace OpenRT.UI.Screens
                 }
                 hasRulesetSwitcher = input.ScoringPopover != null || !string.IsNullOrWhiteSpace(input.ActiveRulesetLabel);
                 SyncScoresLocked(scores.Count, input.ScoreState, input.IsR7Scores, input.ScoreChartKey, hasLibrary);
+                bool speedChipHovered = !UnderOverlay && drag.Phase is not (DragPhase.Dragging or DragPhase.Gliding)
+                    && hover is { } speedPointer
+                    && (!BesidePanel || PointsBesidePanel(speedPointer, drawn.Hits))
+                    && IsOverSpeedChip(speedPointer);
                 view = new SongSelectView(
                     input.State, selected ?? Placeholder, selected, setCharts, listed, first, offset, selectedRow, total,
                     visibleTabs, input.Mods, input.SearchText, input.SearchPlaceholder, input.SortLabel,
@@ -1196,7 +1221,8 @@ namespace OpenRT.UI.Screens
                     ScoringPopover: input.ScoringPopover, EmptyHeading: input.EmptyHeading,
                     ModeTabs: input.ModeTabs, ModeMenuOpen: modeMenuOpen, ModeMenuHighlight: modeMenuHighlight,
                     RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip, BackdropDim: input.BackdropDim,
-                    ModeMenuLayouts: modeMenuOpen && modeMenuLayouts);
+                    ModeMenuLayouts: modeMenuOpen && modeMenuLayouts,
+                    PlaybackRatePermille: input.PlaybackRatePermille, SpeedChipHovered: speedChipHovered);
             }
 
             if (SynchronousArt) Art.Drain();
@@ -1269,6 +1295,7 @@ namespace OpenRT.UI.Screens
                     SongSelectFocus.Rail => FocusTargets.Rail(railFocus),
                     SongSelectFocus.Tabs => $"tab:{activeTab}",
                     SongSelectFocus.Ruleset => "ruleset",
+                    SongSelectFocus.Speed => FocusTargets.Speed,
                     SongSelectFocus.Mods => FocusTargets.Mods,
                     SongSelectFocus.Settings => FocusTargets.Settings,
                     SongSelectFocus.Search => FocusTargets.Search,
@@ -1304,6 +1331,25 @@ namespace OpenRT.UI.Screens
                     var rulesetTarget = new FocusTarget(hit.Rect, radius, painter.PanelDepth(true));
                     targets.AddFocus("ruleset", rulesetTarget);
                     targets.AddHover(rulesetTarget);
+                }
+                else if (hit.Action == SongSelectHit.SpeedChipAreaAction)
+                {
+                    targets.AddFocus(FocusTargets.Speed, new FocusTarget(hit.Rect, Math.Min(radius, 9f), painter.PanelDepth(true)));
+                }
+                else if (hit.Action == SongSelectHit.SpeedDecreaseAction)
+                {
+                    if (PlaybackSpeed.NormalizePermille(input.PlaybackRatePermille) > PlaybackSpeed.MinPermille)
+                        targets.AddHover(new FocusTarget(hit.Rect, Math.Min(7f, radius)));
+                }
+                else if (hit.Action == SongSelectHit.SpeedIncreaseAction)
+                {
+                    if (PlaybackSpeed.NormalizePermille(input.PlaybackRatePermille) < PlaybackSpeed.MaxPermille)
+                        targets.AddHover(new FocusTarget(hit.Rect, Math.Min(7f, radius)));
+                }
+                else if (hit.Action == SongSelectHit.SpeedResetAction)
+                {
+                    if (!PlaybackSpeed.IsNormal(PlaybackSpeed.NormalizePermille(input.PlaybackRatePermille)))
+                        targets.AddHover(new FocusTarget(hit.Rect, Math.Min(7f, radius)));
                 }
                 else if (hit.Action == SongSelectHit.RulesetChoiceAction
                     || hit.Action == SongSelectHit.UserPillAction

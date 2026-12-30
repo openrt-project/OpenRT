@@ -166,13 +166,13 @@ namespace OpenRT.Tests
             var screen = ScreenWithRail();
             var seen = new List<SongSelectFocus>();
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 5; i++)
             {
                 screen.MoveFocus(1);
                 seen.Add(screen.FocusedStop);
             }
 
-            Assert.That(seen, Is.EqualTo(new[] { SongSelectFocus.Rail, SongSelectFocus.Mods, SongSelectFocus.Search, SongSelectFocus.List }));
+            Assert.That(seen, Is.EqualTo(new[] { SongSelectFocus.Rail, SongSelectFocus.Speed, SongSelectFocus.Mods, SongSelectFocus.Search, SongSelectFocus.List }));
         }
 
         [Test]

@@ -137,6 +137,14 @@ namespace OpenRT
             /// </summary>
             public static partial string OriginalRating();
 
+            /// <summary>
+            /// Where: Song Select, small line under the scaled length or tempo inside its box while a speed other than normal is chosen
+            /// Means: shows the chart's original length or tempo at normal speed beside the speed-adjusted figure
+            /// Room: about 14 letters, one line
+            /// </summary>
+            /// <param name="value">a length such as 2:23, or a tempo such as 192</param>
+            public static partial string BaseValue(string value);
+
             // ---------------------------------------------------------------- rows of the list
 
             /// <summary>

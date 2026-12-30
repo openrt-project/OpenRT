@@ -750,7 +750,7 @@ namespace OpenRT
             public static partial string FactorTimes(string value);
 
             /// <summary>
-            /// Where: speed button of the Music screen, speed filter and rows of plays on the Profile page
+            /// Where: speed chip in the header of Song Select, speed button of the Music screen, speed filter and rows of plays on the Profile page
             /// Means: how many times faster than normal; the letter stands for a multiplication sign
             /// Room: about 6 letters
             /// </summary>

@@ -50,7 +50,8 @@ namespace OpenRT.Tests
         }
 
         private static bool InHeader(SongSelectHit hit) => hit.Action is SongSelectHit.TabAction or SongSelectHit.ModeMoreAction
-            or SongSelectHit.RulesetAction or SongSelectHit.ModsAction or SongSelectHit.UserPillAction
+            or SongSelectHit.RulesetAction or SongSelectHit.SpeedDecreaseAction or SongSelectHit.SpeedResetAction
+            or SongSelectHit.SpeedIncreaseAction or SongSelectHit.ModsAction or SongSelectHit.UserPillAction
             or SongSelectHit.PreviousSongAction or SongSelectHit.PlayPauseAction or SongSelectHit.NextSongAction or SongSelectHit.SeekAction;
 
         [TestCase(false, 1, null)]

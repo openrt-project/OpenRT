@@ -25,6 +25,9 @@ namespace OpenRT.UI.Kit
         /// <summary>The ring key of the song select's search box.</summary>
         internal const string Search = "search";
 
+        /// <summary>The ring key of the song select's speed control chip.</summary>
+        internal const string Speed = "speed";
+
         /// <summary>The ring key of the song select's Mods button.</summary>
         internal const string Mods = "mods";
 

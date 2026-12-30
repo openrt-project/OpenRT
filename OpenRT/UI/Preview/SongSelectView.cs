@@ -5,6 +5,7 @@ using System.Text;
 using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Localization;
@@ -318,7 +319,9 @@ namespace OpenRT.UI.Preview
         RailDestination RailActive = RailDestination.Play,
         int RailTooltip = -1,
         double? BackdropDim = null,
-        bool ModeMenuLayouts = false);
+        bool ModeMenuLayouts = false,
+        int PlaybackRatePermille = PlaybackSpeed.DefaultPermille,
+        bool SpeedChipHovered = false);
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
@@ -334,6 +337,10 @@ namespace OpenRT.UI.Preview
         public const string TabAction = "tab";
         public const string RulesetAction = "ruleset";
         public const string RulesetChoiceAction = "ruleset-choice";
+        public const string SpeedChipAreaAction = "speed-chip";
+        public const string SpeedDecreaseAction = "speed-decrease";
+        public const string SpeedResetAction = "speed-reset";
+        public const string SpeedIncreaseAction = "speed-increase";
         public const string SettingsAction = "settings";
         public const string ModsAction = "mods";
         public const string UserPillAction = "user-pill";
@@ -368,6 +375,10 @@ namespace OpenRT.UI.Preview
 
         /// <summary>Whether <paramref name="action"/> is a row of a list of modes that can be picked.</summary>
         public static bool IsModeRow(string action) => action is ModeChoiceAction or ModeToggleAction;
+
+        /// <summary>Whether <paramref name="action"/> belongs to the Song Select header speed control chip.</summary>
+        public static bool IsSpeedAction(string action) => action is
+            SpeedChipAreaAction or SpeedDecreaseAction or SpeedResetAction or SpeedIncreaseAction;
 
         /// <summary>Whether <paramref name="action"/> belongs to the compact Scoring System popover.</summary>
         public static bool IsScoringPopoverAction(string action) => action is

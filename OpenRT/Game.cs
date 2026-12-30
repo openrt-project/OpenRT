@@ -75,6 +75,8 @@ namespace OpenRT
         private ScoreProcessor scoreProcessor = null!;
         private ModManager modManager = null!;
         private int playbackRatePermille = PlaybackSpeed.DefaultPermille;
+        private readonly PlaybackSpeedDebouncer speedChangeDebounce = new(PlaybackSpeedDebouncer.DefaultDelayMs);
+        private bool speedSortDeferredWhilePlaying;
 
         /// <summary>Selected playback speed in thousandths (500..2000 in steps of 50; 1000 is 1.00x). Persists across songs while the game runs.</summary>
         internal int PlaybackRatePermille => playbackRatePermille;
@@ -85,38 +87,79 @@ namespace OpenRT
         /// <summary>Whether audio keeps its pitch when speed differs from 1.00x (defaults to keep pitch).</summary>
         internal bool PreservePitch => PlaybackSpeed.DefaultPreservePitch;
 
+        /// <summary>Whether a debounced Song Select speed side effect (preview audio rate and full-list re-sort) is pending.</summary>
+        internal bool IsSpeedChangeDebouncePending => speedChangeDebounce.IsPending;
+
         /// <summary>Sets the playback speed to <paramref name="permille"/> clamped to 500..2000 and snapped to steps of 50.</summary>
-        internal int SetPlaybackRatePermille(int permille)
+        internal int SetPlaybackRatePermille(int permille, bool debounce = false, double nowMs = double.NaN)
         {
             int normalized = PlaybackSpeed.NormalizePermille(permille);
             if (normalized == playbackRatePermille)
                 return normalized;
             playbackRatePermille = normalized;
-            OnPlaybackSpeedChanged();
+            OnPlaybackSpeedChanged(debounce, nowMs);
             return normalized;
         }
 
         /// <summary>Steps the playback speed by <paramref name="deltaSteps"/> steps of 0.05x within 0.50x..2.00x.</summary>
-        internal int StepPlaybackRate(int deltaSteps) =>
-            SetPlaybackRatePermille(PlaybackSpeed.StepPermilleBy(playbackRatePermille, deltaSteps));
+        internal int StepPlaybackRate(int deltaSteps, bool debounce = false, double nowMs = double.NaN) =>
+            SetPlaybackRatePermille(PlaybackSpeed.StepPermilleBy(playbackRatePermille, deltaSteps), debounce, nowMs);
 
         /// <summary>Resets the playback speed to normal 1.00x.</summary>
-        internal void ResetPlaybackRate() => SetPlaybackRatePermille(PlaybackSpeed.DefaultPermille);
+        internal void ResetPlaybackRate(bool debounce = false, double nowMs = double.NaN) =>
+            SetPlaybackRatePermille(PlaybackSpeed.DefaultPermille, debounce, nowMs);
 
-        private void OnPlaybackSpeedChanged()
+        private void StepSongSelectSpeed(int deltaSteps)
+        {
+            int before = playbackRatePermille;
+            StepPlaybackRate(deltaSteps, debounce: true, nowMs: inputFrameStampMs > 0.0 ? inputFrameStampMs : NowMs());
+            if (playbackRatePermille != before)
+                audioManager?.PlaySample("buttonsound");
+        }
+
+        private void ResetSongSelectSpeed()
+        {
+            int before = playbackRatePermille;
+            ResetPlaybackRate(debounce: true, nowMs: inputFrameStampMs > 0.0 ? inputFrameStampMs : NowMs());
+            if (playbackRatePermille != before)
+                audioManager?.PlaySample("buttonsound");
+        }
+
+        private void OnPlaybackSpeedChanged(bool debounce, double nowMs)
         {
             double rate = PlaybackRate;
-            bool preservePitch = PreservePitch;
-            if (!IsWatchingReplay)
-                currentTrack?.SetRate(rate, preservePitch);
             if (scoreProcessor != null)
                 scoreProcessor.SpeedMultiplier = rate;
             if (shownRatings != null)
             {
                 shownRatings.Rate = rate;
                 ratedViewItems = null;
-                RatingDisplayChanged();
+                Interlocked.Increment(ref ratingChanges);
             }
+
+            if (debounce && currentScreen == ScreenState.SongSelect && snapshotDirectory == null)
+            {
+                speedChangeDebounce.Schedule(double.IsNaN(nowMs) ? NowMs() : nowMs);
+                return;
+            }
+
+            speedChangeDebounce.Cancel();
+            ApplyPlaybackSpeedSideEffects();
+        }
+
+        private void ApplyPlaybackSpeedSideEffects()
+        {
+            if (!IsWatchingReplay)
+                currentTrack?.SetRate(PlaybackRate, PreservePitch);
+            if (shownRatings != null && SearchUsesRating())
+                RefreshSearch();
+        }
+
+        /// <summary>Applies debounced preview music speed and full-list rating re-sort once rapid speed steps settle.</summary>
+        internal void UpdateSpeedChangeDebounce(double nowMs)
+        {
+            if (currentScreen == ScreenState.SongSelect && speedChangeDebounce.TryFire(nowMs))
+                ApplyPlaybackSpeedSideEffects();
         }
 
         private OpenRtDatabase database = null!;
@@ -1024,7 +1067,7 @@ namespace OpenRT
             for (int i = 0; i < snapshot.MouseEvents.Count; i++)
             {
                 var me = snapshot.MouseEvents[i];
-                inputQueue.EnqueueMouse(me.MouseButton, me.Down, snapshot.MousePosition, nowMs);
+                inputQueue.EnqueueMouse(me.MouseButton, me.Down, snapshot.MousePosition, nowMs, WindowModifiers.Current());
             }
 
             if (snapshot.WheelDelta != 0)
@@ -1182,6 +1225,7 @@ namespace OpenRT
             RefreshHeaderWords();
             TakeLostInput(frameStampMs);
             ProcessQueuedInput(frameStampMs);
+            UpdateSpeedChangeDebounce(frameStampMs);
             // The moves of a colour picker drag that the window reported since the last update change their colour once.
             settingsScreen.ApplyPendingColour();
             settingsSidebar.ApplyPendingColour();
@@ -5764,6 +5808,11 @@ namespace OpenRT
                     return true;
                 }
             }
+            if (speedChangeDebounce.IsPending)
+            {
+                speedChangeDebounce.Cancel();
+                if (SearchUsesRating()) speedSortDeferredWhilePlaying = true;
+            }
             if (start == PlayStart.First) CancelRetry();
             returnToProfile = false;
             replayOriginChart = null;
@@ -6070,6 +6119,11 @@ namespace OpenRT
             // The pointer moved over the play and the results, not over song select, so the position held from before is out of date.
             songSelectScreen.ClearHover();
             dropSpaceThisTick = true;
+            if (speedSortDeferredWhilePlaying)
+            {
+                speedSortDeferredWhilePlaying = false;
+                if (SearchUsesRating()) RefreshSearch();
+            }
 
             if (currentBeatmapSet != null && currentDifficulty != null)
             {
@@ -6173,7 +6227,7 @@ namespace OpenRT
                     continue;
                 }
                 if (me.Button != MouseButton.Left) continue;
-                if (me.Down) inputStack.PointerDown(me.Position, me.TimestampMs);
+                if (me.Down) inputStack.PointerDown(me.Position, me.TimestampMs, me.Modifiers);
                 else inputStack.PointerUp(me.Position, me.TimestampMs);
             }
 
@@ -6320,6 +6374,9 @@ namespace OpenRT
                         return game.songSelectScreen.OpenLayoutMenu() || game.CycleKeymodeTab(1);
                     case SongSelectFocus.Ruleset:
                         return game.ToggleSongSelectRulesetMenu();
+                    case SongSelectFocus.Speed:
+                        game.ResetSongSelectSpeed();
+                        return true;
                     case SongSelectFocus.Mods:
                         game.OpenMods();
                         return true;
@@ -6356,8 +6413,12 @@ namespace OpenRT
 
             public bool MoveSongSelectTopControl(int direction) => game.MoveSongSelectTopControl(direction);
 
+            public bool MoveSongSelectTopControl(int direction, ModifierKeys modifiers) => game.MoveSongSelectTopControl(direction, modifiers);
 
-            public void PressSongSelect(Vector2 windowPoint, double timestampMs)
+            public void PressSongSelect(Vector2 windowPoint, double timestampMs) =>
+                PressSongSelect(windowPoint, timestampMs, ModifierKeys.None);
+
+            public void PressSongSelect(Vector2 windowPoint, double timestampMs, ModifierKeys modifiers)
             {
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
                 // Asked by every press, so only the press right after a choosing one can complete a double click on it.
@@ -6370,7 +6431,7 @@ namespace OpenRT
                         && (menuHit.Hit.Action is SongSelectHit.RulesetChoiceAction or SongSelectHit.RulesetAction
                             || SongSelectHit.IsScoringPopoverAction(menuHit.Hit.Action)))
                     {
-                        game.ClickSongSelect(menuHit.Hit, menuHit.Item);
+                        game.ClickSongSelectWithModifiers(menuHit.Hit, menuHit.Item, modifiers);
                         return;
                     }
                     // A press beside an open list only closes it, so that nothing under it acts as well.
@@ -6392,7 +6453,7 @@ namespace OpenRT
                 if (modeMenuWasOpen) return;
                 if (game.songSelectScreen.PressSeek(canvas)) return;
                 if (game.songSelectScreen.PressList(canvas, timestampMs, doubleClicked)) return;
-                if (game.songSelectScreen.HitAt(canvas) is { } hit) game.ClickSongSelect(hit.Hit, hit.Item);
+                if (game.songSelectScreen.HitAt(canvas) is { } hit) game.ClickSongSelectWithModifiers(hit.Hit, hit.Item, modifiers);
             }
 
             public void MoveSongSelectPointer(Vector2 windowPoint, double timestampMs) =>
@@ -6434,6 +6495,21 @@ namespace OpenRT
                 game.songSelectScreen.ScrollScores(notches);
                 return true;
             }
+
+            public bool TryStepSongSelectSpeedWheel(float notches, Vector2 windowPoint, ModifierKeys modifiers)
+            {
+                var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                if (!game.songSelectScreen.IsOverSpeedChip(canvas)) return false;
+                if (notches == 0f || !float.IsFinite(notches)) return true;
+                int notchCount = Math.Max(1, (int)MathF.Round(MathF.Abs(notches)));
+                int stepSize = modifiers.HasFlag(ModifierKeys.Shift) ? PlaybackSpeed.ShiftStepCount : 1;
+                game.StepSongSelectSpeed((notches > 0f ? 1 : -1) * notchCount * stepSize);
+                return true;
+            }
+
+            public void StepSongSelectSpeed(int deltaSteps) => game.StepSongSelectSpeed(deltaSteps);
+
+            public void ResetSongSelectSpeed() => game.ResetSongSelectSpeed();
 
             public void ReturnToSongSelect()
             {
@@ -8090,7 +8166,10 @@ namespace OpenRT
         /// A click on <paramref name="hit"/> of song select (update thread), with the chart a row or a difficulty button stands
         /// for: a row selects, the selected row plays, and the buttons do what they say.
         /// </summary>
-        private void ClickSongSelect(SongSelectHit hit, ChartListItem? item)
+        private void ClickSongSelect(SongSelectHit hit, ChartListItem? item) =>
+            ClickSongSelectWithModifiers(hit, item, ModifierKeys.None);
+
+        private void ClickSongSelectWithModifiers(SongSelectHit hit, ChartListItem? item, ModifierKeys modifiers)
         {
             if (rulesetMenuOpen && hit.Action is not (SongSelectHit.RulesetAction or SongSelectHit.RulesetChoiceAction)
                 && !SongSelectHit.IsScoringPopoverAction(hit.Action))
@@ -8099,6 +8178,17 @@ namespace OpenRT
             songSelectScreen.NoteClick(hit.Action);
             switch (hit.Action)
             {
+                case SongSelectHit.SpeedDecreaseAction:
+                    StepSongSelectSpeed(-(modifiers.HasFlag(ModifierKeys.Shift) ? PlaybackSpeed.ShiftStepCount : 1));
+                    break;
+                case SongSelectHit.SpeedIncreaseAction:
+                    StepSongSelectSpeed(modifiers.HasFlag(ModifierKeys.Shift) ? PlaybackSpeed.ShiftStepCount : 1);
+                    break;
+                case SongSelectHit.SpeedResetAction:
+                    ResetSongSelectSpeed();
+                    break;
+                case SongSelectHit.SpeedChipAreaAction:
+                    break;
                 case SongSelectHit.TabAction:
                     SelectKeymodeTab(hit.Index);
                     break;
@@ -8913,10 +9003,16 @@ namespace OpenRT
             return (left, right);
         }
 
-        private bool MoveSongSelectTopControl(int direction)
+        private bool MoveSongSelectTopControl(int direction, ModifierKeys modifiers = ModifierKeys.None)
         {
             if (songSelectScreen.FocusedStop == SongSelectFocus.Tabs)
                 return CycleKeymodeTab(direction);
+            if (songSelectScreen.FocusedStop == SongSelectFocus.Speed)
+            {
+                int steps = modifiers.HasFlag(ModifierKeys.Shift) ? PlaybackSpeed.ShiftStepCount : 1;
+                StepSongSelectSpeed((direction >= 0 ? 1 : -1) * steps);
+                return true;
+            }
             if (songSelectScreen.FocusedStop == SongSelectFocus.Ruleset && songSelectRulesetEntries.Count > 1)
             {
                 // Steps on from the row that stands for the choice: R7's for every Rhythm Judge level, and OD 8's for some osu!mania
@@ -9252,8 +9348,8 @@ namespace OpenRT
             string query = searchQuery;
             var hints = new List<(string, string)>
             {
-                ("Enter", Texts.Common.PlaySong()), ("F1", Texts.Common.OpenModifiers()), ("F3", Texts.Sidebar.ChangeOrder()),
-                ("F5", Texts.Sidebar.ReloadLibrary()), ("Ctrl+O", Texts.Sidebar.OpenSettings())
+                ("Enter", Texts.Common.PlaySong()), ("-/=", Texts.Sidebar.ChangeSpeed()), ("F1", Texts.Common.OpenModifiers()),
+                ("F3", Texts.Sidebar.ChangeOrder()), ("F5", Texts.Sidebar.ReloadLibrary()), ("Ctrl+O", Texts.Sidebar.OpenSettings())
             };
             if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", Texts.Sidebar.SwitchMode()));
             if (query.Length > 0) hints.Add(("Esc", Texts.Common.EraseSearch()));
@@ -9290,7 +9386,8 @@ namespace OpenRT
                 ActiveKeymode: activeKm, ShowPersistentHeader: true, UserPill: userPill,
                 ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry(),
-                BackdropDim: skinManager.SongSelectDim.Value, Layouts: tabSnap.Layouts);
+                BackdropDim: skinManager.SongSelectDim.Value, Layouts: tabSnap.Layouts,
+                PlaybackRatePermille: playbackRatePermille);
         }
 
         // The name of the order the list is in, as the search box shows it.

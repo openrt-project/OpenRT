@@ -108,6 +108,39 @@ namespace OpenRT
             /// <param name="mods">short mod names separated by commas, such as MR, NL</param>
             public static partial string ModsActive(string mods);
 
+            // ---------------------------------------------------------------- header: speed control
+
+            /// <summary>
+            /// Where: floating tip under the speed control in the header of Song Select, while the pointer is over it at normal speed
+            /// Means: tells the player that the mouse wheel or the minus and equals keys change the speed
+            /// Room: about 34 letters, one line
+            /// </summary>
+            public static partial string SpeedStepTip();
+
+            /// <summary>
+            /// Where: floating tip under the speed control in the header of Song Select, while the pointer is over it at a speed other than normal
+            /// Means: clicking the speed number returns playback to normal speed
+            /// Room: about 30 letters, one line
+            /// </summary>
+            /// <param name="speed">common-speed-factor at normal speed, such as 1.00x</param>
+            public static partial string SpeedResetTip(string speed);
+
+            /// <summary>
+            /// Where: floating tip under the speed control in the header of Song Select, while the pointer is over it at the slowest speed
+            /// Means: the speed cannot go any slower
+            /// Room: about 30 letters, one line
+            /// </summary>
+            /// <param name="speed">common-speed-factor at the lowest speed, such as 0.50x</param>
+            public static partial string SpeedMinimumTip(string speed);
+
+            /// <summary>
+            /// Where: floating tip under the speed control in the header of Song Select, while the pointer is over it at the fastest speed
+            /// Means: the speed cannot go any faster
+            /// Room: about 30 letters, one line
+            /// </summary>
+            /// <param name="speed">common-speed-factor at the highest speed, such as 2.00x</param>
+            public static partial string SpeedMaximumTip(string speed);
+
             // ---------------------------------------------------------------- header: the player's card
 
             /// <summary>
@@ -300,6 +333,13 @@ namespace OpenRT
             /// Room: about 14 letters, one line
             /// </summary>
             public static partial string SwitchMode();
+
+            /// <summary>
+            /// Where: row of key hints at the bottom of Song Select, after the -/= key cap
+            /// Means: the keys make the song slower or faster
+            /// Room: about 14 letters, one line
+            /// </summary>
+            public static partial string ChangeSpeed();
         }
     }
 }
