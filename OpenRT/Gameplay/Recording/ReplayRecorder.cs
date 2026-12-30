@@ -29,7 +29,7 @@ namespace OpenRT.Gameplay.Recording
 
         private bool isRecording;
         private ulong activeRuleset = OrtrReplay.RulesetOpenRt;
-        private ulong activeRulesVersion = OrtrPackage.SupportedOpenRtRulesVersion;
+        private string activeRulesVersion = OrtrPackage.SupportedOpenRtRulesVersion;
         private int? activeKeyCount;
         private ulong? activeScratchMask;
         private int? activeHalves;
@@ -248,7 +248,7 @@ namespace OpenRT.Gameplay.Recording
             {
                 activeRhythmJudgeLevel = rjLevel;
                 activeRuleset = OrtrReplay.RulesetRhythmJudgeTyping;
-                activeRulesVersion = OrtrPackage.RhythmJudgeRulesVersion;
+                activeRulesVersion = OrtrPackage.RhythmJudgeTypingRulesVersion;
             }
             activeKeyCount = null;
             activeScratchMask = null;

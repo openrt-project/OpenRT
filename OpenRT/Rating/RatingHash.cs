@@ -40,6 +40,39 @@ namespace OpenRT.Rating
                 : "";
         }
 
+        /// <summary>
+        /// Compact 32-character lowercase hex hash of the chart's timing points (<see cref="Snaps.TimingFromMeta"/>),
+        /// used to detect tempo or timing-point changes on cached chart ratings.
+        /// </summary>
+        public static string TimingOf(BeatmapMeta? meta)
+        {
+            if (meta == null) return "";
+            List<SnapTimingPoint> timing = Snaps.TimingFromMeta(meta);
+            int length = CountBytes + (timing.Count * PointBytes);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+            try
+            {
+                Span<byte> rest = buffer;
+                BinaryPrimitives.WriteInt32BigEndian(rest, timing.Count);
+                rest = rest[CountBytes..];
+                foreach (SnapTimingPoint point in timing)
+                {
+                    BinaryPrimitives.WriteDoubleBigEndian(rest, point.TimeSeconds);
+                    BinaryPrimitives.WriteDoubleBigEndian(rest[8..], point.Bpm);
+                    BinaryPrimitives.WriteInt32BigEndian(rest[16..], point.BeatUnit);
+                    rest = rest[PointBytes..];
+                }
+
+                Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+                SHA256.HashData(buffer.AsSpan(0, length), digest);
+                return Convert.ToHexStringLower(digest[..(HexLength / 2)]);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
         // RhythmTyper's formulas read the end that a file states and work none out from a length, so the same hold written the
         // other way can have another rating.
         private static JudgedChart AsRated(BeatmapDifficulty difficulty)

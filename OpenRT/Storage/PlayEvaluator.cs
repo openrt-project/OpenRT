@@ -249,7 +249,7 @@ namespace OpenRT.Storage
             bool canRejudgeRhythmJudgeTyping = difficulty != null
                 && difficulty.IsLoaded
                 && replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping
-                && replay.RulesVersion == OrtrPackage.RhythmJudgeRulesVersion
+                && OrtrPackage.IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion)
                 && replay.RhythmJudgeLevel is int storedLevel && RhythmJudgeRules.IsValidLevel(storedLevel)
                 && replay.WindowsTicks is { Length: 6 }
                 && replay.ReleaseWindowsTicks is { Length: 6 }
@@ -278,7 +278,7 @@ namespace OpenRT.Storage
             bool canRejudgeTyping = difficulty != null
                 && difficulty.IsLoaded
                 && replay.Ruleset == OrtrReplay.RulesetOpenRt
-                && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion
+                && OrtrPackage.IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion)
                 && replay.WindowsTicks is { Length: 6 }
                 && replay.RatePermille > 0
                 && replay.RatePermille <= int.MaxValue
@@ -308,7 +308,7 @@ namespace OpenRT.Storage
                 && difficulty.IsLoaded
                 && replay.IsVsrgRuleset
                 && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
-                && replay.RulesVersion == vsrgRuleset.RulesVersion
+                && string.Equals(replay.RulesVersion, vsrgRuleset.RulesVersion, StringComparison.Ordinal)
                 && replay.KeyCount is int rk && FormatKeys.IsValidVsrgKeyCount(rk)
                 && replay.RatePermille > 0
                 && replay.RatePermille <= int.MaxValue
@@ -768,7 +768,7 @@ namespace OpenRT.Storage
                 GameVersion = replay.GameVersion ?? "",
                 Origin = replay.Origin,
                 Ruleset = ClampUlongToInt(replay.Ruleset),
-                RulesVersion = ClampUlongToInt(replay.RulesVersion),
+                RulesVersion = replay.RulesVersion ?? "",
                 Score = score,
                 Accuracy = accuracy,
                 AccuracyE5 = accuracyE5,
@@ -791,13 +791,14 @@ namespace OpenRT.Storage
                 ReleaseOffsetMs = replay.ReleaseOffsetMs,
                 StoryboardVisuals = replay.StoryboardVisuals,
                 Pp = pp,
+                OfficialRatingVersion = pp is not null ? OfficialFormulas.Version : "",
                 MeanErrorMs = meanErrorMs,
                 UnstableRate = unstableRate,
                 RhythmJudgeLevel = replay.IsRhythmJudgeRuleset ? replay.RhythmJudgeLevel : null
             };
 
-        // Adds the R7 result and the rating it gives. A record stays at R7Version 0 when its chart is missing or the judging
-        // failed.
+        // Adds the R7 result and the rating it gives. A record stays with empty R7Version when its chart is missing or the
+        // judging failed.
         private static PlayRecord WithR7(
             PlayRecord record,
             OrtrReplay replay,
@@ -820,10 +821,18 @@ namespace OpenRT.Storage
             double? rhythmScore = replay.IsVsrgRuleset
                 ? ComputeVsrgRhythmScore(difficulty, record.PlaybackRate, accuracy, precomputedLaneRating)
                 : ComputeRhythmScore(set, difficulty, record.PlaybackRate, accuracy, precomputedRhythmRating);
+            string chartRatingVersion = rhythmScore is not null
+                ? (replay.IsVsrgRuleset ? MultiKeyRatingCalculator.DefaultCalcVersion : RhythmRating.Version)
+                : "";
+            string playRatingVersion = rhythmScore is not null
+                ? (replay.IsVsrgRuleset ? VsrgPerformanceCalculator.Version : RhythmScore.Version)
+                : "";
 
             return record with
             {
                 RhythmScore = rhythmScore,
+                ChartRatingVersion = chartRatingVersion,
+                PlayRatingVersion = playRatingVersion,
                 R7Version = R7Evaluator.Version,
                 R7Score = r7.Score,
                 R7Accuracy = accuracy,

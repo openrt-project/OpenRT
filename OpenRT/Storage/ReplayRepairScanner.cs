@@ -459,7 +459,7 @@ namespace OpenRT.Storage
 
                 // Without its chart a replay says less than its row holds, such as the result at R7 and the timing
                 // figures, so only the file of such a row changes.
-                bool keepsRow = savedAs != null && (record == null || record.R7Version < R7Evaluator.Version);
+                bool keepsRow = savedAs != null && (record == null || !R7Evaluator.IsCurrentVersion(record.R7Version));
                 if (savedAs != null && (keepsRow || savedAs != relativePath))
                     pendingChanges.Add(new PlayFileChange(savedAs, relativePath, fileLength, writeTicks));
                 if (!keepsRow)
@@ -541,7 +541,7 @@ namespace OpenRT.Storage
                                 {
                                     record = TryEvaluateWithChart(read!, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, target, charts);
                                     // The chart is there and the file holds the play, so what stops the play is its judging.
-                                    judgingFailed = record == null || record.R7Version < R7Evaluator.Version;
+                                    judgingFailed = record == null || !R7Evaluator.IsCurrentVersion(record.R7Version);
                                 }
                             }
                         }
@@ -552,7 +552,7 @@ namespace OpenRT.Storage
                     SafeReport($"[WARN] ERR_REPLAY_REPAIR_R7_FAILED: {play.ReplayPath}: {ex.Message}");
                 }
 
-                if (record == null || record.R7Version < R7Evaluator.Version)
+                if (record == null || !R7Evaluator.IsCurrentVersion(record.R7Version))
                 {
                     if (judgingFailed) failed.Add(play.ReplayPath);
                     waiting++;

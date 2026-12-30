@@ -14,10 +14,16 @@ namespace OpenRT.Gameplay.Scoring
     /// </summary>
     public sealed class VsrgContinuousRuleset : IVsrgRuleset
     {
+        /// <summary>
+        /// The dated version of Etterna J4 to J9 judging (<c>docs/versions/etterna-judging.md</c>), or <c>draft</c> while
+        /// it can still change.
+        /// </summary>
+        public const string Version = "draft";
+
         public const double MinePenaltyPoints = -7.0;
 
         public ulong RulesetId => OrtrReplay.RulesetVsrgContinuous;
-        public uint RulesVersion => 1U;
+        public string RulesVersion => Version;
         public string Name => "VSRG Continuous";
 
         /// <summary>Computes floored 100 ns tick windows from <paramref name="config"/>.</summary>

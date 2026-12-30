@@ -84,7 +84,7 @@ namespace OpenRT.Storage
         // chart_ratings keys rows by (rating_key, rate, mode, key_count, calc_id) and omits a foreign key to charts so
         // cached ratings survive map_sets/charts rebuilds and keep Typing and VSRG calculators partitioned.
         //
-        // The r7_ columns of plays hold the result at R7. An empty r7_grade says that there is none yet, and r7_version 0
+        // The r7_ columns of plays hold the result at R7. An empty r7_grade says that there is none yet, and an empty r7_version
         // puts the play in line for it. halves is 1 or 2, the halves of the layout a play was played in, or 0 where a play does not
         // say.
         //
@@ -196,6 +196,9 @@ namespace OpenRT.Storage
                 write_ticks INTEGER NOT NULL DEFAULT 0,
                 model_fingerprint TEXT NOT NULL,
                 official_version TEXT NOT NULL,
+                overall_difficulty REAL,
+                tempo_bpm REAL,
+                timing_hash TEXT NOT NULL DEFAULT '',
                 rr REAL,
                 rr_status INTEGER NOT NULL,
                 sr REAL,
@@ -220,7 +223,7 @@ namespace OpenRT.Storage
                 game_version TEXT NOT NULL DEFAULT '',
                 origin INTEGER NOT NULL DEFAULT 0,
                 ruleset INTEGER NOT NULL DEFAULT 0,
-                rules_version INTEGER NOT NULL DEFAULT 1,
+                rules_version TEXT NOT NULL DEFAULT '',
                 score INTEGER NOT NULL,
                 accuracy REAL NOT NULL,
                 accuracy_e5 INTEGER NOT NULL DEFAULT 0,
@@ -259,7 +262,7 @@ namespace OpenRT.Storage
                 mode INTEGER NOT NULL DEFAULT 0,
                 key_count INTEGER NOT NULL DEFAULT 41,
                 scratch_mask INTEGER NOT NULL DEFAULT 0,
-                r7_version INTEGER NOT NULL DEFAULT 0,
+                r7_version TEXT NOT NULL DEFAULT '',
                 rhythm_judge_level INTEGER,
                 halves INTEGER NOT NULL DEFAULT 0,
                 first_ticks INTEGER,
@@ -268,7 +271,10 @@ namespace OpenRT.Storage
                 reading_version TEXT NOT NULL DEFAULT '',
                 source_chart TEXT NOT NULL DEFAULT '',
                 bms_md5 TEXT NOT NULL DEFAULT '',
-                profile_id TEXT NOT NULL DEFAULT ''
+                profile_id TEXT NOT NULL DEFAULT '',
+                chart_rating_version TEXT NOT NULL DEFAULT '',
+                play_rating_version TEXT NOT NULL DEFAULT '',
+                official_rating_version TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
             CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);

@@ -33,13 +33,38 @@ namespace OpenRT.Storage
     public static class R7Evaluator
     {
         /// <summary>
-        /// Stored beside an R7 score and the rating it gives. A change that could alter either raises it, and every play
-        /// below it is judged and rated again, so that the player's rating counts all plays on one scale.
+        /// The dated version of R7 evaluation (<c>docs/versions/r7-evaluation.md</c>), or <c>draft</c> while it can still
+        /// change. Stored beside an R7 score and the rating it gives so plays evaluated by an earlier version are judged and
+        /// rated again.
         /// </summary>
-        public const int Version = 4;
+        public const string Version = "draft";
+
+        /// <summary>Prefix written to <c>plays.r7_version</c> once this version has failed to judge an old play.</summary>
+        public const string FailedVersionPrefix = "failed:";
+
+        /// <summary>Marker written to <c>plays.r7_version</c> when judging fails under <see cref="Version"/>.</summary>
+        public static string FailedVersion => FailedVersionPrefix + Version;
+
+        /// <summary>Whether <paramref name="version"/> equals the current <see cref="Version"/>.</summary>
+        public static bool IsCurrentVersion(string? version) =>
+            string.Equals(version, Version, StringComparison.Ordinal);
+
+        /// <summary>Whether <paramref name="version"/> marks a failed evaluation attempt.</summary>
+        public static bool IsFailedVersion(string? version) =>
+            !string.IsNullOrEmpty(version) && version.StartsWith(FailedVersionPrefix, StringComparison.Ordinal);
 
         /// <summary>The level every play is judged at.</summary>
         public const int Level = RhythmJudgeRules.DefaultLevel;
+
+        /// <summary>
+        /// Whether this build knows the judging rule and origin of <paramref name="replay"/> well enough to judge or live-rescore it.
+        /// </summary>
+        public static bool CanJudgeRules(OrtrReplay replay)
+        {
+            ArgumentNullException.ThrowIfNull(replay);
+            return replay.Origin == OrtrReplay.OriginOpenRt
+                && OrtrPackage.IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion);
+        }
 
         /// <summary>
         /// Whether the inputs of <paramref name="replay"/> can be judged against <paramref name="difficulty"/> at all.
@@ -48,12 +73,7 @@ namespace OpenRT.Storage
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(difficulty);
-            return replay.Ruleset is OrtrReplay.RulesetOpenRt
-                    or OrtrReplay.RulesetVsrgContinuous
-                    or OrtrReplay.RulesetVsrgTimedOd
-                    or OrtrReplay.RulesetRhythmJudgeTyping
-                    or OrtrReplay.RulesetRhythmJudgeLanes
-                && replay.Origin == OrtrReplay.OriginOpenRt;
+            return CanJudgeRules(replay);
         }
 
         /// <summary>
@@ -146,7 +166,7 @@ namespace OpenRT.Storage
                 PlayedAtUnixSeconds = replay.PlayedAtUnixSeconds,
                 GameVersion = replay.GameVersion,
                 Ruleset = replay.IsVsrgRuleset ? OrtrReplay.RulesetRhythmJudgeLanes : OrtrReplay.RulesetRhythmJudgeTyping,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = replay.IsVsrgRuleset ? VsrgRhythmJudgeRuleset.Version : RhythmJudgeRules.RhythmTyperVersion,
                 KeyCount = replay.KeyCount,
                 ScratchMask = replay.ScratchMask,
                 Halves = replay.Halves,

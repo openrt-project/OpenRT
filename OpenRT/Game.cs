@@ -7540,15 +7540,15 @@ namespace OpenRT
         }
 
         // The typing replays this build can play back: ruleset 0, and Rhythm Judge (4).
-        internal static bool IsTypingPlayable(ulong ruleset, ulong rulesVersion) =>
-            (ruleset == OrtrReplay.RulesetOpenRt && rulesVersion == OrtrPackage.SupportedOpenRtRulesVersion)
-            || (ruleset == OrtrReplay.RulesetRhythmJudgeTyping && rulesVersion == OrtrPackage.RhythmJudgeRulesVersion);
+        internal static bool IsTypingPlayable(ulong ruleset, string? rulesVersion) =>
+            (ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmJudgeTyping)
+            && OrtrPackage.IsSupportedRulesVersion(ruleset, rulesVersion);
 
         internal static bool IsReplayWatchable(OrtrReplay replay) =>
             IsTypingPlayable(replay.Ruleset, replay.RulesVersion)
             || (replay.IsVsrgRuleset
                 && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
-                && replay.RulesVersion == vsrgRuleset.RulesVersion);
+                && string.Equals(replay.RulesVersion, vsrgRuleset.RulesVersion, StringComparison.Ordinal));
 
         /// <summary>Outcome of validating and compiling an <c>.ortr</c> package for live replay playback.</summary>
         public readonly record struct ReplayPlaybackLoadResult(
@@ -7605,7 +7605,7 @@ namespace OpenRT
                 bool isTypingReplay = IsTypingPlayable(replay.Ruleset, replay.RulesVersion);
                 bool isVsrgReplay = replay.IsVsrgRuleset
                     && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
-                    && replay.RulesVersion == vsrgRuleset.RulesVersion;
+                    && string.Equals(replay.RulesVersion, vsrgRuleset.RulesVersion, StringComparison.Ordinal);
 
                 if (!isTypingReplay && !isVsrgReplay)
                 {
@@ -9357,7 +9357,7 @@ namespace OpenRT
                 AlternateR7: alternateR7,
                 IsR7Selected: preferR7 && alternateR7 != null,
                 CanExport: canExport,
-                CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
+                CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, record.RulesVersion),
                 PrimaryActionLabel: primaryActionLabel,
                 TimingStatusWords: new TextBuilt<string>(canExport ? Texts.Results.ErrorGraphPending : Texts.Results.ErrorGraphMissing),
                 ReplayPath: record.ReplayPath,

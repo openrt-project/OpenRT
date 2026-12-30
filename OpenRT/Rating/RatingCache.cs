@@ -21,14 +21,15 @@ namespace OpenRT.Rating
     /// official star rating at each rate in <see cref="Rates"/> for each difficulty. Ratings belong to a chart's notes
     /// (see <see cref="KeyOf"/>) and stay while its song is away; a difficulty without a chart identity is rated again when
     /// its archive or folder changes. The whole file is discarded when the RR model, the calculator
-    /// (<see cref="RhythmRating.FormulaVersion"/>), the official formula version or the rate list changes. Rating one chart
+    /// (<see cref="RhythmRating.Version"/>), the official formula version or the rate list changes. Rating one chart
     /// takes a fraction of a second on the one <see cref="DefaultWorkers"/> thread, so a first pass over a large library can
     /// take hours; the difficulties in view jump the queue, and <see cref="Pause"/> holds it during play. Every read is one
     /// dictionary lookup and safe on any thread, so the frame threads never wait.
     /// </summary>
     public sealed class RatingCache : IDisposable
     {
-        private const int FileVersion = 5;
+        private const int FileVersion = 6;
+        private const double InputTolerance = 1e-6;
         private const int SaveEvery = 200;
         private const int StoreSaveEvery = 64;
         private static readonly TimeSpan JoinTimeout = TimeSpan.FromSeconds(2);
@@ -181,10 +182,20 @@ namespace OpenRT.Rating
             $"{difficulty.ParentSet?.ArchivePath ?? difficulty.ParentSet?.FolderPath}|{difficulty.EntryName ?? difficulty.Name}";
 
         /// <summary>The ratings of <paramref name="difficulty"/> when they are known (cheap: one lookup, safe on any thread).</summary>
-        public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings) =>
-            entries.TryGetValue(KeyOf(difficulty), out ratings!)
+        public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings)
+        {
+            if (entries.TryGetValue(KeyOf(difficulty), out ratings!) && ScalarInputsMatch(ratings, difficulty))
+                return true;
             // A rating of a file that was replaced since it was listed is kept by the place alone (KeyFor).
-            || (!string.IsNullOrEmpty(difficulty.ChartHash) && entries.TryGetValue(PlaceKeyOf(difficulty), out ratings!));
+            if (!string.IsNullOrEmpty(difficulty.ChartHash)
+                && entries.TryGetValue(PlaceKeyOf(difficulty), out ratings!)
+                && ScalarInputsMatch(ratings, difficulty))
+            {
+                return true;
+            }
+            ratings = null!;
+            return false;
+        }
 
         /// <summary>
         /// The ratings of <paramref name="difficulty"/> at <paramref name="rate"/>; null while it is not rated, when the chart
@@ -308,11 +319,69 @@ namespace OpenRT.Rating
         private static bool Wanted(BeatmapDifficulty difficulty, HashSet<string> wanted) =>
             wanted.Contains(KeyOf(difficulty)) || wanted.Contains(PlaceKeyOf(difficulty));
 
-        // The importer can read an unchanged file differently, so the rating must also be of the same chart.
-        private bool Fits(string key, ChartRatings known, RatingScope scope, BeatmapDifficulty difficulty) =>
-            (!entryScopes.TryGetValue(key, out var knownScope) || knownScope == scope)
-            && (string.IsNullOrEmpty(known.ChartHash) || string.IsNullOrEmpty(difficulty.ChartHash)
-                || string.Equals(known.ChartHash, difficulty.ChartHash, StringComparison.Ordinal));
+        private static double InputOdOf(BeatmapDifficulty difficulty) =>
+            double.IsFinite(difficulty.OverallDifficulty) ? difficulty.OverallDifficulty : 0.0;
+
+        private static double InputTempoOf(BeatmapDifficulty difficulty, BeatmapSet? set = null)
+        {
+            double bpm = (set ?? difficulty.ParentSet)?.Meta.Bpm ?? 0.0;
+            return double.IsFinite(bpm) ? bpm : 0.0;
+        }
+
+        private static string InputTimingHashOf(BeatmapDifficulty difficulty, BeatmapSet? set = null) =>
+            RatingHash.TimingOf((set ?? difficulty.ParentSet)?.Meta);
+
+        private static bool ScalarInputsMatch(ChartRatings known, BeatmapDifficulty difficulty)
+        {
+            if (known.Failed) return true;
+            if (known.OverallDifficulty is double storedOd
+                && Math.Abs(storedOd - InputOdOf(difficulty)) > InputTolerance)
+            {
+                return false;
+            }
+            if (known.TempoBpm is double storedBpm
+                && Math.Abs(storedBpm - InputTempoOf(difficulty)) > InputTolerance)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        private static bool CoversRates(ChartRatings known)
+        {
+            if (known.Failed) return true;
+            if (known.At == null || known.At.Count != Rates.Count) return false;
+            for (int i = 0; i < Rates.Count; i++)
+            {
+                if (known.RatingAt(Rates[i]) == null) return false;
+            }
+            return true;
+        }
+
+        // The importer can read an unchanged file differently, and OD, tempo, playback rates or calculator versions may
+        // differ from the cached row, so all stored inputs must match the chart.
+        private bool Fits(string key, ChartRatings known, RatingScope scope, BeatmapDifficulty difficulty)
+        {
+            if (entryScopes.TryGetValue(key, out var knownScope) && knownScope != scope)
+                return false;
+            if (!string.IsNullOrEmpty(known.ChartHash) && !string.IsNullOrEmpty(difficulty.ChartHash)
+                && !string.Equals(known.ChartHash, difficulty.ChartHash, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            if (!ScalarInputsMatch(known, difficulty) || !CoversRates(known))
+                return false;
+            if (!known.Failed && !string.IsNullOrEmpty(known.TimingHash))
+            {
+                string expectedTiming = InputTimingHashOf(difficulty);
+                if (!string.IsNullOrEmpty(expectedTiming)
+                    && !string.Equals(known.TimingHash, expectedTiming, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
 
         // Called with gate held.
         private void Forget(string key, ChartRatings known, RatingScope scope)
@@ -432,7 +501,16 @@ namespace OpenRT.Rating
 
                 string chartHash = !string.IsNullOrEmpty(full.ChartHash) ? full.ChartHash : (difficulty.ChartHash ?? "");
                 string ratingHash = !string.IsNullOrEmpty(full.ChartHash) ? full.RatingHash : difficulty.RatingHash;
-                var vsrgRatings = new ChartRatings { Length = length, WriteTicks = ticks, ChartHash = chartHash, RatingHash = ratingHash };
+                var vsrgRatings = new ChartRatings
+                {
+                    Length = length,
+                    WriteTicks = ticks,
+                    ChartHash = chartHash,
+                    RatingHash = ratingHash,
+                    OverallDifficulty = InputOdOf(full),
+                    TempoBpm = InputTempoOf(full, set),
+                    TimingHash = InputTimingHashOf(full, set)
+                };
                 if (calculator is ISkillsetRatingCalculator skillsetCalculator)
                 {
                     for (int i = 0; i < Rates.Count; i++)
@@ -471,7 +549,16 @@ namespace OpenRT.Rating
             if (set == null || full == null) return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
 
             var results = RhythmRating.RateAt(set, full, Rates);
-            var ratings = new ChartRatings { Length = length, WriteTicks = ticks, ChartHash = full.ChartHash, RatingHash = full.RatingHash };
+            var ratings = new ChartRatings
+            {
+                Length = length,
+                WriteTicks = ticks,
+                ChartHash = full.ChartHash,
+                RatingHash = full.RatingHash,
+                OverallDifficulty = InputOdOf(full),
+                TempoBpm = InputTempoOf(full, set),
+                TimingHash = InputTimingHashOf(full, set)
+            };
             bool loggedFailure = false;
             for (int i = 0; i < Rates.Count; i++)
             {
@@ -564,7 +651,15 @@ namespace OpenRT.Rating
         {
             try
             {
-                return rater(difficulty);
+                ChartRatings result = rater(difficulty);
+                if (result != null && !result.Failed)
+                {
+                    result.OverallDifficulty ??= InputOdOf(difficulty);
+                    result.TempoBpm ??= InputTempoOf(difficulty);
+                    if (string.IsNullOrEmpty(result.TimingHash))
+                        result.TimingHash = InputTimingHashOf(difficulty);
+                }
+                return result!;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -810,7 +905,7 @@ namespace OpenRT.Rating
             {
                 try
                 {
-                    foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.FormulaVersion, Rates))
+                    foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.CacheVersion, Rates))
                     {
                         if (value?.At != null && !value.At.Contains(null!))
                         {
@@ -842,7 +937,7 @@ namespace OpenRT.Rating
             try
             {
                 var file = JsonConvert.DeserializeObject<CacheFile>(File.ReadAllText(path));
-                if (file == null || file.Version != FileVersion || file.Model != modelFingerprint || file.Official != OfficialFormulas.FormulaVersion) return;
+                if (file == null || file.Version != FileVersion || file.Model != modelFingerprint || file.Official != OfficialFormulas.CacheVersion) return;
                 // A damaged file is dropped as a whole or entry by entry: a null list would throw here, and a null rating later on the draw thread.
                 if (file.RateList == null || file.Entries == null || !SameRates(file.RateList, Rates)) return;
                 foreach (var (key, value) in file.Entries)
@@ -890,7 +985,7 @@ namespace OpenRT.Rating
             {
                 Version = FileVersion,
                 Model = modelFingerprint,
-                Official = OfficialFormulas.FormulaVersion,
+                Official = OfficialFormulas.CacheVersion,
                 RateList = Rates.ToList(),
                 Entries = entries
             };
@@ -995,7 +1090,7 @@ namespace OpenRT.Rating
 
             try
             {
-                store.SaveScopedChanges(upserts, removals, modelFingerprint, OfficialFormulas.FormulaVersion);
+                store.SaveScopedChanges(upserts, removals, modelFingerprint, OfficialFormulas.CacheVersion);
             }
             catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ObjectDisposedException or InvalidOperationException)
             {

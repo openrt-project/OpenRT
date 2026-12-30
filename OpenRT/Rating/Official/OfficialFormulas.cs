@@ -27,8 +27,17 @@ namespace OpenRT.Rating.Official
     /// <summary>The version of the official formulas this folder ports, and the check against a server's.</summary>
     public static class OfficialFormulas
     {
-        /// <summary>The version of both ported formulas, the star rating and the pp.</summary>
+        /// <summary>
+        /// The dated version of OpenRT's RhythmTyper official star rating and pp calculator
+        /// (<c>docs/versions/rhythmtyper-official-rating.md</c>), or <c>draft</c> while it can still change.
+        /// </summary>
+        public const string Version = "draft";
+
+        /// <summary>The upstream formula version reported by the Rhythm Typer server, used by <see cref="CheckServerVersions"/>.</summary>
         public const string FormulaVersion = "10.0.0";
+
+        /// <summary>Cache version token combining OpenRT's dated <see cref="Version"/> and upstream <see cref="FormulaVersion"/>.</summary>
+        public static string CacheVersion => $"{Version}/{FormulaVersion}";
 
         /// <summary>
         /// Compares the versions in the JSON body of the server's current-formulas response, shaped

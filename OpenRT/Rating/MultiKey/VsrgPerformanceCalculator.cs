@@ -8,6 +8,12 @@ namespace OpenRT.Rating
     /// </summary>
     public static class VsrgPerformanceCalculator
     {
+        /// <summary>
+        /// The dated version of Mania play performance rating (<c>docs/versions/mania-play-rating.md</c>), or
+        /// <c>draft</c> while it can still change.
+        /// </summary>
+        public const string Version = "draft";
+
         public const double AccuracyFloor = 70.0;
         public const double AccuracyPar = 93.0;
         public const double MaxBonus = 1.25;

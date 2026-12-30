@@ -56,6 +56,12 @@ namespace OpenRT.Gameplay.Scoring
     /// </summary>
     public sealed class VsrgTimedOdRuleset : IVsrgRuleset
     {
+        /// <summary>
+        /// The dated version of OD judging for Mania (<c>docs/versions/od-judging-mania.md</c>), or <c>draft</c> while it
+        /// can still change.
+        /// </summary>
+        public const string Version = "draft";
+
         public const long WeightMarvelous = 305L;
         public const long WeightPerfect = 300L;
         public const long WeightGreat = 200L;
@@ -65,7 +71,7 @@ namespace OpenRT.Gameplay.Scoring
         public const double ReleaseWindowMultiplier = 1.5;
 
         public ulong RulesetId => OrtrReplay.RulesetVsrgTimedOd;
-        public uint RulesVersion => 1U;
+        public string RulesVersion => Version;
         public string Name => "VSRG Timed OD";
 
         /// <summary>Computes floored 100 ns tap/head windows for OD 0..10, rate, and window scale.</summary>

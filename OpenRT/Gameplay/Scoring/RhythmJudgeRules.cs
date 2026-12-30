@@ -13,6 +13,12 @@ namespace OpenRT.Gameplay.Scoring
     /// </remarks>
     public static class RhythmJudgeRules
     {
+        /// <summary>
+        /// The dated version of Rhythm Judge for RhythmTyper (<c>docs/versions/rhythm-judge-rhythmtyper.md</c>), or
+        /// <c>draft</c> while it can still change.
+        /// </summary>
+        public const string RhythmTyperVersion = "draft";
+
         public const int MinLevel = 1;
         public const int MaxLevel = 13;
         public const int DefaultLevel = 7;

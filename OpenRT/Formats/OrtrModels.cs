@@ -100,7 +100,8 @@ namespace OpenRT.Formats
         public ulong? PlayedAtUnixSeconds { get; set; }
         public string GameVersion { get; set; } = Formats.GameVersion.Current;
         public ulong Ruleset { get; set; } = RulesetOpenRt;
-        public ulong RulesVersion { get; set; } = 1;
+        /// <summary>Dated version of the judging rule for <see cref="Ruleset"/> (key 10).</summary>
+        public string RulesVersion { get; set; } = TickJudge.OpenRtRulesVersion;
         public List<string> Mods { get; set; } = new();
         public ulong RatePermille { get; set; } = 1000;
         public long AudioOffsetMs { get; set; }

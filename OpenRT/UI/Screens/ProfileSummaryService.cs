@@ -442,7 +442,7 @@ namespace OpenRT.UI.Screens
                     Miss = reader.GetInt32(12),
                     MeanErrorMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
                     Ruleset = reader.GetInt32(14),
-                    RulesVersion = reader.GetInt32(15),
+                    RulesVersion = reader.IsDBNull(15) ? "" : reader.GetString(15),
                     R7Grade = reader.GetString(16),
                     R7Accuracy = reader.IsDBNull(6) ? 0.0 : reader.GetDouble(6),
                     R7Score = reader.GetInt64(7),
@@ -481,7 +481,7 @@ namespace OpenRT.UI.Screens
                     Rules = TextBuilt.IfAny(() => Game.StoredLabel(record)),
                     PlayedUtc = played.UtcDateTime,
                     Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null,
-                    CanWatch = Game.IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
+                    CanWatch = Game.IsTypingPlayable((ulong)record.Ruleset, record.RulesVersion),
                     IsEarlierReading = chart?.IsEarlierReading ?? false,
                     Seconds = chart?.LengthSeconds is double length && length > 0.0 ? length / rate : null
                 });

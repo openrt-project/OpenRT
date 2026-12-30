@@ -81,7 +81,8 @@ namespace OpenRT.Storage
         public string GameVersion { get; init; } = "";
         public int Origin { get; init; }
         public int Ruleset { get; init; }
-        public int RulesVersion { get; init; } = 1;
+        /// <summary>Dated version of the judging rule that produced this play's result, or empty.</summary>
+        public string RulesVersion { get; init; } = "";
         public long Score { get; init; }
         public double Accuracy { get; init; }
         public long AccuracyE5 { get; init; }
@@ -111,11 +112,20 @@ namespace OpenRT.Storage
         public int? RhythmJudgeLevel { get; init; }
 
         /// <summary>
-        /// The <see cref="R7Evaluator.Version"/> that judged the play at R7, or 0 while it has not been: its chart is
-        /// missing or the judging failed. The database holds the version negated once that version's judging of an old play
-        /// has failed, so that it is not tried again. A play counts for ratings only with a <see cref="R7Grade"/>.
+        /// The dated <see cref="R7Evaluator.Version"/> that judged the play at R7, empty while it has not been (its chart is
+        /// missing or the judging failed), or <see cref="R7Evaluator.FailedVersion"/> once that version's judging of an old
+        /// play has failed so it is not tried again. A play counts for ratings only with a <see cref="R7Grade"/>.
         /// </summary>
-        public int R7Version { get; init; }
+        public string R7Version { get; init; } = "";
+
+        /// <summary>Dated version of the chart difficulty calculator behind <see cref="RhythmScore"/>, or empty.</summary>
+        public string ChartRatingVersion { get; init; } = "";
+
+        /// <summary>Dated version of the play rating formula behind <see cref="RhythmScore"/>, or empty.</summary>
+        public string PlayRatingVersion { get; init; } = "";
+
+        /// <summary>Dated version of the official rating formula behind <see cref="Pp"/>, or empty.</summary>
+        public string OfficialRatingVersion { get; init; } = "";
 
         public long R7Score { get; init; }
         public double R7Accuracy { get; init; }
