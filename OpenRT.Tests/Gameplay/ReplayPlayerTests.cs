@@ -482,7 +482,7 @@ namespace OpenRT.Tests.Gameplay
             };
             var namedPlayer = new ReplayPlayer(namedReplay, displayPlayerName: "  Mira\u0007 ");
             Assert.That(namedPlayer.BadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Mira")));
-            Assert.That(namedPlayer.PreservesPitch, Is.False);
+            Assert.That(namedPlayer.PreservesPitch, Is.True, "pitch is not derived from legacy speed mod names; replays keep pitch by default");
             Assert.That(namedPlayer.HasHiddenMod, Is.False);
             sharedPlayfield.ScoreHUD.ReplayBadgeText = namedPlayer.BadgeText;
             Assert.That(sharedPlayfield.ScoreHUD.ReplayBadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Mira")));

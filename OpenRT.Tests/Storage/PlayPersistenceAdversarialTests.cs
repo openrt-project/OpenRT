@@ -86,8 +86,6 @@ namespace OpenRT.Tests.Storage
                 set.HasStoryboard = rng.Next(2) == 1;
 
                 var activeMods = new List<string>();
-                if (Math.Abs(playbackRate - 1.5) < 0.001) activeMods.Add(rng.Next(2) == 0 ? "double-time" : "nightcore");
-                else if (Math.Abs(playbackRate - 0.75) < 0.001) activeMods.Add(rng.Next(2) == 0 ? "half-time" : "daycore");
                 if (odOverride.HasValue) activeMods.Add(OdOverrideMod.Id);
                 if (rng.Next(3) == 0) activeMods.Add("no-fail");
 

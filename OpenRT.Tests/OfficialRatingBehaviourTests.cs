@@ -47,14 +47,19 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ActiveModsResolveFromTheModManager()
+        public void SpeedRatesMapCleanlyToOfficialModsAtBoundary()
         {
-            var manager = new ModManager();
-            manager.ToggleMod("autoplay");
-            manager.ToggleMod("nightcore");
+            Assert.That(OfficialModResolver.TryFromRate(1.0), Is.EqualTo(OfficialMods.None));
+            Assert.That(OfficialModResolver.TryFromRate(1.5), Is.EqualTo(OfficialMods.DoubleTime));
+            Assert.That(OfficialModResolver.TryFromRate(0.75), Is.EqualTo(OfficialMods.HalfTime));
+            Assert.That(OfficialModResolver.TryFromRate(1.25), Is.Null);
+            Assert.That(OfficialModResolver.TryFromRate(0.0), Is.Null);
+            Assert.That(OfficialModResolver.TryFromRate(double.NaN), Is.Null);
 
-            Assert.That(OfficialModResolver.FromMods(manager.GetActiveMods()), Is.EqualTo(OfficialMods.Nightcore));
-            Assert.That(OfficialModResolver.FromMods(null), Is.EqualTo(OfficialMods.None));
+            Assert.That(OfficialModResolver.TryFromRatePermille(1000), Is.EqualTo(OfficialMods.None));
+            Assert.That(OfficialModResolver.TryFromRatePermille(1500), Is.EqualTo(OfficialMods.DoubleTime));
+            Assert.That(OfficialModResolver.TryFromRatePermille(750), Is.EqualTo(OfficialMods.HalfTime));
+            Assert.That(OfficialModResolver.TryFromRatePermille(1150), Is.Null);
         }
 
         [Test]

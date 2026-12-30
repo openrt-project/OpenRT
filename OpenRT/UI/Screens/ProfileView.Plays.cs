@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Localization;
@@ -68,7 +69,7 @@ namespace OpenRT.UI.Screens
             var filter = scene.Filter;
             x = Choice(p, x, Texts.Profile.FilterByGrade(filter.Grade is { } grade ? TextNames.Grade(grade) : Texts.Profile.FilterUnrestricted()), filter.Grade != null, ProfileHitKind.Grade, -1, hits) + 8f;
             string speed = filter.RatePermille is int rate
-                ? Texts.Common.SpeedFactor((rate / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
+                ? PlaybackSpeed.Format(rate)
                 : Texts.Profile.FilterUnrestricted();
             x = Choice(p, x, Texts.Profile.FilterBySpeed(speed), filter.RatePermille != null, ProfileHitKind.Speed, -1, hits) + 8f;
             string mods = filter.Mods == null ? Texts.Profile.FilterUnrestricted()
@@ -193,7 +194,7 @@ namespace OpenRT.UI.Screens
                 p.TextMiddle(text, row.X + right, cy, 15f, colour, FontFace.Text, weight, TextAlign.Right, tabular: true);
 
             Value(DifficultyRight, play.Difficulty is double d ? d.ToString("0.0", CultureInfo.InvariantCulture) : "--", c.Text);
-            string rate = Texts.Common.SpeedFactor(play.Rate.ToString("0.00", CultureInfo.InvariantCulture));
+            string rate = PlaybackSpeed.Format(play.Rate);
             if (play.Mods.Value.Length == 0) Value(SpeedRight, rate, c.Text);
             else
             {

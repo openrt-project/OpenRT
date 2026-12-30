@@ -5,8 +5,8 @@ using System.Text;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
-using OpenRT.Rating.Official;
 using OpenRT.Skinning;
 using OpenRT.Timing;
 
@@ -165,10 +165,11 @@ namespace OpenRT.Gameplay.Replay
             KeyCount = keyCount;
             ScratchMask = scratchMask;
             RatePermille = ratePermille;
-            PlaybackRate = ratePermille / (double)InputTiming.RatePermilleScale;
+            PlaybackRate = PlaybackSpeed.ToRate(ratePermille);
             Windows = windows;
             ReleaseWindows = releaseWindows;
-            PreservesPitch = (OfficialModResolver.FromNames(replay.Mods) & (OfficialMods.Nightcore | OfficialMods.Daycore)) == 0;
+            // Pitch is not stored in replays; replay playback uses the default pitch behavior (keep pitch).
+            PreservesPitch = PlaybackSpeed.DefaultPreservePitch;
             HasHiddenMod = ContainsHiddenMod(replay.Mods);
             playerName = SkinManager.NormalizePlayerName(displayPlayerName);
 

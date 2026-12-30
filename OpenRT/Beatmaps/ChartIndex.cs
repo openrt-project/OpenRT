@@ -15,8 +15,6 @@ namespace OpenRT.Beatmaps
         public string Name { get; set; } = "";
         public double OverallDifficulty { get; set; }
         public double StarRating { get; set; }
-        public double? StarRatingNC { get; set; }
-        public double? StarRatingHT { get; set; }
         public string? BgFile { get; set; }
         public string? BackgroundEntryName { get; set; }
         public bool NumberRowEnabled { get; set; }
@@ -160,8 +158,6 @@ namespace OpenRT.Beatmaps
                 BmsMd5 = d.BmsMd5 ?? "",
                 OverallDifficulty = d.OverallDifficulty,
                 StarRating = d.StarRating,
-                StarRatingNC = d.StarRatingNC,
-                StarRatingHT = d.StarRatingHT,
                 BgFile = d.BgFile,
                 BackgroundEntryName = d.BackgroundEntryName,
                 NumberRowEnabled = d.NumberRowEnabled,
@@ -231,8 +227,6 @@ namespace OpenRT.Beatmaps
                     HasNoIdentity = string.IsNullOrEmpty(s.ChartHash),
                     OverallDifficulty = s.OverallDifficulty,
                     StarRating = s.StarRating,
-                    StarRatingNC = s.StarRatingNC,
-                    StarRatingHT = s.StarRatingHT,
                     BgFile = s.BgFile,
                     BackgroundEntryName = IsFolder ? null : s.BackgroundEntryName,
                     BackgroundFilePath = InFolder(s.BackgroundEntryName),

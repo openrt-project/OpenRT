@@ -29,8 +29,52 @@ namespace OpenRT.Rating
         /// Rating takes a fraction of a second, so call it off the frame thread.
         /// </summary>
         /// <param name="accuracy">The play's accuracy in percent, 0 to 100.</param>
-        /// <param name="mods">The active mods as the official formula knows them; only speed mods change the pp.</param>
         /// <param name="overallDifficulty">The OD override the play was judged at, or null for the chart's own; ignored for the Rhythm Score.</param>
+        public static string? NumberFor(bool official, BeatmapSet set, BeatmapDifficulty difficulty, double rate, double accuracy, JudgmentCounts counts,
+            double? overallDifficulty = null)
+        {
+            if (!official)
+            {
+                var rating = RhythmRating.Rate(set, difficulty, rate);
+                return rating.Rr is double rr ? Format(RhythmScore.Calculate(rr, accuracy)) : null;
+            }
+
+            try
+            {
+                var officialJudgments = ToOfficial(counts);
+                double pp;
+                if (OfficialModResolver.TryFromRate(rate) is { } speed)
+                {
+                    pp = overallDifficulty is double od
+                        ? OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, speed, od)
+                        : OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, speed);
+                }
+                else if (overallDifficulty is double customOd)
+                {
+                    var baseInput = OfficialFormulaInput.FromDifficulty(difficulty, rate);
+                    var customInput = new OfficialFormulaInput(
+                        baseInput.Notes,
+                        baseInput.TypingSections,
+                        OfficialModTransforms.TransformOverallDifficultyAtRate(customOd, rate));
+                    pp = OfficialPerformance.Calculate(customInput, accuracy, officialJudgments);
+                }
+                else
+                {
+                    pp = OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, rate);
+                }
+                return Format(pp);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NullReferenceException or IndexOutOfRangeException or KeyNotFoundException)
+            {
+                Console.WriteLine($"[WARN] ERR_RATING_PERFORMANCE_FAILED: {difficulty.Name}: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The number of the tile for a play of a loaded <paramref name="difficulty"/> at playback <paramref name="rate"/>
+        /// using an explicit <see cref="OfficialMods"/> speed value for official pp.
+        /// </summary>
         public static string? NumberFor(bool official, BeatmapSet set, BeatmapDifficulty difficulty, double rate, double accuracy, JudgmentCounts counts, OfficialMods mods,
             double? overallDifficulty = null)
         {

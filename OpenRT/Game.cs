@@ -74,6 +74,49 @@ namespace OpenRT
         private SkinManager skinManager = null!;
         private ScoreProcessor scoreProcessor = null!;
         private ModManager modManager = null!;
+        private int playbackRatePermille = PlaybackSpeed.DefaultPermille;
+
+        /// <summary>Selected playback speed in thousandths (500..2000 in steps of 50; 1000 is 1.00x). Persists across songs while the game runs.</summary>
+        internal int PlaybackRatePermille => playbackRatePermille;
+
+        /// <summary>Selected playback speed multiplier (0.50..2.00; 1.00 is normal speed).</summary>
+        internal double PlaybackRate => PlaybackSpeed.ToRate(playbackRatePermille);
+
+        /// <summary>Whether audio keeps its pitch when speed differs from 1.00x (defaults to keep pitch).</summary>
+        internal bool PreservePitch => PlaybackSpeed.DefaultPreservePitch;
+
+        /// <summary>Sets the playback speed to <paramref name="permille"/> clamped to 500..2000 and snapped to steps of 50.</summary>
+        internal int SetPlaybackRatePermille(int permille)
+        {
+            int normalized = PlaybackSpeed.NormalizePermille(permille);
+            if (normalized == playbackRatePermille)
+                return normalized;
+            playbackRatePermille = normalized;
+            OnPlaybackSpeedChanged();
+            return normalized;
+        }
+
+        /// <summary>Steps the playback speed by <paramref name="deltaSteps"/> steps of 0.05x within 0.50x..2.00x.</summary>
+        internal int StepPlaybackRate(int deltaSteps) =>
+            SetPlaybackRatePermille(PlaybackSpeed.StepPermilleBy(playbackRatePermille, deltaSteps));
+
+        /// <summary>Resets the playback speed to normal 1.00x.</summary>
+        internal void ResetPlaybackRate() => SetPlaybackRatePermille(PlaybackSpeed.DefaultPermille);
+
+        private void OnPlaybackSpeedChanged()
+        {
+            double rate = PlaybackRate;
+            bool preservePitch = PreservePitch;
+            if (!IsWatchingReplay)
+                currentTrack?.SetRate(rate, preservePitch);
+            if (scoreProcessor != null)
+                scoreProcessor.SpeedMultiplier = rate;
+            if (shownRatings != null)
+            {
+                shownRatings.Rate = rate;
+                RatingDisplayChanged();
+            }
+        }
 
         private OpenRtDatabase database = null!;
         private DatabaseWriteQueue dbWriteQueue = null!;
@@ -712,13 +755,7 @@ namespace OpenRT
 
             modManager.OnModsChanged += () =>
             {
-                double rate = modManager.GetPlaybackRate();
-                bool preservePitch = modManager.PreservesPitch();
-                if (!IsWatchingReplay)
-                    currentTrack?.SetRate(rate, preservePitch);
-                scoreProcessor.SpeedMultiplier = rate;
                 modLabels = ModLabels();
-                shownRatings.Rate = rate;
                 shownRatings.OdOverride = modManager.OdOverride;
                 // A new OD has no ratings, so the rows in view are handed over again to rate first.
                 ratedViewItems = null;
@@ -2342,7 +2379,6 @@ namespace OpenRT
             ModsShot("light-selected", ThemeMode.Light, () =>
             {
                 modManager.ToggleMod("autoplay");
-                modManager.ToggleMod("double-time");
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2505,6 +2541,7 @@ namespace OpenRT
                 skinManager.InterfaceMode.Value = ThemeMode.Light;
                 modSelect.Close();
                 modManager.ClearMods();
+                ResetPlaybackRate();
                 CloseSettings();
                 skinEditor = gameEditor;
                 songSelectScreen.StopGlide();
@@ -2543,9 +2580,8 @@ namespace OpenRT
             FocusShot("mods-row", () =>
             {
                 modManager.ToggleMod("autoplay");
-                modManager.ToggleMod("double-time");
                 modSelect.Open();
-                FocusKey(Key.Down, times: 2);
+                FocusKey(Key.Down, times: 1);
             });
             FocusShot("mods-close-button", () =>
             {
@@ -2655,17 +2691,17 @@ namespace OpenRT
                 enter();
             });
             RatingShot("rr", () => { });
-            RatingShot("rr-double-time", () => modManager.ToggleMod("double-time"));
+            RatingShot("rr-double-time", () => SetPlaybackRatePermille(1500));
             RatingShot("rr-half-time-dark", () =>
             {
                 skinManager.InterfaceMode.Value = ThemeMode.Dark;
-                modManager.ToggleMod("half-time");
+                SetPlaybackRatePermille(750);
             });
             RatingShot("official", () => skinManager.ShowOfficialRatings.Value = true);
             RatingShot("official-double-time", () =>
             {
                 skinManager.ShowOfficialRatings.Value = true;
-                modManager.ToggleMod("double-time");
+                SetPlaybackRatePermille(1500);
             });
             RatingShot("pending", () => songSelectScreen.RatingOf = d => ShownRating.Pending(shownRatings.Kind));
             RatingShot("official-pending", () =>
@@ -5089,8 +5125,8 @@ namespace OpenRT
             currentDifficulty = diff;
             shuffle.Note(diff);
 
-            double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
-            bool preservePitch = activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch();
+            double rate = activeReplayPlayer?.PlaybackRate ?? PlaybackRate;
+            bool preservePitch = activeReplayPlayer?.PreservesPitch ?? PreservePitch;
             currentTrack?.SetRate(rate, preservePitch);
             if (!string.IsNullOrEmpty(set.AudioFileOf(diff)) || diff.PlaysNoMusic)
             {
@@ -5573,7 +5609,7 @@ namespace OpenRT
                     Set = set,
                     Difficulty = diff,
                     Keymode = playedIn,
-                    PlaybackRate = modManager.GetPlaybackRate(),
+                    PlaybackRate = PlaybackRate,
                     AudioOffsetMs = playAudioOffsetMs,
                     VisualOffsetMs = skinManager.VisualOffset.Value,
                     ReleaseOffsetMs = playReleaseOffsetMs,
@@ -5614,7 +5650,7 @@ namespace OpenRT
             scoreProcessor.RhythmJudgeLevel = rhythmJudgeLevel;
             scoreProcessor.OfficialRtMode = official && rhythmJudgeLevel == null;
             scoreProcessor.SpeedScalesOd = skinManager.OfficialRtSpeedScalesOd.Value;
-            scoreProcessor.SpeedMultiplier = modManager.GetPlaybackRate();
+            scoreProcessor.SpeedMultiplier = PlaybackRate;
             // Without a ruleset the bar draws the windows the play is judged with.
             playfield.URBar.SetActiveRuleset(null);
             autoplay.IsEnabled = modManager.IsModActive("autoplay");
@@ -5640,7 +5676,7 @@ namespace OpenRT
                     replaySet,
                     diff,
                     pressWindows,
-                    modManager.GetPlaybackRate(),
+                    PlaybackRate,
                     playAudioOffsetMs,
                     skinManager.VisualOffset.Value,
                     playReleaseOffsetMs,
@@ -5801,7 +5837,7 @@ namespace OpenRT
             if (musicLost)
             {
                 ReleaseTrack();
-                masterClock.ChangeSource(songClock = new SongClock(null, modManager.GetPlaybackRate()));
+                masterClock.ChangeSource(songClock = new SongClock(null, PlaybackRate));
             }
             // Leaving during the lead-in must not keep the clock below zero: song select follows the track itself.
             if (leadIn != null && currentTrack != null) masterClock.ChangeSource(currentTrack);
@@ -5840,7 +5876,7 @@ namespace OpenRT
                     && BeatmapSet.ClipOf(currentDifficulty) == null
                     && string.Equals(currentTrackSongKey, currentBeatmapSet.SongKeyOf(currentDifficulty), StringComparison.Ordinal))
                 {
-                    currentTrack.SetRate(modManager.GetPlaybackRate(), modManager.PreservesPitch());
+                    currentTrack.SetRate(PlaybackRate, PreservePitch);
                     songMusic.Begin(currentTrack, currentBeatmapSet.PreviewMsOf(currentDifficulty), MusicClockMs());
                 }
                 else
@@ -6552,7 +6588,7 @@ namespace OpenRT
                 OrtrReplay? vsrgJudged = wasWatchingReplay ? watchedPlayer!.Replay : vsrgAutoplay ? null : vsrgPlayed;
                 Task<R7Judgement?> vsrgJudging = JudgeAtR7InBackground(vsrgJudged, diff);
 
-                double vsrgRate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : modManager.GetPlaybackRate();
+                double vsrgRate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : PlaybackRate;
                 int? vsrgJudgeLevel = finishedVsrg.ActiveRuleset?.RulesetId == OrtrReplay.RulesetVsrgContinuous
                     ? (wasWatchingReplay
                         ? PlayEvaluator.RecoverJudgeLevel(watchedPlayer!.Replay.WindowsTicks, watchedPlayer.Replay.RatePermille)
@@ -6688,7 +6724,7 @@ namespace OpenRT
             OrtrReplay? judgedReplay = wasWatchingReplay ? watchedPlayer!.Replay : playedReplay;
             Task<R7Judgement?> judging = JudgeAtR7InBackground(judgedReplay, diff);
 
-            double rate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : modManager.GetPlaybackRate();
+            double rate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : PlaybackRate;
             double accuracy = scoreProcessor.AccuracyE5 / 100_000.0;
             // Asked while a watched replay's override still stands.
             int? playedRhythmJudgeLevel = scoreProcessor.ActiveRhythmJudgeLevel;
@@ -6718,9 +6754,6 @@ namespace OpenRT
                 : PlayedModsLabel(chipMods, modManager.OdValue, null, rate);
             var counts = new JudgmentCounts(
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss);
-            var officialMods = wasWatchingReplay
-                ? OfficialModResolver.FromNames(watchedPlayer!.Replay.Mods)
-                : OfficialModResolver.FromMods(mods);
             TextBuilt<string> playedText = wasWatchingReplay
                 ? ReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
                 : new TextBuilt<string>(autoplay.IsEnabled ? Texts.Common.AutomaticPlay : Texts.Results.FinishedNow);
@@ -6807,7 +6840,7 @@ namespace OpenRT
                 double ratingAccuracy = official ? accuracy : (r7?.AccuracyE5 ?? 0L) / 100_000.0;
                 string? rated = unrated
                     ? null
-                    : PlayRating.NumberFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
+                    : PlayRating.NumberFor(official, set, diff, rate, ratingAccuracy, counts, odOverride);
                 TextBuilt<string> text = rated ?? new TextBuilt<string>(() => RatingWords.Unrated());
                 // Guarded by resultsGeneration so concurrent replay-save updates or R7 toggles are preserved.
                 TryUpdatePlayResult(resultGen, cur => cur with { RatingTextWords = text });
@@ -6820,18 +6853,20 @@ namespace OpenRT
         }
 
         // The mods chip of a play just ended. It keeps the mods and the numbers, and asks for their marks when it is read.
-        private static TextBuilt<string>? PlayedModsLabel(IReadOnlyList<Mod> mods, double odValue, double? judgedOd, double rate) =>
-            mods.Count == 0 && judgedOd == null
+        private static TextBuilt<string>? PlayedModsLabel(IReadOnlyList<Mod> mods, double odValue, double? judgedOd, double rate)
+        {
+            bool nonUnitRate = !PlaybackSpeed.IsNormal(rate);
+            return mods.Count == 0 && judgedOd == null && !nonUnitRate
                 ? null
                 : new TextBuilt<string>(() =>
                 {
                     var chips = mods.Select(m => m.Id == OdOverrideMod.Id ? OdOverrideMod.ChipText(odValue) : m.ShortName).ToList();
                     // An OD chosen in the ruleset menu shows as a chip, as it does on the saved score.
                     if (judgedOd is double od) chips.Add(OdOverrideMod.ChipText(od));
-                    return string.Join(" ", chips) + (Math.Abs(rate - 1.0) > 0.001
-                        ? " " + Texts.Common.FactorTimes(rate.ToString("0.##", CultureInfo.InvariantCulture))
-                        : "");
+                    if (nonUnitRate) chips.Add(PlaybackSpeed.Format(rate));
+                    return string.Join(" ", chips);
                 });
+        }
 
         // The mods chip of a watched replay, from the ids it was saved with.
         private static TextBuilt<string>? ReplayModsLabel(OrtrReplay replay, int? judgeLevel, double? odOverride, double rate)
@@ -8324,7 +8359,7 @@ namespace OpenRT
                 ? OfficialRtRules.ClampOd(officialOverrideOd ?? chartOd)
                 : ScoringPopoverView.EffectiveOd(useChartOd, chartOd, rules.OverallDifficulty);
             ScoringPopoverTab activeTab = ScoringPopoverView.SanitizeTab(scoringPopoverTab, isRhythmTyper);
-            double playbackRate = modManager.GetPlaybackRate();
+            double playbackRate = PlaybackRate;
             CustomRulesetDefinition? barDef = ScoringPopoverView.ResolveBarDefinition(
                 isRhythmTyper,
                 isTimedOd,
@@ -9238,7 +9273,7 @@ namespace OpenRT
             {
                 var words = TextStore.Current;
                 if (ReferenceEquals(words, from)) return this;
-                mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
+                mods = FormatStoredMods(record, includeRateSuffix: true) ?? "";
                 if (record.Mode == GameMode.Vsrg && chartLayout is KeymodeKey own && record.PlayedIn != own)
                     mods = mods.Length > 0 ? $"{TextNames.Mode(record.PlayedIn)} {mods}" : TextNames.Mode(record.PlayedIn);
                 when = RelativeTime.Format(record.PlayedAtUtc, listedAtUtc);
@@ -9310,12 +9345,10 @@ namespace OpenRT
                         hasOdChip = true;
                         continue;
                     }
+                    if (PlaybackSpeed.IsSpeedModName(raw))
+                        continue;
                     chips.Add(raw.ToLowerInvariant() switch
                     {
-                        "double-time" or "dt" => Texts.Mods.FasterSpeedBadge(),
-                        "nightcore" or "nc" => Texts.Mods.FasterHigherPitchBadge(),
-                        "half-time" or "ht" => Texts.Mods.SlowerSpeedBadge(),
-                        "daycore" or "dc" => Texts.Mods.SlowerLowerPitchBadge(),
                         "autoplay" or "at" => Texts.Mods.AutomaticPlayBadge(),
                         "hidden" or "hd" => Texts.Mods.FadingNotesBadge(),
                         "hard-rock" or "hr" => Texts.Mods.StricterChartBadge(),
@@ -9329,9 +9362,9 @@ namespace OpenRT
                 chips.Add(OdOverrideMod.ChipText(Math.Clamp(recOd, OdOverrideMod.Min, OdOverrideMod.Max)));
 
             double rate = SanitizeRate(playbackRate);
-            bool nonUnitRate = Math.Abs(rate - 1.0) > 0.001;
+            bool nonUnitRate = !PlaybackSpeed.IsNormal(rate);
             if (nonUnitRate && (includeRateSuffix || chips.Count == 0))
-                chips.Add(Texts.Common.FactorTimes(rate.ToString("0.##", CultureInfo.InvariantCulture)));
+                chips.Add(PlaybackSpeed.Format(rate));
             return chips.Count > 0 ? string.Join(" ", chips) : null;
         }
 
@@ -9464,17 +9497,11 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// Labels of the active mods, the speed mods with their rate ("DT 1.5×"); built on the update thread when mods
-        /// change, because the mod set is not safe to walk from the draw thread while it changes.
+        /// Labels of the active mods; built on the update thread when mods change, because the mod set is not safe to
+        /// walk from the draw thread while it changes.
         /// </summary>
-        private IReadOnlyList<string> ModLabels()
-        {
-            double rate = modManager.GetPlaybackRate();
-            string rateText = rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-            return modManager.GetActiveMods()
-                .Select(m => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {Texts.Common.FactorTimes(rateText)}" : modManager.ChipOf(m))
-                .ToList();
-        }
+        private IReadOnlyList<string> ModLabels() =>
+            modManager.GetActiveMods().Select(modManager.ChipOf).ToList();
 
         private static int FindIndex(IReadOnlyList<ChartListItem> items, BeatmapDifficulty difficulty)
         {

@@ -105,7 +105,7 @@ namespace OpenRT
             /// Means: shows which mods are on; a click opens the mod menu
             /// Room: about 22 letters in all, one line; cut with an ellipsis when longer
             /// </summary>
-            /// <param name="mods">short mod names separated by commas, such as HD, DT 1.5×</param>
+            /// <param name="mods">short mod names separated by commas, such as MR, NL</param>
             public static partial string ModsActive(string mods);
 
             // ---------------------------------------------------------------- header: the player's card

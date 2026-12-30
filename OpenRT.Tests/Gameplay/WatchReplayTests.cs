@@ -137,7 +137,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(loaded.NormalizedRelativePath, Is.EqualTo(written.RelativePath));
             Assert.That(loaded.Player, Is.Not.Null);
             Assert.That(loaded.Player!.PlaybackRate, Is.EqualTo(1.5));
-            Assert.That(loaded.Player.PreservesPitch, Is.False);
+            Assert.That(loaded.Player.PreservesPitch, Is.True, "replays use default keep-pitch behavior regardless of legacy speed mod strings");
             Assert.That(loaded.Player.HasHiddenMod, Is.True);
             Assert.That(loaded.Player.BadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Sora")));
 

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using OpenRT.Gameplay.Mods;
 
 namespace OpenRT.Rating.Official
 {
@@ -56,19 +55,30 @@ namespace OpenRT.Rating.Official
         }
 
         /// <summary>
-        /// Resolves the active mods by id, falling back to the short name for a mod without an id, which is
-        /// the order the game uses.
+        /// Maps a playback speed multiplier to the matching official speed mod (<see cref="OfficialMods.None"/> at
+        /// 1.00x, <see cref="OfficialMods.DoubleTime"/> at 1.50x, <see cref="OfficialMods.HalfTime"/> at 0.75x), or
+        /// null for any other custom speed.
         /// </summary>
-        public static OfficialMods FromMods(IEnumerable<Mod>? mods)
+        public static OfficialMods? TryFromRate(double rate, double tolerance = 0.001)
         {
-            var resolved = OfficialMods.None;
-            if (mods == null) return resolved;
-            foreach (var mod in mods)
-            {
-                if (mod == null) continue;
-                resolved |= Resolve(string.IsNullOrEmpty(mod.Id) ? mod.ShortName : mod.Id);
-            }
-            return resolved;
+            if (!double.IsFinite(rate) || rate <= 0.0) return null;
+            if (Math.Abs(rate - 1.0) <= tolerance) return OfficialMods.None;
+            if (Math.Abs(rate - OfficialModTransforms.FastSpeed) <= tolerance) return OfficialMods.DoubleTime;
+            if (Math.Abs(rate - OfficialModTransforms.SlowSpeed) <= tolerance) return OfficialMods.HalfTime;
+            return null;
         }
+
+        /// <summary>
+        /// Maps an integer permille speed to the matching official speed mod (<c>1000</c> -> <see cref="OfficialMods.None"/>,
+        /// <c>1500</c> -> <see cref="OfficialMods.DoubleTime"/>, <c>750</c> -> <see cref="OfficialMods.HalfTime"/>), or
+        /// null for any other speed.
+        /// </summary>
+        public static OfficialMods? TryFromRatePermille(int ratePermille) => ratePermille switch
+        {
+            1000 => OfficialMods.None,
+            1500 => OfficialMods.DoubleTime,
+            750 => OfficialMods.HalfTime,
+            _ => null,
+        };
     }
 }

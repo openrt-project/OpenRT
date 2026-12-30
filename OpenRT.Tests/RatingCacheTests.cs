@@ -404,7 +404,8 @@ namespace OpenRT.Tests
         public void RatingAChartGivesOneEntryPerRateWithTheRhythmRatingOfThatRate()
         {
             var difficulty = StreamChart();
-            var (nm, dt, ht) = RhythmRating.RateAll(difficulty.ParentSet!, difficulty);
+            var rated = RhythmRating.RateAt(difficulty.ParentSet!, difficulty, new[] { 1.0, 1.5, 0.75 });
+            var (nm, dt, ht) = (rated[0], rated[1], rated[2]);
 
             var ratings = RatingCache.Rate(difficulty);
 

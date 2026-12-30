@@ -9,7 +9,7 @@ namespace OpenRT.Tests
     {
         private static readonly string[] SelectableIds =
         {
-            "half-time", "daycore", "double-time", "nightcore", "autoplay", "od-override"
+            "autoplay", "od-override"
         };
 
         [Test]
@@ -19,55 +19,66 @@ namespace OpenRT.Tests
             var all = manager.GetAllMods();
 
             Assert.That(all.Select(m => m.Id), Is.EquivalentTo(SelectableIds));
-            Assert.That(manager.IsModActive("double-time"), Is.False);
             Assert.That(manager.IsModActive("autoplay"), Is.False);
-            Assert.That(manager.GetPlaybackRate(), Is.EqualTo(1.0).Within(0.001));
-            Assert.That(manager.PreservesPitch(), Is.True);
         }
 
         [Test]
-        public void TestEveryCategoryHasMods()
+        public void TestSpeedModsAreNotRegisteredInAnyMode()
+        {
+            var manager = new ModManager();
+            string[] retiredSpeedIds = { "half-time", "daycore", "double-time", "nightcore", "ht", "dc", "dt", "nc" };
+
+            foreach (var mode in new[] { OpenRT.Beatmaps.GameMode.Typing, OpenRT.Beatmaps.GameMode.Vsrg })
+            {
+                manager.ActiveMode = mode;
+                var listedIds = manager.GetAllMods().Select(m => m.Id).ToList();
+                foreach (string id in retiredSpeedIds)
+                {
+                    Assert.That(listedIds, Does.Not.Contain(id));
+                    Assert.That(manager.ToggleMod(id), Is.False);
+                    Assert.That(manager.IsModActive(id), Is.False);
+                }
+            }
+        }
+
+        [Test]
+        public void TestEveryCategoryHasExpectedMods()
         {
             var manager = new ModManager();
 
-            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction).Select(m => m.ShortName), Is.EqualTo(new[] { Texts.Mods.SlowerSpeedBadge(), Texts.Mods.SlowerLowerPitchBadge() }));
-            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyIncrease).Select(m => m.ShortName), Is.EqualTo(new[] { Texts.Mods.FasterSpeedBadge(), Texts.Mods.FasterHigherPitchBadge() }));
+            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction), Is.Empty);
+            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyIncrease), Is.Empty);
             Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => m.ShortName), Is.EqualTo(new[] { Texts.Mods.AutomaticPlayBadge(), Texts.Mods.FixedDifficultyBadge() }));
+
+            manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
+            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction).Select(m => m.ShortName),
+                Is.EqualTo(new[] { Texts.Mods.TapsOnlyBadge(), Texts.Mods.MineFreeBadge() }));
+            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyIncrease), Is.Empty);
+            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => m.ShortName),
+                Is.EqualTo(new[] { Texts.Mods.AutomaticPlayBadge(), Texts.Mods.ReversedLanesBadge(), Texts.Mods.MixedLanesBadge() }));
         }
 
         [Test]
         public void TestModToggleAndIncompatibility()
         {
-            var manager = new ModManager();
+            var manager = new ModManager { ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg };
 
-            manager.ToggleMod("double-time");
-            Assert.That(manager.IsModActive("double-time"), Is.True);
-            Assert.That(manager.GetPlaybackRate(), Is.EqualTo(1.5).Within(0.001));
+            manager.ToggleMod(VsrgModIds.Mirror);
+            Assert.That(manager.IsModActive(VsrgModIds.Mirror), Is.True);
 
-            // Toggling Half Time should deactivate Double Time
-            manager.ToggleMod("half-time");
-            Assert.That(manager.IsModActive("half-time"), Is.True);
-            Assert.That(manager.IsModActive("double-time"), Is.False);
-            Assert.That(manager.GetPlaybackRate(), Is.EqualTo(0.75).Within(0.001));
-        }
-
-        [Test]
-        public void TestPitchFollowsTheSpeedMod()
-        {
-            var manager = new ModManager();
-
-            manager.ToggleMod("nightcore");
-            Assert.That(manager.PreservesPitch(), Is.False);
-            manager.ToggleMod("double-time");
-            Assert.That(manager.PreservesPitch(), Is.True);
-            manager.ToggleMod("daycore");
-            Assert.That(manager.PreservesPitch(), Is.False);
-            Assert.That(manager.GetPlaybackRate(), Is.EqualTo(0.75).Within(0.001));
+            // Toggling Random should deactivate Mirror
+            manager.ToggleMod(VsrgModIds.Random);
+            Assert.That(manager.IsModActive(VsrgModIds.Random), Is.True);
+            Assert.That(manager.IsModActive(VsrgModIds.Mirror), Is.False);
         }
 
         [TestCase("easy")]
         [TestCase("hard-rock")]
-        public void TestRemovedDifficultyModsAreNotRegistered(string id)
+        [TestCase("half-time")]
+        [TestCase("daycore")]
+        [TestCase("double-time")]
+        [TestCase("nightcore")]
+        public void TestRemovedModsAreNotRegistered(string id)
         {
             var manager = new ModManager();
 
@@ -78,20 +89,19 @@ namespace OpenRT.Tests
         [Test]
         public void TestCompatibleModsStack()
         {
-            var manager = new ModManager();
+            var manager = new ModManager { ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg };
 
-            manager.ToggleMod("double-time");
+            manager.ToggleMod(VsrgModIds.Mirror);
             manager.ToggleMod("autoplay");
 
-            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EquivalentTo(new[] { "double-time", "autoplay" }));
+            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EquivalentTo(new[] { VsrgModIds.Mirror, "autoplay" }));
 
             manager.ClearMods();
             Assert.That(manager.GetActiveMods().Count, Is.EqualTo(0));
-            Assert.That(manager.GetPlaybackRate(), Is.EqualTo(1.0).Within(0.001));
         }
 
         [Test]
-        public void TestOdOverrideIsOffByDefaultAndHasNoEffectOnSpeed()
+        public void TestOdOverrideIsOffByDefault()
         {
             var manager = new ModManager { OfficialMode = true };
 
@@ -100,8 +110,8 @@ namespace OpenRT.Tests
 
             manager.ToggleMod(OdOverrideMod.Id);
 
-            Assert.That(manager.GetPlaybackRate(), Is.EqualTo(1.0));
-            Assert.That(manager.PreservesPitch(), Is.True);
+            Assert.That(manager.IsModActive(OdOverrideMod.Id), Is.True);
+            Assert.That(manager.OdOverride, Is.EqualTo(OdOverrideMod.DefaultValue));
         }
 
         [Test]
@@ -205,18 +215,17 @@ namespace OpenRT.Tests
             var manager = new ModManager { OfficialMode = true };
             manager.ToggleMod(OdOverrideMod.Id);
             manager.SetOd(8.5);
-            manager.ToggleMod("double-time");
+            manager.ToggleMod("autoplay");
 
             manager.OfficialMode = false;
 
             Assert.That(manager.OdOverride, Is.Null);
-            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EqualTo(new[] { "double-time" }));
-            Assert.That(manager.GetPlaybackRate(), Is.EqualTo(1.5), "speed mods still apply");
+            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EqualTo(new[] { "autoplay" }));
 
             manager.OfficialMode = true;
 
             Assert.That(manager.OdOverride, Is.EqualTo(8.5), "switching back restores it");
-            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EquivalentTo(new[] { "double-time", "od-override" }));
+            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EquivalentTo(new[] { "autoplay", "od-override" }));
         }
 
         [Test]
@@ -247,20 +256,20 @@ namespace OpenRT.Tests
 
             manager.SetOd(10);
             Assert.That(manager.ChipOf(mod), Is.EqualTo(Texts.Common.OdValue("10.0")));
-            Assert.That(manager.ChipOf(manager.GetAllMods().Single(m => m.Id == "double-time")), Is.EqualTo(Texts.Mods.FasterSpeedBadge()));
+            Assert.That(manager.ChipOf(manager.GetAllMods().Single(m => m.Id == "autoplay")), Is.EqualTo(Texts.Mods.AutomaticPlayBadge()));
         }
 
         [Test]
-        public void TestEnablingByImportDoesNotTouchTheSpeedMods()
+        public void TestEnablingByImportDoesNotTouchOtherMods()
         {
             var manager = new ModManager { OfficialMode = false };
-            manager.ToggleMod("nightcore");
+            manager.ToggleMod("autoplay");
 
             manager.SetOd(6.0);
             manager.SetOdEnabled(true);
 
             Assert.That(manager.IsModActive(OdOverrideMod.Id), Is.True);
-            Assert.That(manager.IsModActive("nightcore"), Is.True);
+            Assert.That(manager.IsModActive("autoplay"), Is.True);
             Assert.That(manager.OdOverride, Is.Null, "inert until the official mode is on");
 
             manager.SetOdEnabled(false);
@@ -292,7 +301,7 @@ namespace OpenRT.Tests
             manager.OfficialMode = true;
             Assert.That(manager.OdOverrideSelected, Is.True);
 
-            manager.ToggleMod("double-time");
+            manager.ToggleMod("autoplay");
             Assert.That(manager.OdOverrideSelected, Is.True, "another mod does not clear it");
 
             manager.ClearMods();
@@ -360,6 +369,69 @@ namespace OpenRT.Tests
             Assert.That(manager.IsModActive(id), Is.False);
             Assert.That(manager.GetActiveMods().Count, Is.EqualTo(0));
             Assert.That(changes, Is.EqualTo(0));
+        }
+
+        [TestCase(0, 500)]
+        [TestCase(499, 500)]
+        [TestCase(500, 500)]
+        [TestCase(524, 500)]
+        [TestCase(525, 550)]
+        [TestCase(1000, 1000)]
+        [TestCase(1150, 1150)]
+        [TestCase(1975, 2000)]
+        [TestCase(2000, 2000)]
+        [TestCase(3000, 2000)]
+        public void TestPlaybackSpeedClampsAndSnapsPermilleToFiftyStepGrid(int raw, int expected)
+        {
+            Assert.That(PlaybackSpeed.NormalizePermille(raw), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void TestPlaybackSpeedSteppingAndBounds()
+        {
+            Assert.That(PlaybackSpeed.DefaultPermille, Is.EqualTo(1000));
+            Assert.That(PlaybackSpeed.StepCount, Is.EqualTo(31));
+            Assert.That(PlaybackSpeed.DefaultPreservePitch, Is.True);
+
+            Assert.That(PlaybackSpeed.StepPermilleBy(1000, 3), Is.EqualTo(1150));
+            Assert.That(PlaybackSpeed.StepPermilleBy(1000, -5), Is.EqualTo(750));
+            Assert.That(PlaybackSpeed.StepPermilleBy(500, -10), Is.EqualTo(500));
+            Assert.That(PlaybackSpeed.StepPermilleBy(2000, 10), Is.EqualTo(2000));
+            Assert.That(PlaybackSpeed.StepPermilleBy(1000, int.MaxValue), Is.EqualTo(2000));
+            Assert.That(PlaybackSpeed.StepPermilleBy(1000, int.MinValue), Is.EqualTo(500));
+        }
+
+        [TestCase(500, "0.50x")]
+        [TestCase(750, "0.75x")]
+        [TestCase(1000, "1.00x")]
+        [TestCase(1150, "1.15x")]
+        [TestCase(1500, "1.50x")]
+        [TestCase(2000, "2.00x")]
+        public void TestPlaybackSpeedUsesCanonicalTwoDecimalFormat(int permille, string expected)
+        {
+            Assert.That(PlaybackSpeed.Format(permille), Is.EqualTo(expected));
+            Assert.That(PlaybackSpeed.Format(PlaybackSpeed.ToRate(permille)), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void TestPlaybackSpeedIdentifiesAndStripsRetiredSpeedModNames()
+        {
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("DT", out int dt) && dt == 1500, Is.True);
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("double-time", out int dtFull) && dtFull == 1500, Is.True);
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("NC", out int nc) && nc == 1500, Is.True);
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("nightcore", out int ncFull) && ncFull == 1500, Is.True);
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("HT", out int ht) && ht == 750, Is.True);
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("half_time", out int htFull) && htFull == 750, Is.True);
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("DC", out int dc) && dc == 750, Is.True);
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("Daycore", out int dcFull) && dcFull == 750, Is.True);
+            Assert.That(PlaybackSpeed.TrySpeedPermilleFromModName("mirror", out _), Is.False);
+
+            Assert.That(
+                PlaybackSpeed.StripSpeedMods(new[] { "DT", "mirror", "half-time", "od-override=8.5", "NC", "DC", "no-ln" }),
+                Is.EqualTo(new[] { "mirror", "od-override=8.5", "no-ln" }));
+            Assert.That(
+                PlaybackSpeed.StripSpeedModsCsv("double-time, mirror, HT, no-mines, NC"),
+                Is.EqualTo("mirror,no-mines"));
         }
     }
 }

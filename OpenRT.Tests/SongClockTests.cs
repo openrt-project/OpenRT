@@ -603,9 +603,11 @@ namespace OpenRT.Tests
         }
 
         /// <summary>A play of a typing chart with a note at each of <paramref name="noteMs"/>, started the way the game starts one.</summary>
-        private Game StartPlay(AudioTrack? music, ModManager mods, params int[] noteMs)
+        private Game StartPlayAtRate(AudioTrack? music, ModManager mods, int ratePermille, params int[] noteMs)
         {
             var game = NewGame(mods);
+            if (ratePermille != PlaybackSpeed.DefaultPermille)
+                SetField(game, "playbackRatePermille", PlaybackSpeed.NormalizePermille(ratePermille));
             var difficulty = new BeatmapDifficulty { Name = "Tail", IsLoaded = true };
             foreach (int ms in noteMs)
                 difficulty.Notes.Add(new HitNote { Key = "A", StartTime = ChartTime.FromMilliseconds(ms), TypeString = "tap" });
@@ -615,6 +617,9 @@ namespace OpenRT.Tests
             Invoke(game, "ResetPlayEnd", difficulty);
             return game;
         }
+
+        private Game StartPlay(AudioTrack? music, ModManager mods, params int[] noteMs) =>
+            StartPlayAtRate(music, mods, PlaybackSpeed.DefaultPermille, noteMs);
 
         /// <summary>One update tick of the clock and the end-of-play check; returns the song time.</summary>
         private static double Tick(Game game)
@@ -721,14 +726,12 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void APlayWithoutATrackRunsAtTheModsSpeed()
+        public void APlayWithoutATrackRunsAtTheSelectedSpeed()
         {
             var mods = new ModManager();
             mods.ActiveMode = GameMode.Typing;
-            mods.ToggleMod("double-time");
-            Assert.That(mods.GetPlaybackRate(), Is.EqualTo(1.5));
 
-            using var game = StartPlay(null, mods, 500);
+            using var game = StartPlayAtRate(null, mods, 1500, 500);
 
             Assert.That(GetField<InterpolatingFramedClock>(game, "masterClock").Rate, Is.EqualTo(1.5));
         }

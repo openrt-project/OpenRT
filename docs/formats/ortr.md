@@ -33,7 +33,7 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 
 | Key | Name | CBOR type | Required | Meaning |
 |---|---|---|---|---|
-| 0 | `version` | text | Yes | Dated format version string (`"2026-12-31.2"`; see [docs/versions/replay.md](../versions/replay.md)). |
+| 0 | `version` | text | Yes | Dated format version string (`"2026-12-31.3"`; see [docs/versions/replay.md](../versions/replay.md)). |
 | 1 | `origin` | unsigned integer | Yes | `0`: recorded by OpenRT. |
 | 2 | `chartHash` | byte string, 32 bytes | Yes | Identity of the chart that was played: the [notes identity](notes-identity.md). |
 | 3 | `mapId` | text | No | The map's online id (`map.cbor` key 11), if the map has one. A hint for finding the chart. It never replaces `chartHash`. |
@@ -44,7 +44,7 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 | 8 | `gameVersion` | text | Yes | The version of OpenRT that recorded the replay. |
 | 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `2`: VSRG continuous rules. `3`: VSRG timed-OD rules. `4`: Rhythm Judge, Typing. `5`: Rhythm Judge, VSRG. Other values are reserved (`1` is retired). |
 | 10 | `rulesVersion` | text | Yes | Dated version string of the judging rules inside the ruleset (such as `"2026-12-31"` or `"2027-02-03"`; see `docs/versions/`). It changes whenever a change to the rules (including Random lane ordering for Mania rulesets) could change a judgment, a score or an accuracy. |
-| 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"double-time"`. Empty when none were. For display only, except the [chart mods](#re-judging-a-vsrg-replay) of a VSRG replay, which change its notes: the effect of every other mod on judging is carried by keys 12 to 16 and 25. |
+| 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"mirror"` or `"od-override=8.5"`. Empty when none were. Playback speed is carried by key 12 (`ratePermille`), never as a speed mod name here. For display only, except the [chart mods](#re-judging-a-vsrg-replay) of a VSRG replay, which change its notes: the effect of every other mod on judging is carried by keys 12 to 16 and 25. |
 | 12 | `ratePermille` | unsigned integer | Yes | Playback rate in thousandths: `1000` is normal speed, `1500` is 1.5 times, `750` is 0.75 times. Greater than 0. |
 | 13 | `audioOffset` | integer | Yes | The audio offset that was applied, in milliseconds. |
 | 14 | `visualOffset` | integer | Yes | The visual offset that was applied, in milliseconds. It changes drawing only and plays no part in judging. |

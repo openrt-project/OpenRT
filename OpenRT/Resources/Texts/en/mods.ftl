@@ -15,69 +15,7 @@ mods-harder-group = Difficulty increase
 # Room: about 60 letters, one line
 mods-other-group = Special
 
-## Mods that change the speed
-
-# Where: mod menu, name of one mod in its row
-# Means: the mod that slows the song down and leaves the height of its sound unchanged
-# Room: about 40 letters, one line
-mods-slower-speed = Half Time
-
-# Where: mod menu, second line of the row of mods-slower-speed
-# Means: the song runs at three quarters of its speed and the music keeps its pitch
-# Room: about 85 letters, one line, cut off with dots
-mods-slower-speed-tip = 0.75x speed with normal pitch
-
-# Where: small chip left of mods-slower-speed; also on the Mods button, the results screen and score lists
-# Means: very short mark for mods-slower-speed. Players of rhythm games read such marks as codes
-# Room: about 7 letters
-mods-slower-speed-badge = HT
-
-# Where: mod menu, name of one mod in its row
-# Means: the mod that slows the song down and lets the music sound lower. A name known from other rhythm games
-# Room: about 40 letters, one line
-mods-slower-lower-pitch = Daycore
-
-# Where: mod menu, second line of the row of mods-slower-lower-pitch
-# Means: the song runs at three quarters of its speed and the music sounds lower
-# Room: about 85 letters, one line, cut off with dots
-mods-slower-lower-pitch-tip = 0.75x speed with deep pitch
-
-# Where: small chip left of mods-slower-lower-pitch; also on the Mods button, the results screen and score lists
-# Means: very short mark for mods-slower-lower-pitch. Players of rhythm games read such marks as codes
-# Room: about 7 letters
-mods-slower-lower-pitch-badge = DC
-
-# Where: mod menu, name of one mod in its row
-# Means: the mod that speeds the song up to 150 percent and keeps how it sounds. A name known from other rhythm games
-# Room: about 40 letters, one line
-mods-faster-speed = Double Time
-
-# Where: mod menu, second line of the row of mods-faster-speed
-# Means: the song runs one and a half times as fast and the music keeps its pitch
-# Room: about 85 letters, one line, cut off with dots
-mods-faster-speed-tip = 1.5x speed with normal pitch
-
-# Where: small chip left of mods-faster-speed; also on the Mods button, the results screen and score lists
-# Means: very short mark for mods-faster-speed. Players of rhythm games read such marks as codes
-# Room: about 7 letters
-mods-faster-speed-badge = DT
-
-# Where: mod menu, name of one mod in its row
-# Means: the mod that speeds the song up and lets the music sound higher. A name known from other rhythm games
-# Room: about 40 letters, one line
-mods-faster-higher-pitch = Nightcore
-
-# Where: mod menu, second line of the row of mods-faster-higher-pitch
-# Means: the song runs one and a half times as fast and the music sounds much higher
-# Room: about 85 letters, one line, cut off with dots
-mods-faster-higher-pitch-tip = 1.5x speed with high chipmunk pitch
-
-# Where: small chip left of mods-faster-higher-pitch; also on the Mods button, the results screen and score lists
-# Means: very short mark for mods-faster-higher-pitch. Players of rhythm games read such marks as codes
-# Room: about 7 letters
-mods-faster-higher-pitch-badge = NC
-
-## Other mods
+## Mods
 
 # Where: mod menu, second line of the row of common-automatic-play
 # Means: the game presses every note by itself with a flawless result; the player does nothing

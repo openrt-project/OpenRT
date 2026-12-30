@@ -50,36 +50,44 @@ namespace OpenRT.Tests
         public void TestEnterAndSpaceToggleTheFocusedMod()
         {
             Press(Key.Enter);
-            Assert.That(manager.IsModActive("half-time"), Is.True);
+            Assert.That(manager.IsModActive("autoplay"), Is.True);
 
             Press(Key.Space);
-            Assert.That(manager.IsModActive("half-time"), Is.False);
+            Assert.That(manager.IsModActive("autoplay"), Is.False);
         }
 
         [Test]
         public void TestArrowsMoveOverTheModsInOrder()
         {
+            manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
+            screen.Open();
+
             Press(Key.Down);
             Press(Key.Enter);
 
-            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EqualTo(new[] { "daycore" }));
+            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EqualTo(new[] { VsrgModIds.NoMines }));
 
             Press(Key.Up);
             Press(Key.Enter);
-            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EqualTo(new[] { "half-time" }));
+            Assert.That(manager.GetActiveMods().Select(m => m.Id), Is.EquivalentTo(new[] { VsrgModIds.NoLongNotes, VsrgModIds.NoMines }));
         }
 
         [Test]
         public void TestIncompatibleModsStillExcludeEachOther()
         {
+            manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
+            screen.Open();
+            while (screen.FocusedModId != VsrgModIds.Mirror) Press(Key.Down);
+
             Press(Key.Enter);
-            Assert.That(manager.IsModActive("half-time"), Is.True);
+            Assert.That(manager.IsModActive(VsrgModIds.Mirror), Is.True);
 
             Press(Key.Down);
+            Assert.That(screen.FocusedModId, Is.EqualTo(VsrgModIds.Random));
             Press(Key.Enter);
 
-            Assert.That(manager.IsModActive("daycore"), Is.True);
-            Assert.That(manager.IsModActive("half-time"), Is.False);
+            Assert.That(manager.IsModActive(VsrgModIds.Random), Is.True);
+            Assert.That(manager.IsModActive(VsrgModIds.Mirror), Is.False);
         }
 
         [Test]
@@ -94,14 +102,16 @@ namespace OpenRT.Tests
             Press(Key.Tab, ModifierKeys.Shift);
             Press(Key.Tab);
             Press(Key.Enter);
-            Assert.That(manager.IsModActive("half-time"), Is.True);
+            Assert.That(manager.IsModActive("autoplay"), Is.True);
         }
 
         [Test]
         public void TestDeselectAllButtonClearsTheMods()
         {
+            manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
+            screen.Open();
             manager.ToggleMod("autoplay");
-            manager.ToggleMod("double-time");
+            manager.ToggleMod(VsrgModIds.Mirror);
 
             Press(Key.Tab, ModifierKeys.Shift);
             Press(Key.Up);
@@ -117,7 +127,7 @@ namespace OpenRT.Tests
         [Test]
         public void TabWalksTheModListThenDeselectAllThenCloseAndWraps()
         {
-            Assert.That(screen.FocusedModId, Is.EqualTo("half-time"));
+            Assert.That(screen.FocusedModId, Is.EqualTo("autoplay"));
 
             Press(Key.Tab);
             Assert.That(screen.FocusOnDeselectAll, Is.True);
@@ -127,7 +137,7 @@ namespace OpenRT.Tests
             Assert.That(screen.FocusOnClose, Is.True);
 
             Press(Key.Tab);
-            Assert.That(screen.FocusedModId, Is.EqualTo("half-time"));
+            Assert.That(screen.FocusedModId, Is.EqualTo("autoplay"));
         }
 
         [Test]
@@ -140,12 +150,14 @@ namespace OpenRT.Tests
             Assert.That(screen.FocusOnDeselectAll, Is.True);
 
             Press(Key.Tab, ModifierKeys.Shift);
-            Assert.That(screen.FocusedModId, Is.EqualTo("half-time"));
+            Assert.That(screen.FocusedModId, Is.EqualTo("autoplay"));
         }
 
         [Test]
         public void TabComesBackToTheModTheFocusLeft()
         {
+            manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
+            screen.Open();
             Press(Key.Down, 3);
             string mod = screen.FocusedModId!;
 
@@ -177,7 +189,7 @@ namespace OpenRT.Tests
         {
             Assert.That(screen.HandleKey(Key.Tab, ModifierKeys.Control), Is.True);
 
-            Assert.That(screen.FocusedModId, Is.EqualTo("half-time"));
+            Assert.That(screen.FocusedModId, Is.EqualTo("autoplay"));
         }
 
         private System.Numerics.Vector2? Hover() =>
@@ -200,7 +212,9 @@ namespace OpenRT.Tests
         [Test]
         public void ReopeningStartsOnTheFirstModAgain()
         {
-            Press(Key.Down, 4);
+            manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
+            screen.Open();
+            Press(Key.Down, 3);
             Press(Key.Tab);
             screen.Close();
 
@@ -209,7 +223,7 @@ namespace OpenRT.Tests
             Press(Key.Tab);
             Press(Key.Tab);
 
-            Assert.That(screen.FocusedModId, Is.EqualTo("half-time"));
+            Assert.That(screen.FocusedModId, Is.EqualTo(VsrgModIds.NoLongNotes));
         }
 
         [Test]
@@ -258,7 +272,7 @@ namespace OpenRT.Tests
         [Test]
         public void TestTheOdOverrideRowIsAbsentInRhythmRatingMode()
         {
-            Assert.That(WalkedMods(), Is.EqualTo(new[] { "half-time", "daycore", "double-time", "nightcore", "autoplay" }));
+            Assert.That(WalkedMods(), Is.EqualTo(new[] { "autoplay" }));
         }
 
         [Test]
@@ -266,7 +280,21 @@ namespace OpenRT.Tests
         {
             manager.OfficialMode = true;
 
-            Assert.That(WalkedMods(), Is.EqualTo(new[] { "half-time", "daycore", "double-time", "nightcore", "autoplay", "od-override" }));
+            Assert.That(WalkedMods(), Is.EqualTo(new[] { "autoplay", "od-override" }));
+        }
+
+        [Test]
+        public void TestSpeedModsNeverAppearInTheModMenu()
+        {
+            foreach (var mode in new[] { OpenRT.Beatmaps.GameMode.Typing, OpenRT.Beatmaps.GameMode.Vsrg })
+            {
+                manager.ActiveMode = mode;
+                var walked = WalkedMods();
+                Assert.That(walked, Does.Not.Contain("half-time"));
+                Assert.That(walked, Does.Not.Contain("daycore"));
+                Assert.That(walked, Does.Not.Contain("double-time"));
+                Assert.That(walked, Does.Not.Contain("nightcore"));
+            }
         }
 
         [Test]
@@ -535,7 +563,7 @@ namespace OpenRT.Tests
         public void TestTheModMenuListsExactlyOneOfRhythmJudgeAndTheOdOverridePerMode()
         {
             WithRhythmJudge();
-            var common = new[] { "half-time", "daycore", "double-time", "nightcore", "autoplay" };
+            var common = new[] { "autoplay" };
 
             manager.OfficialMode = false;
             Assert.That(Walked(rhythmJudgeScreen), Is.EqualTo(common.Append("rhythm-judge")));

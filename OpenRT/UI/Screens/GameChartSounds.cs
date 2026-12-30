@@ -56,8 +56,8 @@ namespace OpenRT
             bool noLongNotes = replay == null
                 ? modManager.IsModActive(VsrgModIds.NoLongNotes)
                 : VsrgChartTransforms.TryParseFromMods(replay.Replay.Mods, out var recorded) && recorded.NoLongNotes;
-            double rate = replay?.PlaybackRate ?? modManager.GetPlaybackRate();
-            bool preservePitch = replay?.PreservesPitch ?? modManager.PreservesPitch();
+            double rate = replay?.PlaybackRate ?? PlaybackRate;
+            bool preservePitch = replay?.PreservesPitch ?? PreservePitch;
             bool notesInMusic = forPlay && (replay != null || modManager.IsModActive("autoplay"));
             return ChartSoundRequest.Of(set, diff, noLongNotes, rate, preservePitch, notesInMusic);
         }
@@ -121,13 +121,13 @@ namespace OpenRT
                 if (!paused) leadIn?.Resume();
                 return;
             }
-            double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
+            double rate = activeReplayPlayer?.PlaybackRate ?? PlaybackRate;
             currentTrack = OpenSoundMix();
             currentTrackSetKey = currentTrack != null ? set.SetKey : null;
             currentTrackSongKey = currentTrack != null ? set.SongKeyOf(currentDifficulty) : null;
             // The output can have gone while the sounds were loading.
             musicOwed = currentTrack == null && !audioManager.HasOutput;
-            currentTrack?.SetRate(rate, activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch());
+            currentTrack?.SetRate(rate, activeReplayPlayer?.PreservesPitch ?? PreservePitch);
             StartLeadIn(songClock = NewSongClock(currentTrack, rate), awaitedStart);
             // The player opened the pause menu while waiting, and closes it to begin.
             if (paused) leadIn!.Pause();
@@ -171,7 +171,7 @@ namespace OpenRT
             {
                 return;
             }
-            double rate = modManager.GetPlaybackRate();
+            double rate = PlaybackRate;
             if (ChartSounds.Music == null)
             {
                 // Nothing is to be had for this chart, so the mix of the difficulty before must not stand in for it.
@@ -203,7 +203,7 @@ namespace OpenRT
             currentTrack = track;
             currentTrackSetKey = set.SetKey;
             currentTrackSongKey = set.SongKeyOf(diff);
-            track.SetRate(rate, modManager.PreservesPitch());
+            track.SetRate(rate, PreservePitch);
             scoreProcessor.SpeedMultiplier = rate;
             songClock = new SongClock(track, rate);
             masterClock.ChangeSource(track);

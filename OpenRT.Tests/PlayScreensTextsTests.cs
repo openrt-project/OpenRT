@@ -70,7 +70,7 @@ namespace OpenRT.Tests
                 Perfect = 90,
                 JudgeLevel = 7,
                 PlaybackRate = 1.5,
-                Mods = "double-time"
+                Mods = "hidden"
             };
             var result = Game.BuildPastPlayResult(record, preferR7: false, canExport: true,
                 new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero));
@@ -84,14 +84,14 @@ namespace OpenRT.Tests
             using var folder = new TextFolder();
             folder.Write("en", "common",
                 "common-judge-level = Step { $level }\ncommon-age-minutes = { $minutes } min back\n" +
-                "common-factor-times = by { $value }\ncommon-rating-missing = No worth\n");
-            folder.Write("en", "mods", "mods-faster-speed-badge = Quick\n");
+                "common-speed-factor = by { $speed }\ncommon-rating-missing = No worth\n");
+            folder.Write("en", "mods", "mods-fading-notes-badge = Veiled\n");
             folder.Write("en", "results",
                 "results-finished-earlier = Seen { $when }\nresults-play-rating = Worth\n" +
                 "results-error-graph-pending = Reading it\nresults-view-replay = Look again\n");
             using var used = Words(folder);
 
-            Assert.That(Draw(), Has.Member("Step 7").And.Member("Quick by 1.5").And.Member("Seen 10 min back").And.Member("Worth")
+            Assert.That(Draw(), Has.Member("Step 7").And.Member("Veiled by 1.50").And.Member("Seen 10 min back").And.Member("Worth")
                 .And.Member("No worth").And.Member("Reading it").And.Member("Look again"));
         }
 
@@ -123,22 +123,22 @@ namespace OpenRT.Tests
             List<string> Draw(ModSelectScreen screen) =>
                 Drawn("play-mods-words", r => screen.Draw(r, Theme, canvas!.Images, Chart));
 
-            Assert.That(Draw(official), Has.Member(Texts.Common.OdValue("5.0")).And.Member(Texts.Mods.FasterSpeed()));
+            Assert.That(Draw(official), Has.Member(Texts.Common.OdValue("5.0")).And.Member(Texts.Common.AutomaticPlay()));
             Assert.That(Draw(rhythm), Has.Member(Texts.Common.RhythmJudgeLevel(7)));
 
             using var folder = new TextFolder();
             folder.Write("en", "common",
                 "common-od-value = Force { $od }\ncommon-rhythm-judge-level = Beat { $level }\ncommon-open-modifiers = Switches\n" +
-                "common-close-view = Away\n");
+                "common-close-view = Away\ncommon-automatic-play = Bot Play\n");
             folder.Write("en", "mods",
-                "mods-faster-speed = Quicker\nmods-faster-speed-badge = Qk\nmods-faster-speed-tip = All of it faster\n" +
-                "mods-harder-group = Tougher\nmods-remove-all = Clear them\n");
+                "mods-automatic-play-badge = BT\nmods-automatic-play-tip = Plays on its own\n" +
+                "mods-other-group = Extras\nmods-remove-all = Clear them\n");
             using var used = Words(folder);
 
             var shown = Draw(official);
-            Assert.That(shown, Has.Member("Force 5.0").And.Member("Quicker").And.Member("Qk").And.Member("All of it faster")
+            Assert.That(shown, Has.Member("Force 5.0").And.Member("Bot Play").And.Member("BT").And.Member("Plays on its own")
                 .And.Member("Switches").And.Member("Away").And.Member("Clear them"));
-            Assert.That(shown, Has.Some.EqualTo("Tougher").IgnoreCase);
+            Assert.That(shown, Has.Some.EqualTo("Extras").IgnoreCase);
             Assert.That(Draw(rhythm), Has.Member("Beat 7"));
         }
 

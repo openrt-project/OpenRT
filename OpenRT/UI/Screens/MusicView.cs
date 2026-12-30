@@ -608,12 +608,12 @@ namespace OpenRT.UI.Screens
         private static Dictionary<double, string> BuildSpeedNumbers()
         {
             var result = new Dictionary<double, string>();
-            foreach (double speed in MusicPlayer.Speeds) result[speed] = speed.ToString("0.0#", CultureInfo.InvariantCulture);
+            foreach (double speed in MusicPlayer.Speeds) result[speed] = speed.ToString("0.00", CultureInfo.InvariantCulture);
             return result;
         }
 
         private static string SpeedLabel(double speed) =>
-            Texts.Common.SpeedFactor(SpeedNumbers.TryGetValue(speed, out var number) ? number : "1.0");
+            Texts.Common.SpeedFactor(SpeedNumbers.TryGetValue(speed, out var number) ? number : "1.00");
 
         // ---------------------------------------------------------------- up next
 

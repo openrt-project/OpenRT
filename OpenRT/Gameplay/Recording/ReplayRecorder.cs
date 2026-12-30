@@ -796,6 +796,9 @@ namespace OpenRT.Gameplay.Recording
                     if (string.Equals(id, AutoplayModId, StringComparison.OrdinalIgnoreCase))
                         return false;
 
+                    if (PlaybackSpeed.IsSpeedModName(id))
+                        continue;
+
                     if (string.Equals(id, OdOverrideMod.Id, StringComparison.Ordinal)
                         || id.StartsWith(OdOverrideModPrefix, StringComparison.Ordinal))
                     {

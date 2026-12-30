@@ -447,6 +447,30 @@ namespace OpenRT.Tests.Gameplay
             }
         }
 
+        [Test]
+        public void SpeedModNamesAreNeverRecordedInOrtrMods()
+        {
+            var (set, diff) = CreateMultiFeatureChart();
+            var scores = new ScoreProcessor { SpeedMultiplier = 1.15 };
+            var recorder = new ReplayRecorder();
+
+            bool started = recorder.Start(
+                set,
+                diff,
+                scores.TickWindows,
+                playbackRate: 1.15,
+                audioOffsetMs: 0,
+                visualOffsetMs: 0,
+                releaseOffsetMs: 0,
+                activeModIds: new[] { "double-time", "DT", "nightcore", "NC", "half-time", "HT", "daycore", "DC", "hidden" },
+                odOverride: 8.5);
+
+            Assert.That(started, Is.True);
+            OrtrReplay replay = recorder.Finish(scores)!;
+            Assert.That(replay.RatePermille, Is.EqualTo(1150UL));
+            Assert.That(replay.Mods, Is.EqualTo(new[] { "hidden", "od-override=8.5" }));
+        }
+
         private static (BeatmapSet Set, BeatmapDifficulty Diff) CreateMultiFeatureChart()
         {
             var set = new BeatmapSet

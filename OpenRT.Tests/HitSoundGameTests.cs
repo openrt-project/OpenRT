@@ -190,7 +190,7 @@ namespace OpenRT.Tests
         [Test]
         public void HitSoundsKeepTheirOwnSpeedAtAnotherSpeed()
         {
-            rig.Mods.ToggleMod("double-time");
+            rig.Game.SetPlaybackRatePermille(1500);
 
             StartAndLoad(Map("Fast", true, Tap(1000, Clap)));
 

@@ -536,7 +536,7 @@ namespace OpenRT.Tests
             using var load = HoldTheSounds(rig);
             try
             {
-                rig.Mods.ToggleMod("double-time");
+                rig.Game.SetPlaybackRatePermille(1500);
                 var old = rig.LeadIn;
                 rig.Skins.RetryHoldMs.Value = 0;
                 rig.Tap(Veldrid.Key.Tilde);
@@ -585,7 +585,7 @@ namespace OpenRT.Tests
             using var load = HoldTheSounds(rig);
             try
             {
-                rig.Mods.ToggleMod("double-time");
+                rig.Game.SetPlaybackRatePermille(1500);
                 rig.Skins.RetryHoldMs.Value = 0;
                 if (midFall)
                 {
@@ -617,7 +617,7 @@ namespace OpenRT.Tests
             using var load = HoldTheSounds(rig);
             try
             {
-                rig.Mods.ToggleMod("double-time");
+                rig.Game.SetPlaybackRatePermille(1500);
                 rig.Skins.RetryHoldMs.Value = 0;
                 rig.Tap(Veldrid.Key.Tilde);
                 rig.Advance(200);
@@ -653,7 +653,7 @@ namespace OpenRT.Tests
             }
             else
             {
-                rig.Mods.ToggleMod("double-time");
+                rig.Game.SetPlaybackRatePermille(1500);
                 rig.Skins.RetryHoldMs.Value = 0;
                 rig.Tap(Veldrid.Key.Tilde);
                 rig.Advance(200);
@@ -688,7 +688,7 @@ namespace OpenRT.Tests
             using var load = HoldTheSounds(rig);
             try
             {
-                rig.Mods.ToggleMod("double-time");
+                rig.Game.SetPlaybackRatePermille(1500);
                 rig.Skins.RetryHoldMs.Value = 0;
                 rig.Tap(Veldrid.Key.Tilde);
                 rig.Advance(200);

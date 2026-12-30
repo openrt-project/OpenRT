@@ -4,6 +4,15 @@ How `.ortr` replay files store a play's inputs, judging windows, chart reference
 
 In code: `OpenRT/Formats/OrtrPackage.cs`, `Version`
 
+## 2026-12-31.3
+
+- Changed: playback speed is carried exclusively by `ratePermille` (key `12`), and writers never emit speed mod names in `mods` (key `11`).
+- Why: replacing speed mods with a continuous session speed value keeps replay headers unambiguous across arbitrary speeds.
+- Features: none
+- Old data: replays written with `2026-12-31.2`, `2026-12-31`, older numbered versions (`[1, 0]`, `[1, 1]`, `[2, 0]`, `[2, 1]`), or unknown dated versions are refused without modifying or deleting the file on disk.
+- Examples: OpenRT.Tests/Fixtures/Versions/replay/2026-12-31.3/
+- Change: #338
+
 ## 2026-12-31.2
 
 - Changed: `rulesVersion` (key `10`) is now a dated text string instead of an unsigned integer.

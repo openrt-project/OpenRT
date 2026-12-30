@@ -115,9 +115,14 @@ namespace OpenRT.Storage
             return null;
         }
 
-        /// <summary>Serializes a replay's mod list into the <c>plays.mods</c> column format.</summary>
-        public static string FormatMods(IReadOnlyList<string>? mods) =>
-            mods is { Count: > 0 } ? string.Join(",", mods) : "";
+        /// <summary>Serializes a replay's mod list into the <c>plays.mods</c> column format, omitting any retired speed mod names.</summary>
+        public static string FormatMods(IReadOnlyList<string>? mods)
+        {
+            if (mods is not { Count: > 0 })
+                return "";
+            var filtered = PlaybackSpeed.StripSpeedMods(mods);
+            return filtered.Count > 0 ? string.Join(",", filtered) : "";
+        }
 
         /// <summary>Formats a replay's start timestamp as fixed-width ISO-8601 UTC (<c>yyyy-MM-ddTHH:mm:ssZ</c>).</summary>
         public static string FormatPlayedAtUtc(ulong? playedAtUnixSeconds, DateTimeOffset? fallbackUtc = null) =>
@@ -441,7 +446,6 @@ namespace OpenRT.Storage
                 difficulty,
                 accuracy,
                 new JudgmentCounts(marvelous, perfect, great, good, bad, miss),
-                OfficialModResolver.FromNames(replay.Mods),
                 playbackRate,
                 odOverride);
 
@@ -1106,20 +1110,18 @@ namespace OpenRT.Storage
             BeatmapDifficulty difficulty,
             double accuracy,
             JudgmentCounts counts,
-            OfficialMods officialMods,
             double playbackRate,
             double? odOverride)
         {
             try
             {
                 var officialJudgments = PlayRating.ToOfficial(counts);
-                double modSpeed = OfficialModTransforms.SpeedMultiplier(officialMods);
                 double value;
-                if (Math.Abs(playbackRate - modSpeed) <= SpeedMatchTolerance)
+                if (OfficialModResolver.TryFromRate(playbackRate, SpeedMatchTolerance) is { } officialSpeed)
                 {
                     value = odOverride is double od
-                        ? OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialMods, od)
-                        : OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialMods);
+                        ? OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialSpeed, od)
+                        : OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialSpeed);
                 }
                 else if (odOverride is double customOd)
                 {
