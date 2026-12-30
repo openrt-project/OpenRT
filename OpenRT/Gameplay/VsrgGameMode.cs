@@ -615,6 +615,7 @@ namespace OpenRT.Gameplay
 
             double accuracy = summary.AccuracyE5 / 100_000.0;
             double windowBadMs = Math.Round(InputTiming.TicksToMilliseconds(activeWindows.Bad) / rate);
+            double windowMarvelousMs = InputTiming.TicksToMilliseconds(activeWindows.Marvelous) / rate;
             double windowPerfectMs = InputTiming.TicksToMilliseconds(activeWindows.Perfect) / rate;
             double windowGreatMs = InputTiming.TicksToMilliseconds(activeWindows.Great) / rate;
             double windowGoodMs = InputTiming.TicksToMilliseconds(activeWindows.Good) / rate;
@@ -654,7 +655,8 @@ namespace OpenRT.Gameplay
                 StoredUnstableRate: summary.UnstableRate,
                 PlayerNameWords: playerName,
                 AvatarPath: avatarPath,
-                AvatarWriteTicks: avatarWriteTicks);
+                AvatarWriteTicks: avatarWriteTicks,
+                MarvelousWindowMs: windowMarvelousMs);
         }
 
         /// <summary>Converts <see cref="VsrgTransformOptions"/> into <see cref="VsrgModFlags"/>.</summary>

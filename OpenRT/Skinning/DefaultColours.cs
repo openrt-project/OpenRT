@@ -1,12 +1,15 @@
 using System.Collections.Generic;
+using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay.Scoring;
 
 namespace OpenRT.Skinning
 {
     /// <summary>
     /// The colours OpenRT starts from: the purple accent and one judgment colour per tier, in the order lane games use
     /// (cyan, gold, green, blue, pink, red). The default UI skin file states the same accent and dark judgment colours, and
-    /// adds darker judgment colours for light menu panels. What a skin file means where it leaves a colour out is not here
-    /// (see <c>OrtsDefaults</c> and <see cref="SkinColors"/>).
+    /// adds darker judgment colours for light menu panels. Official RhythmTyper scoring uses Rhythm Typer's own palette
+    /// (green Perfect, sky/blue Great and Good, amber Bad/Ok, red Miss). What a skin file means where it leaves a colour out
+    /// is not here (see <c>OrtsDefaults</c> and <see cref="SkinColors"/>).
     /// </summary>
     public static class DefaultColours
     {
@@ -41,12 +44,68 @@ namespace OpenRT.Skinning
             ("6", "#FF4FC8"), ("8", "#FF9A2E"), ("12", "#35E6F0"), ("16", "#A8A8A8")
         };
 
-        // The judgment colours on dark backgrounds.
+        // The judgment colours on dark backgrounds (Mania and Rhythm Judge 6-tier palette).
         public const string Marvelous = "#2EF0F5";
         public const string Perfect = "#FFCB3D";
         public const string Great = "#34D17F";
         public const string Good = "#3F8CFF";
         public const string Bad = "#FF4FB8";
         public const string Miss = "#FF4B4B";
+
+        // Official Rhythm Typer judgment colours on dark backgrounds (used in Typing mode when official ratings are active).
+        public const string OfficialMarvelous = Marvelous;
+        public const string OfficialPerfect = "#4ADE80";
+        public const string OfficialGreat = "#38BDF8";
+        public const string OfficialGood = "#3B82F6";
+        public const string OfficialBad = "#F59E0B";
+        public const string OfficialMiss = "#EF4444";
+
+        /// <summary>Maps <paramref name="result"/> to its 0..5 tier index (Marvelous to Miss), or -1 for <see cref="HitResult.None"/>.</summary>
+        public static int JudgmentTier(HitResult result) => result switch
+        {
+            HitResult.Marvelous => 0,
+            HitResult.Perfect => 1,
+            HitResult.Great => 2,
+            HitResult.Good => 3,
+            HitResult.Bad => 4,
+            HitResult.Miss => 5,
+            _ => -1
+        };
+
+        /// <summary>The judgment hex for <paramref name="tier"/> (0 Marvelous to 5 Miss) in Mania/Rhythm Judge or official Rhythm Typer.</summary>
+        public static string JudgmentHex(int tier, bool official = false) => official
+            ? tier switch
+            {
+                0 => OfficialMarvelous,
+                1 => OfficialPerfect,
+                2 => OfficialGreat,
+                3 => OfficialGood,
+                4 => OfficialBad,
+                _ => OfficialMiss
+            }
+            : tier switch
+            {
+                0 => Marvelous,
+                1 => Perfect,
+                2 => Great,
+                3 => Good,
+                4 => Bad,
+                _ => Miss
+            };
+
+        /// <summary>
+        /// The judgment hex for <paramref name="tier"/> (0 Marvelous to 5 Miss) in RhythmTyper: a skin that explicitly
+        /// states judgment colours keeps its set; otherwise official scoring uses Rhythm Typer's palette and Rhythm Judge
+        /// uses the 6-tier Mania palette.
+        /// </summary>
+        public static string TypingJudgmentHex(SkinColors colors, int tier, bool official) =>
+            colors.StatedJudgmentHex(tier) ?? JudgmentHex(tier, official);
+
+        /// <summary>Resolves the RhythmTyper judgment colour for <paramref name="result"/> (<see cref="Colour4.White"/> for <see cref="HitResult.None"/>).</summary>
+        public static Colour4 TypingJudgmentColour(SkinColors colors, HitResult result, bool official)
+        {
+            int tier = JudgmentTier(result);
+            return tier < 0 ? Colour4.White : Colour4.FromHex(TypingJudgmentHex(colors, tier, official));
+        }
     }
 }

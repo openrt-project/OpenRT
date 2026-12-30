@@ -39,7 +39,8 @@ namespace OpenRT.UI.Preview
         double PerfectWindowMs,
         double GreatWindowMs,
         double GoodWindowMs,
-        bool BuiltIn = false)
+        bool BuiltIn = false,
+        double MarvelousWindowMs = 0.0)
     {
         // As a play result does, a preview holds how to ask for its lines.
         public string RulesetName => RulesetWords.Value;
@@ -128,7 +129,9 @@ namespace OpenRT.UI.Preview
         TextBuilt<string>? ActiveRulesetWords = null,
         IReadOnlyList<string>? AvailableRulesetNames = null,
         PlaySaveNotice SaveNotice = PlaySaveNotice.None,
-        FinishedPlay? Unsaved = null)
+        FinishedPlay? Unsaved = null,
+        bool UseOfficialJudgmentColours = false,
+        double MarvelousWindowMs = 0.0)
     {
         // A play result holds how to ask for its lines, never the words, so that it follows the words in use.
         public string RatingLabel => RatingLabelWords.Value;
@@ -548,7 +551,7 @@ namespace OpenRT.UI.Preview
                 hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
             }
 
-            var (rows, timingRangeMs, perfectMs, greatMs, goodMs) = TiersOf(def, summary.TierCounts);
+            var (rows, timingRangeMs, marvelousMs, perfectMs, greatMs, goodMs) = TiersOf(def, summary.TierCounts);
 
             double accuracy = baseSummary.AccuracyE5 / 100_000.0;
             string grade = !string.IsNullOrWhiteSpace(summary.AchievedGrade)
@@ -572,11 +575,12 @@ namespace OpenRT.UI.Preview
                 perfectMs,
                 greatMs,
                 goodMs,
-                entry.IsBuiltIn);
+                entry.IsBuiltIn,
+                marvelousMs);
         }
 
         // The judgment rows with their counts, and the windows the timing graph is drawn with.
-        private static (PlayResultJudgementRow[] Rows, double TimingRangeMs, double PerfectMs, double GreatMs, double GoodMs) TiersOf(
+        private static (PlayResultJudgementRow[] Rows, double TimingRangeMs, double MarvelousMs, double PerfectMs, double GreatMs, double GoodMs) TiersOf(
             CustomRulesetDefinition def, IReadOnlyList<int> counts)
         {
             var rows = new PlayResultJudgementRow[def.Judgements.Count];
@@ -591,10 +595,11 @@ namespace OpenRT.UI.Preview
             }
 
             double timingRangeMs = windowMagnitudes.Count > 0 ? Math.Max(1.0, Math.Round(windowMagnitudes[^1])) : 180.0;
+            double marvelousMs = windowMagnitudes.Count >= 1 ? windowMagnitudes[0] : 0.0;
             double perfectMs = windowMagnitudes.Count >= 2 ? windowMagnitudes[1] : (windowMagnitudes.Count == 1 ? windowMagnitudes[0] : 45.0);
             double greatMs = windowMagnitudes.Count >= 3 ? windowMagnitudes[2] : timingRangeMs;
             double goodMs = windowMagnitudes.Count >= 4 ? windowMagnitudes[3] : double.PositiveInfinity;
-            return (rows, timingRangeMs, perfectMs, greatMs, goodMs);
+            return (rows, timingRangeMs, marvelousMs, perfectMs, greatMs, goodMs);
         }
 
         // Judged as the library judges a saved Rhythm Judge play, so the numbers are those the play would have had at this level.
@@ -613,7 +618,7 @@ namespace OpenRT.UI.Preview
 
             PlayRecord record = evaluation.Record;
             CustomRulesetDefinition def = entry.Definition;
-            var (rows, timingRangeMs, perfectMs, greatMs, goodMs) = TiersOf(
+            var (rows, timingRangeMs, marvelousMs, perfectMs, greatMs, goodMs) = TiersOf(
                 def, new[] { record.Marvelous, record.Perfect, record.Great, record.Good, record.Bad, record.Miss });
 
             return new PlayResultRescoreView(
@@ -633,7 +638,8 @@ namespace OpenRT.UI.Preview
                 perfectMs,
                 greatMs,
                 goodMs,
-                entry.IsBuiltIn);
+                entry.IsBuiltIn,
+                marvelousMs);
         }
     }
 }
