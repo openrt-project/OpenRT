@@ -128,7 +128,7 @@ namespace OpenRT.Input
                     Key.Plus or Key.KeypadAdd => 1,
                     _ => 0
                 };
-                if (speedDirection != 0 && (withCtrl || !Host.HasSearchQuery))
+                if (speedDirection != 0 && (withCtrl || (!Host.HasSearchQuery && !Host.HasPendingSearchText(e.TimestampMs))))
                 {
                     Host.DropTextOfKey(e);
                     if (CheckSpeedChordReset(speedDirection, e.TimestampMs, e.Repeat))
@@ -191,6 +191,7 @@ namespace OpenRT.Input
                 {
                     '-' => -1,
                     '_' => -PlaybackSpeed.ShiftStepCount,
+                    // '+' is unshifted on several non-US layouts, so HandleText treats it as a single step.
                     '=' or '+' => 1,
                     _ => 0
                 };
@@ -246,7 +247,7 @@ namespace OpenRT.Input
 
         public override bool HandleWheel(float notches, Vector2 point, ModifierKeys modifiers)
         {
-            if (Host.TryStepSongSelectSpeedWheel(notches, point, modifiers)) return true;
+            if (!Host.IsSongSelectHeaderPopupOpen && Host.TryStepSongSelectSpeedWheel(notches, point, modifiers)) return true;
             if (!Host.TryScrollSongSelectScores(notches, point))
                 Host.ScrollSongList(notches);
             return true;

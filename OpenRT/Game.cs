@@ -6311,6 +6311,8 @@ namespace OpenRT
 
             public bool HasSearchQuery => game.searchQuery.Length > 0;
 
+            public bool HasPendingSearchText(double timestampMs) => game.keyText.HasPriorPendingText(timestampMs);
+
             public void TypeSearch(char character)
             {
                 if (character == ' ' && game.dropSpaceThisTick)
@@ -6498,6 +6500,7 @@ namespace OpenRT
 
             public bool TryStepSongSelectSpeedWheel(float notches, Vector2 windowPoint, ModifierKeys modifiers)
             {
+                if (game.currentScreen != ScreenState.SongSelect || IsSongSelectHeaderPopupOpen) return false;
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
                 if (!game.songSelectScreen.IsOverSpeedChip(canvas)) return false;
                 if (notches == 0f || !float.IsFinite(notches)) return true;

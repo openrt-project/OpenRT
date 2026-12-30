@@ -260,6 +260,8 @@ namespace OpenRT.Tests
 
             public void DropTextOfKey(in TimestampedKeyEvent e) => TextGuard.Taken(e.Key, e.Modifiers, e.TimestampMs);
 
+            public bool HasPendingSearchText(double timestampMs) => TextGuard.HasPriorPendingText(timestampMs);
+
             // The hold meters are the real ones; a test advances time with Tick, as the game's update does.
             public HoldToAct Holds { get; } = new();
             public int HoldMs { get; set; } = 3000;
@@ -4163,6 +4165,83 @@ namespace OpenRT.Tests
             fullStack.Text('=');
 
             Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed"), Is.Empty);
+        }
+
+        [Test]
+        public void SongSelectSpeedWheelIsBlockedByPausedGameplaySidebarSubPopupsAndScoringPopover()
+        {
+            // Open ScoringPopover on Song Select blocks speed wheel.
+            host.IsSongSelectRulesetMenuOpen = true;
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls.Where(c => c.StartsWith("SpeedWheel:")), Is.Empty);
+            host.IsSongSelectRulesetMenuOpen = false;
+            host.Calls.Clear();
+
+            // Sidebar open over paused Gameplay blocks speed wheel.
+            SetScreen(ScreenState.Gameplay);
+            host.IsPaused = true;
+            OpenSidebar();
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls.Where(c => c.StartsWith("SpeedWheel:")), Is.Empty);
+            host.CloseSettingsSidebar();
+            host.IsPaused = false;
+            SetScreen(ScreenState.SongSelect);
+            host.Calls.Clear();
+
+            // Open sidebar dropdown on Song Select blocks speed wheel.
+            OpenSidebar();
+            Press(Key.Enter);
+            Assert.That(sidebar.HasOpenDropdown, Is.True);
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls.Where(c => c.StartsWith("SpeedWheel:")), Is.Empty);
+            Press(Key.Escape);
+            Assert.That(sidebar.HasOpenDropdown, Is.False);
+
+            // Open sidebar colour picker on Song Select blocks speed wheel.
+            sidebar.SelectSection(Texts.Settings.SectionMenuLook());
+            sidebar.OpenColourPicker(BackgroundRow);
+            Assert.That(sidebar.HasColourPicker, Is.True);
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls.Where(c => c.StartsWith("SpeedWheel:")), Is.Empty);
+            sidebar.CloseColourPicker();
+
+            // Plain sidebar over Song Select with no popup open still lets speed wheel through.
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls, Does.Contain("SpeedWheel:1:None"));
+        }
+
+        [Test]
+        public void SongSelectSamePumpRolloverTypingKeepsSearchCharactersAndDoesNotStepSpeed()
+        {
+            void Pump(double stampMs, (Key Key, char Text)[] strokes)
+            {
+                foreach (var (key, _) in strokes)
+                {
+                    host.TextGuard.KeyPressed(key, ModifierKeys.None, stampMs);
+                    stack.KeyDown(new TimestampedKeyEvent(key, true, ModifierKeys.None, stampMs));
+                }
+                foreach (var (_, ch) in strokes)
+                {
+                    if (!host.TextGuard.TakesCharacter(stampMs))
+                        stack.Text(ch);
+                }
+            }
+
+            Pump(1000.0, new[] { (Key.K, 'k'), (Key.Minus, '-') });
+            Assert.That(host.Search, Is.EqualTo("k-"));
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed"), Is.Empty);
+
+            host.ClearSearch();
+            Pump(1200.0, new[] { (Key.A, 'a'), (Key.Plus, '=') });
+            Assert.That(host.Search, Is.EqualTo("a="));
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed"), Is.Empty);
+
+            // A same-pump '-' + '=' chord with no prior text still resets speed and drops both characters.
+            host.ClearSearch();
+            host.Calls.Clear();
+            Pump(1400.0, new[] { (Key.Minus, '-'), (Key.Plus, '=') });
+            Assert.That(host.Search, Is.Empty);
+            Assert.That(host.Calls, Is.EqualTo(new[] { "StepSpeed:-1", "ResetSpeed" }));
         }
     }
 }

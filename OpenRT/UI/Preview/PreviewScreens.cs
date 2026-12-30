@@ -607,10 +607,11 @@ namespace OpenRT.UI.Preview
                     bool scaled = !PlaybackSpeed.IsNormal(speed);
                     int shownLength = PlaybackSpeed.ScaleLengthSeconds(chart.LengthSeconds, speed);
                     double shownBpm = PlaybackSpeed.ScaleBpm(chart.Bpm, speed);
+                    double baseBpm = PlaybackSpeed.ScaleBpm(chart.Bpm, PlaybackSpeed.DefaultPermille);
                     var tiles = new (string Label, string Value, string? BaseSub)[]
                     {
                         (Texts.Common.SongLength(), Clock(shownLength), scaled ? Texts.SongSelect.BaseValue(Clock(chart.LengthSeconds)) : null),
-                        (Texts.Common.SongTempo(), shownBpm.ToString("0", Invariant), scaled ? Texts.SongSelect.BaseValue(chart.Bpm.ToString("0", Invariant)) : null),
+                        (Texts.Common.SongTempo(), shownBpm.ToString("0", Invariant), scaled ? Texts.SongSelect.BaseValue(baseBpm.ToString("0", Invariant)) : null),
                         (Texts.SongSelect.NoteCount(), Thousands(chart.Notes), null),
                         (Texts.SongSelect.OverallDifficulty(), chart.Od.ToString("0.0", Invariant), null),
                         (RatingLabel(chart.Rating), RatingValue(chart.Rating), null)

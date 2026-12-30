@@ -10,6 +10,7 @@ using OpenRT.Beatmaps.Filtering;
 using OpenRT.Configuration;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Graphics;
+using OpenRT.Input;
 using OpenRT.Rating;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
@@ -192,6 +193,80 @@ namespace OpenRT.Tests
             rig.Wheel(-1f, ScreenRig.Centre(SpeedMinusRect), ModifierKeys.Shift);
             Assert.That(Speed(), Is.EqualTo(1050));
             Assert.That(ScrollTarget(), Is.EqualTo(beforeScroll));
+        }
+
+        [Test]
+        public void WheelOverSpeedChipIsBlockedByScoringPopoverPausedGameplaySidebarAndSidebarPopups()
+        {
+            using var rig = new ScreenRig();
+            rig.Charts.PopulateBeatmaps(rig.Sets);
+            rig.ShowSongSelectControls(SpeedHits(), rig.Charts.Items);
+            int Speed() => rig.Get<int>("playbackRatePermille");
+
+            // Open ScoringPopover blocks speed wheel.
+            rig.Set("rulesetMenuOpen", true);
+            rig.Wheel(1f, ScreenRig.Centre(SpeedResetRect));
+            Assert.That(Speed(), Is.EqualTo(PlaybackSpeed.DefaultPermille));
+            rig.Set("rulesetMenuOpen", false);
+
+            // Settings sidebar open over paused Gameplay blocks speed wheel.
+            rig.Screen = ScreenState.Gameplay;
+            rig.Set("paused", true);
+            rig.Set("settingsSidebarOpen", true);
+            rig.Panel.Open();
+            rig.Wheel(1f, ScreenRig.Centre(SpeedResetRect));
+            Assert.That(Speed(), Is.EqualTo(PlaybackSpeed.DefaultPermille));
+
+            // Back on Song Select with sidebar open: dropdown and colour picker block speed wheel.
+            rig.Set("paused", false);
+            rig.Screen = ScreenState.SongSelect;
+            rig.Press(Key.Enter);
+            Assert.That(rig.Panel.HasOpenDropdown, Is.True);
+            rig.Wheel(1f, ScreenRig.Centre(SpeedResetRect));
+            Assert.That(Speed(), Is.EqualTo(PlaybackSpeed.DefaultPermille));
+            rig.Press(Key.Escape);
+            Assert.That(rig.Panel.HasOpenDropdown, Is.False);
+
+            rig.Panel.SelectSection(Texts.Settings.SectionMenuLook());
+            rig.Panel.OpenColourPicker(Texts.Settings.BackdropColour());
+            Assert.That(rig.Panel.HasColourPicker, Is.True);
+            rig.Wheel(1f, ScreenRig.Centre(SpeedResetRect));
+            Assert.That(Speed(), Is.EqualTo(PlaybackSpeed.DefaultPermille));
+            rig.Panel.CloseColourPicker();
+
+            // With no sub-popup open over Song Select, the header speed chip still responds beside the sidebar.
+            rig.Wheel(1f, ScreenRig.Centre(SpeedResetRect));
+            Assert.That(Speed(), Is.EqualTo(1050));
+        }
+
+        [Test]
+        public void SamePumpRolloverTypingKeepsSearchCharactersAndLeavesSpeedAtNormal()
+        {
+            using var rig = new ScreenRig();
+            var queue = rig.Get<InputEventQueue>("inputQueue");
+            int Speed() => rig.Get<int>("playbackRatePermille");
+            string Search() => rig.Get<string>("searchQuery");
+
+            const double firstStamp = 2000.0;
+            queue.EnqueueKey(Key.K, true, ModifierKeys.None, firstStamp);
+            queue.EnqueueKey(Key.Minus, true, ModifierKeys.None, firstStamp);
+            queue.EnqueueText('k', firstStamp);
+            queue.EnqueueText('-', firstStamp);
+            rig.Call("ProcessQueuedInput", firstStamp);
+
+            Assert.That(Search(), Is.EqualTo("k-"));
+            Assert.That(Speed(), Is.EqualTo(PlaybackSpeed.DefaultPermille));
+
+            rig.Set("searchQuery", "");
+            const double secondStamp = 2100.0;
+            queue.EnqueueKey(Key.A, true, ModifierKeys.None, secondStamp);
+            queue.EnqueueKey(Key.Plus, true, ModifierKeys.None, secondStamp);
+            queue.EnqueueText('a', secondStamp);
+            queue.EnqueueText('=', secondStamp);
+            rig.Call("ProcessQueuedInput", secondStamp);
+
+            Assert.That(Search(), Is.EqualTo("a="));
+            Assert.That(Speed(), Is.EqualTo(PlaybackSpeed.DefaultPermille));
         }
 
         [Test]

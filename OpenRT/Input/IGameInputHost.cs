@@ -72,6 +72,12 @@ namespace OpenRT.Input
         /// <summary>Whether the song search holds text.</summary>
         bool HasSearchQuery { get; }
 
+        /// <summary>
+        /// Whether an earlier text-producing key press in the same window pump (<paramref name="timestampMs"/>) will
+        /// still deliver a search character after the key press currently being routed.
+        /// </summary>
+        bool HasPendingSearchText(double timestampMs) => false;
+
         void TypeSearch(char character);
 
         /// <summary>Deletes the last character of the search, or all of it when <paramref name="wholeQuery"/>.</summary>

@@ -212,7 +212,12 @@ namespace OpenRT.Input
 
         public override bool HandleWheel(float notches, Vector2 point, ModifierKeys modifiers)
         {
-            if (!host.IsSongSelectHeaderPopupOpen && host.TryStepSongSelectSpeedWheel(notches, point, modifiers))
+            if (host.CurrentScreen == ScreenState.SongSelect
+                && !host.IsSongSelectHeaderPopupOpen
+                && !screen.HasColourPicker
+                && !screen.HasOpenDropdown
+                && !screen.IsCapturingKey
+                && host.TryStepSongSelectSpeedWheel(notches, point, modifiers))
                 return true;
             // Under an open header list the panel stands still, as nothing on it can be pressed.
             if (!host.IsSongSelectHeaderPopupOpen) screen.Wheel(notches, ToCanvas(point));
