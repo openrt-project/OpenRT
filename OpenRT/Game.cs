@@ -54,6 +54,8 @@ namespace OpenRT
     public partial class Game : IDisposable
     {
         private Sdl2Window window = null!;
+        private IntPtr windowOwnerHandle;
+        private IntPtr DialogOwnerHandle => OperatingSystem.IsWindows() && window is { Exists: true } ? windowOwnerHandle : IntPtr.Zero;
         /// <summary>The graphics system to draw with; null for the one the system suggests. Set it before <see cref="Run"/>.</summary>
         internal GraphicsBackend? Backend { get; set; }
         // Stands in for the window's size where pointer positions are mapped onto a canvas, for a game without a window.
@@ -132,6 +134,8 @@ namespace OpenRT
         private Task<FilePickerResult>? skinPick;
         private Task<FilePickerResult>? avatarPick;
         private Task<FilePickerResult>? folderPick;
+        private Func<bool> folderPickerAvailable = () => FilePicker.IsAvailable;
+        private Func<string, IntPtr, Task<FilePickerResult>> startFolderPick = (title, owner) => Task.Run(() => FilePicker.PickFolder(title, owner));
         private readonly VsrgSettings vsrgSettings = new();
         private bool applyingKeymodeVsrgSkin;
         private RulesetLibrary rulesetLibrary = null!;
@@ -588,6 +592,7 @@ namespace OpenRT
                     else if (snapshotDirectory == null) DesktopWindow.PlaceWindowed(window.SdlWindowHandle, ScreenRefresh.ScreenOf(window.SdlWindowHandle));
                 },
                 () => window.Visible = true);
+            if (OperatingSystem.IsWindows()) windowOwnerHandle = window.Handle;
             Action stopListening = DesktopWindow.KeepOpenWhenAskedToClose(window, RequestToClose, QuitForTheSystem);
             Console.WriteLine($"[INFO] graphics: {graphicsDevice.BackendType}, {graphicsDevice.DeviceName}, window {window.Width}x{window.Height}");
             renderer = new VeldridRenderer(graphicsDevice, window.Width, window.Height);
@@ -4401,7 +4406,8 @@ namespace OpenRT
         {
             if (rulesetPick != null) return;
             rulesetPicked = chosen;
-            rulesetPick = Task.Run(() => FilePicker.Pick(request.Title, request.FilterName, request.Patterns));
+            IntPtr owner = DialogOwnerHandle;
+            rulesetPick = Task.Run(() => FilePicker.Pick(request.Title, request.FilterName, request.Patterns, owner));
         }
 
         /// <summary>A file pick for the skin editor: shows the picker off the update thread and hands the chosen path to <paramref name="chosen"/> on the update thread.</summary>
@@ -4409,7 +4415,8 @@ namespace OpenRT
         {
             if (editorPick != null) return;
             editorPicked = chosen;
-            editorPick = Task.Run(() => FilePicker.Pick(request.Title, request.FilterName, request.Patterns));
+            IntPtr owner = DialogOwnerHandle;
+            editorPick = Task.Run(() => FilePicker.Pick(request.Title, request.FilterName, request.Patterns, owner));
         }
 
         /// <summary>The Import Rhythm Typer settings button: asks for a file in the system's picker, off the update thread.</summary>
@@ -4422,7 +4429,8 @@ namespace OpenRT
             }
             if (settingsPick != null || settingsRead != null) return;
             string title = Texts.Import.SettingsWindowTitle(), kind = Texts.Import.SettingsFileKind();
-            settingsPick = Task.Run(() => FilePicker.Pick(title, kind, new[] { "*.json" }));
+            IntPtr owner = DialogOwnerHandle;
+            settingsPick = Task.Run(() => FilePicker.Pick(title, kind, new[] { "*.json" }, owner));
         }
 
         /// <summary>The Import skin button: asks for a skin file in the system's picker, off the update thread.</summary>
@@ -4435,7 +4443,8 @@ namespace OpenRT
             }
             if (skinPick != null) return;
             string title = Texts.Import.SkinWindowTitle(), kind = Texts.Import.SkinFileKind();
-            skinPick = Task.Run(() => FilePicker.Pick(title, kind, new[] { "*.rts", "*.orts", "*.zip" }));
+            IntPtr owner = DialogOwnerHandle;
+            skinPick = Task.Run(() => FilePicker.Pick(title, kind, new[] { "*.rts", "*.orts", "*.zip" }, owner));
         }
 
         private void InvalidateAvatarProjection()
@@ -4455,7 +4464,8 @@ namespace OpenRT
             }
             if (avatarPick != null || avatarImport != null) return;
             string title = Texts.Import.PictureWindowTitle(), kind = Texts.Import.PictureWindowFilter();
-            avatarPick = Task.Run(() => FilePicker.Pick(title, kind, AvatarImagePatterns));
+            IntPtr owner = DialogOwnerHandle;
+            avatarPick = Task.Run(() => FilePicker.Pick(title, kind, AvatarImagePatterns, owner));
         }
 
         private GameMode ActiveSettingsMode() =>
@@ -4554,14 +4564,15 @@ namespace OpenRT
         private void AddExternalFolderWithPicker()
         {
             if (snapshotDirectory != null) return;
-            if (!FilePicker.IsAvailable)
+            if (!folderPickerAvailable())
             {
                 notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Settings.NewSongFolderNoPicker(), ToastType.Warning);
                 return;
             }
             if (folderPick != null) return;
             string title = Texts.Import.FolderWindowTitle();
-            folderPick = Task.Run(() => FilePicker.PickFolder(title));
+            IntPtr owner = DialogOwnerHandle;
+            folderPick = startFolderPick(title, owner);
         }
 
         private void RemoveExternalFolderByPath(string folderPath)
@@ -4620,7 +4631,10 @@ namespace OpenRT
             {
                 settingsPick = null;
                 if (picked.IsFaulted)
+                {
                     Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {picked.Exception?.GetBaseException().Message}");
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
+                }
                 else if (picked.Result.Path is { } chosen)
                     settingsFiles.Enqueue(chosen);
                 else if (picked.Result.Failed)
@@ -4631,7 +4645,10 @@ namespace OpenRT
             {
                 skinPick = null;
                 if (skinPicked.IsFaulted)
+                {
                     Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {skinPicked.Exception?.GetBaseException().Message}");
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
+                }
                 else if (skinPicked.Result.Path is { } skinPath)
                     ImportChosenSkin(skinPath);
                 else if (skinPicked.Result.Failed)
@@ -4642,7 +4659,10 @@ namespace OpenRT
             {
                 avatarPick = null;
                 if (avatarPicked.IsFaulted)
+                {
                     Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {avatarPicked.Exception?.GetBaseException().Message}");
+                    notificationOverlay.Post(Texts.Settings.ProfilePicture(), Texts.Import.FileWindowFailed(), ToastType.Warning);
+                }
                 else if (avatarPicked.Result.Path is { } avatarPath)
                     avatarImport = Task.Run(() => ImportChosenAvatarOffThread(avatarPath));
                 else if (avatarPicked.Result.Failed)
@@ -4662,7 +4682,10 @@ namespace OpenRT
             {
                 folderPick = null;
                 if (folderPicked.IsFaulted)
+                {
                     Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {folderPicked.Exception?.GetBaseException().Message}");
+                    notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.FolderWindowFailed(), ToastType.Warning);
+                }
                 else if (folderPicked.Result.Path is { } folderPath)
                     SongFolders.Add(folderPath);
                 else if (folderPicked.Result.Failed)
@@ -4675,7 +4698,10 @@ namespace OpenRT
                 var callback = editorPicked;
                 editorPicked = null;
                 if (editorResult.IsFaulted)
+                {
                     Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {editorResult.Exception?.GetBaseException().Message}");
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
+                }
                 else if (editorResult.Result.Path is { } editorPath)
                     callback?.Invoke(editorPath);
                 else if (editorResult.Result.Failed)
@@ -4688,7 +4714,10 @@ namespace OpenRT
                 var callback = rulesetPicked;
                 rulesetPicked = null;
                 if (rulesetResult.IsFaulted)
+                {
                     Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {rulesetResult.Exception?.GetBaseException().Message}");
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
+                }
                 else if (rulesetResult.Result.Path is { } rulesetPath)
                 {
                     callback?.Invoke(rulesetPath);

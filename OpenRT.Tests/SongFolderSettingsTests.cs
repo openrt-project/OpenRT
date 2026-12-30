@@ -332,5 +332,85 @@ namespace OpenRT.Tests
             AssertTold(Texts.Import.SongFolderAddFailed("First"));
             Assert.That(Listed, Is.EqualTo(new[] { second }));
         }
+
+        // ---------------------------------------------------------------- folder picker errors and cancellation
+
+        [Test]
+        public void AFolderPickerErrorShowsToastAndReleasesThePickLock()
+        {
+            int starts = 0;
+            var pending = new TaskCompletionSource<FilePickerResult>();
+            rig.Set("folderPickerAvailable", (Func<bool>)(() => true));
+            rig.Set("startFolderPick", (Func<string, IntPtr, Task<FilePickerResult>>)((_, _) =>
+            {
+                starts++;
+                return starts == 1 ? pending.Task : Task.FromResult(FilePickerResult.Canceled);
+            }));
+
+            rig.Call("AddExternalFolderWithPicker");
+            rig.Call("AddExternalFolderWithPicker");
+            Assert.That(starts, Is.EqualTo(1), "a second click while the dialog is open does not open another");
+
+            pending.SetResult(FilePickerResult.Error("IFileOpenDialog.Show failed (0x80004005)"));
+            rig.Call("UpdateDroppedFiles");
+
+            AssertTold(Texts.Import.FolderWindowFailed());
+            Assert.That(Listed, Is.EqualTo(new[] { first, second }));
+            Assert.That(rig.Get<Task<FilePickerResult>?>("folderPick"), Is.Null);
+
+            rig.Call("AddExternalFolderWithPicker");
+            Assert.That(starts, Is.EqualTo(2), "releasing the lock lets the player try again");
+        }
+
+        [Test]
+        public void AFaultedFolderPickerShowsToastAndReleasesThePickLock()
+        {
+            int starts = 0;
+            var pending = new TaskCompletionSource<FilePickerResult>();
+            rig.Set("folderPickerAvailable", (Func<bool>)(() => true));
+            rig.Set("startFolderPick", (Func<string, IntPtr, Task<FilePickerResult>>)((_, _) =>
+            {
+                starts++;
+                return starts == 1 ? pending.Task : Task.FromResult(FilePickerResult.Canceled);
+            }));
+
+            rig.Call("AddExternalFolderWithPicker");
+            pending.SetException(new InvalidOperationException("dialog crashed"));
+            rig.Call("UpdateDroppedFiles");
+
+            AssertTold(Texts.Import.FolderWindowFailed());
+            Assert.That(Listed, Is.EqualTo(new[] { first, second }));
+            Assert.That(rig.Get<Task<FilePickerResult>?>("folderPick"), Is.Null);
+
+            rig.Call("AddExternalFolderWithPicker");
+            Assert.That(starts, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void ACanceledFolderPickerShowsNoToastAndReleasesThePickLock()
+        {
+            int starts = 0;
+            var pending = new TaskCompletionSource<FilePickerResult>();
+            rig.Set("folderPickerAvailable", (Func<bool>)(() => true));
+            rig.Set("startFolderPick", (Func<string, IntPtr, Task<FilePickerResult>>)((_, _) =>
+            {
+                starts++;
+                return starts == 1 ? pending.Task : Task.FromResult(FilePickerResult.Canceled);
+            }));
+
+            rig.Call("AddExternalFolderWithPicker");
+            rig.Call("AddExternalFolderWithPicker");
+            Assert.That(starts, Is.EqualTo(1));
+
+            pending.SetResult(FilePickerResult.Canceled);
+            rig.Call("UpdateDroppedFiles");
+
+            Assert.That(Told, Is.Empty);
+            Assert.That(Listed, Is.EqualTo(new[] { first, second }));
+            Assert.That(rig.Get<Task<FilePickerResult>?>("folderPick"), Is.Null);
+
+            rig.Call("AddExternalFolderWithPicker");
+            Assert.That(starts, Is.EqualTo(2));
+        }
     }
 }
