@@ -1078,13 +1078,13 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void DoubleTimeScalesTheWindowsOfTheChosenOd()
+        public void FasterSpeedScalesTheWindowsOfTheChosenOd()
         {
             var chart = Chart();
             Hold(chart);
             ChooseOd(7);
             mods.ActiveMode = GameMode.Vsrg;
-            mods.ToggleMod("double-time");
+            game.SetPlaybackRatePermille(1500);
 
             var replay = Record(chart);
 

@@ -172,7 +172,14 @@ namespace OpenRT.Tests.Gameplay
             Text = text, StartTime = ChartTime.FromMilliseconds(startMs), EndTime = ChartTime.FromMilliseconds(endMs)
         });
 
-        private static double RateOf(string mod) => mod == "half-time" ? 0.75 : mod == "double-time" ? 1.5 : 1.0;
+        private static int SpeedPermilleOf(string speed) => speed switch
+        {
+            "0.75x" => 750,
+            "1.50x" => 1500,
+            _ => 1000,
+        };
+
+        private static double RateOf(string speed) => SpeedPermilleOf(speed) / (double)InputTiming.RatePermilleScale;
 
         // Without Rhythm Judge the chart is played by the official ratings' rules, which are replay ruleset 0.
         private void ChooseRules(bool rhythmJudge)
@@ -231,12 +238,12 @@ namespace OpenRT.Tests.Gameplay
 
         private sealed record Played(List<string?> Boxes, List<string> Judged, string File, long Score, long MaxCombo);
 
-        private Played Play(BeatmapDifficulty chart, string mod, IReadOnlyList<Frame> frames)
+        private Played Play(BeatmapDifficulty chart, string speed, IReadOnlyList<Frame> frames)
         {
             mods.ActiveMode = chart.Mode;
-            if (mod.Length > 0 && !mods.IsModActive(mod)) mods.ToggleMod(mod);
+            game.SetPlaybackRatePermille(SpeedPermilleOf(speed));
             game.StartGameplay(chart.ParentSet!, chart);
-            OnTestClock(RateOf(mod));
+            OnTestClock(RateOf(speed));
 
             var boxes = new List<string?>();
             foreach (Frame frame in frames)
@@ -251,11 +258,11 @@ namespace OpenRT.Tests.Gameplay
         }
 
         // "Watch replay" on the results of the last play: the box at the moments the play showed it, and what was judged.
-        private (List<string?> Boxes, List<string> Judged) Watch(string mod, IReadOnlyList<Frame> frames)
+        private (List<string?> Boxes, List<string> Judged) Watch(string speed, IReadOnlyList<Frame> frames)
         {
             Call("PerformResultsAction", PlayResult.WatchReplayAction);
             Assert.That(game.IsWatchingReplay, Is.True);
-            OnTestClock(RateOf(mod));
+            OnTestClock(RateOf(speed));
             Assert.That(Box, Is.Null, "a replay starts with the box closed");
 
             var boxes = new List<string?>();
@@ -358,10 +365,10 @@ namespace OpenRT.Tests.Gameplay
         // chart time at a higher speed. It counts from the stored end, live as when watched: the typing key that comes that long
         // after the letter was typed opens nothing, and the one that comes that long after the key opens the box.
         [TestCase(false, "", 500)]
-        [TestCase(false, "double-time", 750)]
-        [TestCase(false, "half-time", 375)]
+        [TestCase(false, "1.50x", 750)]
+        [TestCase(false, "0.75x", 375)]
         [TestCase(true, "", 500)]
-        public void ABoxOpenedAsSoonAsASectionAllowsIsWatchedAsItWasSeen(bool rhythmJudge, string mod, int quietMs)
+        public void ABoxOpenedAsSoonAsASectionAllowsIsWatchedAsItWasSeen(bool rhythmJudge, string speed, int quietMs)
         {
             ChooseRules(rhythmJudge);
             BeatmapDifficulty chart = Chart(("S", 5510), ("A", 12_000));
@@ -379,11 +386,11 @@ namespace OpenRT.Tests.Gameplay
                 new(5520, "z", Tap(Key.S))
             };
 
-            Played played = Play(chart, mod, frames);
+            Played played = Play(chart, speed, frames);
             Assert.That(played.Boxes, Is.EqualTo(frames.Select(frame => frame.Box)), "live");
             OrtrReplay replay = OrtrPackage.Read(played.File).Replay;
 
-            var watched = Watch(mod, frames);
+            var watched = Watch(speed, frames);
             Assert.That(watched.Boxes, Is.EqualTo(played.Boxes), "watched");
             Assert.That(watched.Judged, Is.EqualTo(played.Judged), "watched");
             OrtrRejudgeResult again = OrtrPackage.Rejudge(replay, chart);

@@ -77,7 +77,7 @@ namespace OpenRT.Tests
         {
             manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
             screen.Open();
-            while (screen.FocusedModId != VsrgModIds.Mirror) Press(Key.Down);
+            while (screen.FocusedModId != null && screen.FocusedModId != VsrgModIds.Mirror) Press(Key.Down);
 
             Press(Key.Enter);
             Assert.That(manager.IsModActive(VsrgModIds.Mirror), Is.True);
@@ -785,7 +785,7 @@ namespace OpenRT.Tests
 
             // Focus Mirror and toggle it on, then focus Random and verify mutual exclusion.
             screen.Open();
-            while (screen.FocusedModId != VsrgModIds.Mirror) Press(Key.Down);
+            while (screen.FocusedModId != null && screen.FocusedModId != VsrgModIds.Mirror) Press(Key.Down);
             Press(Key.Enter);
             Assert.That(manager.IsModActive(VsrgModIds.Mirror), Is.True);
 
