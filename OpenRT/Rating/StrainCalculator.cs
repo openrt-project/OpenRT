@@ -31,6 +31,152 @@ namespace OpenRT.Rating
         private static readonly Playstyle[] Playstyles = { Playstyle.Index, Playstyle.Thumb };
 
         /// <summary>
+        /// Reusable per-chart buffers shared across playback speeds so hand placements, Viterbi arrays,
+        /// and normalized rows are allocated once per chart rather than once per speed.
+        /// </summary>
+        internal sealed class StrainWorkspace
+        {
+            public Posture.PostureWorkspace Posture { get; } = new();
+            public List<Row> ActiveRows { get; } = new();
+            public List<Row> RowPool { get; } = new();
+            public List<RatingSection> ScaledSections { get; } = new();
+
+            public Row RentRow(int poolIndex, double time)
+            {
+                if (poolIndex < RowPool.Count)
+                {
+                    Row reused = RowPool[poolIndex];
+                    reused.Time = time;
+                    reused.Notes.Clear();
+                    return reused;
+                }
+                var created = new Row(time);
+                RowPool.Add(created);
+                return created;
+            }
+        }
+
+        /// <summary>
+        /// Skill values and strain total of a chart at <paramref name="rate"/> using pre-sorted notes and a
+        /// reusable <paramref name="workspace"/>. Bit-identical to scaling, snapping, normalizing, and calling
+        /// <see cref="Calculate(IReadOnlyList{RatingNote}, double, IReadOnlyList{RatingSection})"/>.
+        /// </summary>
+        public static StrainResult CalculateAtRate(
+            RatingNote[] sortedChartNotes,
+            int holdCount,
+            double rate,
+            double overallDifficulty,
+            IReadOnlyList<RatingSection> chartSections,
+            StrainWorkspace workspace)
+        {
+            double safeRate = ModUtils.SafeRate(rate);
+            bool neutral = ModUtils.IsNeutral(safeRate);
+
+            IReadOnlyList<RatingSection> sections;
+            if (neutral || chartSections.Count == 0)
+            {
+                sections = chartSections;
+            }
+            else
+            {
+                var scaledSections = workspace.ScaledSections;
+                scaledSections.Clear();
+                if (scaledSections.Capacity < chartSections.Count)
+                    scaledSections.Capacity = chartSections.Count;
+                for (int i = 0; i < chartSections.Count; i++)
+                {
+                    RatingSection s = chartSections[i];
+                    scaledSections.Add(s with { StartTime = s.StartTime / safeRate, EndTime = s.EndTime / safeRate });
+                }
+                sections = scaledSections;
+            }
+
+            double type = Typing.TypingSkill(sections, sortedChartNotes.Length - holdCount, holdCount);
+            if (sortedChartNotes.Length == 0)
+                return EmptyResult(type);
+
+            var rows = workspace.ActiveRows;
+            rows.Clear();
+            int poolUsed = 0;
+
+            double firstNoteTime = 0.0;
+            double clusterTime = 0.0;
+            double currentAllRowTime = 0.0;
+            Row? currentRow = null;
+
+            for (int i = 0; i < sortedChartNotes.Length; i++)
+            {
+                RatingNote note = sortedChartNotes[i];
+                double start = neutral ? note.Start : note.Start / safeRate;
+                double snappedStart;
+                if (i == 0)
+                {
+                    clusterTime = start;
+                    snappedStart = start;
+                    firstNoteTime = snappedStart;
+                    currentAllRowTime = snappedStart;
+                }
+                else
+                {
+                    if (start - clusterTime < ModUtils.SnapThresholdMs)
+                        snappedStart = clusterTime;
+                    else
+                    {
+                        clusterTime = start;
+                        snappedStart = start;
+                    }
+
+                    if (Math.Abs(snappedStart - currentAllRowTime) >= Normalization.ChordToleranceMs)
+                    {
+                        if (currentRow != null && currentRow.Notes.Count > 0)
+                            rows.Add(currentRow);
+                        currentRow = null;
+                        currentAllRowTime = snappedStart;
+                    }
+                }
+
+                if (note.KeyIndex >= 0)
+                {
+                    currentRow ??= workspace.RentRow(poolUsed++, currentAllRowTime);
+                    double duration = 0;
+                    if (note.IsHold && note.End != 0)
+                    {
+                        double scaledEnd = neutral ? note.End : note.End / safeRate;
+                        duration = Math.Max(0, scaledEnd - snappedStart);
+                        if (duration < Normalization.MinHoldMs) duration = 0;
+                    }
+                    currentRow.Notes.Add(new RowNote(note.KeyIndex, duration, note.SnapRel));
+                }
+            }
+            if (currentRow != null && currentRow.Notes.Count > 0)
+                rows.Add(currentRow);
+
+            if (rows.Count == 0)
+                return EmptyResult(type);
+
+            var timing = RunTimingPass(rows, firstNoteTime);
+            Fingering? cheapest = null;
+            foreach (var playstyle in Playstyles)
+            {
+                var fingering = Posture.SolveFingering(rows, playstyle, workspace.Posture);
+                if (cheapest == null || fingering.Cost < cheapest.Cost) cheapest = fingering;
+            }
+            var finger = RunFingerPass(rows, cheapest!, firstNoteTime);
+
+            double Aggregate(PeakRuns peaks, double decay) => Normalization.AggregatePeaks(peaks, decay);
+            return WeighResults(
+                stream: Aggregate(finger.Stream, PeakDecay),
+                jack: Aggregate(finger.Jack, PeakDecay),
+                chord: Aggregate(timing.Chord, SustainedDecay),
+                prec: Aggregate(timing.Prec, SustainedDecay),
+                ergo: Aggregate(finger.Ergo, PeakDecay),
+                disp: Aggregate(finger.Disp, PeakDecay),
+                stam: Aggregate(timing.Stam, SustainedDecay),
+                overallDifficulty,
+                type);
+        }
+
+        /// <summary>
         /// Skill values and strain total of a chart.
         /// </summary>
         /// <param name="rawNotes">Chart notes annotated with rhythm snaps, in the time of the rate being rated.</param>

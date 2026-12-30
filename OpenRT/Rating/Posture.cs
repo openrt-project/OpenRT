@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 namespace OpenRT.Rating
 {
@@ -85,6 +86,9 @@ namespace OpenRT.Rating
             public double[] Moves { get; init; } = Array.Empty<double>();
 
             public double[] Away { get; init; } = Array.Empty<double>();
+
+            // Precomputed placements for every single-key row, indexed by KeyLayout key index.
+            public Placement[][] SingleKeyPlacements { get; init; } = Array.Empty<Placement[]>();
         }
 
         private readonly struct PlacedKey
@@ -100,10 +104,81 @@ namespace OpenRT.Rating
         {
             public PlacedKey[] Placed { get; init; } = Array.Empty<PlacedKey>();
             public PlacedKey[] Travelling { get; init; } = Array.Empty<PlacedKey>();
-            public bool[] ChordHands { get; init; } = new bool[2];
+            public bool LeftChord { get; init; }
+            public bool RightChord { get; init; }
             public double Shape { get; init; }
             public double Spread { get; init; }
             public double Uncovered { get; init; }
+        }
+
+        /// <summary>
+        /// Reusable per-chart fingering workspace kept across playback speeds so hand placements for distinct
+        /// chords and Viterbi search buffers are computed and allocated once per chart instead of once per speed.
+        /// Not thread-safe: one workspace belongs to one rating call or sweep.
+        /// </summary>
+        internal sealed class PostureWorkspace
+        {
+            private PlaystyleScratch? indexScratch;
+            private PlaystyleScratch? thumbScratch;
+
+            internal Fingering Solve(IReadOnlyList<Row> rows, Playstyle playstyle)
+            {
+                var model = playstyle == Playstyle.Thumb ? ThumbModel.Value : IndexModel.Value;
+                var scratch = playstyle == Playstyle.Thumb
+                    ? (thumbScratch ??= new PlaystyleScratch(model.States.Length))
+                    : (indexScratch ??= new PlaystyleScratch(model.States.Length));
+                return SolveFingeringCore(rows, model, scratch, copyResultArrays: false);
+            }
+        }
+
+        private sealed class PlaystyleScratch
+        {
+            public readonly Dictionary<ulong, Placement[]> PlacementCache = new();
+            public readonly double[] Cost;
+            public readonly double[] NextCost;
+            public readonly History History;
+            public readonly History NextHistory;
+            public readonly double[] Urgency;
+            public readonly int[] Candidates;
+
+            public short[] BackFlat = Array.Empty<short>();
+            public Placement[][] Placements = Array.Empty<Placement[]>();
+            public int[] Chosen = Array.Empty<int>();
+            public int[][] Fingers = Array.Empty<int[]>();
+            public double[] Shape = Array.Empty<double>();
+            public double[] Shift = Array.Empty<double>();
+
+            public PlaystyleScratch(int stateCount)
+            {
+                Cost = new double[stateCount];
+                NextCost = new double[stateCount];
+                History = new History(stateCount);
+                NextHistory = new History(stateCount);
+                Urgency = new double[stateCount * 2];
+                Candidates = new int[stateCount];
+            }
+
+            public void EnsureRowCapacity(int rowCount, int stateCount)
+            {
+                int neededBack = rowCount * stateCount;
+                if (BackFlat.Length < neededBack)
+                    BackFlat = new short[neededBack];
+                if (Placements.Length < rowCount)
+                    Placements = new Placement[rowCount][];
+                if (Chosen.Length < rowCount)
+                    Chosen = new int[rowCount];
+                if (Shape.Length < rowCount)
+                    Shape = new double[rowCount];
+                if (Shift.Length < rowCount)
+                    Shift = new double[rowCount];
+                if (Fingers.Length < rowCount)
+                {
+                    int oldLen = Fingers.Length;
+                    Array.Resize(ref Fingers, rowCount);
+                    for (int i = oldLen; i < rowCount; i++)
+                        Fingers[i] = new int[KeyLayout.KeyCount];
+                }
+            }
         }
 
         private const int Columns = 10;
@@ -237,8 +312,19 @@ namespace OpenRT.Rating
                 }
             }
 
+            var stateArray = states.ToArray();
             var away = states.Select(s => (double)(Math.Abs(s[KeyLayout.LeftHand].Shift) + Math.Abs(s[KeyLayout.RightHand].Shift))).ToArray();
-            return new PlaystyleModel { States = states.ToArray(), Moves = moves, Away = away };
+            var singleKeyPlacements = new Placement[KeyLayout.KeyCount][];
+            var singleKey = new int[1];
+            for (int k = 0; k < KeyLayout.KeyCount; k++)
+            {
+                singleKey[0] = k;
+                var rowPlacements = new Placement[count];
+                for (int s = 0; s < count; s++)
+                    rowPlacements[s] = RowPlacement(singleKey, stateArray[s]);
+                singleKeyPlacements[k] = rowPlacements;
+            }
+            return new PlaystyleModel { States = stateArray, Moves = moves, Away = away, SingleKeyPlacements = singleKeyPlacements };
         }
 
         private static double ShiftUrgency(double idle) =>
@@ -282,67 +368,93 @@ namespace OpenRT.Rating
         private static Placement RowPlacement(int[] keys, HandPosture[] state)
         {
             var placed = new PlacedKey[keys.Length];
+            int lowestRow = int.MaxValue;
+            int leftCount = 0;
+            int rightCount = 0;
             for (int i = 0; i < keys.Length; i++)
             {
-                int column = KeyLayout.Column(keys[i]);
+                int key = keys[i];
+                int column = KeyLayout.Column(key);
                 var (hand, finger, covered) = PlaceKey(column, state);
-                placed[i] = new PlacedKey { Key = keys[i], Column = column, Hand = hand, Finger = finger, Covered = covered };
+                placed[i] = new PlacedKey { Key = key, Column = column, Hand = hand, Finger = finger, Covered = covered };
+                int row = KeyLayout.Row(key);
+                if (row < lowestRow) lowestRow = row;
+                if (hand == KeyLayout.LeftHand) leftCount++;
+                else rightCount++;
             }
 
             double uncovered = 0;
             double shape = 0;
             double spread = 0;
 
-            // A hand playing a vertical shape rotates, so its column's finger is not literally the thumb;
-            // the slant cost prices that hand instead.
-            int lowestRow = placed.Min(p => KeyLayout.Row(p.Key));
-            var keysOfHand = new List<int>[2];
-            var rotated = new bool[2];
-            for (int hand = 0; hand < 2; hand++)
+            var leftKeys = leftCount > 0 ? new List<int>(leftCount) : new List<int>(0);
+            var rightKeys = rightCount > 0 ? new List<int>(rightCount) : new List<int>(0);
+            for (int i = 0; i < placed.Length; i++)
             {
-                keysOfHand[hand] = placed.Where(p => p.Hand == hand).Select(p => p.Key).ToList();
-                rotated[hand] = HandShape.IsVerticalShape(keysOfHand[hand]);
-            }
-            foreach (var p in placed)
-            {
-                if (KeyLayout.KindOf(p.Finger) != KeyLayout.FingerKind.Thumb || rotated[p.Hand]) continue;
-                shape += ThumbAboveCostPerRow * (KeyLayout.Row(p.Key) - lowestRow);
+                if (placed[i].Hand == KeyLayout.LeftHand) leftKeys.Add(placed[i].Key);
+                else rightKeys.Add(placed[i].Key);
             }
 
-            for (int hand = 0; hand < 2; hand++)
+            // A hand playing a vertical shape rotates, so its column's finger is not literally the thumb;
+            // the slant cost prices that hand instead.
+            bool leftRotated = HandShape.IsVerticalShape(leftKeys);
+            bool rightRotated = HandShape.IsVerticalShape(rightKeys);
+
+            Span<int> leftColMasks = stackalloc int[KeyLayout.FingerCount];
+            Span<int> rightColMasks = stackalloc int[KeyLayout.FingerCount];
+            leftColMasks.Clear();
+            rightColMasks.Clear();
+
+            for (int i = 0; i < placed.Length; i++)
             {
-                shape += HandShape.HandShapeCost(keysOfHand[hand], hand, state[hand].ShapeFingers);
-                var columnsByFinger = new Dictionary<int, HashSet<int>>();
-                foreach (var p in placed.Where(p => p.Hand == hand))
-                {
-                    if (!columnsByFinger.TryGetValue(p.Finger, out var set)) columnsByFinger[p.Finger] = set = new HashSet<int>();
-                    set.Add(p.Column);
-                }
-                foreach (var set in columnsByFinger.Values) spread += SpreadCost * (set.Count - 1);
-            }
-            foreach (var p in placed)
-            {
+                PlacedKey p = placed[i];
+                bool rotated = p.Hand == KeyLayout.LeftHand ? leftRotated : rightRotated;
+                if (KeyLayout.KindOf(p.Finger) == KeyLayout.FingerKind.Thumb && !rotated)
+                    shape += ThumbAboveCostPerRow * (KeyLayout.Row(p.Key) - lowestRow);
+
+                if (p.Hand == KeyLayout.LeftHand) leftColMasks[p.Finger] |= 1 << (p.Column + 1);
+                else rightColMasks[p.Finger] |= 1 << (p.Column + 1);
+
                 if (!p.Covered) uncovered += UncoveredCost;
             }
 
-            // Fingers counted once each for travel: a column chord on one finger is one press.
-            var travelling = new List<PlacedKey>();
-            int seen = 0;
-            foreach (var p in placed)
+            shape += HandShape.HandShapeCost(leftKeys, KeyLayout.LeftHand, state[KeyLayout.LeftHand].ShapeFingers);
+            shape += HandShape.HandShapeCost(rightKeys, KeyLayout.RightHand, state[KeyLayout.RightHand].ShapeFingers);
+            for (int f = 0; f < KeyLayout.FingerCount; f++)
             {
-                if ((seen & (1 << p.Finger)) != 0) continue;
-                seen |= 1 << p.Finger;
-                travelling.Add(p);
+                int lm = leftColMasks[f];
+                if (lm != 0) spread += SpreadCost * (BitOperations.PopCount((uint)lm) - 1);
+                int rm = rightColMasks[f];
+                if (rm != 0) spread += SpreadCost * (BitOperations.PopCount((uint)rm) - 1);
             }
 
-            var chordHands = new bool[2];
-            for (int hand = 0; hand < 2; hand++) chordHands[hand] = keysOfHand[hand].Count >= 2;
+            // Fingers counted once each for travel: a column chord on one finger is one press.
+            int seen = 0;
+            int travellingCount = 0;
+            for (int i = 0; i < placed.Length; i++)
+            {
+                int bit = 1 << placed[i].Finger;
+                if ((seen & bit) != 0) continue;
+                seen |= bit;
+                travellingCount++;
+            }
+            var travelling = new PlacedKey[travellingCount];
+            seen = 0;
+            int tIdx = 0;
+            for (int i = 0; i < placed.Length; i++)
+            {
+                int bit = 1 << placed[i].Finger;
+                if ((seen & bit) != 0) continue;
+                seen |= bit;
+                travelling[tIdx++] = placed[i];
+            }
 
             return new Placement
             {
                 Placed = placed,
-                Travelling = travelling.ToArray(),
-                ChordHands = chordHands,
+                Travelling = travelling,
+                LeftChord = leftCount >= 2,
+                RightChord = rightCount >= 2,
                 Shape = shape,
                 Spread = spread,
                 Uncovered = uncovered,
@@ -364,12 +476,18 @@ namespace OpenRT.Rating
             public History(int count)
             {
                 LastKey = new short[count * Columns];
-                Array.Fill(LastKey, (short)-1);
                 LastTime = new double[count * Columns];
-                Array.Fill(LastTime, double.NegativeInfinity);
                 HandLast = new double[count * 2];
-                Array.Fill(HandLast, double.NegativeInfinity);
                 HandChord = new byte[count * 2];
+                Reset();
+            }
+
+            public void Reset()
+            {
+                Array.Fill(LastKey, (short)-1);
+                Array.Fill(LastTime, double.NegativeInfinity);
+                Array.Fill(HandLast, double.NegativeInfinity);
+                Array.Clear(HandChord);
             }
         }
 
@@ -378,17 +496,22 @@ namespace OpenRT.Rating
         {
             Array.Copy(source.LastKey, from * Columns, target.LastKey, to * Columns, Columns);
             Array.Copy(source.LastTime, from * Columns, target.LastTime, to * Columns, Columns);
-            for (int hand = 0; hand < 2; hand++)
+            int srcHand = from * 2;
+            int dstHand = to * 2;
+            target.HandLast[dstHand] = source.HandLast[srcHand];
+            target.HandLast[dstHand + 1] = source.HandLast[srcHand + 1];
+            target.HandChord[dstHand] = source.HandChord[srcHand];
+            target.HandChord[dstHand + 1] = source.HandChord[srcHand + 1];
+
+            int dstFingerBase = to * Columns;
+            PlacedKey[] placed = placement.Placed;
+            for (int i = 0; i < placed.Length; i++)
             {
-                target.HandLast[to * 2 + hand] = source.HandLast[from * 2 + hand];
-                target.HandChord[to * 2 + hand] = source.HandChord[from * 2 + hand];
-            }
-            foreach (var p in placement.Placed)
-            {
-                target.LastKey[to * Columns + p.Finger] = (short)p.Key;
-                target.LastTime[to * Columns + p.Finger] = time;
-                target.HandLast[to * 2 + p.Hand] = time;
-                target.HandChord[to * 2 + p.Hand] = placement.ChordHands[p.Hand] ? (byte)1 : (byte)0;
+                PlacedKey p = placed[i];
+                target.LastKey[dstFingerBase + p.Finger] = (short)p.Key;
+                target.LastTime[dstFingerBase + p.Finger] = time;
+                target.HandLast[dstHand + p.Hand] = time;
+                target.HandChord[dstHand + p.Hand] = (p.Hand == KeyLayout.LeftHand ? placement.LeftChord : placement.RightChord) ? (byte)1 : (byte)0;
             }
         }
 
@@ -397,21 +520,76 @@ namespace OpenRT.Rating
         {
             double cost = 0;
             int baseIndex = slot * Columns;
-            foreach (var p in placement.Travelling)
+            short[] lastKeys = history.LastKey;
+            double[] lastTimes = history.LastTime;
+            PlacedKey[] travelling = placement.Travelling;
+            for (int i = 0; i < travelling.Length; i++)
             {
-                int lastKey = history.LastKey[baseIndex + p.Finger];
+                PlacedKey p = travelling[i];
+                int idx = baseIndex + p.Finger;
+                int lastKey = lastKeys[idx];
                 if (lastKey < 0 || lastKey == p.Key) continue;
-                double dt = time - history.LastTime[baseIndex + p.Finger];
+                double dt = time - lastTimes[idx];
                 if (dt < TravelMs) cost += TravelCost * TravelMs / Math.Max(MinTravelMs, dt);
             }
-            for (int hand = 0; hand < 2; hand++)
+            int handBase = slot * 2;
+            if (placement.LeftChord && history.HandChord[handBase] != 0)
             {
-                if (!placement.ChordHands[hand]) continue;
-                if (history.HandChord[slot * 2 + hand] == 0) continue;
-                double dt = time - history.HandLast[slot * 2 + hand];
+                double dt = time - history.HandLast[handBase];
+                if (dt < HandRepeatMs) cost += HandRepeatCost * HandRepeatMs / Math.Max(MinTravelMs, dt);
+            }
+            if (placement.RightChord && history.HandChord[handBase + 1] != 0)
+            {
+                double dt = time - history.HandLast[handBase + 1];
                 if (dt < HandRepeatMs) cost += HandRepeatCost * HandRepeatMs / Math.Max(MinTravelMs, dt);
             }
             return cost;
+        }
+
+        private static Placement[] ResolveRowPlacements(Row row, PlaystyleModel model, Dictionary<ulong, Placement[]> placementCache)
+        {
+            ulong keyMask = 0UL;
+            List<RowNote> notes = row.Notes;
+            for (int i = 0; i < notes.Count; i++)
+                keyMask |= 1UL << notes[i].KeyIndex;
+
+            if ((keyMask & (keyMask - 1UL)) == 0UL && keyMask != 0UL)
+                return model.SingleKeyPlacements[BitOperations.TrailingZeroCount(keyMask)];
+
+            if (placementCache.TryGetValue(keyMask, out Placement[]? cached))
+                return cached;
+
+            int keyCount = BitOperations.PopCount(keyMask);
+            var keys = new int[keyCount];
+            ulong remaining = keyMask;
+            int idx = 0;
+            while (remaining != 0UL)
+            {
+                keys[idx++] = BitOperations.TrailingZeroCount(remaining);
+                remaining &= remaining - 1UL;
+            }
+
+            // Sort keys by character code to match OrderBy(KeyLayout.CharOf).
+            for (int i = 1; i < keys.Length; i++)
+            {
+                int key = keys[i];
+                char keyChar = KeyLayout.CharOf(key);
+                int j = i - 1;
+                while (j >= 0 && KeyLayout.CharOf(keys[j]) > keyChar)
+                {
+                    keys[j + 1] = keys[j];
+                    j--;
+                }
+                keys[j + 1] = key;
+            }
+
+            HandPosture[][] states = model.States;
+            var local = new Placement[states.Length];
+            for (int s = 0; s < states.Length; s++)
+                local[s] = RowPlacement(keys, states[s]);
+
+            placementCache[keyMask] = local;
+            return local;
         }
 
         /// <summary>
@@ -423,135 +601,178 @@ namespace OpenRT.Rating
         public static Fingering SolveFingering(IReadOnlyList<Row> rows, Playstyle playstyle)
         {
             var model = playstyle == Playstyle.Thumb ? ThumbModel.Value : IndexModel.Value;
-            var states = model.States;
-            var moves = model.Moves;
-            var away = model.Away;
-            int count = states.Length;
-            int n = rows.Count;
-            var back = new short[n][];
-            var placements = new Placement[n][];
+            var scratch = new PlaystyleScratch(model.States.Length);
+            return SolveFingeringCore(rows, model, scratch, copyResultArrays: true);
+        }
 
-            // Row-local costs depend only on the row's key set and the state, so repeated chords reuse them.
-            var placementCache = new Dictionary<string, Placement[]>();
-            var cost = new double[count];
-            var nextCost = new double[count];
-            var history = new History(count);
-            var nextHistory = new History(count);
-            var urgency = new double[count * 2];
-            var candidates = new List<int>(count);
+        /// <summary>
+        /// Like <see cref="SolveFingering(IReadOnlyList{Row}, Playstyle)"/>, reusing <paramref name="workspace"/>
+        /// hand-placement caches and Viterbi buffers across playback speeds. The returned arrays belong to
+        /// <paramref name="workspace"/> and stay valid until the same playstyle is solved again.
+        /// </summary>
+        internal static Fingering SolveFingering(IReadOnlyList<Row> rows, Playstyle playstyle, PostureWorkspace workspace) =>
+            workspace.Solve(rows, playstyle);
+
+        private static Fingering SolveFingeringCore(
+            IReadOnlyList<Row> rows,
+            PlaystyleModel model,
+            PlaystyleScratch scratch,
+            bool copyResultArrays)
+        {
+            int n = rows.Count;
+            if (n == 0)
+                return new Fingering(Array.Empty<int[]>(), Array.Empty<double>(), Array.Empty<double>(), 0);
+
+            HandPosture[][] states = model.States;
+            double[] moves = model.Moves;
+            double[] away = model.Away;
+            int count = states.Length;
+
+            scratch.EnsureRowCapacity(n, count);
+            Dictionary<ulong, Placement[]> placementCache = scratch.PlacementCache;
+            double[] cost = scratch.Cost;
+            double[] nextCost = scratch.NextCost;
+            History history = scratch.History;
+            History nextHistory = scratch.NextHistory;
+            history.Reset();
+            double[] urgency = scratch.Urgency;
+            int[] candidates = scratch.Candidates;
+            short[] backFlat = scratch.BackFlat;
+            Placement[][] placements = scratch.Placements;
 
             for (int i = 0; i < n; i++)
             {
-                var row = rows[i];
-                int[] keys = row.Notes.Select(note => note.KeyIndex).Distinct().OrderBy(KeyLayout.CharOf).ToArray();
-                string signature = new string(keys.Select(KeyLayout.CharOf).ToArray());
-                if (!placementCache.TryGetValue(signature, out var local))
-                {
-                    local = states.Select(state => RowPlacement(keys, state)).ToArray();
-                    placementCache[signature] = local;
-                }
+                Row row = rows[i];
+                Placement[] local = ResolveRowPlacements(row, model, placementCache);
                 placements[i] = local;
 
                 double gap = i > 0 ? Math.Max(1, row.Time - rows[i - 1].Time) : double.PositiveInfinity;
                 double speed = Math.Min(MaxShapeSpeedFactor, Math.Max(1.0, Math.Pow(1000 / gap / 4, 0.6)));
 
-                double LocalCost(int s) => local[s].Shape * speed + local[s].Spread + local[s].Uncovered;
-
+                int backOffset = i * count;
                 if (i == 0)
                 {
                     for (int s = 0; s < count; s++)
                     {
-                        cost[s] = LocalCost(s);
-                        AdvanceHistory(history, s, nextHistory, s, local[s], row.Time);
+                        Placement lp = local[s];
+                        cost[s] = lp.Shape * speed + lp.Spread + lp.Uncovered;
+                        AdvanceHistory(history, s, nextHistory, s, lp, row.Time);
+                        backFlat[backOffset + s] = -1;
                     }
                     (history, nextHistory) = (nextHistory, history);
-                    back[i] = new short[count];
-                    Array.Fill(back[i], (short)-1);
                     continue;
                 }
 
                 // Predecessors within PruneMargin of the cheapest, cheapest first (ties by state order).
                 double minCost = double.PositiveInfinity;
-                for (int p = 0; p < count; p++) minCost = Math.Min(minCost, cost[p]);
-                candidates.Clear();
                 for (int p = 0; p < count; p++)
                 {
-                    if (cost[p] <= minCost + PruneMargin) candidates.Add(p);
+                    if (cost[p] < minCost) minCost = cost[p];
                 }
-                var costRef = cost;
-                candidates.Sort((a, b) =>
+                double threshold = minCost + PruneMargin;
+                int candidateCount = 0;
+                for (int p = 0; p < count; p++)
                 {
-                    int c = costRef[a].CompareTo(costRef[b]);
-                    return c != 0 ? c : a.CompareTo(b);
-                });
-                foreach (int p in candidates)
+                    if (cost[p] <= threshold) candidates[candidateCount++] = p;
+                }
+                for (int a = 1; a < candidateCount; a++)
                 {
-                    urgency[p * 2] = ShiftCostPerColumn * ShiftUrgency(row.Time - history.HandLast[p * 2 + KeyLayout.LeftHand]);
-                    urgency[p * 2 + 1] = ShiftCostPerColumn * ShiftUrgency(row.Time - history.HandLast[p * 2 + KeyLayout.RightHand]);
+                    int key = candidates[a];
+                    double keyCost = cost[key];
+                    int b = a - 1;
+                    while (b >= 0 && (cost[candidates[b]] > keyCost || (cost[candidates[b]] == keyCost && candidates[b] > key)))
+                    {
+                        candidates[b + 1] = candidates[b];
+                        b--;
+                    }
+                    candidates[b + 1] = key;
+                }
+
+                double rowTime = row.Time;
+                double[] histHandLast = history.HandLast;
+                for (int ci = 0; ci < candidateCount; ci++)
+                {
+                    int p = candidates[ci];
+                    int p2 = p * 2;
+                    urgency[p2] = ShiftCostPerColumn * ShiftUrgency(rowTime - histHandLast[p2 + KeyLayout.LeftHand]);
+                    urgency[p2 + 1] = ShiftCostPerColumn * ShiftUrgency(rowTime - histHandLast[p2 + KeyLayout.RightHand]);
                 }
 
                 double seconds = gap / 1000;
-                var pointers = new short[count];
                 for (int s = 0; s < count; s++)
                 {
+                    Placement lp = local[s];
                     double best = double.PositiveInfinity;
                     int bestFrom = candidates[0];
-                    foreach (int p in candidates)
+                    for (int ci = 0; ci < candidateCount; ci++)
                     {
+                        int p = candidates[ci];
                         if (cost[p] >= best) break;
                         int m = (p * count + s) * 2;
-                        double total = cost[p] + moves[m] * urgency[p * 2] + moves[m + 1] * urgency[p * 2 + 1] + HistoryCost(local[s], row.Time, history, p);
+                        double total = cost[p] + moves[m] * urgency[p * 2] + moves[m + 1] * urgency[p * 2 + 1] + HistoryCost(lp, rowTime, history, p);
                         if (total < best)
                         {
                             best = total;
                             bestFrom = p;
                         }
                     }
-                    nextCost[s] = best + HoldCostPerColumnSecond * away[s] * seconds + LocalCost(s);
-                    pointers[s] = (short)bestFrom;
-                    AdvanceHistory(history, bestFrom, nextHistory, s, local[s], row.Time);
+                    nextCost[s] = best + HoldCostPerColumnSecond * away[s] * seconds + (lp.Shape * speed + lp.Spread + lp.Uncovered);
+                    backFlat[backOffset + s] = (short)bestFrom;
+                    AdvanceHistory(history, bestFrom, nextHistory, s, lp, rowTime);
                 }
                 (cost, nextCost) = (nextCost, cost);
                 (history, nextHistory) = (nextHistory, history);
-                back[i] = pointers;
             }
 
             // Trace the cheapest path back and read its fingering.
-            var chosen = new int[n];
+            int[] chosen = scratch.Chosen;
             int last = 0;
             for (int s = 1; s < count; s++)
             {
                 if (cost[s] < cost[last]) last = s;
             }
             double totalCost = double.PositiveInfinity;
-            foreach (double c in cost) totalCost = Math.Min(totalCost, c);
+            for (int s = 0; s < count; s++)
+            {
+                if (cost[s] < totalCost) totalCost = cost[s];
+            }
             for (int i = n - 1; i >= 0; i--)
             {
                 chosen[i] = last;
-                last = back[i][last];
+                last = backFlat[i * count + last];
             }
 
-            var fingers = new int[n][];
-            var shape = new double[n];
-            var shift = new double[n];
-            var handLast = new[] { double.NegativeInfinity, double.NegativeInfinity };
+            int[][] fingers = copyResultArrays ? new int[n][] : scratch.Fingers;
+            double[] shape = copyResultArrays ? new double[n] : scratch.Shape;
+            double[] shift = copyResultArrays ? new double[n] : scratch.Shift;
+            double handLastLeft = double.NegativeInfinity;
+            double handLastRight = double.NegativeInfinity;
+            shift[0] = 0.0;
+
             for (int i = 0; i < n; i++)
             {
-                var placement = placements[i][chosen[i]];
-                var rowFingers = new int[KeyLayout.KeyCount];
+                Placement placement = placements[i][chosen[i]];
+                int[] rowFingers = copyResultArrays ? new int[KeyLayout.KeyCount] : fingers[i];
                 Array.Fill(rowFingers, -1);
-                foreach (var p in placement.Placed) rowFingers[p.Key] = p.Finger;
-                fingers[i] = rowFingers;
+                PlacedKey[] placed = placement.Placed;
+                for (int k = 0; k < placed.Length; k++) rowFingers[placed[k].Key] = placed[k].Finger;
+                if (copyResultArrays) fingers[i] = rowFingers;
                 shape[i] = placement.Shape + placement.Spread;
                 if (i > 0)
                 {
                     int m = (chosen[i - 1] * count + chosen[i]) * 2;
-                    shift[i] = ShiftCostPerColumn * (moves[m] * ShiftUrgency(rows[i].Time - handLast[KeyLayout.LeftHand])
-                        + moves[m + 1] * ShiftUrgency(rows[i].Time - handLast[KeyLayout.RightHand]));
+                    double rowTime = rows[i].Time;
+                    shift[i] = ShiftCostPerColumn * (moves[m] * ShiftUrgency(rowTime - handLastLeft)
+                        + moves[m + 1] * ShiftUrgency(rowTime - handLastRight));
                 }
-                foreach (var p in placement.Placed) handLast[p.Hand] = rows[i].Time;
+                double t = rows[i].Time;
+                for (int k = 0; k < placed.Length; k++)
+                {
+                    if (placed[k].Hand == KeyLayout.LeftHand) handLastLeft = t;
+                    else handLastRight = t;
+                }
             }
-            return new Fingering(fingers, shape, shift, n > 0 ? totalCost : 0);
+            return new Fingering(fingers, shape, shift, totalCost);
         }
     }
 }

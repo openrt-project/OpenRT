@@ -15,14 +15,14 @@ namespace OpenRT.Rating
         private const double MaxRate = 2.0;
 
         // Notes closer than this are treated as a chord.
-        private const double SnapThresholdMs = 20.0;
+        internal const double SnapThresholdMs = 20.0;
 
         // A rate this close to 1 leaves times and overall difficulty untouched.
         private const double NeutralRateTolerance = 0.001;
 
-        private static double SafeRate(double rate) => Math.Max(MinRate, Math.Min(MaxRate, rate));
+        internal static double SafeRate(double rate) => Math.Max(MinRate, Math.Min(MaxRate, rate));
 
-        private static bool IsNeutral(double safeRate) => Math.Abs(safeRate - 1.0) < NeutralRateTolerance;
+        internal static bool IsNeutral(double safeRate) => Math.Abs(safeRate - 1.0) < NeutralRateTolerance;
 
         /// <summary>Copies of the notes with their times divided by the playback rate (a faster song has smaller times).</summary>
         public static List<RatingNote> ScaleNotes(IReadOnlyList<RatingNote> notes, double rate)
