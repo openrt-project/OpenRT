@@ -322,7 +322,7 @@ namespace OpenRT.Tests
             SwitchToLanes(12);
             OpenPanel();
 
-            Assert.That(OnPanel(), Is.EqualTo(("Keybinds", "Keybinds keymode", 0f)));
+            Assert.That(OnPanel(), Is.EqualTo(("Keybinds", Texts.Settings.KeysKeymode(), 0f)));
         }
 
         [Test]

@@ -94,7 +94,7 @@ namespace OpenRT.UI.Preview
                 appearance, ("skin", Texts.Settings.SectionSkin), ("keyboard", Texts.Settings.SectionTypingKeyboard), gameplay,
                 ("note-coloring", Texts.Settings.SectionNoteColours), sound, ("timing", Texts.Settings.SectionTiming),
                 ("display", Texts.Settings.SectionScreen), ("ratings", Texts.Settings.SectionDifficultyNumbers),
-                ("import", Texts.Settings.SectionBringOver), ("developer", Texts.Settings.SectionCreatorTools)
+                ("import", Texts.Settings.SectionBringOver)
             };
             foreach (var (file, name) in sections)
                 yield return Panel($"panel-light-{file}", light, panel => panel.SelectSection(name()));

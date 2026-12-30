@@ -54,7 +54,7 @@ namespace OpenRT.Tests
         {
             Assert.That(screen.SectionNames, Is.EqualTo(new[]
             {
-                Texts.Settings.SectionMenuLook(), Texts.Settings.SectionSkin(), Texts.Settings.SectionTypingKeyboard(), Texts.Settings.SectionDuringPlay(), Texts.Settings.SectionNoteColours(), Texts.Settings.SectionSound(), Texts.Settings.SectionTiming(), Texts.Settings.SectionScreen(), Texts.Settings.SectionDifficultyNumbers(), Texts.Settings.SectionBringOver(), Texts.Settings.SectionCreatorTools()
+                Texts.Settings.SectionMenuLook(), Texts.Settings.SectionSkin(), Texts.Settings.SectionTypingKeyboard(), Texts.Settings.SectionDuringPlay(), Texts.Settings.SectionNoteColours(), Texts.Settings.SectionSound(), Texts.Settings.SectionTiming(), Texts.Settings.SectionScreen(), Texts.Settings.SectionDifficultyNumbers(), Texts.Settings.SectionBringOver()
             }));
         }
 
@@ -209,16 +209,16 @@ namespace OpenRT.Tests
         [Test]
         public void ControlTabMovesToTheNextSectionAndWrapsAround()
         {
-            screen.SelectSection(Texts.Settings.SectionCreatorTools());
+            screen.SelectSection(Texts.Settings.SectionBringOver());
             Press(Key.Tab, ModifierKeys.Control);
             // Back at Appearance, whose first row is the Menu theme dropdown: Right steps it to Dark.
             Press(Key.Right);
             Assert.That(skins.InterfaceMode.Value, Is.EqualTo(OpenRT.UI.Kit.ThemeMode.Dark));
 
             Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
-            // Ctrl+Shift+Tab goes back to Developer, whose only row is a toggle.
+            // Ctrl+Shift+Tab goes back to Import, whose first row runs the settings import.
             Press(Key.Enter);
-            Assert.That(skins.ShowDebugChecks.Value, Is.True);
+            Assert.That(settingsImports, Is.EqualTo(1));
         }
 
         [Test]
@@ -260,6 +260,28 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             Assert.That(settingsImports, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ShowMarvelousExplainsWhyItIsUnavailableWhenHidePerfectIsOn()
+        {
+            string Describe() => System.Linq.Enumerable.Single(screen.Settings, s => s.Label == Texts.Settings.TopJudgmentShown()).Description;
+
+            Assert.That(Describe(), Is.EqualTo(Texts.Settings.TopJudgmentShownDescription()));
+
+            skins.HidePerfectJudgments.Value = true;
+            Assert.That(Describe(), Is.EqualTo(Texts.Settings.TopJudgmentShownUnavailable()));
+        }
+
+        [Test]
+        public void JudgmentOffsetExplainsWhyItIsUnavailableWhenOnEachNoteIsSelected()
+        {
+            string Describe() => System.Linq.Enumerable.Single(screen.Settings, s => s.Label == Texts.Settings.JudgmentNudge()).Description;
+
+            Assert.That(Describe(), Is.EqualTo(Texts.Settings.JudgmentNudgeDescription()));
+
+            skins.JudgmentPosition.Value = JudgmentPosition.OnEachNote;
+            Assert.That(Describe(), Is.EqualTo(Texts.Settings.JudgmentNudgeUnavailable()));
         }
     }
 }

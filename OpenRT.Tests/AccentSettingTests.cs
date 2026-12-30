@@ -399,7 +399,7 @@ namespace OpenRT.Tests
             Focus(Texts.Settings.HighlightColour());
             Step(Key.Right, 3);
             Assert.That(skins.Accent.Preset.Value, Is.EqualTo("orange"));
-            Assert.That(screen.ChoiceNote(Texts.Settings.HighlightColour()), Is.EqualTo("Looks a lot like Miss."));
+            Assert.That(screen.ChoiceNote(Texts.Settings.HighlightColour()), Is.EqualTo(Texts.Settings.HighlightLikeJudgment(Texts.Common.SixthTier())));
             Step(Key.Left, 3);
             Assert.That(skins.Accent.Preset.Value, Is.EqualTo("purple"));
             Assert.That(screen.ChoiceNote(Texts.Settings.HighlightColour()), Is.Null);
@@ -413,7 +413,7 @@ namespace OpenRT.Tests
             Assert.That(screen.OpenColourPicker(Texts.Settings.OwnHighlightColour()), Is.True);
             screen.CloseColourPicker();
             skins.Accent.Own.Value = "#FF6A3D";
-            Assert.That(screen.ChoiceNote(Texts.Settings.OwnHighlightColour()), Is.EqualTo("Looks a lot like Miss."));
+            Assert.That(screen.ChoiceNote(Texts.Settings.OwnHighlightColour()), Is.EqualTo(Texts.Settings.HighlightLikeJudgment(Texts.Common.SixthTier())));
             Assert.That(screen.ChoiceNote(Texts.Settings.HighlightColour()), Is.Null, "the hint sits under the row holding the color");
 
             Focus(Texts.Settings.HighlightColour());

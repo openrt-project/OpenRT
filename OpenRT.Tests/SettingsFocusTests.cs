@@ -185,7 +185,7 @@ namespace OpenRT.Tests
             Assert.That(screen.FocusedSection, Is.EqualTo(Texts.Settings.SectionMenuLook()));
 
             Press(Key.Down, 40);
-            Assert.That(screen.FocusedSection, Is.EqualTo(Texts.Settings.SectionCreatorTools()));
+            Assert.That(screen.FocusedSection, Is.EqualTo(Texts.Settings.SectionBringOver()));
         }
 
         [TestCase(Key.Enter)]
@@ -211,7 +211,7 @@ namespace OpenRT.Tests
 
             Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
             Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
-            Assert.That(screen.ShownSection, Is.EqualTo(Texts.Settings.SectionCreatorTools()), "the rail wraps");
+            Assert.That(screen.ShownSection, Is.EqualTo(Texts.Settings.SectionBringOver()), "the rail wraps");
             Assert.That(screen.FocusedControl, Is.EqualTo(SettingsFocus.Back), "the focus stays where it was");
         }
 
@@ -219,23 +219,23 @@ namespace OpenRT.Tests
         [TestCase(Key.Space)]
         public void EnterAndSpaceToggleTheFocusedRow(Key key)
         {
-            screen.SelectSection(Texts.Settings.SectionCreatorTools());
+            screen.SelectSection(Texts.Settings.SectionDifficultyNumbers());
 
             Press(key);
 
-            Assert.That(skins.ShowDebugChecks.Value, Is.True);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.True);
         }
 
         [Test]
         public void ThePressingSpaceDoesNotTypeIntoTheSearch()
         {
-            screen.SelectSection(Texts.Settings.SectionCreatorTools());
+            screen.SelectSection(Texts.Settings.SectionDifficultyNumbers());
 
             Assert.That(Press(Key.Space), Is.True);
             Type(" ");
 
             Assert.That(screen.Query, Is.EqualTo(""));
-            Assert.That(skins.ShowDebugChecks.Value, Is.True);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.True);
         }
 
         [Test]
@@ -261,13 +261,13 @@ namespace OpenRT.Tests
         [Test]
         public void SpaceWithTheSearchBoxFocusedIsTextNotAnActivation()
         {
-            screen.SelectSection(Texts.Settings.SectionCreatorTools());
+            screen.SelectSection(Texts.Settings.SectionDifficultyNumbers());
             Press(Key.Tab);
             Press(Key.Tab);
             Assert.That(screen.FocusedControl, Is.EqualTo(SettingsFocus.Search));
 
             Assert.That(Press(Key.Space), Is.False);
-            Assert.That(skins.ShowDebugChecks.Value, Is.False);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.False);
         }
 
         [TestCase(Key.Enter)]

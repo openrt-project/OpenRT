@@ -89,7 +89,7 @@ namespace OpenRT.Tests
             Assert.That(SettingsLabels.ShapeIds, Is.EquivalentTo(new[] { "circle", "square", "rounded_square", "heart", "star", "hexagon", "diamond", "triangle", "triangle_flipped" }));
             Assert.That(SettingsLabels.Shape("rounded_square"), Is.EqualTo("Rounded square"));
             Assert.That(SettingsLabels.Shape("circle"), Is.EqualTo("Circle"));
-            Assert.That(SettingsLabels.Shape("triangle_flipped"), Is.EqualTo("Upside-down triangle"));
+            Assert.That(SettingsLabels.Shape("triangle_flipped"), Is.EqualTo(Texts.Settings.KeyShapeFlippedTriangle()));
             Assert.That(SettingsLabels.ShapeIds.ToList().IndexOf("triangle_flipped"), Is.EqualTo(SettingsLabels.ShapeIds.ToList().IndexOf("triangle") + 1), "listed right after the triangle");
             Assert.That(SettingsLabels.Shape(""), Is.EqualTo(""));
         }

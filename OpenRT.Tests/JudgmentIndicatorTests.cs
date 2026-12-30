@@ -349,7 +349,7 @@ namespace OpenRT.Tests
         {
             var labels = SettingsLabels.EnumOptions<JudgmentPosition>(SettingsLabels.JudgmentPosition);
 
-            Assert.That(labels, Is.EqualTo(new[] { "Top of playfield", "On each note" }));
+            Assert.That(labels, Is.EqualTo(new[] { Texts.Settings.JudgmentPositionPlayfield(), Texts.Settings.JudgmentPositionNote() }));
         }
 
         [Test]

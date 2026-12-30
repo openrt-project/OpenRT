@@ -409,7 +409,7 @@ namespace OpenRT.UI.Screens
                         Opacity(Texts.Skins.TogetherNoteOpacity(), s, SkinColourField.Simultaneous, enabled: () => s.SimultaneousNotes, describe: () => ReplacesSimultaneousColour),
                         new StateToggleRow(Texts.Skins.BeatColouringSwitch(), () => s.SnapColouring, s.SetSnapColouring, description: Replaces(Texts.Settings.BeatColouring())),
                         new DropdownRow(Texts.Skins.BeatRounding(), Replaces(Texts.Settings.BeatRounding()), () => names, () => Math.Max(0, Array.IndexOf(modes, s.SnapMode)), i => s.SetSnapMode(modes[i]), null, () => s.SnapColouring),
-                        new SnapColoursRow(Texts.Skins.BeatColourList(), s.SnapColours, s.SetSnapColour, () => s.SnapColouring, Replaces(Texts.Settings.BeatColourList())),
+                        new SnapColoursRow(Texts.Skins.BeatColourList(), s.SnapColours, s.SetSnapColour, () => s.SnapColouring),
                         new StateToggleRow(Texts.Skins.HoldBeatColouring(), () => s.HoldSnapColouring, s.SetHoldSnapColouring, () => s.SnapColouring, Replaces(Texts.Settings.HoldBeatColouring()))
                     };
                 case EditorPage.Typing:

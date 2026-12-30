@@ -62,7 +62,7 @@ import-sound-type-filter = Sound files
 # Where: title bar of the system's file window for the player's picture, opened by settings-choose-picture-file
 # Means: what the window is asking for
 # Room: about 50 letters, one line
-import-picture-window-title = Choose profile picture
+import-picture-window-title = Choose avatar
 
 # Where: the file type list of that window
 # Means: names the kind of file shown

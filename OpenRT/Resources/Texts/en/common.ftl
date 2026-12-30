@@ -167,7 +167,7 @@ common-typing-mode = RhythmTyper
 # Where: settings mode button and search line, mode chips and lists of the ruleset screens
 # Means: all the modes where notes move along lanes, as one group
 # Room: about 8 letters
-common-lane-mode = VSRG
+common-lane-mode = Mania
 
 # Where: mode tabs, chips on song rows, headings, lane layout chips of the skin editor
 # Means: a lane mode or layout named by its number of keys

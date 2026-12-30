@@ -2651,23 +2651,23 @@ namespace OpenRT.Tests
         public void ASettingsRowPressedAndReleasedInPlaceIsPressedOnRelease()
         {
             OpenSettings();
-            ShowDeveloperSection();
-            var row = FindSettingsRow(Texts.Settings.ContrastChecks());
+            ShowRatingsSection();
+            var row = FindSettingsRow(Texts.Settings.RhythmTyperNumbers());
             DrawSettingsHits(new[] { RowHit("Toggle", 0, 0, new RectangleF(100f, 100f, 100f, 40f)) }, new[] { row }, new RectangleF(0f, 0f, 1000f, 600f));
 
             stack.PointerDown(new Vector2(120f, 120f), 0.0);
-            Assert.That(skins.ShowDebugChecks.Value, Is.False, "the press waits, as it may become a drag");
+            Assert.That(skins.ShowOfficialRatings.Value, Is.False, "the press waits, as it may become a drag");
 
             stack.PointerUp(new Vector2(120f, 120f), 30.0);
-            Assert.That(skins.ShowDebugChecks.Value, Is.True);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.True);
         }
 
         [Test]
         public void ASettingsPressThatDragsFartherThanTenScrollsTheListAndPressesNothing()
         {
             OpenSettings();
-            ShowDeveloperSection();
-            var row = FindSettingsRow(Texts.Settings.ContrastChecks());
+            ShowRatingsSection();
+            var row = FindSettingsRow(Texts.Settings.RhythmTyperNumbers());
             DrawSettingsHits(new[] { RowHit("Toggle", 0, 0, new RectangleF(100f, 100f, 100f, 40f)) }, new[] { row }, new RectangleF(0f, 0f, 1000f, 600f));
             typeof(SettingsScreen).GetField("maxScroll", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(settings, 1000f);
 
@@ -2680,7 +2680,7 @@ namespace OpenRT.Tests
             Assert.That(settings.ScrollPosition, Is.EqualTo(40f).Within(0.01f));
 
             stack.PointerUp(new Vector2(120f, 250f), 700.0);
-            Assert.That(skins.ShowDebugChecks.Value, Is.False, "a drag never clicks");
+            Assert.That(skins.ShowOfficialRatings.Value, Is.False, "a drag never clicks");
         }
 
         [Test]
@@ -2715,14 +2715,14 @@ namespace OpenRT.Tests
         public void AHeldEnterOrSpaceDoesNotRepeatIntoTheSettings()
         {
             OpenSettings();
-            ShowDeveloperSection();
+            ShowRatingsSection();
 
             Assert.That(Press(Key.Enter, repeat: true), Is.True, "the repeat is taken, so nothing under the overlay sees it");
             Press(Key.Space, repeat: true);
-            Assert.That(skins.ShowDebugChecks.Value, Is.False);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.False);
 
             Press(Key.Enter);
-            Assert.That(skins.ShowDebugChecks.Value, Is.True);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.True);
         }
 
         [Test]
@@ -2774,18 +2774,18 @@ namespace OpenRT.Tests
         public void APressHeldOnTheSettingsListIsDroppedWhenTheWindowLosesFocus()
         {
             OpenSettings();
-            ShowDeveloperSection();
-            var row = FindSettingsRow(Texts.Settings.ContrastChecks());
+            ShowRatingsSection();
+            var row = FindSettingsRow(Texts.Settings.RhythmTyperNumbers());
             DrawSettingsHits(new[] { RowHit("Toggle", 0, 0, new RectangleF(100f, 100f, 100f, 40f)) }, new[] { row }, new RectangleF(0f, 0f, 1000f, 600f));
             stack.PointerDown(new Vector2(120f, 120f), 0.0);
 
             settings.CancelPointer();
             stack.PointerUp(new Vector2(120f, 120f), 30.0);
 
-            Assert.That(skins.ShowDebugChecks.Value, Is.False);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.False);
         }
 
-        private void ShowDeveloperSection() => settings.SelectSection(Texts.Settings.SectionCreatorTools());
+        private void ShowRatingsSection() => settings.SelectSection(Texts.Settings.SectionDifficultyNumbers());
 
         private object FindSettingsRow(string label) =>
             typeof(SettingsScreen).GetMethod("FindRow", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(settings, new object[] { label })!;

@@ -85,7 +85,7 @@ namespace OpenRT.Tests
             var rows = settings.Settings.Where(s => s.Section == Texts.Settings.SectionDuringPlay()).Take(3).ToList();
 
             Assert.That(rows[0].Label, Is.EqualTo(Texts.Settings.PauseWithoutHolding()));
-            Assert.That(rows[0].Description, Is.EqualTo("Esc pauses as soon as it is pressed."));
+            Assert.That(rows[0].Description, Is.EqualTo(Texts.Settings.PauseWithoutHoldingDescription()));
             Assert.That(rows[0].Keywords, Is.EqualTo(new[] { "pause", "hold", "escape", "quit", "immediate", "menu" }));
             Assert.That(rows[0].Number, Is.Null);
 

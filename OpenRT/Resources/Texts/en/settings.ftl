@@ -11,7 +11,7 @@
 # Means: says what the section is for
 # Room: about 110 letters, one line
 settings-section-menu-look = Appearance
-    .description = Menu look and the map background.
+    .description = Menu theme, colors, and song background.
 
 # Where: Settings (side panel and full page): the section list at the left and the title over the rows
 # Means: the section about skins and the look of keys
@@ -30,7 +30,7 @@ settings-section-skin = Skin
 # Where: Settings full page, the line under the title settings-section-lane-modes
 # Means: says what the section is for
 # Room: about 110 letters, one line
-settings-section-lane-modes = VSRG
+settings-section-lane-modes = Mania
     .description = Scroll speed, lane layout and per-keymode overrides.
 
 # Where: Settings (side panel and full page): the section list at the left and the title over the rows
@@ -41,7 +41,7 @@ settings-section-lane-modes = VSRG
 # Means: says what the section is for
 # Room: about 110 letters, one line
 settings-section-lane-keys = Keybinds
-    .description = Lane keys for each VSRG keymode.
+    .description = Lane keys for each Mania keymode.
 
 # Where: Settings (side panel and full page): the section list at the left and the title over the rows
 # Means: the section about the on-screen keyboard of the typing mode
@@ -51,7 +51,7 @@ settings-section-lane-keys = Keybinds
 # Means: says what the section is for
 # Room: about 110 letters, one line
 settings-section-typing-keyboard = Keyboard
-    .description = Where keys sit, their size and their opacity.
+    .description = Key layout, size, position, and opacity.
 
 # Where: Settings (side panel and full page): the section list at the left and the title over the rows
 # Means: the section about what happens during a song
@@ -111,7 +111,7 @@ settings-section-screen = Display
 # Means: says what the section is for
 # Room: about 110 letters, one line
 settings-section-difficulty-numbers = Ratings
-    .description = Which ratings the game shows.
+    .description = Choose between OpenRT and Rhythm Typer ratings.
 
 # Where: Settings (side panel and full page): the section list at the left and the title over the rows
 # Means: the section that reads a settings file of the other game Rhythm Typer and connects song folders; sidebar-add-files leads here
@@ -121,17 +121,7 @@ settings-section-difficulty-numbers = Ratings
 # Means: says what the section is for
 # Room: about 110 letters, one line
 settings-section-bring-over = Import
-    .description = Bring settings over from Rhythm Typer.
-
-# Where: Settings (side panel and full page): the section list at the left and the title over the rows
-# Means: the section for people who make skins or work on the interface
-# Room: name about 13 letters, one line, cut off beyond; description about 110 letters, one line (full page only)
-# .description
-# Where: Settings full page, the line under the title settings-section-creator-tools
-# Means: says what the section is for
-# Room: about 110 letters, one line
-settings-section-creator-tools = Developer
-    .description = Tools for skin and UI work.
+    .description = Import Rhythm Typer settings and add song folders.
 
 ## Group headings inside a section
 
@@ -147,7 +137,7 @@ settings-section-creator-tools = Developer
 # Means: words that find settings-split-ratings, single words separated by commas
 # Room: 6 words at most
 settings-split-ratings = Separate ratings per layout
-    .description = Track your rating and profile separately for each layout instead of grouping layouts with the same number of lanes.
+    .description = Track ratings separately per layout instead of combining layouts with the same key count.
     .search = layout, rating, profile, split, separate, lanes
 
 # Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
@@ -191,9 +181,9 @@ settings-group-typing-parts = Typing
 settings-group-storyboards = Storyboards
 
 # Where: Settings, section settings-section-during-play, a small heading over a group of rows
-# Means: heads the player name, profile picture and score display settings
+# Means: heads the player name, avatar and score display settings
 # Room: about 50 letters, one line; some looks show it in capitals
-settings-group-player = Replays
+settings-group-player = Profile & scores
 
 # Where: Settings, section settings-section-timing, a small heading over a group of rows
 # Means: heads the button that opens the rulesets (sets of timing and accuracy rules)
@@ -244,7 +234,7 @@ settings-menu-theme-dark = Dark
 # Means: words that find settings-highlight-colour, single words separated by commas
 # Room: 6 words at most
 settings-highlight-colour = Accent color
-    .description = Colors highlights in menus and in the OpenRT skins.
+    .description = Highlight color for menus and built-in skins.
     .search = accent, colour, highlight, purple, theme
 
 # Where: Settings, section settings-section-menu-look, a choice in the list of settings-highlight-colour
@@ -275,7 +265,7 @@ settings-highlight-colour-magenta = Magenta
 # Where: Settings, section settings-section-menu-look, a choice in the list of settings-highlight-colour
 # Means: the player picks any colour; a colour row (settings-own-highlight-colour) appears below
 # Room: about 20 letters, one line (dropdown list and closed box)
-settings-highlight-colour-own = Your own
+settings-highlight-colour-own = Custom
 
 # Where: Settings, section settings-section-menu-look, a choice in the list of settings-highlight-colour
 # Means: shown in the closed box when nothing is picked yet and the menu look supplies its own colour
@@ -286,7 +276,7 @@ settings-highlight-colour-skin = Skin color
 # Means: a warning that the chosen colour is easy to confuse with the colour of a poor hit result
 # Room: about 40 letters, one line
 # $judgment: the name of one of the two worst hit results: common-fifth-tier or common-sixth-tier
-settings-highlight-like-judgment = Looks a lot like { $judgment }.
+settings-highlight-like-judgment = Very close to the { $judgment } color.
 
 # Where: Settings, section settings-section-menu-look, one setting row
 # Means: the colour the player chose; listed only while settings-highlight-colour-own is selected .search holds words that find this setting in the search box.
@@ -299,8 +289,8 @@ settings-highlight-like-judgment = Looks a lot like { $judgment }.
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-own-highlight-colour, single words separated by commas
 # Room: 6 words at most
-settings-own-highlight-colour = Your own color
-    .description = The color you picked for highlights.
+settings-own-highlight-colour = Custom accent color
+    .description = Custom color used for highlights.
     .search = accent, colour, highlight, custom, hex
 
 # Where: Settings, section settings-section-menu-look, one setting row
@@ -315,7 +305,7 @@ settings-own-highlight-colour = Your own color
 # Means: words that find settings-menu-skin, single words separated by commas
 # Room: 6 words at most
 settings-menu-skin = UI skin
-    .description = The look of menus: panels, type and layout.
+    .description = Menu style, fonts, and layout.
     .search = interface, theme
 
 # Where: Settings, section settings-section-menu-look, one setting row
@@ -330,7 +320,7 @@ settings-menu-skin = UI skin
 # Means: words that find settings-play-background-darkening, single words separated by commas
 # Room: 6 words at most
 settings-play-background-darkening = Background dim
-    .description = Darkens the map background during play.
+    .description = Darkens the song background during play.
     .search = brightness, darken, bg, wallpaper
 
 # Where: Settings, section settings-section-menu-look, one setting row
@@ -345,7 +335,7 @@ settings-play-background-darkening = Background dim
 # Means: words that find settings-select-background-darkening, single words separated by commas
 # Room: 6 words at most
 settings-select-background-darkening = Song select dim
-    .description = Darkens the map background on song select.
+    .description = Darkens the song background on song select.
     .search = dim, darken, wallpaper, menu, select, brightness
 
 # Where: Settings, section settings-section-menu-look, one setting row
@@ -360,7 +350,7 @@ settings-select-background-darkening = Song select dim
 # Means: words that find settings-backdrop-colour, single words separated by commas
 # Room: 6 words at most
 settings-backdrop-colour = Background color
-    .description = The color behind the map background.
+    .description = Solid color shown behind the song background.
     .search = colour, black, backdrop, wallpaper, solid, fill
 
 # Where: Settings, section settings-section-menu-look, one setting row
@@ -375,7 +365,7 @@ settings-backdrop-colour = Background color
 # Means: words that find settings-side-menu, single words separated by commas
 # Room: 6 words at most
 settings-side-menu = Menu rail
-    .description = The buttons at the left of song select.
+    .description = Navigation bar on the left of song select.
     .search = sidebar, navigation, icons, labels, tooltip
 
 # Where: Settings, section settings-section-menu-look, a choice in the list of settings-side-menu
@@ -400,7 +390,7 @@ settings-side-menu-pictures = Icons only
 # Means: words that find settings-new-version-notice, single words separated by commas
 # Room: 6 words at most
 settings-new-version-notice = Check for updates
-    .description = Checks GitHub once a day for new releases. Sends only the app version; off disables checks.
+    .description = Checks GitHub daily for new releases (sends only your app version).
     .search = update, updates, upgrade, release, version, github
 
 ## Skin
@@ -473,7 +463,7 @@ settings-key-shape-triangle = Triangle
 # Where: Settings, section settings-section-skin, a choice in the list of settings-key-shape
 # Means: a key shape: three sides, point down
 # Room: about 20 letters, one line (dropdown list and closed box)
-settings-key-shape-flipped-triangle = Upside-down triangle
+settings-key-shape-flipped-triangle = Inverted triangle
 
 # Where: Settings, section settings-section-skin, a choice in the list of settings-key-shape
 # Means: a key shape: four sides with sharp corners
@@ -491,9 +481,9 @@ settings-key-shape-square = Square
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-lane-skin, single words separated by commas
 # Room: 6 words at most
-settings-lane-skin = VSRG skin
-    .description = The skin used for VSRG lanes, notes and receptors.
-    .search = vsrg, skin, preset, lanes, notes, receptors
+settings-lane-skin = Mania skin
+    .description = The skin used for Mania lanes, notes and receptors.
+    .search = mania, vsrg, skin, preset, lanes, receptors
 
 # Where: Settings, section settings-section-skin, one setting row
 # Means: the row that leads to the skin editor .search holds words that find this setting in the search box.
@@ -527,18 +517,18 @@ settings-open-skin-editor = Edit skin…
 # Means: words that find settings-skin-file, single words separated by commas
 # Room: 6 words at most
 settings-skin-file = Import skin
-    .description = Add a Rhythm Typer skin from an .rts file.
+    .description = Import a skin from an .orts, .rts, or .zip file.
     .search = load, install, open
 
 # Where: Settings, section settings-section-skin, the button on the row settings-skin-file
-# Means: opens a file window to add a skin; .rts is the file ending
+# Means: opens a file window to import a skin
 # Room: the button grows with the text; about 20 letters keeps the row readable
-settings-add-skin-file = Import .rts skin…
+settings-add-skin-file = Import skin…
 
 ## On-screen keyboard (typing mode)
 
 # Where: Settings, section settings-section-typing-keyboard, one setting row
-# Means: which letter belongs to each key position (keyboard layout). The other choices are layouts the player made, shown by their names. .search holds words that find this setting in the search box.
+# Means: which character labels appear on the virtual keyboard (keyboard layout). The other choices are layouts the player made, shown by their names. .search holds words that find this setting in the search box.
 # Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
 # .description
 # Where: Settings, under the name settings-keyboard-layout
@@ -549,7 +539,7 @@ settings-add-skin-file = Import .rts skin…
 # Means: words that find settings-keyboard-layout, single words separated by commas
 # Room: 6 words at most
 settings-keyboard-layout = Layout
-    .description = Which character each key position needs and shows.
+    .description = Which character labels are shown on the virtual keyboard.
     .search = qwerty, azerty, dvorak, colemak, keymap
 
 # Where: Settings, section settings-section-typing-keyboard, a choice in the list of settings-keyboard-layout
@@ -614,7 +604,7 @@ settings-row-spacing = Row spacing
 # Means: words that find settings-keyboard-position, single words separated by commas
 # Room: 6 words at most
 settings-keyboard-position = Offset X / Y
-    .description = Moves the whole keyboard: left-right, then up-down.
+    .description = Shifts the keyboard horizontally (X) and vertically (Y).
     .search = position, center, horizontal, vertical
 
 # Where: Settings, section settings-section-typing-keyboard, one setting row
@@ -686,7 +676,7 @@ settings-second-axis-letter = Y
 # Means: words that find settings-pause-without-holding, single words separated by commas
 # Room: 6 words at most
 settings-pause-without-holding = Instant pause
-    .description = Esc pauses as soon as it is pressed.
+    .description = Pause immediately when pressing Esc.
     .search = pause, hold, escape, quit, immediate, menu
 
 # Where: Settings, section settings-section-during-play, one setting row
@@ -753,7 +743,7 @@ settings-note-lead-time = Approach time
 # Means: words that find settings-backward-timing-ring, single words separated by commas
 # Room: 6 words at most
 settings-backward-timing-ring = Reverse approach
-    .description = Play the approach indicator backwards.
+    .description = Approach indicators expand outward from the key.
     .search = invert, inverse, grow
 
 # Where: Settings, section settings-section-during-play, one setting row
@@ -914,7 +904,7 @@ settings-ring-vanishing-early = Hidden approach
     .search = hd, invisible, vanish
 
 # Where: Settings, section settings-section-during-play, one setting row
-# Means: where on its way the timing shape starts to disappear; greyed out unless settings-ring-vanishing-early is on, and the description names that setting .search holds words that find this setting in the search box.
+# Means: how early on its way the timing shape finishes fading out; greyed out unless settings-ring-vanishing-early is on, and the description names that setting .search holds words that find this setting in the search box.
 # Room: name about 34 letters, one line; description about 42 letters a line, 3 lines at most
 # .description
 # Where: Settings, under the name settings-ring-vanish-point
@@ -925,7 +915,7 @@ settings-ring-vanishing-early = Hidden approach
 # Means: words that find settings-ring-vanish-point, single words separated by commas
 # Room: 6 words at most
 settings-ring-vanish-point = Hidden fade point
-    .description = How close to the key the indicator starts to fade. Needs Hidden approach.
+    .description = How early the indicator finishes fading out. Needs Hidden approach.
     .search = hd, invisible, distance
 
 ## Screen response to presses and hits
@@ -1006,9 +996,9 @@ settings-judgment-position = Judgment position
     .search = where, location, place, top, popup
 
 # Where: Settings, section settings-section-during-play, a choice in the list of settings-judgment-position
-# Means: one place above the whole keyboard
+# Means: one fixed place on the playfield (above the keyboard in RhythmTyper, centered in the lanes in Mania)
 # Room: about 20 letters, one line (dropdown list and closed box)
-settings-judgment-position-playfield = Top of playfield
+settings-judgment-position-playfield = Fixed position
 
 # Where: Settings, section settings-section-during-play, a choice in the list of settings-judgment-position
 # Means: at the key that was hit
@@ -1031,10 +1021,14 @@ settings-judgment-size = Judgment size
     .search = scale, bigger, smaller, font, text, popup
 
 # Where: Settings, section settings-section-during-play, one setting row
-# Means: two sliders, marked X and Y; greyed out unless settings-judgment-position-playfield is chosen, and the description names that choice .search holds words that find this setting in the search box.
+# Means: two sliders, marked X and Y; greyed out unless settings-judgment-position-playfield is chosen. .description-unavailable shows while greyed out and names that choice. .search holds words that find this setting in the search box.
 # Room: name about 32 letters, one line; description about 40 letters a line, 3 lines at most
 # .description
 # Where: Settings, under the name settings-judgment-nudge
+# Means: says what the setting does
+# Room: about 40 letters a line, 3 lines at most
+# .description-unavailable
+# Where: Settings, under the name settings-judgment-nudge while the row is greyed out
 # Means: says what the setting does and which choice it needs
 # Room: about 40 letters a line, 3 lines at most
 # .search
@@ -1042,7 +1036,8 @@ settings-judgment-size = Judgment size
 # Means: words that find settings-judgment-nudge, single words separated by commas
 # Room: 6 words at most
 settings-judgment-nudge = Judgment offset X / Y
-    .description = Moves the judgment: left-right, then up-down. Needs Top of playfield.
+    .description = Shifts the judgment horizontally (X) and vertically (Y).
+    .description-unavailable = Shifts the judgment horizontally (X) and vertically (Y). Needs Fixed position.
     .search = position, move, place, horizontal, vertical
 
 # Where: Settings, section settings-section-during-play, one setting row
@@ -1061,11 +1056,15 @@ settings-best-judgments-off = Hide perfect judgments
     .search = judgement, popup, marvellous
 
 # Where: Settings, section settings-section-during-play, one setting row
-# Means: whether the word for the very best hit rating is shown; its name must match play.ftl .search holds words that find this setting in the search box.
+# Means: whether the word for the very best hit rating is shown; its name must match play.ftl. .description-unavailable shows while greyed out and names settings-best-judgments-off. .search holds words that find this setting in the search box.
 # Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
 # .description
 # Where: Settings, under the name settings-top-judgment-shown
 # Means: says what the setting does
+# Room: about 65 letters a line, 3 lines at most
+# .description-unavailable
+# Where: Settings, under the name settings-top-judgment-shown while the row is greyed out
+# Means: says what the setting does and which other setting it needs
 # Room: about 65 letters a line, 3 lines at most
 # .search
 # Where: not shown; typed into the search box of Settings
@@ -1073,6 +1072,7 @@ settings-best-judgments-off = Hide perfect judgments
 # Room: 6 words at most
 settings-top-judgment-shown = Show marvelous
     .description = Show the marvelous judgment text.
+    .description-unavailable = Show the marvelous judgment text. Needs Hide perfect judgments off.
     .search = judgement, marvellous, popup
 
 ## Typed text parts and storyboards
@@ -1119,7 +1119,7 @@ settings-caps-lock-warning = Caps lock indicator
 # Means: words that find settings-free-typing-key, single words separated by commas
 # Room: 6 words at most
 settings-free-typing-key = Free typing key
-    .description = Opens an unscored text box during a play.
+    .description = Opens an unscored Typing Box during gameplay.
     .search = typing, text, chat, keybind, hotkey, shortcut
 
 # Where: Settings, section settings-section-during-play, one setting row
@@ -1151,8 +1151,8 @@ settings-storyboard-effects = Storyboard visuals
 # Means: words that find settings-player-name, single words separated by commas
 # Room: 6 words at most
 settings-player-name = Player name
-    .description = Shown on your local score cards and saved in new replays.
-    .search = player, name, replay, profile, handle, username
+    .description = Shown on your profile and local score cards.
+    .search = player, avatar, replay, profile, handle, username
 
 # Where: Settings, section settings-section-during-play, one setting row; its name also titles the toasts about the picture
 # Means: the picture shown for the player. 'Avatars' is the name of a folder on disk (settings-picture-folder). The button profile-choose-picture types profile-picture-search-query into the search box, which must find this row. .search holds words that find this setting
@@ -1165,9 +1165,9 @@ settings-player-name = Player name
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-profile-picture, single words separated by commas
 # Room: 6 words at most
-settings-profile-picture = Profile picture
+settings-profile-picture = Avatar
     .description = Choose an image from the Avatars folder, or use your initial.
-    .search = avatar, photo, icon, pfp, initial, portrait
+    .search = picture, photo, icon, pfp, initial, portrait
 
 # Where: Settings, section settings-section-during-play, a choice in the list of settings-profile-picture
 # Means: no picture: the first letter of the player's name is drawn instead. The other choices are image file names.
@@ -1189,10 +1189,10 @@ settings-profile-picture-initials = Use initials
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-picture-file, single words separated by commas
 # Room: 6 words at most
-settings-picture-file = Import profile picture
+settings-picture-file = Import avatar
     .description = Copy a PNG, JPEG or WebP image into Avatars and select it.
     .description-drop = Put PNG, JPEG or WebP images in the Avatars folder.
-    .search = avatar, upload, png, jpeg, webp, pfp
+    .search = picture, upload, png, jpeg, webp, pfp
 
 # Where: Settings, section settings-section-during-play, the button on the row settings-picture-file
 # Means: opens a file window to pick a picture
@@ -1211,8 +1211,8 @@ settings-choose-picture-file = Import image…
 # Means: words that find settings-picture-folder, single words separated by commas
 # Room: 6 words at most
 settings-picture-folder = Avatars folder
-    .description = Open the local folder holding saved profile pictures.
-    .search = avatar, directory, browse, files, local, pfp
+    .description = Open the local folder where avatars are saved.
+    .search = picture, directory, browse, files, local, pfp
 
 # Where: Settings, section settings-section-during-play, one setting row
 # Means: scores are shown as judged at the usual level of judging, whatever level they were played at. R7 is the name of that level. .search holds words that find this setting in the search box.
@@ -1243,7 +1243,7 @@ settings-comparison-level-scores = Standardize scores to R7
 # Means: words that find settings-beat-colouring, single words separated by commas
 # Room: 6 words at most
 settings-beat-colouring = Snap coloring
-    .description = Color notes by their position in the beat.
+    .description = Color notes by their beat position. Customize colors in the Skin Editor; overridden by active skins.
     .search = colour, divisor, rhythm, tick
 
 # Where: Settings, section settings-section-note-colours, one setting row
@@ -1258,7 +1258,7 @@ settings-beat-colouring = Snap coloring
 # Means: words that find settings-beat-rounding, single words separated by commas
 # Room: 6 words at most
 settings-beat-rounding = Snap mode
-    .description = How a note's beat is chosen: nearest, forward, or on the map's global grid.
+    .description = How a note's beat snap is picked: nearest, forward, or global grid.
     .search = divisor, colour
 
 # Where: Settings, section settings-section-note-colours, one setting row
@@ -1273,23 +1273,8 @@ settings-beat-rounding = Snap mode
 # Means: words that find settings-hold-beat-colouring, single words separated by commas
 # Room: 6 words at most
 settings-hold-beat-colouring = Hold note snap coloring
-    .description = Color hold note rings by snap too.
+    .description = Color hold note rings by beat snap too. Overridden by active skins.
     .search = colour, long, ln
-
-# Where: Settings, section settings-section-note-colours, one setting row
-# Means: a row of colour samples, each labelled with a fraction such as 1/4; they are changed in the skin editor .search holds words that find this setting in the search box.
-# Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
-# .description
-# Where: Settings, under the name settings-beat-colour-list
-# Means: says what the setting does
-# Room: about 65 letters a line, 3 lines at most
-# .search
-# Where: not shown; typed into the search box of Settings
-# Means: words that find settings-beat-colour-list, single words separated by commas
-# Room: 6 words at most
-settings-beat-colour-list = Snap colors
-    .description = One color for each beat division.
-    .search = palette, colour, divisor
 
 # Where: Settings, section settings-section-note-colours, one setting row
 # Means: notes that must be pressed at the same moment get a special colour .search holds words that find this setting in the search box.
@@ -1303,7 +1288,7 @@ settings-beat-colour-list = Snap colors
 # Means: words that find settings-together-note-colour, single words separated by commas
 # Room: 6 words at most
 settings-together-note-colour = Simultaneous notes
-    .description = Give notes hit at the same time their own color.
+    .description = Color notes hit at the same time. Customize the color in the Skin Editor; overridden by active skins.
     .search = chord, jump, double, colour
 
 # Where: Settings, section settings-section-note-colours, one setting row
@@ -1350,7 +1335,7 @@ settings-overall-volume = Master
 # Means: words that find settings-music-volume, single words separated by commas
 # Room: 6 words at most
 settings-music-volume = Music
-    .description = Volume of the map's music.
+    .description = Volume of song music.
     .search = song, track, bgm, mute
 
 # Where: Settings, section settings-section-sound; also the name under the third dial of the volume control
@@ -1397,7 +1382,7 @@ settings-menu-click-volume = Buttons
 # Means: words that find settings-music-timing-shift, single words separated by commas
 # Room: 6 words at most
 settings-music-timing-shift = Audio offset
-    .description = Shifts the music against the notes.
+    .description = Adjusts audio sync relative to hit timing.
     .search = latency, sync, lag, delay, calibration
 
 # Where: Settings, section settings-section-timing, one setting row
@@ -1412,7 +1397,7 @@ settings-music-timing-shift = Audio offset
 # Means: words that find settings-visual-timing-shift, single words separated by commas
 # Room: 6 words at most
 settings-visual-timing-shift = Visual offset
-    .description = Shifts the notes against the music.
+    .description = Shifts visual note timing without changing hit windows.
     .search = latency, sync, lag, display, calibration
 
 # Where: Settings, section settings-section-timing, one setting row
@@ -1442,7 +1427,7 @@ settings-release-timing-shift = Release offset
 # Means: words that find settings-start-wait-time, single words separated by commas
 # Room: 6 words at most
 settings-start-wait-time = Initial delay
-    .description = Wait before a map starts.
+    .description = Pause before a song starts.
     .search = start, lead, countdown, intro
 
 # Where: Settings, section settings-section-timing, one setting row
@@ -1665,7 +1650,7 @@ settings-frame-counter = Show FPS
 # Means: words that find settings-rhythm-typer-numbers, single words separated by commas
 # Room: 6 words at most
 settings-rhythm-typer-numbers = Official star rating & pp
-    .description = Off: Rhythm Rating (RR) and Rhythm Score (RS).
+    .description = Use Rhythm Typer stars & pp instead of Rhythm Rating (RR) and Rhythm Score (RS).
     .search = stars, difficulty, sr, points, ranked
 
 ## Settings from the other game
@@ -1713,7 +1698,7 @@ settings-choose-settings-file = Import Rhythm Typer settings…
 # Means: words that find settings-new-song-folder, single words separated by commas
 # Room: 6 words at most
 settings-new-song-folder = Add song folder
-    .description = Mount an existing folder of charts without copying files.
+    .description = Read songs from an existing folder without copying files.
     .description-no-picker = No folder picker is available on this system. Add song folders in library.json.
     .search = song, folder, mount, external, library, charts
 
@@ -1773,23 +1758,6 @@ settings-song-folder-skipped = { $count ->
 # Means: stands in for a folder name when the path is blank; not expected to show in normal use
 # Room: about 20 letters
 settings-song-folder-unnamed = Folder
-
-## Tools for skin makers
-
-# Where: Settings, section settings-section-creator-tools, one setting row
-# Means: turns on a list of hard-to-read colours and too small text in the screen that previews skins .search holds words that find this setting in the search box.
-# Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
-# .description
-# Where: Settings, under the name settings-contrast-checks
-# Means: says what the setting does
-# Room: about 65 letters a line, 3 lines at most
-# .search
-# Where: not shown; typed into the search box of Settings
-# Means: words that find settings-contrast-checks, single words separated by commas
-# Room: 6 words at most
-settings-contrast-checks = Contrast & readability checks
-    .description = Lists low-contrast colors and text under 14 px in the skin gallery.
-    .search = accessibility, wcag, debug, legibility
 
 ## Lane modes: general settings
 
@@ -1860,7 +1828,7 @@ settings-scratch-side-right = Right
 # Means: words that find settings-hit-line-position, single words separated by commas
 # Room: 6 words at most
 settings-hit-line-position = Receptor position
-    .description = Where the hit line sits. At 85%, the lane skin decides.
+    .description = Vertical position of the receptors (85% uses the skin's default).
     .search = receptor, hitline, line, position, height, vsrg
 
 # Where: Settings, section settings-section-lane-modes, one setting row
@@ -1875,7 +1843,7 @@ settings-hit-line-position = Receptor position
 # Means: words that find settings-split-playfield, single words separated by commas
 # Room: 6 words at most
 settings-split-playfield = Split playfield
-    .description = Draws a gap between the hands on charts with two halves.
+    .description = Adds a center gap between hands in Double Play.
     .search = split, playfield, gap, halves, double, hands
 
 # Where: Settings, section settings-section-lane-modes, one setting row
@@ -1919,8 +1887,8 @@ settings-mania-let-go-colour = Released long note color
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-mania-held-again, single words separated by commas
 # Room: 6 words at most
-settings-mania-held-again = When holding a long note again
-    .description = How a Mania long note looks if you press the key again after releasing it.
+settings-mania-held-again = Re-held long note style
+    .description = How a long note looks if held again after an early release.
     .search = long, note, rehold, release, gray, grey
 
 # Where: Settings, section settings-section-lane-modes, one setting row
@@ -2132,7 +2100,7 @@ settings-keymode-hit-line = Keymode receptor position
 # Means: words that find settings-own-keymode-reset, single words separated by commas
 # Room: 6 words at most
 settings-own-keymode-reset = Reset keymode overrides
-    .description = Revert this keymode's overrides back to VSRG defaults.
+    .description = Revert this keymode's overrides back to Mania defaults.
     .search = reset, default, clear, override, keymode, vsrg
 
 # Where: Settings, section settings-section-lane-modes, the button on the row settings-own-keymode-reset
@@ -2164,7 +2132,7 @@ settings-keymode-was-reset = Overrides reset
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-keys-keymode, single words separated by commas
 # Room: 6 words at most
-settings-keys-keymode = Keybinds keymode
+settings-keys-keymode = Keymode
     .description = Choose which keymode's lane keys to edit.
     .search = keymode, keybinds, 4k, 7k, lanes, vsrg
 
@@ -2368,7 +2336,7 @@ settings-open-page-tip = Open as a full page
 # Where: Settings full page, words over the arrow button beside the search box while the pointer is on it
 # Means: the button shrinks the page to the side panel
 # Room: free, one line
-settings-open-panel-tip = Back to the panel
+settings-open-panel-tip = Switch to side panel
 
 # Where: as $mode in settings-switch-listed-mode
 # Means: no mode is filtered out
@@ -2499,12 +2467,12 @@ settings-imported-shared-timing-corrections = Online offsets
 # Where: Report of settings-section-bring-over, first column of a line
 # Means: where the on-screen keyboard sits, left to right
 # Room: about 36 letters, one line, fixed-width type, cut off beyond
-settings-imported-keyboard-sideways-position = Keyboard position, sideways
+settings-imported-keyboard-sideways-position = Keyboard offset X
 
 # Where: Report of settings-section-bring-over, first column of a line
 # Means: where the on-screen keyboard sits, top to bottom
 # Room: about 36 letters, one line, fixed-width type, cut off beyond
-settings-imported-keyboard-height-position = Keyboard position, up and down
+settings-imported-keyboard-height-position = Keyboard offset Y
 
 # Where: Report of settings-section-bring-over, first column of a line
 # Means: how far each key row is shifted sideways against the others

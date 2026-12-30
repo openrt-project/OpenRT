@@ -141,8 +141,8 @@ namespace OpenRT.UI.Screens
         private readonly Func<bool> get;
         private readonly Action toggle;
 
-        public ToggleRow(Func<string> label, Func<string> description, BindableBool bindable, Func<bool>? enabled = null)
-            : this(label, description, () => bindable.Value, bindable.Toggle, enabled)
+        public ToggleRow(Func<string> label, Func<string> description, BindableBool bindable, Func<bool>? enabled = null, Func<string>? describe = null)
+            : this(label, description, () => bindable.Value, bindable.Toggle, enabled, describe)
         {
         }
 
@@ -267,14 +267,14 @@ namespace OpenRT.UI.Screens
     {
         private readonly IReadOnlyList<SliderPart> parts;
 
-        public MiniSlidersRow(Func<string> label, Func<string> description, IReadOnlyList<SliderPart> parts, Func<bool>? enabled = null)
-            : base(label, description, enabled)
+        public MiniSlidersRow(Func<string> label, Func<string> description, IReadOnlyList<SliderPart> parts, Func<bool>? enabled = null, Func<string>? describe = null)
+            : base(label, description, enabled, describe)
         {
             this.parts = parts;
         }
 
-        public MiniSlidersRow(string label, string description, IReadOnlyList<SliderPart> parts, Func<bool>? enabled = null)
-            : this(() => label, () => description, parts, enabled)
+        public MiniSlidersRow(string label, string description, IReadOnlyList<SliderPart> parts, Func<bool>? enabled = null, Func<string>? describe = null)
+            : this(() => label, () => description, parts, enabled, describe)
         {
         }
 
@@ -510,20 +510,6 @@ namespace OpenRT.UI.Screens
             Cancel();
             return KeyCaptureResult.Bound;
         }
-    }
-
-    /// <summary>A row that only shows a set of colours: the colours are set in the skin editor.</summary>
-    internal sealed class SwatchRow : SettingRow
-    {
-        private readonly Func<IReadOnlyList<(string Label, string Hex)>> swatches;
-
-        public SwatchRow(Func<string> label, Func<string> description, Func<IReadOnlyList<(string Label, string Hex)>> swatches)
-            : base(label, description)
-        {
-            this.swatches = swatches;
-        }
-
-        public override Control Display() => new SwatchesControl(swatches());
     }
 
     /// <summary>A toggle that also shows the colour it applies.</summary>
