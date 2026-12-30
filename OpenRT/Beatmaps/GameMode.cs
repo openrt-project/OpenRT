@@ -27,8 +27,8 @@ namespace OpenRT.Beatmaps
     /// <remarks>
     /// Two VSRG layouts with the same number of lanes are interchangeable: lane <c>i</c> of one is lane <c>i</c> of the
     /// other, so a chart made for one plays in the other with the same notes, judgments, score and combo. They differ in
-    /// keys, look and settings. A chart's own layout is the one <see cref="Own"/> reads from its file, and each own
-    /// layout has a <see cref="Home"/>, the keymode that lists its charts unless the player chooses otherwise.
+    /// keys, look and settings. A chart's own layout follows from what its file says: the lanes, those it names as
+    /// scratches, and whether it names two halves. Only <see cref="Own"/> says how a file that names neither is read.
     /// </remarks>
     public readonly record struct KeymodeKey : IComparable<KeymodeKey>
     {
@@ -36,6 +36,9 @@ namespace OpenRT.Beatmaps
         public const int MaxVsrgKeyCount = 18;
 
         private const string DoubleWord = "DOUBLE";
+
+        // osu!mania plays a chart with more keys than this on two stages.
+        private const int MaxKeysOfOneStage = 10;
 
         /// <param name="halves">
         /// Whether the lanes form two halves. It holds only for an even number of lanes without a scratch or with one
@@ -77,34 +80,26 @@ namespace OpenRT.Beatmaps
             keyCount is >= 2 and <= MaxVsrgKeyCount ? 1UL | (1UL << (keyCount - 1)) : 0UL;
 
         /// <summary>
-        /// A chart's own layout, from what its file says: the lanes, those it names as scratches, and whether it names two
-        /// halves. A file that names neither scratch nor halves leaves 8 and 16 lanes open, and they are taken as 7K+1
-        /// and 14K+2. This is the only place that assumes anything, so a better reading changes no stored chart.
+        /// A chart's own layout, from what its file says. A file that names neither scratch nor halves is read as osu!mania
+        /// reads its charts, the only ones with more than 10 keys that leave it open: an even number of lanes above 10 is two
+        /// halves, and any other is one block. This is worked out whenever it is asked for and stored nowhere, so that a
+        /// stored chart holds only what its file says.
         /// </summary>
-        public static KeymodeKey Own(GameMode mode, int keyCount, ulong scratchMask, bool twoHalves)
-        {
-            var said = new KeymodeKey(mode, keyCount, scratchMask, twoHalves);
-            if (mode != GameMode.Vsrg || scratchMask != 0UL || twoHalves) return said;
-            return keyCount switch
-            {
-                8 => Vsrg(8, 1UL),
-                16 => Vsrg(16, EdgeScratches(16)),
-                _ => said
-            };
-        }
+        /// <seealso href="https://github.com/ppy/osu/blob/master/osu.Game.Rulesets.Mania/Beatmaps/ManiaBeatmapConverter.cs"/>
+        public static KeymodeKey Own(GameMode mode, int keyCount, ulong scratchMask, bool twoHalves) =>
+            new(mode, keyCount, scratchMask, twoHalves || (scratchMask == 0UL && keyCount > MaxKeysOfOneStage));
 
         /// <summary>
-        /// The keymode a saved play was played in, from the lanes, scratches and halves it stores. Where it stores no
-        /// halves (<paramref name="halves"/> 0), its lanes and scratches are read as a chart file's are.
+        /// The keymode a saved play was played in, from the lanes, scratches and halves it stores (0 where it stores none).
         /// </summary>
         public static KeymodeKey OfPlay(GameMode mode, int keyCount, ulong scratchMask, int halves) =>
-            halves == 0 ? Own(mode, keyCount, scratchMask, false) : new KeymodeKey(mode, keyCount, scratchMask, halves == 2);
+            new(mode, keyCount, scratchMask, halves == 2);
 
         /// <summary>
-        /// The halves a play of this keymode has to store, 1 or 2, for <see cref="OfPlay"/> to give it back; 0 where the
+        /// The halves a play of this keymode has to store for <see cref="OfPlay"/> to give it back: 2, or 0 where the
         /// lanes and scratches say it.
         /// </summary>
-        public int StoredHalves => this == OfPlay(Mode, KeyCount, ScratchMask, 0) ? 0 : IsDouble ? 2 : 1;
+        public int StoredHalves => this == OfPlay(Mode, KeyCount, ScratchMask, 0) ? 0 : 2;
 
         /// <summary>The named VSRG layouts with <paramref name="keyCount"/> lanes, in the order they are listed.</summary>
         public static IReadOnlyList<KeymodeKey> LayoutsWith(int keyCount) => keyCount switch
@@ -112,8 +107,9 @@ namespace OpenRT.Beatmaps
             6 => new[] { Vsrg(6, 1UL), Vsrg(6) },
             8 => new[] { Vsrg(8, 1UL), Vsrg(8), Double(8) },
             10 => new[] { Vsrg(10), Double(10) },
-            12 => new[] { Vsrg(12, EdgeScratches(12)), Vsrg(12) },
-            16 => new[] { Vsrg(16, EdgeScratches(16)), Vsrg(16) },
+            12 => new[] { Vsrg(12, EdgeScratches(12)), Vsrg(12), Double(12) },
+            14 => new[] { Vsrg(14), Double(14) },
+            16 => new[] { Vsrg(16, EdgeScratches(16)), Vsrg(16), Double(16) },
             18 => new[] { Vsrg(18), Double(18) },
             >= MinVsrgKeyCount and <= MaxVsrgKeyCount => new[] { Vsrg(keyCount) },
             _ => Array.Empty<KeymodeKey>()
@@ -121,18 +117,6 @@ namespace OpenRT.Beatmaps
 
         /// <summary>Whether a chart of one of the two layouts can be played in the other, lane for lane.</summary>
         public bool IsInterchangeableWith(KeymodeKey other) => Mode == other.Mode && KeyCount == other.KeyCount;
-
-        /// <summary>
-        /// The keymode that lists charts of this own layout at first: 6K for 5K+1, 12K for 10K+2, 18K for 9K Double, and
-        /// for every other layout itself.
-        /// </summary>
-        public KeymodeKey Home => (Mode, KeyCount, ScratchCount, IsDouble) switch
-        {
-            (GameMode.Vsrg, 6, 1, _) => Vsrg(6),
-            (GameMode.Vsrg, 12, 2, true) => Vsrg(12),
-            (GameMode.Vsrg, 18, 0, true) => Vsrg(18),
-            _ => this
-        };
 
         /// <summary>
         /// Reads a lane layout's <see cref="Label"/>, such as <c>7K</c>, <c>7K+1</c>, <c>4K Double</c> or <c>10K+2</c>, in

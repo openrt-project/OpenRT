@@ -331,6 +331,7 @@ namespace OpenRT.UI.Preview
                     yield return Scene($"{m}-{s}-4-modes", mode, four);
                     yield return Scene($"{m}-{s}-12-modes-more", mode, twelve);
                 }
+                yield return Scene($"{m}-mode-layouts", mode, LayoutsScene(charts));
                 yield return Scene($"{m}-long-title", mode, MenuRailScenes.Build(charts, MenuRailScenes.TwelveModes, activeMode: 11, title: MenuRailScenes.LongTitle));
                 yield return Scene($"{m}-no-song", mode, MenuRailScenes.NoSong(charts));
             }
@@ -339,6 +340,24 @@ namespace OpenRT.UI.Preview
             yield return Scene("menu-rail-window-1280x720", ThemeMode.Light, wide, 1280, 720);
             yield return Scene("menu-rail-window-4x3", ThemeMode.Light, wide, 1440, 1080);
             yield return Scene("menu-rail-window-21x9", ThemeMode.Dark, wide, 2560, 1080);
+        }
+
+        // The layouts of the 8 lane tab open, over the list of 7K+1 that also shows the charts of 4K Double.
+        private static SongSelectView LayoutsScene(IReadOnlyList<PreviewChart> charts)
+        {
+            var sevenAndScratch = charts.First(chart => chart.Keymode == KeymodeKey.Vsrg(8, 1UL));
+            var lanes = new[] { sevenAndScratch, sevenAndScratch with { Difficulty = StandInWords.Say("4K Double Hard"), Keymode = KeymodeKey.Double(8) } };
+            var others = new[] { new LayoutSwitch(KeymodeKey.Vsrg(8), false), new LayoutSwitch(KeymodeKey.Double(8), true) };
+            var modes = MenuRailScenes.FourModes.Select(tab => tab.Keymode.KeyCount == 8 ? tab with { AlsoShow = others } : tab).ToList();
+            return MenuRailScenes.Build(lanes, modes, activeMode: 3) with
+            {
+                SearchPlaceholder = StandInWords.Say("Search 7K+1 songs, artists..."),
+                CountText = StandInWords.Say("2 difficulties"),
+                UserPill = new SongSelectUserPill(StandInWords.Say("Player"), StandInWords.Say("7K+1 · 12.40 RT")),
+                ModeMenuOpen = true,
+                ModeMenuLayouts = true,
+                ModeMenuHighlight = 1
+            };
         }
 
         private static IEnumerable<PreviewScene> Stage3UiScenes(UiSkin shipped, UiImageCache images, string storageRoot)

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using OpenRT.Beatmaps;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Input;
@@ -29,12 +30,14 @@ namespace OpenRT.UI.Screens
     /// <param name="ExportsDirectory">Where exported .rts files are written; created when needed.</param>
     /// <param name="CanPickFiles">Whether the system can show a file picker.</param>
     /// <param name="Toasts">Where a kept colour change posts its undo toast; no toast is posted when null.</param>
+    /// <param name="SplitsPlayfield">Whether the player has two halves drawn apart in a Mania keymode; always when null.</param>
     public sealed record SkinEditorEnvironment(
         SkinManager Skins,
         string ExportsDirectory,
         Func<bool> CanPickFiles,
         Action<FilePickRequest, Action<string>> PickFile,
-        NotificationOverlay? Toasts = null);
+        NotificationOverlay? Toasts = null,
+        Func<KeymodeKey, bool>? SplitsPlayfield = null);
 
     /// <summary>
     /// The skin editor, drawn with the UI kit on a 1920x1080 canvas as <see cref="SkinEditorView"/> shows it: a rail of
@@ -268,6 +271,7 @@ namespace OpenRT.UI.Screens
                     session.Dispose();
                 }
                 session = next;
+                next.SplitsPlayfield = env.SplitsPlayfield;
                 vsrgMode = next.IsVsrg;
                 next.Changed += OnChanged;
                 BuildPagesUnlocked(next);

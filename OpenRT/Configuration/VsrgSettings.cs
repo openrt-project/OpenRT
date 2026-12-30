@@ -39,6 +39,9 @@ namespace OpenRT.Configuration
         [JsonProperty("receptorPosition")]
         public double ReceptorPosition { get; set; } = VsrgSettings.DefaultReceptorPosition;
 
+        [JsonProperty("splitPlayfield")]
+        public bool SplitPlayfield { get; set; } = VsrgSettings.DefaultSplitPlayfield;
+
         [JsonProperty("activeSkin")]
         public string ActiveSkin { get; set; } = VsrgSettings.DefaultActiveSkin;
 
@@ -61,6 +64,9 @@ namespace OpenRT.Configuration
         [JsonProperty("receptorPosition", NullValueHandling = NullValueHandling.Ignore)]
         public double? ReceptorPosition { get; set; }
 
+        [JsonProperty("splitPlayfield", NullValueHandling = NullValueHandling.Ignore)]
+        public bool? SplitPlayfield { get; set; }
+
         [JsonProperty("activeSkin", NullValueHandling = NullValueHandling.Ignore)]
         public string? ActiveSkin { get; set; }
 
@@ -76,6 +82,7 @@ namespace OpenRT.Configuration
             || Upscroll.HasValue
             || ScratchSide.HasValue
             || ReceptorPosition.HasValue
+            || SplitPlayfield.HasValue
             || !string.IsNullOrWhiteSpace(ActiveSkin)
             || !string.IsNullOrWhiteSpace(ActiveRulesetId);
 
@@ -88,6 +95,7 @@ namespace OpenRT.Configuration
             Upscroll = Upscroll,
             ScratchSide = ScratchSide,
             ReceptorPosition = ReceptorPosition,
+            SplitPlayfield = SplitPlayfield,
             ActiveSkin = ActiveSkin,
             ActiveRulesetId = ActiveRulesetId,
             Keybinds = Keybinds?.Select(k => k.Clone()).ToList()
@@ -106,6 +114,9 @@ namespace OpenRT.Configuration
     {
         /// <summary>The player's own hit line position, or null to leave it to the lane skin (<see cref="VsrgHitLine"/>).</summary>
         public double? PlayerReceptorPosition { get; init; }
+
+        /// <summary>Whether a chart made for two halves is drawn with a gap between them, or as one block.</summary>
+        public bool SplitPlayfield { get; init; } = VsrgSettings.DefaultSplitPlayfield;
     }
 
     /// <summary>
@@ -131,6 +142,8 @@ namespace OpenRT.Configuration
         public const double MaxReceptorPosition = 0.95;
         public const double ReceptorPositionStep = 0.01;
 
+        public const bool DefaultSplitPlayfield = true;
+
         public const string DefaultActiveSkin = "OpenRT VSRG";
         public const string DefaultActiveRulesetId = RulesetLibrary.IdVsrgRhythmJudge;
         public const string DefaultTypingActiveRulesetId = RulesetLibrary.IdTypingRhythmJudge;
@@ -152,7 +165,7 @@ namespace OpenRT.Configuration
         private readonly Dictionary<string, VsrgKeymodeProfile> profiles = new(StringComparer.Ordinal);
         private readonly HashSet<string> reportedFallbackKeymodes = new(StringComparer.Ordinal);
         private JObject? preservedModes;
-        private ModeLists lists = ModeLists.Default;
+        private LaneLayouts layouts = LaneLayouts.Default;
         private Action? notifyStore;
         private bool loading;
 
@@ -166,30 +179,74 @@ namespace OpenRT.Configuration
         public BindableDouble ReceptorPosition { get; } =
             new(DefaultReceptorPosition, MinReceptorPosition, MaxReceptorPosition, ReceptorPositionStep);
 
+        /// <summary>Whether a chart made for two halves is drawn with a gap between them.</summary>
+        public BindableBool SplitPlayfield { get; } = new(DefaultSplitPlayfield);
+
         public Bindable<string> ActiveSkin { get; } = new(DefaultActiveSkin);
 
         public Bindable<string> ActiveRulesetId { get; } = new(DefaultActiveRulesetId);
 
         public Bindable<string> TypingActiveRulesetId { get; } = new(DefaultTypingActiveRulesetId);
 
+        /// <summary>
+        /// Whether the player's rating and profile count each layout on its own; off, they count all layouts with a number
+        /// of lanes together. A play keeps its layout either way.
+        /// </summary>
+        public BindableBool SplitRatings { get; } = new();
+
         public event Action? Changed;
 
-        /// <summary>Which charts each keymode lists, by their own layouts; a new object after every change.</summary>
-        public ModeLists Lists
+        /// <summary>
+        /// The layout chosen for each number of lanes and what each lists besides its own charts; a new object after every
+        /// change.
+        /// </summary>
+        public LaneLayouts Layouts
         {
-            get { lock (sync) return lists; }
+            get { lock (sync) return layouts; }
         }
 
-        /// <summary>Has <paramref name="mode"/> list, or leave out, charts whose own layout is <paramref name="own"/>.</summary>
-        public void SetListed(KeymodeKey mode, KeymodeKey own, bool listed)
+        /// <summary>Chooses <paramref name="layout"/> for its number of lanes.</summary>
+        public void ChooseLayout(KeymodeKey layout)
         {
-            ValidateVsrgKeymode(mode);
+            ValidateVsrgKeymode(layout);
+            ChangeLayouts(chosen => chosen.With(layout));
+        }
+
+        /// <summary>
+        /// Chooses <paramref name="layout"/> where nothing is chosen for its number of lanes, so that songs which arrive
+        /// later do not move that tab to another layout.
+        /// </summary>
+        public void KeepLayout(KeymodeKey layout)
+        {
+            ValidateVsrgKeymode(layout);
+            ChangeLayouts(chosen => chosen.Keeping(layout));
+        }
+
+        /// <summary>
+        /// Keeps the layout in use for the lanes of <paramref name="own"/> and has it list charts of that kind, as
+        /// <see cref="LaneLayouts.Opening"/> says.
+        /// </summary>
+        public void ShowOpened(KeymodeKey own, IReadOnlyList<KeymodeKey> library)
+        {
             ValidateVsrgKeymode(own);
+            ChangeLayouts(chosen => chosen.Opening(own, library));
+        }
+
+        /// <summary>Has <paramref name="layout"/> list, or no longer list, the charts made for <paramref name="other"/>.</summary>
+        public void SetShown(KeymodeKey layout, KeymodeKey other, bool listed)
+        {
+            ValidateVsrgKeymode(layout);
+            ValidateVsrgKeymode(other);
+            ChangeLayouts(chosen => chosen.WithShown(layout, other, listed));
+        }
+
+        private void ChangeLayouts(Func<LaneLayouts, LaneLayouts> change)
+        {
             lock (sync)
             {
-                var next = lists.With(mode, own, listed);
-                if (ReferenceEquals(next, lists)) return;
-                lists = next;
+                var next = change(layouts);
+                if (ReferenceEquals(next, layouts)) return;
+                layouts = next;
             }
             NotifyChanged();
         }
@@ -201,9 +258,11 @@ namespace OpenRT.Configuration
             Upscroll.ValueChanged += _ => NotifyChanged();
             ScratchSide.ValueChanged += _ => NotifyChanged();
             ReceptorPosition.ValueChanged += _ => NotifyChanged();
+            SplitPlayfield.ValueChanged += _ => NotifyChanged();
             ActiveSkin.ValueChanged += _ => NotifyChanged();
             ActiveRulesetId.ValueChanged += _ => NotifyChanged();
             TypingActiveRulesetId.ValueChanged += _ => NotifyChanged();
+            SplitRatings.ValueChanged += _ => NotifyChanged();
         }
 
         /// <summary>Binds this cascade to <paramref name="store"/> under top-level <c>"modes"</c>.</summary>
@@ -214,9 +273,18 @@ namespace OpenRT.Configuration
             lock (sync) notifyStore = notify;
         }
 
+        // Difficulty and judging belong to the chart, so every layout with a number of lanes goes by one ruleset; it is kept
+        // with the profile of the usual layout.
+        private static KeymodeKey RulesLayout(KeymodeKey keymode) => LaneLayouts.UsualLayout(keymode.KeyCount);
+
+        private string? RulesetOverrideLocked(KeymodeKey keymode) =>
+            profiles.TryGetValue(RulesLayout(keymode).Label, out var profile) && !string.IsNullOrWhiteSpace(profile.ActiveRulesetId)
+                ? profile.ActiveRulesetId!.Trim()
+                : null;
+
         /// <summary>
-        /// Resolves effective VSRG settings for <paramref name="keymode"/> by merging its profile overrides
-        /// over the VSRG defaults.
+        /// Resolves effective VSRG settings for <paramref name="keymode"/> by merging its profile overrides over the VSRG
+        /// defaults. The ruleset is that of the layout's number of lanes, the same in each of them.
         /// </summary>
         public ResolvedVsrgSettings Resolve(KeymodeKey keymode)
         {
@@ -233,13 +301,13 @@ namespace OpenRT.Configuration
                 string skin = !string.IsNullOrWhiteSpace(profile?.ActiveSkin)
                     ? profile.ActiveSkin!.Trim()
                     : (!string.IsNullOrWhiteSpace(ActiveSkin.Value) ? ActiveSkin.Value.Trim() : DefaultActiveSkin);
-                string rulesetId = !string.IsNullOrWhiteSpace(profile?.ActiveRulesetId)
-                    ? profile.ActiveRulesetId!.Trim()
-                    : (!string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? ActiveRulesetId.Value.Trim() : DefaultActiveRulesetId);
+                string rulesetId = RulesetOverrideLocked(keymode)
+                    ?? (!string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? ActiveRulesetId.Value.Trim() : DefaultActiveRulesetId);
 
                 return new ResolvedVsrgSettings(keymode, scroll, upscroll, scratchSide, receptor, skin, rulesetId)
                 {
-                    PlayerReceptorPosition = VsrgHitLine.PlayersPosition(profile?.ReceptorPosition, ReceptorPosition.Value)
+                    PlayerReceptorPosition = VsrgHitLine.PlayersPosition(profile?.ReceptorPosition, ReceptorPosition.Value),
+                    SplitPlayfield = profile?.SplitPlayfield ?? SplitPlayfield.Value
                 };
             }
         }
@@ -277,11 +345,22 @@ namespace OpenRT.Configuration
             return VsrgKeybindMap.CreateDefault(keymode, scratchSide);
         }
 
-        /// <summary>Returns a copy of the profile for <paramref name="keymode"/>, or null if none is stored.</summary>
+        /// <summary>
+        /// Returns a copy of the overrides that hold for <paramref name="keymode"/>, its ruleset that of its number of
+        /// lanes, or null if none is stored.
+        /// </summary>
         public VsrgKeymodeProfile? GetProfile(KeymodeKey keymode)
         {
             ValidateVsrgKeymode(keymode);
-            return GetProfile(keymode.Label);
+            lock (sync)
+            {
+                var copy = GetProfile(keymode.Label);
+                string? rulesetId = RulesetOverrideLocked(keymode);
+                if (copy == null && rulesetId == null) return null;
+                copy ??= new VsrgKeymodeProfile();
+                copy.ActiveRulesetId = rulesetId;
+                return copy;
+            }
         }
 
         /// <summary>Returns a copy of the profile for <paramref name="keymodeLabel"/>, or null if none is stored.</summary>
@@ -291,11 +370,7 @@ namespace OpenRT.Configuration
             lock (sync) return profiles.TryGetValue(keymodeLabel, out var p) ? p.Clone() : null;
         }
 
-        public bool HasOverrides(KeymodeKey keymode)
-        {
-            ValidateVsrgKeymode(keymode);
-            lock (sync) return profiles.TryGetValue(keymode.Label, out var p) && p.HasOverrides;
-        }
+        public bool HasOverrides(KeymodeKey keymode) => GetProfile(keymode)?.HasOverrides == true;
 
         public IReadOnlyList<string> ProfileKeys
         {
@@ -326,6 +401,9 @@ namespace OpenRT.Configuration
             MutateProfile(keymode, p => p.ReceptorPosition = normalized);
         }
 
+        public void SetProfileSplitPlayfield(KeymodeKey keymode, bool? split) =>
+            MutateProfile(keymode, p => p.SplitPlayfield = split);
+
         public void SetProfileActiveSkin(KeymodeKey keymode, string? skinName)
         {
             string? normalized = string.IsNullOrWhiteSpace(skinName) ? null : skinName.Trim();
@@ -334,8 +412,9 @@ namespace OpenRT.Configuration
 
         public void SetProfileActiveRulesetId(KeymodeKey keymode, string? rulesetId)
         {
+            ValidateVsrgKeymode(keymode);
             string? normalized = string.IsNullOrWhiteSpace(rulesetId) ? null : rulesetId.Trim();
-            MutateProfile(keymode, p => p.ActiveRulesetId = normalized);
+            MutateProfile(RulesLayout(keymode), p => p.ActiveRulesetId = normalized);
         }
 
         /// <summary>
@@ -391,9 +470,10 @@ namespace OpenRT.Configuration
                 p.Upscroll = null;
                 p.ScratchSide = null;
                 p.ReceptorPosition = null;
+                p.SplitPlayfield = null;
                 p.ActiveSkin = null;
-                p.ActiveRulesetId = null;
             });
+            MutateProfile(RulesLayout(keymode), p => p.ActiveRulesetId = null);
         }
 
         /// <summary>Persists validated <paramref name="map"/> for <paramref name="keymode"/>.</summary>
@@ -449,15 +529,19 @@ namespace OpenRT.Configuration
         /// <summary>
         /// Undoes <see cref="ResetProfileOverrides"/> with the profile <paramref name="before"/> it. An override set since stays.
         /// </summary>
-        public void RestoreProfileOverrides(KeymodeKey keymode, VsrgKeymodeProfile before) => MutateProfile(keymode, p =>
+        public void RestoreProfileOverrides(KeymodeKey keymode, VsrgKeymodeProfile before)
         {
-            p.ScrollSpeedPxPerSec ??= before.ScrollSpeedPxPerSec;
-            p.Upscroll ??= before.Upscroll;
-            p.ScratchSide ??= before.ScratchSide;
-            p.ReceptorPosition ??= before.ReceptorPosition;
-            p.ActiveSkin ??= before.ActiveSkin;
-            p.ActiveRulesetId ??= before.ActiveRulesetId;
-        });
+            MutateProfile(keymode, p =>
+            {
+                p.ScrollSpeedPxPerSec ??= before.ScrollSpeedPxPerSec;
+                p.Upscroll ??= before.Upscroll;
+                p.ScratchSide ??= before.ScratchSide;
+                p.ReceptorPosition ??= before.ReceptorPosition;
+                p.SplitPlayfield ??= before.SplitPlayfield;
+                p.ActiveSkin ??= before.ActiveSkin;
+            });
+            MutateProfile(RulesLayout(keymode), p => p.ActiveRulesetId ??= before.ActiveRulesetId);
+        }
 
         /// <summary>Undoes <see cref="ResetKeybinds"/> with the profile <paramref name="before"/> it. Keys set since stay.</summary>
         public void RestoreKeybinds(KeymodeKey keymode, VsrgKeymodeProfile before) =>
@@ -551,11 +635,15 @@ namespace OpenRT.Configuration
             else if (vsrgObj["defaults"] != null && vsrgObj["defaults"]!.Type != JTokenType.Null)
                 report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.defaults' expected JSON object; keeping defaults");
 
-            lists = ModeLists.Default;
-            if (vsrgObj["lists"] is JObject listsObj)
-                LoadLists(listsObj);
-            else if (vsrgObj["lists"] != null && vsrgObj["lists"]!.Type != JTokenType.Null)
-                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists' expected JSON object; keeping defaults");
+            var split = vsrgObj["splitRatings"];
+            if (split != null && split.Type != JTokenType.Boolean && split.Type != JTokenType.Null)
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.splitRatings' expected true or false; keeping default");
+            SplitRatings.Value = split is { Type: JTokenType.Boolean } && split.Value<bool>();
+
+            layouts = LaneLayouts.Default;
+            LoadObject(vsrgObj, "layouts", LoadLayouts);
+            LoadObject(vsrgObj, "alsoShow", shown => LoadLists(shown, "alsoShow", listed: true));
+            LoadObject(vsrgObj, "hide", hidden => LoadLists(hidden, "hide", listed: false));
 
             profiles.Clear();
             if (vsrgObj["profiles"] is JObject profilesObj)
@@ -569,6 +657,8 @@ namespace OpenRT.Configuration
                         continue;
                     }
                     var loaded = LoadProfile(prop.Name, profileObj);
+                    // The ruleset stands with the usual layout of the lanes alone; one elsewhere would be saved and never read.
+                    if (KeymodeKey.TryParse(prop.Name, out var named) && RulesLayout(named) != named) loaded.ActiveRulesetId = null;
                     if (!loaded.IsEmpty)
                         profiles[prop.Name] = loaded;
                 }
@@ -579,26 +669,51 @@ namespace OpenRT.Configuration
             }
         }
 
-        // { "<keymode>": { "<own layout>": true or false } }; what does not name two layouts of one lane count is left out.
-        private void LoadLists(JObject listsObj)
+        private void LoadObject(JObject vsrgObj, string name, Action<JObject> load)
         {
-            foreach (var mode in listsObj.Properties())
+            if (vsrgObj[name] is JObject found)
+                load(found);
+            else if (vsrgObj[name] != null && vsrgObj[name]!.Type != JTokenType.Null)
+                report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.{name}' expected JSON object; keeping defaults");
+        }
+
+        // { "<number of lanes>": "<layout>" }; what does not name a layout with that many lanes is left out.
+        private void LoadLayouts(JObject chosenObj)
+        {
+            foreach (var entry in chosenObj.Properties())
             {
-                if (mode.Value is not JObject owns || !KeymodeKey.TryParse(mode.Name, out var modeKey))
+                if (entry.Value.Type != JTokenType.String || !KeymodeKey.TryParse(entry.Value.Value<string>(), out var layout)
+                    || entry.Name != layout.KeyCount.ToString(CultureInfo.InvariantCulture))
                 {
-                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists.{mode.Name}' is no keymode's list; keeping its default");
+                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.layouts.{entry.Name}' names no layout; keeping its default");
+                    continue;
+                }
+                layouts = layouts.With(layout);
+            }
+        }
+
+        // { "<layout>": [ "<layout>", ... ] }: the other layouts whose charts it lists, or does not list although it would at
+        // first. What does not name two layouts of one lane count, or none that would be listed, is left out.
+        private void LoadLists(JObject listsObj, string name, bool listed)
+        {
+            foreach (var entry in listsObj.Properties())
+            {
+                if (entry.Value is not JArray others || !KeymodeKey.TryParse(entry.Name, out var layout))
+                {
+                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.{name}.{entry.Name}' is no layout's list; showing its own charts");
                     continue;
                 }
 
-                foreach (var own in owns.Properties())
+                foreach (var named in others)
                 {
-                    if (own.Value.Type != JTokenType.Boolean || !KeymodeKey.TryParse(own.Name, out var ownKey)
-                        || !modeKey.IsInterchangeableWith(ownKey))
+                    if (named.Type != JTokenType.String || !KeymodeKey.TryParse(named.Value<string>(), out var other)
+                        || other == layout || !layout.IsInterchangeableWith(other)
+                        || (!listed && !LaneLayouts.ListsAtFirst(layout, other)))
                     {
-                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists.{mode.Name}.{own.Name}' is no choice; keeping its default");
+                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.{name}.{entry.Name}' names a layout it cannot {(listed ? "show" : "hide")}; left out");
                         continue;
                     }
-                    lists = lists.With(modeKey, ownKey, own.Value.Value<bool>());
+                    layouts = layouts.WithShown(layout, other, listed);
                 }
             }
         }
@@ -613,6 +728,8 @@ namespace OpenRT.Configuration
                 ScratchSide.Value = side;
             if (TryReadDouble(obj, "receptorPosition", "modes.vsrg.defaults.receptorPosition", out double receptor))
                 ReceptorPosition.Value = ClampReceptorPosition(receptor);
+            if (TryReadBool(obj, "splitPlayfield", "modes.vsrg.defaults.splitPlayfield", out bool split))
+                SplitPlayfield.Value = split;
             if (TryReadNonEmptyString(obj, "activeSkin", "modes.vsrg.defaults.activeSkin", out string? skin))
                 ActiveSkin.Value = skin!;
             if (TryReadNonEmptyString(obj, "activeRulesetId", "modes.vsrg.defaults.activeRulesetId", out string? ruleset))
@@ -641,6 +758,8 @@ namespace OpenRT.Configuration
                 profile.ScratchSide = side;
             if (TryReadDouble(obj, "receptorPosition", $"{prefix}.receptorPosition", out double receptor))
                 profile.ReceptorPosition = ClampReceptorPosition(receptor);
+            if (TryReadBool(obj, "splitPlayfield", $"{prefix}.splitPlayfield", out bool split))
+                profile.SplitPlayfield = split;
             if (TryReadNonEmptyString(obj, "activeSkin", $"{prefix}.activeSkin", out string? skin))
                 profile.ActiveSkin = skin;
             if (TryReadNonEmptyString(obj, "activeRulesetId", $"{prefix}.activeRulesetId", out string? ruleset))
@@ -699,6 +818,7 @@ namespace OpenRT.Configuration
                 defaultsObj["upscroll"] = Upscroll.Value;
                 defaultsObj["scratchSide"] = (Enum.IsDefined(ScratchSide.Value) ? ScratchSide.Value : DefaultScratchSide).ToString();
                 defaultsObj["receptorPosition"] = ClampReceptorPosition(ReceptorPosition.Value);
+                defaultsObj["splitPlayfield"] = SplitPlayfield.Value;
                 defaultsObj["activeSkin"] = string.IsNullOrWhiteSpace(ActiveSkin.Value) ? DefaultActiveSkin : ActiveSkin.Value.Trim();
                 defaultsObj["activeRulesetId"] = string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? DefaultActiveRulesetId : ActiveRulesetId.Value.Trim();
                 vsrgObj["defaults"] = defaultsObj;
@@ -711,17 +831,28 @@ namespace OpenRT.Configuration
                 }
                 vsrgObj["profiles"] = profilesObj;
 
-                var listsObj = new JObject();
-                foreach (var (mode, own, listed) in lists.Choices)
-                {
-                    if (listsObj[mode.Label] is not JObject owns)
-                        listsObj[mode.Label] = owns = new JObject();
-                    owns[own.Label] = listed;
-                }
-                vsrgObj["lists"] = listsObj;
+                var layoutsObj = new JObject();
+                foreach (var layout in layouts.Choices) layoutsObj[layout.KeyCount.ToString(CultureInfo.InvariantCulture)] = layout.Label;
+                vsrgObj["layouts"] = layoutsObj;
+
+                vsrgObj["alsoShow"] = SerializeLists(layouts.AlsoShown);
+                vsrgObj["hide"] = SerializeLists(layouts.Hidden);
+                vsrgObj["splitRatings"] = SplitRatings.Value;
                 root["vsrg"] = vsrgObj;
                 return root;
             }
+        }
+
+        private static JObject SerializeLists(IEnumerable<(KeymodeKey Layout, KeymodeKey Other)> pairs)
+        {
+            var obj = new JObject();
+            foreach (var (layout, other) in pairs)
+            {
+                if (obj[layout.Label] is not JArray others)
+                    obj[layout.Label] = others = new JArray();
+                others.Add(other.Label);
+            }
+            return obj;
         }
 
         private static JObject SerializeProfile(VsrgKeymodeProfile profile)
@@ -731,6 +862,7 @@ namespace OpenRT.Configuration
             if (profile.Upscroll is bool upscroll) obj["upscroll"] = upscroll;
             if (profile.ScratchSide is { } side && Enum.IsDefined(side)) obj["scratchSide"] = side.ToString();
             if (profile.ReceptorPosition is double receptor) obj["receptorPosition"] = ClampReceptorPosition(receptor);
+            if (profile.SplitPlayfield is bool split) obj["splitPlayfield"] = split;
             if (!string.IsNullOrWhiteSpace(profile.ActiveSkin)) obj["activeSkin"] = profile.ActiveSkin!.Trim();
             if (!string.IsNullOrWhiteSpace(profile.ActiveRulesetId)) obj["activeRulesetId"] = profile.ActiveRulesetId!.Trim();
             if (profile.Keybinds != null)

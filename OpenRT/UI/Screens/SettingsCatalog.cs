@@ -291,54 +291,18 @@ namespace OpenRT.UI.Screens
             }
             Ensure(selected);
             if (env.ActiveKeymode != null) Ensure(env.ActiveKeymode());
-            // A keymode the library gives charts, such as 4K Double, has its settings too.
+            // A layout the library has charts of, such as 4K Double, has its settings too, as has the one in use for its lanes.
             if (env.LibraryLayouts != null && env.Vsrg is { } vsrg)
             {
-                foreach (var keymode in env.LibraryLayouts().SelectMany(vsrg.Lists.ModesOf)) Ensure(keymode);
+                var library = env.LibraryLayouts();
+                foreach (var own in library)
+                {
+                    Ensure(own);
+                    if (own.Mode == GameMode.Vsrg) Ensure(vsrg.Layouts.Chosen(own.KeyCount, library));
+                }
             }
             list.Sort();
             return list;
-        }
-
-        // For each lane count of the library with more than one keymode: a switch for every keymode and every own layout of
-        // the library's charts with that many lanes.
-        private static IEnumerable<CatalogEntry> ModeListRows(SettingsEnvironment env)
-        {
-            if (env.Vsrg is not { } vsrg || env.LibraryLayouts is not { } library) yield break;
-            var counts = library().Where(own => own.Mode == GameMode.Vsrg && own.IsValid)
-                .GroupBy(own => own.KeyCount).OrderBy(group => group.Key);
-            foreach (var group in counts)
-            {
-                // Choices are saved by name, so a layout its name does not give back (a hand-made scratch) gets no switch.
-                var owns = group.Distinct().Where(own => KeymodeKey.TryParse(own.Label, out var named) && named == own).Order().ToList();
-                if (owns.Count == 0) continue;
-                var modes = KeymodeKey.LayoutsWith(group.Key).Union(owns).Order().ToList();
-                if (modes.Count < 2) continue;
-
-                int lanes = group.Key;
-                yield return new HeadingEntry(() => Texts.Settings.GroupModeLists(lanes), SettingModeScope.Vsrg);
-                foreach (var mode in modes)
-                {
-                    foreach (var own in owns)
-                    {
-                        KeymodeKey shownMode = mode, shownOwn = own;
-                        Func<string> description = () => Texts.Settings.ModeListsDescription(TextNames.Mode(shownMode), TextNames.Mode(shownOwn));
-                        yield return new ToggleRow(
-                            () => Texts.Settings.ModeLists(TextNames.Mode(shownMode), TextNames.Mode(shownOwn)),
-                            description,
-                            () => vsrg.Lists.Lists(shownMode, shownOwn),
-                            () => vsrg.SetListed(shownMode, shownOwn, !vsrg.Lists.Lists(shownMode, shownOwn)),
-                            enabled: () => !vsrg.Lists.IsOnlyPlace(shownMode, shownOwn),
-                            describe: () => vsrg.Lists.IsOnlyPlace(shownMode, shownOwn)
-                                ? Texts.Settings.ModeListsOnlyPlace(TextNames.Mode(shownOwn))
-                                : description())
-                        {
-                            Scope = SettingModeScope.Vsrg,
-                            SearchWords = Texts.Settings.ModeListsSearch
-                        };
-                    }
-                }
-            }
         }
 
         private static IEnumerable<CatalogEntry> VsrgSkinRows(SkinManager skins, SettingsEnvironment env)
@@ -471,10 +435,20 @@ namespace OpenRT.UI.Screens
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.HitLinePositionSearch
                 },
+                new ToggleRow(Texts.Settings.SplitPlayfield, Texts.Settings.SplitPlayfieldDescription, vsrg.SplitPlayfield)
+                {
+                    Scope = SettingModeScope.Vsrg,
+                    SearchWords = Texts.Settings.SplitPlayfieldSearch
+                },
                 DropdownRow.ForEnum(Texts.Settings.ManiaNoteColours, Texts.Settings.ManiaNoteColoursDescription, env.Skins.ManiaNoteColours,
                     SettingsLabels.ManiaNoteColouring, Texts.Settings.ManiaNoteColoursSearch, SettingModeScope.Vsrg),
             }.Concat(LetGoHoldRows(env)).Concat(new CatalogEntry[]
             {
+                new ToggleRow(Texts.Settings.SplitRatings, Texts.Settings.SplitRatingsDescription, vsrg.SplitRatings)
+                {
+                    Scope = SettingModeScope.Vsrg,
+                    SearchWords = Texts.Settings.SplitRatingsSearch
+                },
                 new HeadingEntry(Texts.Settings.GroupPerKeymode, SettingModeScope.Vsrg),
                 new DropdownRow(Texts.Settings.EditedKeymode, Texts.Settings.EditedKeymodeDescription,
                     () => choiceLabels.Value, () => selectedIndex, i => onSelectKeymode?.Invoke(choices[i]))
@@ -516,6 +490,18 @@ namespace OpenRT.UI.Screens
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.KeymodeScratchSideSearch
                 },
+            }).Concat(ShowsHalves(km) ? new CatalogEntry[]
+            {
+                new DropdownRow(Texts.Settings.KeymodeSplitPlayfield, Texts.Settings.KeymodeSplitPlayfieldDescription,
+                    () => SettingsLabels.SplitPlayfieldOverrideOptions,
+                    () => vsrg.GetProfile(km)?.SplitPlayfield switch { true => 1, false => 2, _ => 0 },
+                    i => vsrg.SetProfileSplitPlayfield(km, i switch { 1 => true, 2 => false, _ => null }))
+                {
+                    Scope = SettingModeScope.Vsrg,
+                    SearchWords = Texts.Settings.KeymodeSplitPlayfieldSearch
+                }
+            } : Array.Empty<CatalogEntry>()).Concat(new CatalogEntry[]
+            {
                 new ToggleRow(Texts.Settings.OwnHitLine, Texts.Settings.OwnHitLineDescription,
                     HasReceptorOverride,
                     () => vsrg.SetProfileReceptorPosition(km, HasReceptorOverride() ? null : HitLine()))
@@ -542,8 +528,13 @@ namespace OpenRT.UI.Screens
                 }
             }).ToArray();
             return new SettingsSection(SettingsSectionId.LaneModes, Texts.Settings.SectionLaneModes, Texts.Settings.SectionLaneModesDescription,
-                entries.Concat(ModeListRows(env)).ToArray(), SettingModeScope.Vsrg);
+                entries, SettingModeScope.Vsrg);
         }
+
+        // Whether charts can be drawn as two halves in the keymode: it has them itself, or a named layout with as many lanes
+        // has and no scratch stands in the way.
+        private static bool ShowsHalves(KeymodeKey keymode) =>
+            keymode.IsDouble || (!keymode.HasScratch && KeymodeKey.LayoutsWith(keymode.KeyCount).Any(layout => layout.IsDouble));
 
         private static SettingsSection BuildKeybindsSection(SettingsEnvironment env, KeymodeKey selectedKeymode, Action<KeymodeKey>? onSelectKeymode)
         {

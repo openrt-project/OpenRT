@@ -93,10 +93,10 @@ namespace OpenRT.Beatmaps.Filtering
         private static bool NamesItsHalves(OptionalTextFilter term, KeymodeKey own) =>
             own.IsDouble && !term.ExcludeTerm && string.Equals(term.SearchTerm, "double", StringComparison.OrdinalIgnoreCase);
 
-        // The chosen keymode takes what it lists; every other condition is about the chart's own layout.
+        // The chosen layout takes what it lists; every other condition is about the chart's own layout.
         private static bool MatchesKeymodeFilters(FilterCriteria criteria, KeymodeKey own)
         {
-            if (criteria.ActiveKeymode is KeymodeKey active && !criteria.Lists.Lists(active, own))
+            if (criteria.ActiveKeymode is KeymodeKey active && !criteria.Layouts.Shows(active, own))
                 return false;
 
             if (criteria.ModeFilter is GameMode requiredMode && own.Mode != requiredMode)

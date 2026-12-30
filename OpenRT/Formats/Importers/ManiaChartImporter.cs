@@ -427,6 +427,7 @@ namespace OpenRT.Formats.Importers
                     Mode = GameMode.Vsrg,
                     KeyCount = parsed.KeyCount,
                     ScratchMask = 0UL,
+                    LayoutScratchMask = parsed.SpecialStyleScratches,
                     Notes = parsed.Notes,
                     ScrollVelocities = parsed.ScrollVelocities
                 };
@@ -482,6 +483,7 @@ namespace OpenRT.Formats.Importers
                     Mode = chart.Mode,
                     KeyCount = chart.KeyCount,
                     ScratchMask = chart.ScratchMask,
+                    LayoutScratchMask = chart.LayoutScratchMask,
                     Notes = parsedCharts[i].Earlier.Notes,
                     ScrollVelocities = parsedCharts[i].Earlier.ScrollVelocities
                 });
@@ -529,6 +531,7 @@ namespace OpenRT.Formats.Importers
             public string? BeatmapSetId { get; set; }
             public string? BeatmapId { get; set; }
             public int KeyCount { get; set; } = 4;
+            public ulong SpecialStyleScratches { get; set; }
             public double OverallDifficulty { get; set; } = 5.0;
             public string? BackgroundFilename { get; set; }
             public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
@@ -622,6 +625,7 @@ namespace OpenRT.Formats.Importers
         {
             var chart = new ParsedOsuChart { Version = string.IsNullOrWhiteSpace(fallbackVersion) ? "Normal" : fallbackVersion };
             int mode = 0;
+            bool specialStyle = false;
             double circleSize = 4.0;
             bool hasCircleSize = false;
             string section = "";
@@ -664,6 +668,8 @@ namespace OpenRT.Formats.Importers
                             else if (gk.Equals("Mode", StringComparison.OrdinalIgnoreCase)
                                 && int.TryParse(gv, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMode))
                                 mode = parsedMode;
+                            else if (gk.Equals("SpecialStyle", StringComparison.OrdinalIgnoreCase))
+                                specialStyle = gv == "1";
                             else if (gk.Equals("SampleVolume", StringComparison.OrdinalIgnoreCase)
                                 && int.TryParse(gv, NumberStyles.Integer, CultureInfo.InvariantCulture, out int sampleVolume))
                                 sounds.DefaultSectionVolume = Math.Clamp(sampleVolume, 0, FullVolume);
@@ -751,6 +757,7 @@ namespace OpenRT.Formats.Importers
                 return null;
             }
             chart.KeyCount = keyCount;
+            chart.SpecialStyleScratches = specialStyle ? ScratchesOfSpecialStyle(keyCount) : 0UL;
 
             sounds.SortSections();
             controlPoints.Complete();
@@ -823,6 +830,16 @@ namespace OpenRT.Formats.Importers
         // A stable order: notes at one time keep their file order.
         private static List<OrtmNote> InTimeOrder(List<OrtmNote> notes) =>
             notes.Count > 1 ? notes.OrderBy(note => note.StartTicks).ToList() : notes;
+
+        // osu!'s special style is the N+1 layout of 5K+1 and 7K+1, with the first lane as the scratch. osu! reads a chart of
+        // more than 10 keys as two stages, so 12 and 16 keys are two of 5K+1 and two of 7K+1, with a scratch at each edge.
+        // The game names no scratch layout for other numbers of keys, and the mark says nothing there.
+        private static ulong ScratchesOfSpecialStyle(int keys) => keys switch
+        {
+            6 or 8 => 1UL,
+            12 or 16 => KeymodeKey.EdgeScratches(keys),
+            _ => 0UL
+        };
 
         private static bool TrySplitKeyValue(string line, out string key, out string value)
         {

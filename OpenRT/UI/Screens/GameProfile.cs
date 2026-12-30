@@ -26,12 +26,16 @@ namespace OpenRT
         private void CreateProfile()
         {
             var service = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore), earlierChartHashes: EarlierChartHashes,
-                chartLookup: ProfileChartLookup);
+                chartLookup: ProfileChartLookup, splitByLayout: () => vsrgSettings.SplitRatings.Value,
+                groupOf: keymode => vsrgSettings.Layouts.Chosen(keymode.KeyCount, LibraryLayouts()));
+            // The header's rating and an open page read the plays anew.
+            vsrgSettings.SplitRatings.ValueChanged += _ => PlaysChanged();
             profileScreen = new ProfileScreen(new ProfileScreenEnvironment
             {
                 LoadSummary = service.GetModeSummaryAsync,
                 LoadHistory = service.GetHistoryAsync,
-                LoadModeTabs = token => Task.Run(() => service.GetModeTabs(LibraryLayouts().SelectMany(vsrgSettings.Lists.ModesOf)), token),
+                LoadModeTabs = token => Task.Run(() => service.GetModeTabs(LibraryLayouts()), token),
+                RatesByLayout = () => vsrgSettings.SplitRatings.Value,
                 Identity = GetProfilePlayerIdentity,
                 Player = () => PlayerNow(chartList.Items, highlighted?.Set ?? currentBeatmapSet),
                 PlayerAction = ProfilePlayerAction,
@@ -133,7 +137,13 @@ namespace OpenRT
         private void FindChartFromProfile(KeymodeKey keymode)
         {
             CloseProfile();
+            // Only a page of its own for each layout names one the player asked for: its charts are played in that one, where
+            // it lists any.
+            if (vsrgSettings.SplitRatings.Value && keymode.Mode == GameMode.Vsrg
+                && LibraryLayouts().Any(own => vsrgSettings.Layouts.Shows(keymode, own)))
+                ChooseLayout(keymode);
             if (keymodeTabs.SelectKeymode(keymode)) ApplyActiveKeymodeSwitch();
+            else RelistIfDue();
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }
 
@@ -183,7 +193,7 @@ namespace OpenRT
             if (watch && playResult?.CanWatchReplay == true) PerformResultsAction(PlayResult.WatchReplayAction);
         }
 
-        private void PlayChartFromProfile(string chartHash)
+        private void PlayChartFromProfile(string chartHash, KeymodeKey keymode)
         {
             if (ChartOfHash(chartHash) is not { } chart)
             {
@@ -191,6 +201,10 @@ namespace OpenRT
                 return;
             }
             CloseProfile();
+            // The layout of a page of its own, where it lists the chart; else song select goes by the layout in use.
+            if (vsrgSettings.SplitRatings.Value && keymode.Mode == GameMode.Vsrg
+                && vsrgSettings.Layouts.Shows(keymode, chart.Difficulty.Keymode))
+                ChooseLayout(keymode);
             SelectInSongSelect(chart.Set, chart.Difficulty);
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }

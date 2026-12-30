@@ -78,7 +78,7 @@ namespace OpenRT.Tests
                     ChangePicture = () => Calls.Add("picture"),
                     FindChart = keymode => Calls.Add($"find {TextNames.Mode(keymode)}"),
                     OpenPlay = (replay, _, watch) => Calls.Add($"{(watch ? "watch" : "open")} {replay}"),
-                    PlayChart = hash => Calls.Add($"chart {hash}"),
+                    PlayChart = (hash, keymode) => Calls.Add($"chart {hash} {TextNames.Mode(keymode)}"),
                     Closed = () => Calls.Add("closed")
                 });
                 Layer = new ProfileInputLayer(QuietHost.Create(), Screen);
@@ -536,7 +536,7 @@ namespace OpenRT.Tests
             page.Key(Key.Enter);
             page.Key(Key.Right);
             page.Key(Key.Enter);
-            Assert.That(page.Calls, Is.EqualTo(new[] { $"open {play.ReplayPath}", $"watch {play.ReplayPath}", $"chart {play.ChartHash}" }));
+            Assert.That(page.Calls, Is.EqualTo(new[] { $"open {play.ReplayPath}", $"watch {play.ReplayPath}", $"chart {play.ChartHash} {TextNames.Mode(Four)}" }));
             page.Key(Key.End);
             Assert.That((page.Screen.SelectedRow, page.Screen.ListScroll > 0f),
                 Is.EqualTo((page.Screen.Shown!.Listed.Count - 1, true)));
@@ -576,7 +576,7 @@ namespace OpenRT.Tests
             page.Key(Key.Enter);
             page.Key(Key.Left);
             page.Key(Key.Enter);
-            Assert.That(page.Calls, Is.EqualTo(new[] { "open 2.ortr", "chart chart-2", "open 2.ortr" }), "the arrows step over the missing button");
+            Assert.That(page.Calls, Is.EqualTo(new[] { "open 2.ortr", $"chart chart-2 {TextNames.Mode(Four)}", "open 2.ortr" }), "the arrows step over the missing button");
 
             // A new order puts the play without one under a choice that stands on Watch.
             page.Calls.Clear();
@@ -676,7 +676,7 @@ namespace OpenRT.Tests
             page.Click(ProfileHitKind.Row, 2);
             page.Click(ProfileHitKind.RowWatch, 2);
             page.Click(ProfileHitKind.RowChart, 2);
-            Assert.That(page.Calls, Is.EqualTo(new[] { $"open {play.ReplayPath}", $"watch {play.ReplayPath}", $"chart {play.ChartHash}" }));
+            Assert.That(page.Calls, Is.EqualTo(new[] { $"open {play.ReplayPath}", $"watch {play.ReplayPath}", $"chart {play.ChartHash} {TextNames.Mode(Four)}" }));
 
             foreach (char character in "zzz") page.Layer.HandleText(character);
             var nothing = page.Draw();

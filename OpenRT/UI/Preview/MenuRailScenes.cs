@@ -18,15 +18,18 @@ namespace OpenRT.UI.Preview
             Mode(KeymodeKey.Typing, 214), Mode(KeymodeKey.Vsrg(4), 1204), Mode(KeymodeKey.Vsrg(7), 186), Mode(KeymodeKey.Vsrg(8, 1UL), 42)
         };
 
-        /// <summary>A library with twelve modes, as BMS charts bring in; 7K+1 is a core mode without songs here.</summary>
+        /// <summary>A library with twelve mode tabs, as BMS charts bring in; 8 lanes is a core tab without songs here.</summary>
         public static IReadOnlyList<SongSelectKeymodeTab> TwelveModes { get; } = new[]
         {
             Mode(KeymodeKey.Typing, 214), Mode(KeymodeKey.Vsrg(4), 1204), Mode(KeymodeKey.Vsrg(5), 38), Mode(KeymodeKey.Vsrg(6), 55),
-            Mode(KeymodeKey.Vsrg(6, 1UL), 1), Mode(KeymodeKey.Vsrg(7), 186), Mode(KeymodeKey.Vsrg(8, 1UL), 0), Mode(KeymodeKey.Vsrg(9), 73),
-            Mode(KeymodeKey.Vsrg(10), 12), Mode(KeymodeKey.Vsrg(12, 0x801UL), 9), Mode(KeymodeKey.Vsrg(14), 4), Mode(KeymodeKey.Vsrg(16, 0x8001UL), 1371)
+            Mode(KeymodeKey.Vsrg(7), 186), Mode(KeymodeKey.Vsrg(8, 1UL), 0), Mode(KeymodeKey.Vsrg(9), 73), Mode(KeymodeKey.Vsrg(10), 12),
+            Mode(KeymodeKey.Vsrg(12), 9), Mode(KeymodeKey.Vsrg(14), 4), Mode(KeymodeKey.Vsrg(16, 0x8001UL), 1371), Mode(KeymodeKey.Vsrg(18), 1)
         };
 
-        private static SongSelectKeymodeTab Mode(KeymodeKey keymode, int songs) => new(keymode, songs * 2, songs);
+        private static SongSelectKeymodeTab Mode(KeymodeKey keymode, int songs) => new(keymode, songs * 2, songs)
+        {
+            Layouts = keymode.Mode == GameMode.Vsrg ? KeymodeKey.LayoutsWith(keymode.KeyCount) : null
+        };
 
         /// <summary>
         /// The sample song select of <paramref name="charts"/> with <paramref name="modes"/> as its mode tabs, the one at

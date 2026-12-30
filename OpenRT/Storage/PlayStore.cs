@@ -33,27 +33,26 @@ namespace OpenRT.Storage
             """;
 
         /// <summary>
-        /// The condition for the plays of one keymode (<see cref="KeymodeKey.OfPlay"/>), to be bound with
-        /// <see cref="BindPlayedIn"/>; <paramref name="table"/> is the alias of <c>plays</c> with its dot, or empty.
+        /// The condition for the plays of one keymode (<see cref="KeymodeKey.OfPlay"/>), or of every layout with its number of
+        /// lanes, to be bound with <see cref="BindPlayedIn"/>; <paramref name="table"/> is the alias of <c>plays</c> with its
+        /// dot, or empty.
         /// </summary>
         internal static string PlayedIn(string table = "") =>
-            $"{table}mode = $mode AND {table}key_count = $key_count AND (({table}halves = $halves AND {table}scratch_mask = $scratch_mask)"
-            + $" OR ({table}halves = 0 AND ({table}scratch_mask = $unnoted_mask OR {table}scratch_mask = $second_unnoted_mask)))";
+            $"{table}mode = $mode AND {table}key_count = $key_count AND ($every_layout = 1 OR ({table}scratch_mask = $scratch_mask"
+            + $" AND {table}halves IN ($halves_0, $halves_1, $halves_2)))";
 
-        internal static void BindPlayedIn(SqliteCommand cmd, KeymodeKey keymode)
+        internal static void BindPlayedIn(SqliteCommand cmd, KeymodeKey keymode, bool everyLayout = false)
         {
-            // The scratches a play without stored halves can have and still count here; -1 matches no row.
-            var unnoted = new[] { keymode.ScratchMask, 0UL }
-                .Distinct()
-                .Where(mask => KeymodeKey.OfPlay(keymode.Mode, keymode.KeyCount, mask, halves: 0) == keymode)
-                .Select(mask => unchecked((long)mask))
-                .ToList();
+            cmd.Parameters.AddWithValue("$every_layout", everyLayout ? 1 : 0);
             cmd.Parameters.AddWithValue("$mode", (int)keymode.Mode);
             cmd.Parameters.AddWithValue("$key_count", keymode.KeyCount);
             cmd.Parameters.AddWithValue("$scratch_mask", unchecked((long)keymode.ScratchMask));
-            cmd.Parameters.AddWithValue("$halves", keymode.StoredHalves);
-            cmd.Parameters.AddWithValue("$unnoted_mask", unnoted.Count > 0 ? unnoted[0] : -1L);
-            cmd.Parameters.AddWithValue("$second_unnoted_mask", unnoted.Count > 1 ? unnoted[1] : -1L);
+            // The stored halves that give this keymode back; -1 matches no row.
+            for (int halves = 0; halves <= 2; halves++)
+            {
+                bool gives = KeymodeKey.OfPlay(keymode.Mode, keymode.KeyCount, keymode.ScratchMask, halves) == keymode;
+                cmd.Parameters.AddWithValue(string.Create(CultureInfo.InvariantCulture, $"$halves_{halves}"), gives ? halves : -1);
+            }
         }
 
         internal const string TopStandardizedOrder =

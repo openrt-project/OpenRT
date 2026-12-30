@@ -66,6 +66,8 @@ namespace OpenRT.Gameplay
         public ScratchSide VsrgScratchSide { get; init; } = ScratchSide.Left;
         /// <summary>The player's own hit line position, or null for the lane skin's.</summary>
         public double? VsrgReceptorPosition { get; init; }
+        /// <summary>Whether a lane chart made for two halves is drawn with a gap between them.</summary>
+        public bool VsrgSplitPlayfield { get; init; } = true;
         public VsrgKeybindMap? KeybindMap { get; init; }
         public ReplayPlayer? ReplayPlayer { get; init; }
         public ReplayRecorder? ReplayRecorder { get; init; }

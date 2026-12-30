@@ -207,6 +207,29 @@ namespace OpenRT
             // ---------------------------------------------------------------- group headings inside a section
 
             /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: the player's rating and profile count each lane layout on its own, not all with as many lanes together
+            /// Room: name about 34 letters, one line; description about 42 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string SplitRatings();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-split-ratings
+            /// Means: says what the setting does
+            /// Room: about 42 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(SplitRatings), "description")]
+            public static partial string SplitRatingsDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-split-ratings, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(SplitRatings), "search")]
+            public static partial string SplitRatingsSearch();
+
+            /// <summary>
             /// Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
             /// Means: heads the settings that apply to every key count
             /// Room: about 50 letters, one line; some looks show it in capitals
@@ -219,50 +242,6 @@ namespace OpenRT
             /// Room: about 50 letters, one line; some looks show it in capitals
             /// </summary>
             public static partial string GroupPerKeymode();
-
-            /// <summary>
-            /// Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
-            /// Means: heads the switches that say which charts stand in the list of each mode with this many lanes
-            /// Room: about 50 letters, one line; some looks show it in capitals
-            /// </summary>
-            /// <param name="lanes">number of lanes, such as 8</param>
-            public static partial string GroupModeLists(int lanes);
-
-            /// <summary>
-            /// Where: Settings, section settings-section-lane-modes, one setting row
-            /// Means: whether the list of one mode holds the charts made for one lane layout
-            /// Room: about 40 letters, one line
-            /// </summary>
-            /// <param name="mode">the mode whose list it is, such as common-mode-keys</param>
-            /// <param name="layout">the lane layout the charts are made for, such as common-mode-keys-scratch</param>
-            public static partial string ModeLists(string mode, string layout);
-
-            /// <summary>
-            /// Where: Settings, under the name settings-mode-lists
-            /// Means: says what the setting does
-            /// Room: about 50 letters a line, 3 lines at most
-            /// </summary>
-            /// <param name="mode">the mode whose list it is, such as common-mode-keys</param>
-            /// <param name="layout">the lane layout the charts are made for, such as common-mode-keys-scratch</param>
-            [TextPart(nameof(ModeLists), "description")]
-            public static partial string ModeListsDescription(string mode, string layout);
-
-            /// <summary>
-            /// Where: Settings, under the name settings-mode-lists, in place of its description while the switch is locked
-            /// Means: these charts stand in this mode alone, so it cannot leave them out
-            /// Room: about 50 letters a line, 3 lines at most
-            /// </summary>
-            /// <param name="layout">the lane layout the charts are made for, such as common-mode-keys-scratch</param>
-            [TextPart(nameof(ModeLists), "only-place")]
-            public static partial string ModeListsOnlyPlace(string layout);
-
-            /// <summary>
-            /// Where: not shown; typed into the search box of Settings
-            /// Means: words that find settings-mode-lists, single words separated by commas
-            /// Room: 6 words at most
-            /// </summary>
-            [TextPart(nameof(ModeLists), "search")]
-            public static partial string ModeListsSearch();
 
             /// <summary>
             /// Where: Settings, section settings-section-lane-keys, a small heading over a group of rows
@@ -2799,6 +2778,29 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: charts made for two halves, one for each hand, are drawn with a gap in the middle of the lanes; off draws them as one block
+            /// Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string SplitPlayfield();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-split-playfield
+            /// Means: says what the setting does
+            /// Room: about 65 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(SplitPlayfield), "description")]
+            public static partial string SplitPlayfieldDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-split-playfield, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(SplitPlayfield), "search")]
+            public static partial string SplitPlayfieldSearch();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
             /// Means: what the colors of Mania notes show: the lane a note falls in, or where in the musical beat it lies .search holds words that find this setting in the search box.
             /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
             /// </summary>
@@ -3062,6 +3064,50 @@ namespace OpenRT
             /// Room: about 20 letters, one line (dropdown list and closed box)
             /// </summary>
             public static partial string KeymodeScratchSideRight();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: whether this key count draws charts made for two halves with a gap in the middle; the general setting is settings-split-playfield
+            /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string KeymodeSplitPlayfield();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-keymode-split-playfield
+            /// Means: says what the setting does
+            /// Room: about 50 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(KeymodeSplitPlayfield), "description")]
+            public static partial string KeymodeSplitPlayfieldDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-keymode-split-playfield, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(KeymodeSplitPlayfield), "search")]
+            public static partial string KeymodeSplitPlayfieldSearch();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+            /// Means: follow the general setting settings-split-playfield
+            /// Room: about 20 letters, one line (dropdown list and closed box)
+            /// </summary>
+            public static partial string KeymodeSplitPlayfieldInherited();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+            /// Means: with a gap between the two halves
+            /// Room: about 20 letters, one line (dropdown list and closed box)
+            /// </summary>
+            public static partial string KeymodeSplitPlayfieldHalves();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+            /// Means: all lanes side by side without a gap
+            /// Room: about 20 letters, one line (dropdown list and closed box)
+            /// </summary>
+            public static partial string KeymodeSplitPlayfieldBlock();
 
             /// <summary>
             /// Where: Settings, section settings-section-lane-modes, one setting row

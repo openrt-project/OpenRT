@@ -33,10 +33,10 @@ namespace OpenRT.Storage
     public static class R7Evaluator
     {
         /// <summary>
-        /// Stored beside an R7 score. A change that could alter an R7 score raises it, and every play below it is judged
-        /// again.
+        /// Stored beside an R7 score and the rating it gives. A change that could alter either raises it, and every play
+        /// below it is judged and rated again, so that the player's rating counts all plays on one scale.
         /// </summary>
-        public const int Version = 3;
+        public const int Version = 4;
 
         /// <summary>The level every play is judged at.</summary>
         public const int Level = RhythmJudgeRules.DefaultLevel;

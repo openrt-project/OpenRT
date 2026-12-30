@@ -95,7 +95,7 @@ namespace OpenRT.UI.Screens
         MenuRailStyle RailStyle = MenuRailStyle.IconsAndLabels,
         RailDestination RailActive = RailDestination.Play,
         double? BackdropDim = null,
-        ModeLists? Lists = null);
+        LaneLayouts? Layouts = null);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in
@@ -119,6 +119,9 @@ namespace OpenRT.UI.Screens
 
             /// <summary>The keymode-filtered difficulties shown as hero pills; null only for legacy reflection fixtures.</summary>
             public IReadOnlyList<BeatmapDifficulty>? FilteredDifficulties { get; init; }
+
+            /// <summary>The modes behind the tabs drawn.</summary>
+            public IReadOnlyList<SongSelectKeymodeTab>? Modes { get; init; }
         }
 
         /// <summary>
@@ -126,8 +129,8 @@ namespace OpenRT.UI.Screens
         /// never display charts from other modes or keycounts in mixed-keycount song sets.
         /// </summary>
         public static IReadOnlyList<BeatmapDifficulty> FilterHeroDifficulties(BeatmapSet? set, KeymodeKey? activeKeymode,
-            ModeLists? lists = null) =>
-            ChartSearch.FilterDifficulties(set, activeKeymode, lists);
+            LaneLayouts? layouts = null) =>
+            ChartSearch.FilterDifficulties(set, activeKeymode, layouts);
 
         private static readonly PreviewChart Placeholder = new("", "", "", "", ShownRating.Pending(RatingKind.Rhythm), 0, 0, 0, 0, "", 0, null, Colour4.FromHex("#3A3833"), Colour4.FromHex("#FF6A3D"));
 
@@ -153,8 +156,10 @@ namespace OpenRT.UI.Screens
         private bool hasRail;
         private RailDestination railActive;
         private int railFocus;
-        // The list behind the header's More tab, and the row the keyboard or the pointer marks in it.
+        // A list of modes open under the header: that behind the More tab, or with modeMenuLayouts the layouts of the chosen
+        // tab and their switches. The row the keyboard or the pointer marks in it.
         private bool modeMenuOpen;
+        private bool modeMenuLayouts;
         private int modeMenuHighlight;
         // Local score panel scroll, keyboard selection, and visibility conditions for Tab order.
         private float scoreScrollOffset;
@@ -486,64 +491,95 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        // ---------------------------------------------------------------- the More list
+        // ---------------------------------------------------------------- the lists of modes
 
-        /// <summary>Whether the list behind the header's More tab is open.</summary>
+        /// <summary>Whether a list of modes is open under the header: that behind its More tab, or the layouts of the chosen tab.</summary>
         public bool IsModeMenuOpen { get { lock (sync) return modeMenuOpen; } }
 
-        /// <summary>Closes the list behind the More tab.</summary>
+        /// <summary>Closes the list of modes.</summary>
         public void CloseModeMenu()
         {
             lock (sync) modeMenuOpen = false;
         }
 
         /// <summary>
-        /// The left button went down at <paramref name="canvasPoint"/>. Returns true when the press was for the More tab or
-        /// its list; <paramref name="chosenTab"/> is then the tab of a mode picked from the list, or -1. A press elsewhere
-        /// closes the list and returns false; what else becomes of that press is the caller's choice.
+        /// The left button went down at <paramref name="canvasPoint"/>. Returns true when the press was for the More tab, the
+        /// chosen tab where it has layouts to choose, or the list of either; <paramref name="chosen"/> is then the row picked
+        /// from the list, or null. A switch leaves its list open. A press elsewhere closes the list and returns false; what
+        /// else becomes of that press is the caller's choice.
         /// </summary>
-        public bool PressModeMenu(Vector2 canvasPoint, out int chosenTab)
+        public bool PressModeMenu(Vector2 canvasPoint, out SongSelectHit? chosen)
         {
-            chosenTab = -1;
+            chosen = null;
             var hit = HitAt(canvasPoint)?.Hit;
             lock (sync)
             {
                 if (hit?.Action == SongSelectHit.ModeMoreAction)
                 {
-                    modeMenuOpen = !modeMenuOpen;
+                    modeMenuOpen = !modeMenuOpen || modeMenuLayouts;
+                    modeMenuLayouts = false;
                     modeMenuHighlight = 0;
+                    return true;
+                }
+                if (hit is { Action: SongSelectHit.TabAction } tab && tab.Index == activeTab && ActiveLayoutsLocked() != null)
+                {
+                    if (modeMenuOpen && modeMenuLayouts) modeMenuOpen = false;
+                    else OpenLayoutsLocked();
                     return true;
                 }
                 if (!modeMenuOpen) return false;
                 if (hit?.Action == SongSelectHit.ModeMenuAreaAction) return true;
+                if (hit?.Action == SongSelectHit.ModeToggleAction)
+                {
+                    chosen = hit;
+                    return true;
+                }
                 modeMenuOpen = false;
                 if (hit?.Action != SongSelectHit.ModeChoiceAction) return false;
-                chosenTab = hit.Value.Index;
+                chosen = hit;
+                return true;
+            }
+        }
+
+        /// <summary>Opens the layouts of the chosen tab when the keyboard is on the mode tabs and that tab has a choice.</summary>
+        public bool OpenLayoutMenu()
+        {
+            lock (sync)
+            {
+                if (focusStop != SongSelectFocus.Tabs || ActiveLayoutsLocked() == null) return false;
+                OpenLayoutsLocked();
                 return true;
             }
         }
 
         /// <summary>
-        /// A key press as the More list takes it. Down on the focused mode tabs opens the list; in it Up and Down move, Enter
-        /// or Space picks (<paramref name="chosenTab"/>, otherwise -1) and Esc closes. Any other key closes it and returns
-        /// false, so the key acts as usual.
+        /// A key press as a list of modes takes it. Down on the focused mode tabs opens the layouts of the chosen tab, or
+        /// the More list where that tab has none; in a list Up and Down move, Enter or Space picks (<paramref name="chosen"/>,
+        /// otherwise null) and Esc closes. A switch leaves its list open. Any other key closes it and returns false, so the
+        /// key acts as usual.
         /// </summary>
-        public bool HandleModeMenuKey(Key key, out int chosenTab)
+        public bool HandleModeMenuKey(Key key, out SongSelectHit? chosen)
         {
-            chosenTab = -1;
+            chosen = null;
             var hits = drawn.Hits;
             lock (sync)
             {
                 if (!modeMenuOpen)
                 {
-                    if (key != Key.Down || focusStop != SongSelectFocus.Tabs || !hits.Any(h => h.Action == SongSelectHit.ModeMoreAction))
-                        return false;
+                    if (key != Key.Down || focusStop != SongSelectFocus.Tabs) return false;
+                    if (ActiveLayoutsLocked() != null)
+                    {
+                        OpenLayoutsLocked();
+                        return true;
+                    }
+                    if (!hits.Any(h => h.Action == SongSelectHit.ModeMoreAction)) return false;
                     modeMenuOpen = true;
+                    modeMenuLayouts = false;
                     modeMenuHighlight = 0;
                     return true;
                 }
 
-                var rows = hits.Where(h => h.Action == SongSelectHit.ModeChoiceAction).ToList();
+                var rows = hits.Where(h => SongSelectHit.IsModeRow(h.Action)).ToList();
                 switch (key)
                 {
                     case Key.Up:
@@ -553,8 +589,8 @@ namespace OpenRT.UI.Screens
                         modeMenuHighlight = Math.Clamp(modeMenuHighlight + 1, 0, Math.Max(0, rows.Count - 1));
                         return true;
                     case Key.Enter or Key.KeypadEnter or Key.Space:
-                        modeMenuOpen = false;
-                        if (modeMenuHighlight < rows.Count) chosenTab = rows[modeMenuHighlight].Index;
+                        if (modeMenuHighlight < rows.Count) chosen = rows[modeMenuHighlight];
+                        if (chosen?.Action != SongSelectHit.ModeToggleAction) modeMenuOpen = false;
                         return true;
                     case Key.Escape:
                         modeMenuOpen = false;
@@ -563,6 +599,23 @@ namespace OpenRT.UI.Screens
                         modeMenuOpen = false;
                         return false;
                 }
+            }
+        }
+
+        // The chosen tab where there is a layout to choose, else null.
+        private SongSelectKeymodeTab? ActiveLayoutsLocked() =>
+            drawn.Modes is { } modes && activeTab < modes.Count && modes[activeTab].HasLayouts ? modes[activeTab] : null;
+
+        // The row of the layout in use is marked first.
+        private void OpenLayoutsLocked()
+        {
+            var tab = ActiveLayoutsLocked()!.Value;
+            modeMenuOpen = true;
+            modeMenuLayouts = true;
+            modeMenuHighlight = 0;
+            for (int i = 0; i < tab.Layouts!.Count; i++)
+            {
+                if (tab.Layouts[i] == tab.Keymode) modeMenuHighlight = i;
             }
         }
 
@@ -1047,11 +1100,11 @@ namespace OpenRT.UI.Screens
 
             var effectiveSelected = input.Selected is { } rawSel
                 && (input.ActiveKeymode is not KeymodeKey filterKm
-                    || (input.Lists ?? ModeLists.Default).Lists(filterKm, rawSel.Difficulty.Keymode))
+                    || (input.Layouts ?? LaneLayouts.Default).Shows(filterKm, rawSel.Difficulty.Keymode))
                 ? rawSel
                 : ((BeatmapSet Set, BeatmapDifficulty Difficulty)?)null;
             var setDifficulties = effectiveSelected is { } selForCount
-                ? FilterHeroDifficulties(selForCount.Set, input.ActiveKeymode, input.Lists)
+                ? FilterHeroDifficulties(selForCount.Set, input.ActiveKeymode, input.Layouts)
                 : Array.Empty<BeatmapDifficulty>();
             var selected = effectiveSelected is { } s ? SelectedChart(s.Set, s.Difficulty, images) with { DifficultiesInSet = Math.Max(1, setDifficulties.Count) } : null;
             var skin = theme(selected ?? Placeholder);
@@ -1117,13 +1170,13 @@ namespace OpenRT.UI.Screens
                     if (hover is { } over) tooltip = MenuRail.IndexAt(over, input.RailStyle, CanvasHeight);
                     if (tooltip < 0 && focusStop == SongSelectFocus.Rail && Visibility.Visible) tooltip = railFocus;
                 }
-                // The pointer over an open More list marks the row it is on.
+                // The pointer over an open list of modes marks the row it is on.
                 if (modeMenuOpen && hover is { } pointed)
                 {
                     int row = 0;
                     foreach (var hit in drawn.Hits)
                     {
-                        if (hit.Action != SongSelectHit.ModeChoiceAction) continue;
+                        if (!SongSelectHit.IsModeRow(hit.Action)) continue;
                         if (hit.Rect.Contains(pointed)) modeMenuHighlight = row;
                         row++;
                     }
@@ -1142,7 +1195,8 @@ namespace OpenRT.UI.Screens
                     ShowPersistentHeader: input.ShowPersistentHeader, UserPill: input.UserPill,
                     ScoringPopover: input.ScoringPopover, EmptyHeading: input.EmptyHeading,
                     ModeTabs: input.ModeTabs, ModeMenuOpen: modeMenuOpen, ModeMenuHighlight: modeMenuHighlight,
-                    RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip, BackdropDim: input.BackdropDim);
+                    RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip, BackdropDim: input.BackdropDim,
+                    ModeMenuLayouts: modeMenuOpen && modeMenuLayouts);
             }
 
             if (SynchronousArt) Art.Drain();
@@ -1155,7 +1209,8 @@ namespace OpenRT.UI.Screens
             {
                 FirstRow = viewFirst,
                 RowCount = viewCount,
-                FilteredDifficulties = setDifficulties
+                FilteredDifficulties = setDifficulties,
+                Modes = input.ModeTabs
             };
 
             float? measuredListHeight = hits.FirstOrDefault(h => h.Action == SongSelectHit.ListAction) is { Action: not null } list ? list.Rect.Height : null;
@@ -1195,7 +1250,7 @@ namespace OpenRT.UI.Screens
                 pillCount = hits.Count(h => h.Action == SongSelectHit.PillAction);
                 activePill = selectedPill;
                 focusedScore = HasScoresLocked() ? selectedScoreIndex : -1;
-                // A list that is being dragged or glides is not being pointed at, nor is what an open More list covers.
+                // A list that is being dragged or glides is not being pointed at, nor is what an open list of modes covers.
                 pointer = drag.Phase is DragPhase.Dragging or DragPhase.Gliding ? null : hover;
                 if (modeMenuOpen && pointer is { } covering && hits.Any(h => h.Action == SongSelectHit.ModeMenuAreaAction && h.Rect.Contains(covering)))
                     pointer = null;

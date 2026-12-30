@@ -293,6 +293,54 @@ namespace OpenRT.Tests.Library
             Assert.That(read.Select(Path.GetFileName), Is.EquivalentTo(new[] { "unpacked", "mania", "measures", "zipped.osz" }));
         }
 
+        [Test]
+        public void AnOszArchiveKeptFromAnEarlierBuildIsListedAsItsChartsSayNow()
+        {
+            folder.Osz("zipped", "Zipped");
+            folder.Load(out _, "build-1");
+            // As a build that read an 8 key chart its own way left it.
+            using (var database = OpenRtDatabase.Open(folder.Root))
+                database.ExecuteWriteTransaction((connection, transaction) =>
+                {
+                    using var command = connection.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandText = "UPDATE charts SET key_count = 8, scratch_mask = 1;";
+                    command.ExecuteNonQuery();
+                });
+
+            var kept = folder.Load(out var none, "build-1").Single().Difficulties.Single();
+            var again = folder.Load(out var read, "build-2").Single().Difficulties.Single();
+
+            Assert.That(none, Is.Empty);
+            Assert.That(kept.Keymode.Label, Is.EqualTo("7K+1"));
+            Assert.That(read, Has.Count.EqualTo(1));
+            Assert.That(again.Keymode.Label, Is.EqualTo("4K"));
+        }
+
+        [Test]
+        public void TheLibraryStoresOfALayoutOnlyWhatTheFileSays()
+        {
+            string song = folder.OsuFolder("mania", "Mania");
+            foreach (string file in new[] { "Hard.osu", "Insane.osu" })
+            {
+                string path = Path.Combine(song, file);
+                File.WriteAllText(path, File.ReadAllText(path)
+                    .Replace("CircleSize:4", "CircleSize:12")
+                    .Replace("[General]", file == "Insane.osu" ? "[General]\nSpecialStyle: 1" : "[General]"));
+            }
+            folder.Load(out _);
+
+            var kept = folder.Load(out var read).Single().Difficulties;
+
+            Assert.That(read, Is.Empty, "from the database");
+            Assert.That(kept.Select(d => $"{d.Name} {d.Keymode.Label}"), Is.EquivalentTo(new[] { "Hard 6K Double", "Insane 10K+2" }));
+            using var database = OpenRtDatabase.Open(folder.Root);
+            using var connection = database.CreateConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT group_concat(name || ' ' || scratch_mask || ' ' || two_halves, ', ') FROM (SELECT * FROM charts ORDER BY name);";
+            Assert.That(command.ExecuteScalar(), Is.EqualTo("Hard 0 0, Insane 2049 0"));
+        }
+
         private sealed class Killed : Exception { }
 
         [Test]

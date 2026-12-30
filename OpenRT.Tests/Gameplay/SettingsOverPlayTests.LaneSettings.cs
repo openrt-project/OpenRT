@@ -100,6 +100,115 @@ namespace OpenRT.Tests.Gameplay
             });
         }
 
+        // The space between the middle lanes that no other two lanes have, as the lanes are laid out now.
+        private float GapBetweenTheHands()
+        {
+            Lanes.VsrgPlayfield.UpdateLayout(1920, LaneHeight);
+            return LaidOutGap();
+        }
+
+        private float LaidOutGap()
+        {
+            var lanes = Lanes.VsrgPlayfield.Layout.VisualColumns;
+            int middle = lanes.Count / 2;
+            return lanes[middle].X - lanes[middle - 1].Right - (lanes[1].X - lanes[0].Right);
+        }
+
+        private static readonly KeymodeKey TwelveK = KeymodeKey.Vsrg(12);
+
+        [TestCase(true, null, true)]
+        [TestCase(false, null, false)]
+        [TestCase(true, false, false, Description = "the keymode's own over the setting")]
+        [TestCase(false, true, true, Description = "the keymode's own over the setting")]
+        public void AChartOfTwoHalvesIsSplitWhereTheSettingsSay(bool shared, bool? own, bool split)
+        {
+            Settings.SplitPlayfield.Value = shared;
+            Settings.SetProfileSplitPlayfield(TwelveK, own);
+
+            Start(ChartOf(GameMode.Vsrg, 12));
+
+            Assert.That(Lanes.Keymode, Is.EqualTo(TwelveK), "a keymode of one block, so the chart alone asks for the gap");
+            Assert.That(GapBetweenTheHands(), split ? Is.EqualTo(24f) : Is.Zero);
+        }
+
+        [Test]
+        public void APlayfieldIsSplitUntilThePlayerSaysOtherwise()
+        {
+            Start(ChartOf(GameMode.Vsrg, 12));
+            Assert.That(GapBetweenTheHands(), Is.EqualTo(24f));
+
+            Start(ChartOf(GameMode.Vsrg, 10));
+            Assert.That(GapBetweenTheHands(), Is.Zero, "a chart of one block");
+        }
+
+        [Test]
+        public void OneKeymodeKeptAsOneBlockLeavesTheOthersSplit()
+        {
+            Settings.SetProfileSplitPlayfield(TwelveK, false);
+
+            Start(ChartOf(GameMode.Vsrg, 12));
+            Assert.That(GapBetweenTheHands(), Is.Zero);
+
+            Start(ChartOf(GameMode.Vsrg, 14));
+            Assert.That(GapBetweenTheHands(), Is.EqualTo(24f));
+        }
+
+        [Test]
+        public void SplittingThePlayfieldUnderTheSettingsShowsAtOnceAndChangesOnlyTheLook()
+        {
+            Start(ChartOf(GameMode.Vsrg, 12));
+            RunTo(800);
+            var (keymode, keys, judged) = (Lanes.Keymode, Lanes.KeybindMap, Scores.Judgments.Count);
+            CtrlO();
+            Assert.That(GapBetweenTheHands(), Is.EqualTo(24f));
+            var block = RowsFor(GameMode.Vsrg).Single(row => row.Label == OpenRT.Texts.Settings.SplitPlayfield());
+
+            block.Activate();
+            Tick();
+
+            // Read before anything lays the lanes out again, so that the tick alone has closed the gap.
+            Assert.That(LaidOutGap(), Is.Zero);
+            Assert.That((Lanes.Keymode, Lanes.KeybindMap, Scores.Judgments.Count), Is.EqualTo((keymode, keys, judged)));
+
+            block.Activate();
+            Tick();
+            Assert.That(LaidOutGap(), Is.Positive);
+        }
+
+        [Test]
+        public void AWatchedReplayIsSplitByTheSettingOfTheOneWhoWatchesIt()
+        {
+            Start(ChartOf(GameMode.Vsrg, 12));
+            RunTo(1000);
+            clock.CurrentTime = 20_000;
+            Call("ShowResults");
+            HangGuard.Until(() => Get<PlayResult>("playResult") is { ReplayPath: not null }, "the replay to be saved");
+            Settings.SplitPlayfield.Value = false;
+
+            Call("StartReplayPlayback", Get<PlayResult>("playResult").ReplayPath);
+            OnTestClock();
+
+            Assert.That((Lanes.IsWatchingReplay, GapBetweenTheHands()), Is.EqualTo((true, 0f)));
+        }
+
+        [TestCase("4K", false)]
+        [TestCase("7K+1", false)]
+        [TestCase("8K", true)]
+        [TestCase("12K", true)]
+        [TestCase("14K+2", true)]
+        [TestCase("3K Double", true, Description = "made by a chart file alone; the game names no such layout")]
+        public void OnlyAKeymodeWithSuchChartsIsOfferedASplitOfItsOwn(string name, bool offered)
+        {
+            Assert.That(KeymodeKey.TryParse(name, out var keymode), Is.True);
+            var rows = SettingsCatalog.Build(
+                    new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { },
+                        () => true, () => { }, () => { }, Vsrg: Settings, ActiveKeymode: () => keymode), GameMode.Vsrg, keymode)
+                .SelectMany(section => section.Rows)
+                .Where(row => row.Label == OpenRT.Texts.Settings.KeymodeSplitPlayfield()).ToList();
+
+            Assert.That(rows, Has.Count.EqualTo(offered ? 1 : 0));
+        }
+
         // The rows the settings offer while a mode is the current one.
         private List<SettingRow> RowsFor(GameMode mode) => SettingsCatalog.Build(
                 new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { },

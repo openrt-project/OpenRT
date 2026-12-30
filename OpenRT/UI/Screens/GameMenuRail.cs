@@ -8,7 +8,7 @@ using Veldrid;
 
 namespace OpenRT
 {
-    // The game's side of song select's menu rail, of the header's More list, and of the settings panel and page beside them.
+    // The game's side of song select's menu rail, of the header's lists of modes, and of the settings panel and page beside them.
     public partial class Game
     {
         private Action? drawSettingsPanel;
@@ -111,13 +111,14 @@ namespace OpenRT
         {
             public bool HandleSongSelectModeMenuKey(Key key)
             {
-                if (!game.songSelectScreen.HandleModeMenuKey(key, out int chosen)) return false;
-                if (chosen >= 0)
+                if (!game.songSelectScreen.HandleModeMenuKey(key, out var pick)) return false;
+                if (pick is { } chosen)
                 {
                     // The list opens from the focused tabs, which keep the focus; opened by the mouse it leaves the focus
                     // wherever it was, and Enter must then play the new mode's chart.
-                    if (game.songSelectScreen.FocusedStop != SongSelectFocus.Tabs) game.songSelectScreen.SetFocus(SongSelectFocus.List);
-                    game.SelectKeymodeTab(chosen);
+                    if (chosen.Action == SongSelectHit.ModeChoiceAction && game.songSelectScreen.FocusedStop != SongSelectFocus.Tabs)
+                        game.songSelectScreen.SetFocus(SongSelectFocus.List);
+                    game.ChooseMode(chosen);
                 }
                 return true;
             }
@@ -170,7 +171,7 @@ namespace OpenRT
                 if (!IsForSongSelectHeader(windowPoint)) return false;
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
                 bool onList = game.songSelectScreen.HitAt(canvas) is { } hit
-                    && (hit.Hit.Action is SongSelectHit.ModeChoiceAction or SongSelectHit.ModeMenuAreaAction or SongSelectHit.RulesetChoiceAction
+                    && (SongSelectHit.IsModeRow(hit.Hit.Action) || hit.Hit.Action is SongSelectHit.ModeMenuAreaAction or SongSelectHit.RulesetChoiceAction
                         || SongSelectHit.IsScoringPopoverAction(hit.Hit.Action));
                 if (onList || canvas.Y < PreviewScreens.PersistentHeaderHeight)
                 {

@@ -80,6 +80,8 @@ namespace OpenRT.Tests
                 vsrg.SetProfileUpscroll(km4, false);
                 vsrg.SetProfileScratchSide(km7s, ScratchSide.Right);
                 vsrg.SetProfileReceptorPosition(km7s, 0.78);
+                vsrg.SplitPlayfield.Value = false;
+                vsrg.SetProfileSplitPlayfield(km7s, true);
                 vsrg.TypingActiveRulesetId.Value = "custom-typing";
                 store.Flush();
             }
@@ -104,6 +106,7 @@ namespace OpenRT.Tests
             Assert.That(r7s.Upscroll, Is.True, "inherits default upscroll");
             Assert.That(r7s.ScratchSide, Is.EqualTo(ScratchSide.Right));
             Assert.That(r7s.ReceptorPosition, Is.EqualTo(0.78));
+            Assert.That((r4.SplitPlayfield, r7s.SplitPlayfield), Is.EqualTo((false, true)));
             Assert.That(restored.TypingActiveRulesetId.Value, Is.EqualTo("custom-typing"));
             Assert.That(reports, Is.Empty);
         }
@@ -234,6 +237,101 @@ namespace OpenRT.Tests
 
             vsrg.ResetKeybinds(km);
             Assert.That(Scratch(), Is.EqualTo(new VsrgLaneBinding(Key.Semicolon, Key.ShiftRight)));
+        }
+
+        [TestCase(6)]
+        [TestCase(8)]
+        [TestCase(16)]
+        public void EveryLayoutOfANumberOfLanesGoesByOneRulesetAndKeepsItsOwnControlsAndLook(int lanes)
+        {
+            var vsrg = new VsrgSettings(_ => { });
+            var layouts = KeymodeKey.LayoutsWith(lanes);
+            var other = layouts.First(layout => layout != LaneLayouts.UsualLayout(lanes));
+            string judge = VsrgRulesetChoice.IdOfJudge(4);
+
+            vsrg.SetProfileActiveRulesetId(other, judge);
+            vsrg.SetProfileScrollSpeed(other, 1500);
+
+            foreach (var layout in layouts)
+            {
+                Assert.That(vsrg.Resolve(layout).ActiveRulesetId, Is.EqualTo(judge), layout.Label);
+                Assert.That(vsrg.GetProfile(layout)?.ActiveRulesetId, Is.EqualTo(judge), layout.Label);
+                Assert.That(vsrg.HasOverrides(layout), Is.True, layout.Label);
+                Assert.That(vsrg.Resolve(layout).ScrollSpeedPxPerSec,
+                    Is.EqualTo(layout == other ? 1500 : VsrgSettings.DefaultScrollSpeedPxPerSec), layout.Label);
+            }
+            Assert.That(vsrg.Resolve(KeymodeKey.Vsrg(4)).ActiveRulesetId, Is.EqualTo(VsrgSettings.DefaultActiveRulesetId));
+
+            vsrg.ResetProfileOverrides(layouts[^1]);
+
+            foreach (var layout in layouts)
+                Assert.That(vsrg.Resolve(layout).ActiveRulesetId, Is.EqualTo(VsrgSettings.DefaultActiveRulesetId), layout.Label);
+            Assert.That(vsrg.Resolve(other).ScrollSpeedPxPerSec, Is.EqualTo(other == layouts[^1] ? VsrgSettings.DefaultScrollSpeedPxPerSec : 1500));
+        }
+
+        [Test]
+        public void ARulesetSavedWithAnotherThanTheUsualLayoutIsDroppedAndTheRestOfItStays()
+        {
+            string judge = VsrgRulesetChoice.IdOfJudge(4);
+            File.WriteAllText(SettingsPath, $$"""
+                {"modes":{"vsrg":{"profiles":{
+                  "8K":{"activeRulesetId":"{{judge}}","scrollSpeedPxPerSec":1500.0},
+                  "16K":{"activeRulesetId":"{{judge}}"},
+                  "14K+2":{"activeRulesetId":"{{judge}}"}
+                } } } }
+                """);
+            using (var store = new SettingsStore(dir, reports.Add))
+            {
+                var vsrg = new VsrgSettings(reports.Add);
+                vsrg.BindTo(store);
+
+                Assert.That(vsrg.Resolve(KeymodeKey.Vsrg(8)).ActiveRulesetId, Is.EqualTo(VsrgSettings.DefaultActiveRulesetId));
+                Assert.That(vsrg.Resolve(KeymodeKey.Vsrg(8)).ScrollSpeedPxPerSec, Is.EqualTo(1500.0));
+                Assert.That(vsrg.Resolve(KeymodeKey.Vsrg(16)).ActiveRulesetId, Is.EqualTo(judge), "the one of 14K+2");
+                vsrg.Upscroll.Value = true;
+                store.Flush();
+            }
+
+            var profiles = (JObject)JObject.Parse(File.ReadAllText(SettingsPath))["modes"]!["vsrg"]!["profiles"]!;
+            Assert.That(profiles.Properties().Select(profile => profile.Name), Is.EquivalentTo(new[] { "8K", "14K+2" }));
+            Assert.That(profiles["8K"]!["activeRulesetId"], Is.Null);
+            Assert.That((string?)profiles["14K+2"]!["activeRulesetId"], Is.EqualTo(judge));
+        }
+
+        [Test]
+        public void AResetLeavesNothingOfALayoutThatHadARulesetOfItsOwnSaved()
+        {
+            File.WriteAllText(SettingsPath, $$"""
+                {"modes":{"vsrg":{"profiles":{"8K":{"activeRulesetId":"{{VsrgRulesetChoice.IdOfJudge(4)}}","upscroll":true} } } } }
+                """);
+            using (var store = new SettingsStore(dir, reports.Add))
+            {
+                var vsrg = new VsrgSettings(reports.Add);
+                vsrg.BindTo(store);
+
+                vsrg.ResetProfileOverrides(KeymodeKey.Vsrg(8));
+
+                Assert.That(vsrg.ProfileKeys, Is.Empty);
+                store.Flush();
+            }
+            Assert.That(JObject.Parse(File.ReadAllText(SettingsPath))["modes"]!["vsrg"]!["profiles"], Is.Empty);
+        }
+
+        [Test]
+        public void TakingBackAResetGivesTheRulesetBackToEveryLayoutOfTheLanes()
+        {
+            var vsrg = new VsrgSettings(_ => { });
+            var eight = KeymodeKey.Vsrg(8);
+            string judge = VsrgRulesetChoice.IdOfJudge(4);
+            vsrg.SetProfileActiveRulesetId(eight, judge);
+            vsrg.SetProfileScrollSpeed(eight, 1500);
+            var before = vsrg.GetProfile(eight)!;
+            vsrg.ResetProfileOverrides(eight);
+
+            vsrg.RestoreProfileOverrides(eight, before);
+
+            Assert.That(vsrg.Resolve(eight).ScrollSpeedPxPerSec, Is.EqualTo(1500));
+            Assert.That(KeymodeKey.LayoutsWith(8).Select(layout => vsrg.Resolve(layout).ActiveRulesetId), Is.All.EqualTo(judge));
         }
 
         [Test]

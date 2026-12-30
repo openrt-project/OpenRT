@@ -98,6 +98,11 @@ namespace OpenRT.Beatmaps.Filtering
         [GeneratedRegex(@"^(?<seconds>[0-9]+(\.[0-9]+)?)\z", RegexOptions.CultureInvariant, RegexTimeoutMilliseconds)]
         private static partial Regex BareSeconds();
 
+        // The keys of the two halves as they are shown, the same on both sides, such as 4k+4k.
+        [GeneratedRegex(@"^(?<keys>[0-9]{1,2})k\+\k<keys>k\z",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMilliseconds)]
+        private static partial Regex ShorthandHalves();
+
         [GeneratedRegex(@"^(?<keys>[0-9]{1,2})k(\+(?<scratch>[0-9]{1,2}))?\z",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMilliseconds)]
         private static partial Regex ShorthandKeymode();
@@ -229,6 +234,8 @@ namespace OpenRT.Beatmaps.Filtering
 
             criteria.RequireMode(GameMode.Vsrg);
             criteria.Add(new NumericCriterion(NumericField.Keys, BuildRange(Operator.Equal, layout.KeyCount, 0)));
+            // 10K+2 has two halves of six lanes as well, and is not what 6K Double names.
+            criteria.RequireScratch(false);
             criteria.RequiresHalves = true;
             tokenEnd = end;
             return true;
@@ -239,6 +246,20 @@ namespace OpenRT.Beatmaps.Filtering
             if (string.Equals(token, "scratch", StringComparison.OrdinalIgnoreCase))
             {
                 criteria.RequireScratch(true);
+                return true;
+            }
+
+            var halved = ShorthandHalves().Match(token);
+            if (halved.Success)
+            {
+                int side = int.Parse(halved.Groups["keys"].Value, NumberStyles.None, CultureInfo.InvariantCulture);
+                if (side < 1 || side * 2 > KeymodeKey.MaxVsrgKeyCount)
+                    return false;
+
+                criteria.RequireMode(GameMode.Vsrg);
+                criteria.Add(new NumericCriterion(NumericField.Keys, BuildRange(Operator.Equal, side * 2, 0)));
+                criteria.RequireScratch(false);
+                criteria.RequiresHalves = true;
                 return true;
             }
 

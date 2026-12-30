@@ -135,6 +135,21 @@ settings-section-creator-tools = Developer
 
 ## Group headings inside a section
 
+# Where: Settings, section settings-section-lane-modes, one setting row
+# Means: the player's rating and profile count each lane layout on its own, not all with as many lanes together
+# Room: name about 34 letters, one line; description about 42 letters a line, 3 lines at most
+# .description
+# Where: Settings, under the name settings-split-ratings
+# Means: says what the setting does
+# Room: about 42 letters a line, 3 lines at most
+# .search
+# Where: not shown; typed into the search box of Settings
+# Means: words that find settings-split-ratings, single words separated by commas
+# Room: 6 words at most
+settings-split-ratings = Separate ratings per layout
+    .description = Track your rating and profile separately for each layout instead of grouping layouts with the same number of lanes.
+    .search = layout, rating, profile, split, separate, lanes
+
 # Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
 # Means: heads the settings that apply to every key count
 # Room: about 50 letters, one line; some looks show it in capitals
@@ -144,37 +159,6 @@ settings-group-lane-defaults = Defaults
 # Means: heads the settings that replace the general ones for one key count only (4K, 7K and so on)
 # Room: about 50 letters, one line; some looks show it in capitals
 settings-group-per-keymode = Per-keymode overrides
-
-# Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
-# Means: heads the switches that say which charts stand in the list of each mode with this many lanes
-# Room: about 50 letters, one line; some looks show it in capitals
-# $lanes: number of lanes, such as 8
-settings-group-mode-lists = Charts in each { $lanes }-lane mode
-
-# Where: Settings, section settings-section-lane-modes, one setting row
-# Means: whether the list of one mode holds the charts made for one lane layout
-# Room: about 40 letters, one line
-# $mode: the mode whose list it is, such as common-mode-keys
-# $layout: the lane layout the charts are made for, such as common-mode-keys-scratch
-# .description
-# Where: Settings, under the name settings-mode-lists
-# Means: says what the setting does
-# Room: about 50 letters a line, 3 lines at most
-# $mode: the mode whose list it is, such as common-mode-keys
-# $layout: the lane layout the charts are made for, such as common-mode-keys-scratch
-# .only-place
-# Where: Settings, under the name settings-mode-lists, in place of its description while the switch is locked
-# Means: these charts stand in this mode alone, so it cannot leave them out
-# Room: about 50 letters a line, 3 lines at most
-# $layout: the lane layout the charts are made for, such as common-mode-keys-scratch
-# .search
-# Where: not shown; typed into the search box of Settings
-# Means: words that find settings-mode-lists, single words separated by commas
-# Room: 6 words at most
-settings-mode-lists = { $mode }: { $layout } charts
-    .description = Shows { $layout } charts in the { $mode } list, to play with its keys.
-    .only-place = { $layout } charts have to stay in at least one mode.
-    .search = also, show, list, charts, double, scratch
 
 # Where: Settings, section settings-section-lane-keys, a small heading over a group of rows
 # Means: heads the rows that assign a keyboard key to each lane
@@ -1880,6 +1864,21 @@ settings-hit-line-position = Receptor position
     .search = receptor, hitline, line, position, height, vsrg
 
 # Where: Settings, section settings-section-lane-modes, one setting row
+# Means: charts made for two halves, one for each hand, are drawn with a gap in the middle of the lanes; off draws them as one block
+# Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
+# .description
+# Where: Settings, under the name settings-split-playfield
+# Means: says what the setting does
+# Room: about 65 letters a line, 3 lines at most
+# .search
+# Where: not shown; typed into the search box of Settings
+# Means: words that find settings-split-playfield, single words separated by commas
+# Room: 6 words at most
+settings-split-playfield = Split playfield
+    .description = Draws a gap between the hands on charts with two halves.
+    .search = split, playfield, gap, halves, double, hands
+
+# Where: Settings, section settings-section-lane-modes, one setting row
 # Means: what the colors of Mania notes show: the lane a note falls in, or where in the musical beat it lies .search holds words that find this setting in the search box.
 # Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
 # .description
@@ -2055,6 +2054,36 @@ settings-keymode-scratch-side-left = Left
 # Means: at the right edge
 # Room: about 20 letters, one line (dropdown list and closed box)
 settings-keymode-scratch-side-right = Right
+
+# Where: Settings, section settings-section-lane-modes, one setting row
+# Means: whether this key count draws charts made for two halves with a gap in the middle; the general setting is settings-split-playfield
+# Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
+# .description
+# Where: Settings, under the name settings-keymode-split-playfield
+# Means: says what the setting does
+# Room: about 50 letters a line, 3 lines at most
+# .search
+# Where: not shown; typed into the search box of Settings
+# Means: words that find settings-keymode-split-playfield, single words separated by commas
+# Room: 6 words at most
+settings-keymode-split-playfield = Keymode split playfield
+    .description = Use default or override split playfield for this keymode.
+    .search = keymode, split, playfield, gap, halves, override
+
+# Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+# Means: follow the general setting settings-split-playfield
+# Room: about 20 letters, one line (dropdown list and closed box)
+settings-keymode-split-playfield-inherited = Use default
+
+# Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+# Means: with a gap between the two halves
+# Room: about 20 letters, one line (dropdown list and closed box)
+settings-keymode-split-playfield-halves = Split
+
+# Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+# Means: all lanes side by side without a gap
+# Room: about 20 letters, one line (dropdown list and closed box)
+settings-keymode-split-playfield-block = Joined
 
 # Where: Settings, section settings-section-lane-modes, one setting row
 # Means: this key count gets its own hit line height instead of settings-hit-line-position .search holds words that find this setting in the search box.

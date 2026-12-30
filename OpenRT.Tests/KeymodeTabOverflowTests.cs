@@ -47,10 +47,10 @@ namespace OpenRT.Tests
         {
             var modes = MenuRailScenes.TwelveModes;
 
-            var split = Split(modes, active: 7, available: 600f);
+            var split = Split(modes, active: 6, available: 600f);
 
             Assert.That(split.Shown.Select(i => modes[i].Label), Is.EqualTo(new[] { Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeys(9) }));
-            Assert.That(split.More, Does.Not.Contain(7));
+            Assert.That(split.More, Does.Not.Contain(6));
         }
 
         [Test]
@@ -136,11 +136,11 @@ namespace OpenRT.Tests
         {
             var screen = Screen(More, Area, Choice(4, 66f), Choice(7, 102f));
 
-            Assert.That(screen.PressModeMenu(Centre(More), out int none), Is.True);
-            Assert.That((screen.IsModeMenuOpen, none), Is.EqualTo((true, -1)));
+            Assert.That(screen.PressModeMenu(Centre(More), out var none), Is.True);
+            Assert.That((screen.IsModeMenuOpen, none?.Index), Is.EqualTo((true, (int?)null)));
 
-            Assert.That(screen.PressModeMenu(Centre(Choice(7, 102f)), out int chosen), Is.True);
-            Assert.That((screen.IsModeMenuOpen, chosen), Is.EqualTo((false, 7)));
+            Assert.That(screen.PressModeMenu(Centre(Choice(7, 102f)), out var chosen), Is.True);
+            Assert.That((screen.IsModeMenuOpen, chosen?.Index), Is.EqualTo((false, 7)));
         }
 
         [Test]
@@ -149,8 +149,8 @@ namespace OpenRT.Tests
             var screen = Screen(More, Area, Choice(4, 66f), Mods);
             screen.PressModeMenu(Centre(More), out _);
 
-            Assert.That(screen.PressModeMenu(Centre(Mods), out int chosen), Is.False);
-            Assert.That((screen.IsModeMenuOpen, chosen), Is.EqualTo((false, -1)));
+            Assert.That(screen.PressModeMenu(Centre(Mods), out var chosen), Is.False);
+            Assert.That((screen.IsModeMenuOpen, chosen?.Index), Is.EqualTo((false, (int?)null)));
         }
 
         [Test]
@@ -165,9 +165,9 @@ namespace OpenRT.Tests
             Assert.That(screen.IsModeMenuOpen, Is.True);
             screen.HandleModeMenuKey(Key.Down, out _);
             screen.HandleModeMenuKey(Key.Down, out _);
-            Assert.That(screen.HandleModeMenuKey(Key.Enter, out int chosen), Is.True);
+            Assert.That(screen.HandleModeMenuKey(Key.Enter, out var chosen), Is.True);
 
-            Assert.That((screen.IsModeMenuOpen, chosen), Is.EqualTo((false, 7)), "the highlight stops at the last row");
+            Assert.That((screen.IsModeMenuOpen, chosen?.Index), Is.EqualTo((false, 7)), "the highlight stops at the last row");
         }
 
         [Test]

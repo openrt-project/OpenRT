@@ -22,13 +22,14 @@ namespace OpenRT.Beatmaps.Filtering
             IEnumerable<BeatmapSet> library,
             SearchContext? context = null,
             KeymodeKey? activeKeymode = null,
-            ModeLists? lists = null) =>
-            Run(FilterQueryParser.Parse(query), sort, library, context, activeKeymode, lists);
+            LaneLayouts? layouts = null) =>
+            Run(FilterQueryParser.Parse(query), sort, library, context, activeKeymode, layouts);
 
         /// <summary>
         /// Runs already parsed criteria, for callers that keep the parsed query while the sort mode or the
         /// library changes. When <paramref name="activeKeymode"/> (or <see cref="FilterCriteria.ActiveKeymode"/>) is
-        /// supplied, difficulties are filtered to that keymode before <see cref="ChartSorter"/> orders them.
+        /// supplied, difficulties are filtered to the charts that layout lists by <paramref name="layouts"/> before
+        /// <see cref="ChartSorter"/> orders them.
         /// </summary>
         public static List<FilteredSet> Run(
             FilterCriteria criteria,
@@ -36,10 +37,10 @@ namespace OpenRT.Beatmaps.Filtering
             IEnumerable<BeatmapSet> library,
             SearchContext? context = null,
             KeymodeKey? activeKeymode = null,
-            ModeLists? lists = null)
+            LaneLayouts? layouts = null)
         {
             context ??= SearchContext.Empty;
-            lists ??= criteria.Lists;
+            layouts ??= criteria.Layouts;
             var results = new List<FilteredSet>();
 
             foreach (var set in library)
@@ -49,7 +50,7 @@ namespace OpenRT.Beatmaps.Filtering
 
                 foreach (var difficulty in set.Difficulties)
                 {
-                    if (activeKeymode is KeymodeKey km && !Listed(lists, km, difficulty))
+                    if (activeKeymode is KeymodeKey km && !Listed(layouts, km, difficulty))
                         continue;
 
                     if (!FilterMatcher.Matches(criteria, set, difficulty, context))
@@ -68,30 +69,30 @@ namespace OpenRT.Beatmaps.Filtering
         }
 
         /// <summary>
-        /// Returns only the difficulties of <paramref name="set"/> that <paramref name="activeKeymode"/> lists
-        /// (or all difficulties when <paramref name="activeKeymode"/> is null), preserving set order.
-        /// Used by Song Select hero difficulty pills so mixed-keycount sets never leak other modes.
+        /// Returns only the difficulties of <paramref name="set"/> that the layout <paramref name="activeKeymode"/> lists by
+        /// <paramref name="layouts"/> (or all difficulties when <paramref name="activeKeymode"/> is null), preserving set
+        /// order. Used by Song Select hero difficulty pills so mixed-keycount sets never leak other modes.
         /// </summary>
-        public static List<BeatmapDifficulty> FilterDifficulties(BeatmapSet? set, KeymodeKey? activeKeymode, ModeLists? lists = null)
+        public static List<BeatmapDifficulty> FilterDifficulties(BeatmapSet? set, KeymodeKey? activeKeymode, LaneLayouts? layouts = null)
         {
-            lists ??= ModeLists.Default;
+            layouts ??= LaneLayouts.Default;
             var result = new List<BeatmapDifficulty>();
             if (set?.Difficulties == null) return result;
 
             for (int i = 0; i < set.Difficulties.Count; i++)
             {
                 var diff = set.Difficulties[i];
-                if (activeKeymode is KeymodeKey km && !Listed(lists, km, diff))
+                if (activeKeymode is KeymodeKey km && !Listed(layouts, km, diff))
                     continue;
                 result.Add(diff);
             }
             return result;
         }
 
-        private static bool Listed(ModeLists lists, KeymodeKey mode, BeatmapDifficulty difficulty)
+        private static bool Listed(LaneLayouts layouts, KeymodeKey mode, BeatmapDifficulty difficulty)
         {
             var own = difficulty.Keymode;
-            return own.IsValid && lists.Lists(mode, own);
+            return own.IsValid && layouts.Shows(mode, own);
         }
     }
 }

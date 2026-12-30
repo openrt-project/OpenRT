@@ -67,7 +67,7 @@ namespace OpenRT
             var keymode = lanes.Keymode;
             var chosen = vsrgSettings.Resolve(keymode);
             lanes.ShowWith(chosen.ScrollSpeedPxPerSec, chosen.Upscroll, chosen.ScratchSide, chosen.PlayerReceptorPosition,
-                skinManager.VisualOffset.Value, () => vsrgSettings.GetKeybindMap(keymode));
+                chosen.SplitPlayfield, skinManager.VisualOffset.Value, () => vsrgSettings.GetKeybindMap(keymode));
         }
 
         /// <summary>

@@ -69,7 +69,8 @@ namespace OpenRT.UI.Screens
                     keymode.KeyCount,
                     calcId,
                     calcVersion,
-                    safeRate);
+                    safeRate,
+                    keymode);
             }
             catch (Exception ex) when (ex is SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {

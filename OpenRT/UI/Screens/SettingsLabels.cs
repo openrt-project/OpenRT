@@ -169,6 +169,13 @@ namespace OpenRT.UI.Screens
             Texts.Settings.KeymodeScratchSideInherited(), Texts.Settings.KeymodeScratchSideLeft(), Texts.Settings.KeymodeScratchSideRight()
         });
 
+        private static readonly TextBuilt<IReadOnlyList<string>> SplitPlayfieldChoices = new(() => new[]
+        {
+            Texts.Settings.KeymodeSplitPlayfieldInherited(), Texts.Settings.KeymodeSplitPlayfieldHalves(), Texts.Settings.KeymodeSplitPlayfieldBlock()
+        });
+
+        public static IReadOnlyList<string> SplitPlayfieldOverrideOptions => SplitPlayfieldChoices.Value;
+
         public static IReadOnlyList<string> ScrollDirectionOverrideOptions => ScrollDirectionChoices.Value;
 
         public static IReadOnlyList<string> ScratchSideOverrideOptions => ScratchSideChoices.Value;
