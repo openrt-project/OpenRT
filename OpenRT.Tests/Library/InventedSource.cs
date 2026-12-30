@@ -41,6 +41,8 @@ namespace OpenRT.Tests.Library
 
         public override bool IsAddedFolder => true;
 
+        public override bool ProbeRoot(IReadOnlyDictionary<string, ChartIndexEntry> known) => true;
+
         public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null)
         {
             for (int i = 0; i < songs; i++)

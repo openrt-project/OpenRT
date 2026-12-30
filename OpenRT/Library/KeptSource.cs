@@ -29,6 +29,10 @@ namespace OpenRT.Library
 
         public override int? SourceKind => place.SourceKind;
 
+        public override bool ProbeRoot(IReadOnlyDictionary<string, ChartIndexEntry> known) => true;
+
+        public override bool IsThere(Func<string, bool> folderIsThere) => place.IsThere(folderIsThere);
+
         public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => songs.Keys.Order(StringComparer.Ordinal);
 
         public override FoundSong? Look(string path) => songs[path];

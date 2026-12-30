@@ -172,6 +172,8 @@ namespace OpenRT.Tests.Library
 
             public override bool IsAddedFolder => true;
 
+            public override bool ProbeRoot(IReadOnlyDictionary<string, ChartIndexEntry> known) => songs.ProbeRoot(known);
+
             public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null)
             {
                 int number = 0;
@@ -287,8 +289,7 @@ namespace OpenRT.Tests.Library
             using var next = new LibraryGameRig(folder.Root);
             next.Set("songLibrary", new SongLibrary(folder.Root, next.Store) { Sources = () => new SongSource[] { older, newer } });
             next.Call("DiscoverBeatmaps");
-            string first = theNewerOneIsNewToTheGame ? newer.Root : older.Root;
-            TickUntil(next, () => Shown(next).StartsWith(first, StringComparison.Ordinal), "one copy to be shown");
+            TickUntil(next, () => Shown(next).StartsWith(newer.Root, StringComparison.Ordinal), "the newer copy to be shown");
             shown.Set();
             TickUntil(next, () => !next.Get<bool>("libraryLoading"), "the reading to end");
 

@@ -113,10 +113,19 @@ namespace OpenRT
                 var watch = Stopwatch.StartNew();
                 try
                 {
-                    var sets = songLibrary.Load(Report, portions == null ? null : portion =>
+                    Action<IReadOnlyList<BeatmapSet>>? onCached = portions == null ? null : cachedSets =>
                     {
-                        if (portions.Add(portion) is { } shown) Hand(PrepareLibrary(scan, shown, final: false, everyFolderPresent: false));
-                    }, stop.Token, onlyOsuLazer);
+                        if (stop.IsCancellationRequested || songLibrary.Stopped || songLibrary.Paused) return;
+                        if (portions.Reset(cachedSets) is { } shown)
+                            Hand(PrepareLibrary(scan, shown, final: false, everyFolderPresent: false));
+                    };
+                    Action<LibraryDelta>? onDelta = portions == null ? null : d =>
+                    {
+                        if (stop.IsCancellationRequested || songLibrary.Stopped || songLibrary.Paused) return;
+                        if (portions.Apply(d) is { } shown)
+                            Hand(PrepareLibrary(scan, shown, final: false, everyFolderPresent: false));
+                    };
+                    var sets = songLibrary.Load(Report, onCached, onDelta, stop.Token, onlyOsuLazer);
                     // A list cut short, by closing or by a newer scan, is not the library: taken for it, the songs not yet read
                     // would look renamed or gone.
                     if (stop.IsCancellationRequested || songLibrary.Stopped) return;

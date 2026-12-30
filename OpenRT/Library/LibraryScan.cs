@@ -26,7 +26,9 @@ namespace OpenRT.Library
 
         private readonly record struct Listed(SongSource Source, int SourceIndex, string Path);
 
-        private readonly record struct Read(Listed Song, SongLibrary.Taken Taken, ExceptionDispatchInfo? Failure);
+        private readonly record struct FastHit(Listed Song, bool Gone, bool NeedsPass2);
+
+        private readonly record struct Read(Listed Song, SongLibrary.Taken Taken, ExceptionDispatchInfo? Failure, bool AlreadySaved = false);
 
         private sealed class Counts
         {
@@ -47,9 +49,11 @@ namespace OpenRT.Library
         private readonly IReadOnlyList<SongSource> sources;
         private readonly Dictionary<string, ChartIndexEntry> known;
         private readonly IReadOnlyDictionary<string, long> currentReaderKeys;
+        private readonly HashSet<long> activeReaderKeys;
         private readonly Action<LibraryProgress>? progress;
-        private readonly Action<IReadOnlyList<BeatmapSet>>? portion;
+        private readonly Action<LibraryDelta>? delta;
         private readonly CancellationToken stop;
+        private readonly int scanId;
         // Whether a remembered song that is not found counts as missing, asked once every place has been listed; null for all.
         private readonly Func<ChartIndexEntry, bool>? canBeGone;
 
@@ -58,14 +62,17 @@ namespace OpenRT.Library
         // Folders the search looked for. The library is told on the thread of the scan, so that a search left behind by a
         // stopped scan tells it nothing.
         private readonly ConcurrentQueue<(string Folder, bool Away)> looked = new();
+        private readonly Dictionary<string, Winner> activeByPath = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<string>> pathsByKey = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Winner> byKey = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, BeatmapSet> fresh = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, BeatmapSet> shownByKey = new(StringComparer.Ordinal);
+        private readonly HashSet<string> pendingDeltaKeys = new(StringComparer.Ordinal);
+        private readonly List<Listed> pass2Queue = new();
         private readonly HashSet<string> found = new(StringComparer.Ordinal);
         private readonly SongLibrary.Changes changes = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private long nextReportMs;
         private long nextPortionMs = FirstPortionMs;
-        private int duplicates;
         private int done;
         private string current = "";
         private volatile bool searched;
@@ -80,16 +87,47 @@ namespace OpenRT.Library
             Action<IReadOnlyList<BeatmapSet>>? portion,
             CancellationToken stop,
             Func<ChartIndexEntry, bool>? canBeGone = null)
+            : this(library, sources, known, currentReaderKeys, progress,
+                portion == null ? null : d =>
+                {
+                    if (d.Added.Count == 0 && d.Changed.Count == 0) return;
+                    var sets = new List<BeatmapSet>(d.Added.Count + d.Changed.Count);
+                    sets.AddRange(d.Added);
+                    sets.AddRange(d.Changed);
+                    portion(sets);
+                },
+                stop, scanId: 0, cachedEntries: Array.Empty<SongLibrary.CachedEntry>(), canBeGone)
+        {
+        }
+
+        public LibraryScan(
+            SongLibrary library,
+            IReadOnlyList<SongSource> sources,
+            Dictionary<string, ChartIndexEntry> known,
+            IReadOnlyDictionary<string, long> currentReaderKeys,
+            Action<LibraryProgress>? progress,
+            Action<LibraryDelta>? delta,
+            CancellationToken stop,
+            int scanId,
+            IReadOnlyList<SongLibrary.CachedEntry> cachedEntries,
+            Func<ChartIndexEntry, bool>? canBeGone = null)
         {
             this.canBeGone = canBeGone;
             this.library = library;
             this.sources = sources;
             this.known = known;
             this.currentReaderKeys = currentReaderKeys;
+            activeReaderKeys = new HashSet<long>(currentReaderKeys.Values);
             this.progress = progress;
-            this.portion = portion;
+            this.delta = delta;
             this.stop = stop;
+            this.scanId = scanId;
             counts = sources.Select(source => new Counts { NotSearched = (source as KeptSource)?.NotSearched ?? 0 }).ToArray();
+
+            foreach (var entry in cachedEntries)
+                PutPath(entry.Path, entry.SourceIndex, entry.Set, entry.Written, markDelta: false);
+            foreach (var (key, winner) in byKey)
+                shownByKey[key] = winner.Set;
         }
 
         /// <summary>
@@ -108,43 +146,26 @@ namespace OpenRT.Library
         public List<BeatmapSet> Run()
         {
             int readers = Math.Max(1, library.Readers);
-            // Not disposed: after a stop a reader can still be inside a song, and uses them when it comes out.
-            var toRead = new BlockingCollection<Listed>();
-            var read = new BlockingCollection<Read>(readers * ReadAheadPerReader);
-            var halt = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            var threads = new List<Thread>(readers + 1) { Start("OpenRT library search", () => Search(toRead, halt.Token)) };
-            int reading = readers;
-            for (int i = 0; i < readers; i++)
-            {
-                threads.Add(Start($"OpenRT library reader {i + 1}", () =>
-                {
-                    try
-                    {
-                        ReadSongs(toRead, read, halt.Token);
-                    }
-                    finally
-                    {
-                        if (Interlocked.Decrement(ref reading) == 0) read.CompleteAdding();
-                    }
-                }));
-            }
-
             try
             {
-                TakeAll(read);
-                searchFailure?.Throw();
+                RunPass1(readers);
+                if (!stop.IsCancellationRequested)
+                {
+                    PruneMissingAfterPass1();
+                    Publish(force: true);
+                    library.Pass1Completed?.Invoke();
+                }
+
+                if (!stop.IsCancellationRequested && pass2Queue.Count > 0)
+                {
+                    library.Pass2Starting?.Invoke();
+                    RunPass2(readers);
+                }
             }
             catch
             {
                 library.ReadBeforeAFault = byKey.Values.Select(winner => new ReadCopy(winner.Set, winner.Written, winner.Path)).ToList();
                 throw;
-            }
-            finally
-            {
-                halt.Cancel();
-                long end = clock.ElapsedMilliseconds + JoinMs;
-                foreach (var thread in threads) thread.Join((int)Math.Max(0L, end - clock.ElapsedMilliseconds));
-                TellOfFolders();
             }
 
             // Marking, saving and sorting cost time and memory that grow with the library, so they wait for a play that
@@ -155,14 +176,95 @@ namespace OpenRT.Library
             {
                 library.MarkMissing(known.Where(song => canBeGone?.Invoke(song.Value) != false), found, unlisted.ToList(), changes);
                 library.Forget(found);
+                if (scanId != 0) library.ClearUnverified(scanId);
             }
             library.Save(changes);
             Report(always: true);
+            int duplicates = Math.Max(0, activeByPath.Count - byKey.Count);
             if (duplicates > 0) Console.WriteLine($"[INFO] {duplicates} duplicate set(s) found in more than one place; kept the newest copy of each");
 
             var sets = byKey.Values.Select(winner => winner.Set).ToList();
             sets.Sort(SongLibrary.ByTitle);
             return sets;
+        }
+
+        private void RunPass1(int readers)
+        {
+            // Not disposed: after a stop a reader can still be inside a song, and uses them when it comes out.
+            var toRead = new BlockingCollection<Listed>();
+            var fastHits = new ConcurrentQueue<FastHit>();
+            var read = new BlockingCollection<Read>(readers * ReadAheadPerReader);
+            var halt = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            var threads = new List<Thread>(readers + 1)
+            {
+                Start("OpenRT library search", () => Search(toRead, fastHits, halt.Token))
+            };
+            int reading = readers;
+            for (int i = 0; i < readers; i++)
+            {
+                threads.Add(Start($"OpenRT library reader {i + 1}", () =>
+                {
+                    try
+                    {
+                        ReadSongs(toRead, read, pass2: false, halt.Token);
+                    }
+                    finally
+                    {
+                        if (Interlocked.Decrement(ref reading) == 0) read.CompleteAdding();
+                    }
+                }));
+            }
+
+            try
+            {
+                TakeAll(read, fastHits);
+                searchFailure?.Throw();
+            }
+            finally
+            {
+                halt.Cancel();
+                long end = clock.ElapsedMilliseconds + JoinMs;
+                foreach (var thread in threads) thread.Join((int)Math.Max(0L, end - clock.ElapsedMilliseconds));
+                TellOfFolders();
+            }
+        }
+
+        private void RunPass2(int readers)
+        {
+            var toCheck = new BlockingCollection<Listed>();
+            foreach (var song in pass2Queue) toCheck.Add(song);
+            toCheck.CompleteAdding();
+
+            int workerCount = Math.Min(readers, pass2Queue.Count);
+            var read = new BlockingCollection<Read>(workerCount * ReadAheadPerReader);
+            var halt = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            var threads = new List<Thread>(workerCount);
+            int reading = workerCount;
+            for (int i = 0; i < workerCount; i++)
+            {
+                threads.Add(Start($"OpenRT library verify {i + 1}", () =>
+                {
+                    try
+                    {
+                        ReadSongs(toCheck, read, pass2: true, halt.Token);
+                    }
+                    finally
+                    {
+                        if (Interlocked.Decrement(ref reading) == 0) read.CompleteAdding();
+                    }
+                }));
+            }
+
+            try
+            {
+                TakeAll(read, fastHits: null);
+            }
+            finally
+            {
+                halt.Cancel();
+                long end = clock.ElapsedMilliseconds + JoinMs;
+                foreach (var thread in threads) thread.Join((int)Math.Max(0L, end - clock.ElapsedMilliseconds));
+            }
         }
 
         private static Thread Start(string name, ThreadStart work)
@@ -172,7 +274,7 @@ namespace OpenRT.Library
             return thread;
         }
 
-        private void Search(BlockingCollection<Listed> toRead, CancellationToken halt)
+        private void Search(BlockingCollection<Listed> toRead, ConcurrentQueue<FastHit> fastHits, CancellationToken halt)
         {
             var listed = new HashSet<string>(StringComparer.Ordinal);
             try
@@ -186,12 +288,17 @@ namespace OpenRT.Library
                     Look(source, count);
                     try
                     {
-                        foreach (string path in source.List((folder, reason) => Skipped(count, folder, reason), () => library.WaitForTurn(halt)))
+                        foreach (string path in source.List(
+                            (folder, reason) => Skipped(count, folder, reason),
+                            () => library.WaitForTurn(halt),
+                            source.SupportsFastCheck ? IsKnownFastFolder : null))
                         {
                             if (!library.WaitForTurn(halt)) return;
                             if (!listed.Add(path)) continue;
                             Interlocked.Increment(ref count.Found);
-                            toRead.Add(new Listed(source, i, path), halt);
+                            var song = new Listed(source, i, path);
+                            if (TryHandlePass1Fast(song, fastHits)) continue;
+                            toRead.Add(song, halt);
                         }
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -221,6 +328,65 @@ namespace OpenRT.Library
             }
         }
 
+        private bool IsKnownFastFolder(string folder)
+        {
+            if (!known.TryGetValue(folder, out var entry) || !entry.IsFolder || entry.WriteTicks == 0)
+                return false;
+            try
+            {
+                var info = new DirectoryInfo(folder);
+                return info.Exists && info.LastWriteTimeUtc.Ticks == entry.WriteTicks;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentOutOfRangeException)
+            {
+                return false;
+            }
+        }
+
+        private bool TryHandlePass1Fast(Listed song, ConcurrentQueue<FastHit> fastHits)
+        {
+            if (!song.Source.SupportsFastCheck) return false;
+            FastSong? fast;
+            try
+            {
+                fast = song.Source.LookFast(song.Path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
+            {
+                // Fall back to full Take on a worker so the song's fault is reported and isolated cleanly.
+                return false;
+            }
+
+            if (fast is not { } now)
+            {
+                fastHits.Enqueue(new FastHit(song, Gone: true, NeedsPass2: false));
+                return true;
+            }
+
+            if (!known.TryGetValue(song.Path, out var entry) || !MatchesPass1Fast(entry, song.Source, now))
+                return false;
+
+            fastHits.Enqueue(new FastHit(song, Gone: false, NeedsPass2: now.NeedsDeepCheck));
+            return true;
+        }
+
+        private bool MatchesPass1Fast(ChartIndexEntry entry, SongSource source, FastSong fast)
+        {
+            if (entry.IsFolder != fast.IsFolder) return false;
+            if (entry.ReaderKey is not long storedKey) return false;
+            if (!fast.IsFolder)
+            {
+                if (entry.Length != fast.Length || entry.WriteTicks != fast.WriteTicks) return false;
+                return fast.Format != null
+                    && currentReaderKeys.TryGetValue(fast.Format, out long currentKey)
+                    && storedKey == currentKey;
+            }
+            if (entry.WriteTicks == 0 || entry.WriteTicks != fast.WriteTicks) return false;
+            if (fast.Format != null)
+                return currentReaderKeys.TryGetValue(fast.Format, out long currentKey) && storedKey == currentKey;
+            return activeReaderKeys.Contains(storedKey);
+        }
+
         private void Look(SongSource source, Counts count)
         {
             if (!source.MustBeThere) return;
@@ -243,7 +409,7 @@ namespace OpenRT.Library
             count.Incomplete = true;
         }
 
-        private void ReadSongs(BlockingCollection<Listed> toRead, BlockingCollection<Read> read, CancellationToken halt)
+        private void ReadSongs(BlockingCollection<Listed> toRead, BlockingCollection<Read> read, bool pass2, CancellationToken halt)
         {
             try
             {
@@ -253,7 +419,10 @@ namespace OpenRT.Library
                     Read result;
                     try
                     {
-                        result = new Read(song, library.Take(song.Source, song.Path, known, currentReaderKeys), null);
+                        if (pass2 && scanId != 0 && library.TryTakeJitResult(song.Path, scanId, out var jitTaken))
+                            result = new Read(song, jitTaken, null, AlreadySaved: true);
+                        else
+                            result = new Read(song, library.Take(song.Source, song.Path, known, currentReaderKeys), null);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
@@ -269,16 +438,18 @@ namespace OpenRT.Library
             }
         }
 
-        private void TakeAll(BlockingCollection<Read> read)
+        private void TakeAll(BlockingCollection<Read> read, ConcurrentQueue<FastHit>? fastHits)
         {
             try
             {
                 while (!read.IsCompleted)
                 {
+                    DrainFastHits(fastHits);
                     if (read.TryTake(out var song, ReportEveryMs, stop)) Accept(song);
+                    DrainFastHits(fastHits);
                     TellOfFolders();
                     Report(always: false);
-                    Publish();
+                    Publish(force: false);
                     if (stop.IsCancellationRequested) break;
                 }
             }
@@ -286,40 +457,183 @@ namespace OpenRT.Library
             {
                 // What has been read by now is still taken below.
             }
+            DrainFastHits(fastHits);
             while (read.TryTake(out var rest)) Accept(rest);
+            DrainFastHits(fastHits);
+        }
+
+        private void DrainFastHits(ConcurrentQueue<FastHit>? fastHits)
+        {
+            if (fastHits == null) return;
+            while (fastHits.TryDequeue(out var hit)) AcceptFastHit(hit);
+        }
+
+        private void AcceptFastHit(FastHit hit)
+        {
+            var song = hit.Song;
+            if (hit.Gone)
+            {
+                done++;
+                counts[song.SourceIndex].Done++;
+                if (song.Source.NameOf(song.Path, null) is { Length: > 0 } goneName) current = goneName;
+                counts[song.SourceIndex].Incomplete = true;
+                library.KeepOutOfPlace(song.Path);
+                RemovePath(song.Path, markDelta: true);
+                library.MarkVerified(song.Path);
+                return;
+            }
+
+            found.Add(song.Path);
+            var entry = known[song.Path];
+            if (entry.State == StoredSongState.Missing) changes.States[song.Path] = StoredSongState.Here;
+
+            BeatmapSet? shownSet = null;
+            if (entry.State == StoredSongState.Unreadable)
+            {
+                if (entry.SetKey.Length > 0) counts[song.SourceIndex].Incomplete = true;
+                library.KeepOutOfPlace(song.Path);
+                RemovePath(song.Path, markDelta: true);
+            }
+            else if (entry.Difficulties.Count > 0)
+            {
+                var written = new DateTime(Math.Clamp(entry.WriteTicks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks), DateTimeKind.Utc);
+                string? format = SongLibrary.FormatOfReaderKey(entry.ReaderKey, currentReaderKeys);
+                var keep = library.KeptOf(song.Path, entry.IsFolder, entry.Length, entry.WriteTicks, entry.Stamp, entry.ReaderKey, written, format, () => entry.ToSet(song.Path));
+                library.Keep(song.Path, keep with { Source = song.SourceIndex });
+                shownSet = keep.Set;
+                PutPath(song.Path, song.SourceIndex, keep.Set, written, markDelta: true);
+            }
+            else
+            {
+                library.KeepOutOfPlace(song.Path);
+            }
+
+            if (hit.NeedsPass2)
+            {
+                pass2Queue.Add(song);
+            }
+            else
+            {
+                done++;
+                counts[song.SourceIndex].Done++;
+                if (song.Source.NameOf(song.Path, shownSet) is { Length: > 0 } hitName) current = hitName;
+                library.MarkVerified(song.Path);
+            }
         }
 
         private void Accept(Read read)
         {
             read.Failure?.Throw();
-            var (song, taken, _) = read;
+            var (song, taken, _, alreadySaved) = read;
             done++;
             counts[song.SourceIndex].Done++;
             if (song.Source.NameOf(song.Path, taken.Set) is { Length: > 0 } name) current = name;
+            library.MarkVerified(song.Path);
+
             if (taken.Keep is { } keep) library.Keep(song.Path, keep with { Source = song.SourceIndex });
             else library.KeepOutOfPlace(song.Path);
+
             if (taken.There) found.Add(song.Path);
+            else found.Remove(song.Path);
+
             // A song listed once, which has a key, may still be there while it cannot be read.
             if (!taken.There || taken.Held || (taken.Set == null && known.TryGetValue(song.Path, out var was) && was.SetKey.Length > 0))
                 counts[song.SourceIndex].Incomplete = true;
-            if (taken.Upsert is { } upsert) changes.Upserts[song.Path] = upsert;
-            if (taken.NewState is { } state) changes.States[song.Path] = state;
-            if (changes.Upserts.Count >= SongLibrary.BatchSize) library.Save(changes);
 
-            if (taken.Set is not { Difficulties.Count: > 0 } set) return;
-            var winner = new Winner(set, taken.Written, song.SourceIndex, song.Path);
-            if (!byKey.TryGetValue(set.SetKey, out var existing))
+            if (!alreadySaved)
             {
-                byKey[set.SetKey] = winner;
-                fresh[set.SetKey] = set;
+                if (taken.Upsert is { } upsert) changes.Upserts[song.Path] = upsert;
+                if (taken.NewState is { } state) changes.States[song.Path] = state;
+                if (changes.Upserts.Count >= SongLibrary.BatchSize) library.Save(changes);
+            }
+
+            if (taken.Set is { Difficulties.Count: > 0 } set)
+                PutPath(song.Path, song.SourceIndex, set, taken.Written, markDelta: true);
+            else
+                RemovePath(song.Path, markDelta: true);
+        }
+
+        private void PruneMissingAfterPass1()
+        {
+            if (activeByPath.Count == 0) return;
+            var unlistedRoots = unlisted.IsEmpty ? null : unlisted.ToList();
+            List<string>? missing = null;
+            foreach (string path in activeByPath.Keys)
+            {
+                if (found.Contains(path)) continue;
+                if (unlistedRoots != null && unlistedRoots.Any(root => path == root || SongLibrary.IsUnder(path, root))) continue;
+                (missing ??= new List<string>()).Add(path);
+            }
+            if (missing == null) return;
+            foreach (string path in missing)
+            {
+                RemovePath(path, markDelta: true);
+                library.MarkVerified(path);
+            }
+        }
+
+        private void PutPath(string path, int sourceIndex, BeatmapSet set, DateTime written, bool markDelta)
+        {
+            string newKey = set.SetKey;
+            if (activeByPath.TryGetValue(path, out var previous))
+            {
+                string oldKey = previous.Set.SetKey;
+                if (ReferenceEquals(previous.Set, set) && string.Equals(oldKey, newKey, StringComparison.Ordinal))
+                {
+                    if (previous.Written == written && previous.SourceIndex == sourceIndex) return;
+                    activeByPath[path] = new Winner(set, written, sourceIndex, path);
+                    RecomputeWinner(newKey, markDelta);
+                    return;
+                }
+                if (!string.Equals(oldKey, newKey, StringComparison.Ordinal))
+                {
+                    if (pathsByKey.TryGetValue(oldKey, out var oldList))
+                    {
+                        oldList.Remove(path);
+                        if (oldList.Count == 0) pathsByKey.Remove(oldKey);
+                    }
+                    RecomputeWinner(oldKey, markDelta);
+                }
+            }
+
+            activeByPath[path] = new Winner(set, written, sourceIndex, path);
+            if (!pathsByKey.TryGetValue(newKey, out var list))
+                pathsByKey[newKey] = list = new List<string>(1);
+            if (!list.Contains(path)) list.Add(path);
+            RecomputeWinner(newKey, markDelta);
+        }
+
+        private void RemovePath(string path, bool markDelta)
+        {
+            if (!activeByPath.Remove(path, out var previous)) return;
+            string oldKey = previous.Set.SetKey;
+            if (pathsByKey.TryGetValue(oldKey, out var list))
+            {
+                list.Remove(path);
+                if (list.Count == 0) pathsByKey.Remove(oldKey);
+            }
+            RecomputeWinner(oldKey, markDelta);
+        }
+
+        private void RecomputeWinner(string setKey, bool markDelta)
+        {
+            if (!pathsByKey.TryGetValue(setKey, out var paths) || paths.Count == 0)
+            {
+                if (byKey.Remove(setKey) && markDelta) pendingDeltaKeys.Add(setKey);
                 return;
             }
-            duplicates++;
-            if (Beats(winner, existing))
+
+            Winner best = activeByPath[paths[0]];
+            for (int i = 1; i < paths.Count; i++)
             {
-                byKey[set.SetKey] = winner;
-                fresh[set.SetKey] = set;
+                Winner candidate = activeByPath[paths[i]];
+                if (Beats(candidate, best)) best = candidate;
             }
+
+            bool changed = !byKey.TryGetValue(setKey, out var currentWinner)
+                || !ReferenceEquals(currentWinner.Set, best.Set);
+            byKey[setKey] = best;
+            if (changed && markDelta) pendingDeltaKeys.Add(setKey);
         }
 
         // The newer copy; of two written at the same time the one that is listed first, whichever was read first.
@@ -350,15 +664,41 @@ namespace OpenRT.Library
             progress(new LibraryProgress(total, done, searching, current, folders));
         }
 
-        private void Publish()
+        private void Publish(bool force)
         {
             // Not once a play has started: preparing a portion for the screen would make it stutter.
-            if (portion == null || fresh.Count == 0 || clock.ElapsedMilliseconds < nextPortionMs || stop.IsCancellationRequested
-                || library.Paused) return;
-            var sets = fresh.Values.ToList();
-            fresh.Clear();
+            if (delta == null || pendingDeltaKeys.Count == 0 || (!force && clock.ElapsedMilliseconds < nextPortionMs)
+                || stop.IsCancellationRequested || library.Paused) return;
+
+            var added = new List<BeatmapSet>();
+            var changed = new List<BeatmapSet>();
+            var removed = new List<string>();
+            foreach (string key in pendingDeltaKeys)
+            {
+                bool had = shownByKey.TryGetValue(key, out var wasShown);
+                bool has = byKey.TryGetValue(key, out var nowWinner);
+                if (!had && has)
+                {
+                    added.Add(nowWinner.Set);
+                    shownByKey[key] = nowWinner.Set;
+                }
+                else if (had && !has)
+                {
+                    removed.Add(key);
+                    shownByKey.Remove(key);
+                }
+                else if (had && has && !ReferenceEquals(wasShown, nowWinner.Set))
+                {
+                    changed.Add(nowWinner.Set);
+                    shownByKey[key] = nowWinner.Set;
+                }
+            }
+            pendingDeltaKeys.Clear();
+
+            if (added.Count == 0 && changed.Count == 0 && removed.Count == 0) return;
+
             long before = clock.ElapsedMilliseconds;
-            portion(sets);
+            delta(new LibraryDelta(added, changed, removed));
             long now = clock.ElapsedMilliseconds;
             nextPortionMs = now + Math.Max(PortionEveryMs, PortionCostFactor * (now - before));
         }

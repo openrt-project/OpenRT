@@ -659,7 +659,7 @@ namespace OpenRT
             songLibrary = new SongLibrary(dataRoot, libraryStore) { OsuLazer = osuLazer };
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
-            ratingCache = new RatingCache(ratingStore, persist: snapshotDirectory == null);
+            ratingCache = new RatingCache(ratingStore, persist: snapshotDirectory == null, loadAsync: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
             WatchScannedPlays(replayRepairScanner);
@@ -1156,6 +1156,7 @@ namespace OpenRT
             // The music first: a fade-out that has finished disposes its track before a new selection can unpack audio.
             UpdateSongMusic(frameStampMs);
             UpdatePreview(frameStampMs);
+            UpdatePendingStart();
             UpdateChartSounds();
             UpdateMusic(frameStampMs);
             UpdateGetMaps();
@@ -5168,6 +5169,7 @@ namespace OpenRT
         /// </summary>
         private void RequestPreview(BeatmapSet set, BeatmapDifficulty diff)
         {
+            CancelPendingStart();
             Interlocked.Increment(ref previewGeneration);
             if (currentTrackSetKey == set.SetKey && !KeepsSet(set)) ReleaseToReopen(set);
             chartSoundLoader?.Leave(diff);
@@ -5300,13 +5302,39 @@ namespace OpenRT
             try
             {
                 if (!Current()) return;
-                LoadChartData(set, diff);
-                if (!Current()) return;
-                // A chart that plays no music file gets none here: its mix is made with its sounds. A chart with one takes over
-                // from a mix that was to go on.
-                if (!keepsMusic) track = OpenClip(diff);
-                if (BeatmapSet.ClipOf(diff) == null && !diff.PlaysNoMusic && (!keepsMusic || keepsMix))
-                    track = audioManager.LoadMusic(set, diff);
+                bool skipLoad = false;
+                if (songLibrary != null && songLibrary.NeedsVerification(set))
+                {
+                    var check = songLibrary.VerifyNow(set);
+                    if (!Current()) return;
+                    if (check.Status == SongVerificationStatus.MissingOrUnreadable)
+                    {
+                        skipLoad = true;
+                    }
+                    else if (check.Status == SongVerificationStatus.Changed && check.Updated is { } updated)
+                    {
+                        var matched = ReadAgain(new List<BeatmapSet> { updated }, set, diff);
+                        if (matched == null)
+                        {
+                            skipLoad = true;
+                        }
+                        else
+                        {
+                            set = matched.Set;
+                            diff = matched.Difficulty;
+                        }
+                    }
+                }
+                if (!skipLoad)
+                {
+                    LoadChartData(set, diff);
+                    if (!Current()) return;
+                    // A chart that plays no music file gets none here: its mix is made with its sounds. A chart with one takes over
+                    // from a mix that was to go on.
+                    if (!keepsMusic) track = OpenClip(diff);
+                    if (BeatmapSet.ClipOf(diff) == null && !diff.PlaysNoMusic && (!keepsMusic || keepsMix))
+                        track = audioManager.LoadMusic(set, diff);
+                }
             }
             catch (Exception ex)
             {
@@ -5521,8 +5549,74 @@ namespace OpenRT
             return true;
         }
 
+        private sealed record PendingStart(
+            int Generation,
+            BeatmapSet Set,
+            BeatmapDifficulty Difficulty,
+            PlayStart Start,
+            SongVerification Verification);
+
+        private int startVerificationGeneration;
+        private PendingStart? pendingStartResult;
+
+        private void CancelPendingStart()
+        {
+            Interlocked.Increment(ref startVerificationGeneration);
+            Interlocked.Exchange(ref pendingStartResult, null);
+        }
+
+        private void VerifyBeforeStart(int generation, BeatmapSet set, BeatmapDifficulty diff, PlayStart start)
+        {
+            SongVerification check;
+            try
+            {
+                check = songLibrary.VerifyNow(set);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.WriteLine($"[WARN] ERR_START_VERIFY_FAILED: {ChartSoundLoader.SongName(set)}: {ex.Message}");
+                check = new SongVerification(SongVerificationStatus.MissingOrUnreadable);
+            }
+            if (generation != Volatile.Read(ref startVerificationGeneration)) return;
+            Interlocked.Exchange(ref pendingStartResult, new PendingStart(generation, set, diff, start, check));
+        }
+
+        private void UpdatePendingStart()
+        {
+            if (Interlocked.Exchange(ref pendingStartResult, null) is not { } pending) return;
+            if (pending.Generation != Volatile.Read(ref startVerificationGeneration)) return;
+            if (currentScreen != ScreenState.SongSelect && !(pending.Start == PlayStart.Retry && currentScreen == ScreenState.Results))
+                return;
+
+            switch (pending.Verification.Status)
+            {
+                case SongVerificationStatus.MissingOrUnreadable:
+                    notificationOverlay.Post(Texts.Messages.SongNoticeTitle(), Texts.Messages.SongUnreadable(), ToastType.Warning);
+                    return;
+                case SongVerificationStatus.Changed when pending.Verification.Updated is { } updated:
+                    var matched = ReadAgain(new List<BeatmapSet> { updated }, pending.Set, pending.Difficulty);
+                    if (matched == null)
+                    {
+                        notificationOverlay.Post(Texts.Messages.SongNoticeTitle(), Texts.Messages.SongUnreadable(), ToastType.Warning);
+                        return;
+                    }
+                    StartGameplay(matched.Set, matched.Difficulty, pending.Start);
+                    return;
+                default:
+                    StartGameplay(pending.Set, pending.Difficulty, pending.Start);
+                    return;
+            }
+        }
+
         public void StartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start = PlayStart.First)
         {
+            CancelPendingStart();
+            if (snapshotDirectory == null && songLibrary != null && songLibrary.NeedsVerification(set))
+            {
+                int generation = Volatile.Read(ref startVerificationGeneration);
+                Task.Run(() => VerifyBeforeStart(generation, set, diff, start));
+                return;
+            }
             if (start == PlayStart.First) CancelRetry();
             returnToProfile = false;
             replayOriginChart = null;
@@ -10067,7 +10161,7 @@ namespace OpenRT
             {
                 try
                 {
-                    ratingCache.Start(sets);
+                    ratingCache.Start(sets, verifyFilesOnDisk: false);
                     odRatings.Start(sets);
                     ortmConversionWorker.Start(sets);
                 }
@@ -10932,6 +11026,7 @@ namespace OpenRT
             updateChecker?.Dispose();
             settings?.Dispose();
             // Stopped first: a list cut short by closing must not be shown as the whole library.
+            CancelPendingStart();
             libraryStop?.Cancel();
             osuLazerWatch?.Dispose();
             songLibrary?.Dispose();
