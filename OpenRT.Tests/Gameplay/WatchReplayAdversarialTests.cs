@@ -785,7 +785,7 @@ namespace OpenRT.Tests.Gameplay
             int? numberedMajorVersion = null,
             string? version = null,
             ulong ruleset = OrtrReplay.RulesetOpenRt,
-            ulong rulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
+            string? rulesVersion = null,
             ulong ratePermille = 1000,
             long audioOffsetMs = 0,
             long visualOffsetMs = 0,
@@ -809,7 +809,7 @@ namespace OpenRT.Tests.Gameplay
                 w.WriteUInt64(2); w.WriteByteString(new byte[NotesIdentity.DigestByteLength]);
                 w.WriteUInt64(8); w.WriteTextString("0.1.0");
                 w.WriteUInt64(9); w.WriteUInt64(ruleset);
-                w.WriteUInt64(10); w.WriteUInt64(rulesVersion);
+                w.WriteUInt64(10); w.WriteTextString(rulesVersion ?? OrtrPackage.SupportedOpenRtRulesVersion);
                 w.WriteUInt64(11); w.WriteStartArray(0); w.WriteEndArray();
                 w.WriteUInt64(12); w.WriteUInt64(ratePermille);
                 w.WriteUInt64(13); w.WriteInt64(audioOffsetMs);
@@ -879,7 +879,7 @@ namespace OpenRT.Tests.Gameplay
             textKeyWriter.WriteStartMap(1); textKeyWriter.WriteTextString("ruleset"); textKeyWriter.WriteUInt64(0); textKeyWriter.WriteEndMap();
             Assert.That(Game.TryLoadReplayForPlayback(dataDir, WriteRawOrtrPackage(dataDir, "textkey-cbor.ortr", textKeyWriter.Encode()), null).Succeeded, Is.False);
 
-            foreach (var (rs, rv) in new[] { (1UL, 1UL), (99UL, 1UL), (0UL, 2UL), (0UL, ulong.MaxValue) })
+            foreach (var (rs, rv) in new[] { (1UL, "draft"), (99UL, "draft"), (0UL, "2099-01-01"), (0UL, "unknown-rules") })
             {
                 string rel = WriteRawOrtrPackage(dataDir, $"rs-{rs}-rv-{rv}.ortr", EncodeCustomCbor(ruleset: rs, rulesVersion: rv));
                 var load = Game.TryLoadReplayForPlayback(dataDir, rel, null);

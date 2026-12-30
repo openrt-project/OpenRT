@@ -23,12 +23,12 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetVsrgContinuous, out var cont), Is.True);
             Assert.That(cont, Is.TypeOf<VsrgContinuousRuleset>());
             Assert.That(cont.RulesetId, Is.EqualTo(2UL));
-            Assert.That(cont.RulesVersion, Is.EqualTo(1U));
+            Assert.That(cont.RulesVersion, Is.EqualTo(VsrgContinuousRuleset.Version));
 
             Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetVsrgTimedOd, out var timed), Is.True);
             Assert.That(timed, Is.TypeOf<VsrgTimedOdRuleset>());
             Assert.That(timed.RulesetId, Is.EqualTo(3UL));
-            Assert.That(timed.RulesVersion, Is.EqualTo(1U));
+            Assert.That(timed.RulesVersion, Is.EqualTo(VsrgTimedOdRuleset.Version));
 
             Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetOpenRt, out _), Is.False);
             Assert.That(VsrgRulesetRegistry.TryGet(99UL, out _), Is.False);
@@ -412,7 +412,7 @@ namespace OpenRT.Tests.Gameplay
                     Version = OrtrPackage.Version,
                     ChartHash = SyntheticChartHash,
                     Ruleset = rulesetId,
-                    RulesVersion = 1,
+                    RulesVersion = ruleset.RulesVersion,
                     KeyCount = keyCount,
                     ScratchMask = scratchMask == 0UL ? null : scratchMask,
                     RatePermille = (ulong)ratePermille,
@@ -529,7 +529,7 @@ namespace OpenRT.Tests.Gameplay
                 Version = OrtrPackage.Version,
                 ChartHash = SyntheticChartHash,
                 Ruleset = OrtrReplay.RulesetVsrgTimedOd,
-                RulesVersion = 1,
+                RulesVersion = VsrgTimedOdRuleset.Version,
                 KeyCount = 8,
                 ScratchMask = 1UL,
                 RatePermille = 1000,
@@ -675,7 +675,7 @@ namespace OpenRT.Tests.Gameplay
                 Version = OrtrPackage.Version,
                 ChartHash = SyntheticChartHash,
                 Ruleset = rulesetId,
-                RulesVersion = 1,
+                RulesVersion = ruleset.RulesVersion,
                 KeyCount = 8,
                 ScratchMask = 1UL,
                 Mods = new List<string>(modIds),

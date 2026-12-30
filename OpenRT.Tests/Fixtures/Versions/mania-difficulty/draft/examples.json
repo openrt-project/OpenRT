@@ -1,0 +1,51 @@
+{
+  "version": "draft",
+  "examples": [
+    {
+      "name": "4k-stream-and-chords-1x",
+      "keyCount": 4,
+      "scratchMask": 0,
+      "rate": 1.0,
+      "notes": [
+        { "column": 0, "kind": "tap", "startMs": 1000 },
+        { "column": 1, "kind": "tap", "startMs": 1150 },
+        { "column": 2, "kind": "tap", "startMs": 1300 },
+        { "column": 3, "kind": "tap", "startMs": 1450 },
+        { "column": 0, "kind": "tap", "startMs": 1600 },
+        { "column": 2, "kind": "tap", "startMs": 1600 },
+        { "column": 1, "kind": "hold", "startMs": 1800, "endMs": 2400 },
+        { "column": 3, "kind": "tap", "startMs": 2000 },
+        { "column": 0, "kind": "tap", "startMs": 2200 },
+        { "column": 3, "kind": "tap", "startMs": 2400 },
+        { "column": 0, "kind": "tap", "startMs": 2550 },
+        { "column": 1, "kind": "tap", "startMs": 2700 },
+        { "column": 2, "kind": "tap", "startMs": 2850 },
+        { "column": 3, "kind": "tap", "startMs": 3000 }
+      ],
+      "expectedOverall": 4.2806959504442093,
+      "expectedStream": 4.5319952949831226,
+      "expectedJumpstream": 2.4187623611375408
+    },
+    {
+      "name": "7k1-scratch-1_2x",
+      "keyCount": 8,
+      "scratchMask": 1,
+      "rate": 1.2,
+      "notes": [
+        { "column": 0, "kind": "tap", "startMs": 1000 },
+        { "column": 1, "kind": "tap", "startMs": 1000 },
+        { "column": 3, "kind": "tap", "startMs": 1200 },
+        { "column": 5, "kind": "tap", "startMs": 1400 },
+        { "column": 7, "kind": "tap", "startMs": 1600 },
+        { "column": 0, "kind": "tap", "startMs": 1800 },
+        { "column": 2, "kind": "tap", "startMs": 1800 },
+        { "column": 4, "kind": "tap", "startMs": 2000 },
+        { "column": 6, "kind": "hold", "startMs": 2200, "endMs": 2800 },
+        { "column": 0, "kind": "tap", "startMs": 2400 }
+      ],
+      "expectedOverall": 3.39060539714009,
+      "expectedStream": 3.4227758425548083,
+      "expectedJumpstream": 0.0
+    }
+  ]
+}

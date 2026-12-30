@@ -106,7 +106,7 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void TheResultsShowMissesWithoutTimingErrors()
         {
-            var replay = new OrtrReplay { Ruleset = OrtrReplay.RulesetVsrgContinuous, RulesVersion = 1, KeyCount = 4, RatePermille = 1000 };
+            var replay = new OrtrReplay { Ruleset = OrtrReplay.RulesetVsrgContinuous, RulesVersion = VsrgContinuousRuleset.Version, KeyCount = 4, RatePermille = 1000 };
             var entry = new RulesetEntry("own", IsBuiltIn: false, FilePath: null, "", CustomRulesetPresets.VsrgTimedOd(8.0).WithoutJudgement(5));
 
             var view = ResultsLiveRescoreSession.RescoreToView(replay, Taps(), entry);

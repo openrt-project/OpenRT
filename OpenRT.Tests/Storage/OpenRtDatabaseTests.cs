@@ -105,7 +105,8 @@ namespace OpenRT.Tests.Storage
             Assert.That(ReadColumns(conn, "chart_ratings"), Is.EquivalentTo(new[]
             {
                 "rating_key", "chart_hash", "rate", "mode", "key_count", "calc_id", "calc_version",
-                "file_length", "write_ticks", "model_fingerprint", "official_version", "rr",
+                "file_length", "write_ticks", "model_fingerprint", "official_version",
+                "overall_difficulty", "tempo_bpm", "timing_hash", "rr",
                 "rr_status", "sr", "failed", "updated_utc"
             }));
             Assert.That(ReadColumns(conn, "plays"), Is.EquivalentTo(new[]
@@ -121,7 +122,8 @@ namespace OpenRT.Tests.Storage
                 "r7_score", "r7_accuracy", "r7_accuracy_e5", "r7_grade",
                 "r7_marvelous", "r7_perfect", "r7_great", "r7_good", "r7_bad", "r7_miss",
                 "mode", "key_count", "scratch_mask", "r7_version", "rhythm_judge_level", "halves", "first_ticks", "rating_hash",
-                "source_file_sha256", "reading_version", "source_chart", "bms_md5", "profile_id"
+                "source_file_sha256", "reading_version", "source_chart", "bms_md5", "profile_id",
+                "chart_rating_version", "play_rating_version", "official_rating_version"
             }));
         }
 

@@ -68,7 +68,7 @@ namespace OpenRT.Tests.Formats
                         ChartHash = chartHash,
                         GameVersion = "0.9.0",
                         Ruleset = ex["ruleset"]!.Value<ulong>(),
-                        RulesVersion = ex["rulesVersion"]!.Value<ulong>(),
+                        RulesVersion = ex["rulesVersion"]!.Value<string>()!,
                         RhythmJudgeLevel = ex["rhythmJudgeLevel"]?.Type == JTokenType.Integer ? ex["rhythmJudgeLevel"]!.Value<int>() : null,
                         RatePermille = ex["ratePermille"]!.Value<ulong>(),
                         AudioOffsetMs = ex["audioOffsetMs"]!.Value<long>(),

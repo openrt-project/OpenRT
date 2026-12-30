@@ -1,0 +1,10 @@
+{
+  "version": "draft",
+  "examples": [
+    { "name": "at-floor", "overall": 20.0, "accuracy": 70.0, "expectedOverall": 0.0, "expectedMultiplier": 0.0 },
+    { "name": "below-par", "overall": 20.0, "accuracy": 85.0, "expectedOverall": 7.8096132355961689, "expectedMultiplier": 0.39048066177980845 },
+    { "name": "at-par", "overall": 20.0, "accuracy": 93.0, "expectedOverall": 20.0, "expectedMultiplier": 1.0 },
+    { "name": "above-par", "overall": 20.0, "accuracy": 97.5, "expectedOverall": 22.257231265188015, "expectedMultiplier": 1.1128615632594008 },
+    { "name": "perfect", "overall": 20.0, "accuracy": 100.0, "expectedOverall": 25.0, "expectedMultiplier": 1.25 }
+  ]
+}

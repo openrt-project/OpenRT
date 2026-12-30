@@ -334,7 +334,7 @@ namespace OpenRT.Tests.Storage
                             await HangGuard.Within(queue.FlushAsync(), "the flush of the ratings").ConfigureAwait(false);
                         }
                         using var ro = OpenRtDatabase.Open(dir, writable: false);
-                        var loaded = new RatingStore(ro).LoadValid(FingerprintOf(defaultModelPath), OfficialFormulas.FormulaVersion, RatingCache.Rates);
+                        var loaded = new RatingStore(ro).LoadValid(FingerprintOf(defaultModelPath), OfficialFormulas.CacheVersion, RatingCache.Rates);
                         var finalInfo = new FileInfo(archive);
                         string key = RatingCache.KeyOf(set.Difficulties[0]);
                         if (!loaded.TryGetValue(key, out var r) || r.Length != finalInfo.Length || r.WriteTicks != finalInfo.LastWriteTimeUtc.Ticks || r.Failed != !c.StartFailed)
@@ -356,7 +356,7 @@ namespace OpenRT.Tests.Storage
             string caseDir = Path.Combine(root, $"race-{runId}");
             Directory.CreateDirectory(caseDir);
             string modelFp = FingerprintOf(defaultModelPath);
-            string official = OfficialFormulas.FormulaVersion;
+            string official = OfficialFormulas.CacheVersion;
 
             var paths = new string[c.SetCount];
             var sets = new BeatmapSet[c.SetCount];
@@ -736,14 +736,16 @@ namespace OpenRT.Tests.Storage
                 ins.Transaction = tx;
                 ins.CommandText = """
                     INSERT INTO chart_ratings (
-                        rating_key, chart_hash, rate, file_length, write_ticks,
+                        rating_key, chart_hash, rate, calc_version, file_length, write_ticks,
                         model_fingerprint, official_version, rr, rr_status, sr, failed, updated_utc
                     ) VALUES (
-                        $k, '', $r, $len, $ticks, $m, $o, $rr, $st, $sr, $f, '2026-01-01T00:00:00Z'
+                        $k, '', $r, $cv, $len, $ticks, $m, $o, $rr, $st, $sr, $f, '2026-01-01T00:00:00Z'
                     );
                     """;
                 var pk = ins.Parameters.Add("$k", SqliteType.Text);
                 var pr = ins.Parameters.Add("$r", SqliteType.Real);
+                var pcv = ins.Parameters.Add("$cv", SqliteType.Text);
+                pcv.Value = RhythmRating.Version;
                 var plen = ins.Parameters.Add("$len", SqliteType.Integer);
                 var pticks = ins.Parameters.Add("$ticks", SqliteType.Integer);
                 var pm = ins.Parameters.Add("$m", SqliteType.Text);

@@ -37,7 +37,7 @@ namespace OpenRT.Tests
         private static OrtrReplay MakeVsrg4KReplay(IReadOnlyList<string>? mods = null) => new()
         {
             Ruleset = OrtrReplay.RulesetVsrgContinuous,
-            RulesVersion = 1,
+            RulesVersion = VsrgContinuousRuleset.Version,
             KeyCount = 4,
             RatePermille = 1000,
             Mods = mods is null ? new List<string>() : mods.ToList(),
@@ -136,7 +136,7 @@ namespace OpenRT.Tests
                 var typingReplay = new OrtrReplay
                 {
                     Ruleset = OrtrReplay.RulesetOpenRt,
-                    RulesVersion = 1,
+                    RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                     RatePermille = 1000,
                     Events = new List<OrtrEvent>
                     {
@@ -224,7 +224,7 @@ namespace OpenRT.Tests
             };
             var replay = new OrtrReplay
             {
-                Ruleset = OrtrReplay.RulesetOpenRt, RulesVersion = 1, RatePermille = 1000,
+                Ruleset = OrtrReplay.RulesetOpenRt, RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion, RatePermille = 1000,
                 Events = new List<OrtrEvent>
                 {
                     new(Ms(560), FormatKeys.FromRhythmTyper("q"), OrtrEventKind.Press),
@@ -288,7 +288,7 @@ namespace OpenRT.Tests
                     ChartHash = new byte[NotesIdentity.DigestByteLength],
                     GameVersion = "0.4.0",
                     Ruleset = OrtrReplay.RulesetVsrgContinuous,
-                    RulesVersion = 1,
+                    RulesVersion = VsrgContinuousRuleset.Version,
                     KeyCount = 4,
                     RatePermille = 1000,
                     WindowsTicks = j4WinArr,

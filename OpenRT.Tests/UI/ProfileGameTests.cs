@@ -208,7 +208,7 @@ namespace OpenRT.Tests
                 KeyCount = sets[chart].Difficulties[0].KeyCount,
                 PlayedAtUtc = "2026-12-01T10:00:00Z",
                 Ruleset = (int)OrtrReplay.RulesetOpenRt,
-                RulesVersion = (int)OrtrPackage.SupportedOpenRtRulesVersion,
+                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 Grade = "S",
                 Accuracy = 99.0,
                 RhythmScore = 8.0,

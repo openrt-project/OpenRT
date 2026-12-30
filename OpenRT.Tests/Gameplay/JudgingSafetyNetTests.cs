@@ -140,7 +140,7 @@ namespace OpenRT.Tests.Gameplay
                 ChartHash = ChartHash.ToArray(),
                 GameVersion = "0.1.0",
                 Ruleset = ruleset,
-                RulesVersion = 1,
+                RulesVersion = OrtrPackage.CurrentRulesVersionFor(ruleset)!,
                 RatePermille = (ulong)Rates[rng.Int(0, Rates.Length - 1)],
                 AudioOffsetMs = rng.Int(-120, 120),
                 VisualOffsetMs = rng.Int(-50, 50),
@@ -468,7 +468,7 @@ namespace OpenRT.Tests.Gameplay
             // A play without its chart has no R7 result. The line keeps the place of three columns that repeated the stored
             // results of a play made at Judge 4, so that the hash stays what it was.
             bool j4 = r.JudgeLevel == JudgeLevels.Standard && replay.Results != null;
-            Assert.That(r.R7Version, Is.Zero);
+            Assert.That(r.R7Version, Is.Empty);
             line.Append(CultureInfo.InvariantCulture,
                 $"{r.Marvelous},{r.Perfect},{r.Great},{r.Good},{r.Bad},{r.Miss},{r.JudgeLevel},{r.OdOverride},{(j4 ? r.Score : 0)},{(j4 ? r.AccuracyE5 : 0)},{(j4 ? r.Grade : "")}\n");
         }

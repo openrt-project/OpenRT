@@ -30,7 +30,7 @@ namespace OpenRT.Tests.Formats
                 ChartHash = ChartHash.ToArray(),
                 GameVersion = "0.1.0",
                 Ruleset = ruleset,
-                RulesVersion = 1,
+                RulesVersion = OrtrPackage.CurrentRulesVersionFor(ruleset)!,
                 RatePermille = (ulong)ratePermille,
                 KeyCount = ruleset == OrtrReplay.RulesetRhythmJudgeLanes ? 4 : null,
                 WindowsTicks = new[] { press.Marvelous, press.Perfect, press.Great, press.Good, press.Bad, press.Miss },
@@ -172,11 +172,12 @@ namespace OpenRT.Tests.Formats
         public void ARulesVersionThisReaderDoesNotKnowOpensWithWhateverItHolds()
         {
             byte[] package = Package(RhythmJudgeReplay(OrtrReplay.RulesetRhythmJudgeTyping),
-                (10, Value(w => w.WriteUInt64(2))),
+                (10, Value(w => w.WriteTextString("2099-01-01"))),
                 (26, Value(w => w.WriteUInt64(20))),
                 (16, Array(1, 2, 3, 4, 5, 6)));
 
             OrtrReplay read = Read(package);
+            Assert.That(read.RulesVersion, Is.EqualTo("2099-01-01"));
             Assert.That(read.RhythmJudgeLevel, Is.EqualTo(20));
             Assert.That(read.Results!.Score, Is.EqualTo(102UL));
             Assert.That(() => OrtrPackage.Rejudge(read, new OrtmChart()), Throws.TypeOf<NotSupportedException>());

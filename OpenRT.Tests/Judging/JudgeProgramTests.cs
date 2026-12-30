@@ -150,6 +150,31 @@ namespace OpenRT.Tests.Judging
         }
 
         [Test]
+        public async Task AnUnknownRuleVersionIsAnsweredWithRulesetUnsupported()
+        {
+            CasesCommand.Write(temporary, new[] { RuleCases.All().First().Build() }, _ => { });
+            string good = File.ReadLines(Path.Combine(temporary, CasesCommand.JobsFile)).First();
+            string id = JudgeJson.ReadJob(good).Id!;
+            string chart = $"charts/{id}.ortm";
+            string replay = $"replays/{id}.ortr";
+
+            OrtrReplay future = OrtrPackage.Read(Path.Combine(temporary, replay)).Replay;
+            future.RulesVersion = "2099-01-01";
+            OrtrPackage.Write(Path.Combine(temporary, "future.ortr"), future);
+
+            string jobs = $"{{\"id\":\"future\",\"chart\":\"{chart}\",\"index\":0,\"replay\":\"future.ortr\"}}\n";
+            var output = new MemoryStream();
+            var log = new List<string>();
+
+            int exit = await JudgeCommand.RunAsync(
+                new MemoryStream(Encoding.UTF8.GetBytes(jobs)), output, temporary, 2, log.Add);
+
+            string line = Encoding.UTF8.GetString(output.ToArray()).TrimEnd('\n');
+            Assert.That(exit, Is.EqualTo(JudgeCommand.ExitSomeFailed));
+            Assert.That(line, Is.EqualTo("{\"id\":\"future\",\"program\":1,\"error\":\"ERR_JUDGE_RULESET_UNSUPPORTED\"}"));
+        }
+
+        [Test]
         public void CasesAreNotWrittenOverFiles()
         {
             Directory.CreateDirectory(temporary);

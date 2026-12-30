@@ -725,7 +725,7 @@ namespace OpenRT.Tests
                 ChartHash = hashBytes,
                 GameVersion = "0.1.0",
                 Ruleset = 99,
-                RulesVersion = 1,
+                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = 1000,
                 Results = new OrtrResults { Counts = new ulong[] { 80, 0, 0, 0, 0, 0 }, Score = 50_000, Accuracy = 0, MaxCombo = 80 }
             };

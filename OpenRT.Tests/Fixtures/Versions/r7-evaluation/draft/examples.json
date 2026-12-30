@@ -1,0 +1,54 @@
+{
+  "version": "draft",
+  "examples": [
+    {
+      "name": "rhythmtyper-od-play-judged-at-r7",
+      "mode": "rhythmtyper",
+      "ratePermille": 1000,
+      "audioOffsetMs": 0,
+      "releaseOffsetMs": 0,
+      "notes": [
+        { "key": "d", "kind": "tap", "startTicks": 10000000, "endTicks": 10000000 },
+        { "key": "f", "kind": "hold", "startTicks": 15000000, "endTicks": 20000000 }
+      ],
+      "events": [
+        { "ticks": 10100000, "key": "d", "kind": "press" },
+        { "ticks": 10500000, "key": "d", "kind": "release" },
+        { "ticks": 15200000, "key": "f", "kind": "press" },
+        { "ticks": 20150000, "key": "f", "kind": "release" }
+      ],
+      "expected": {
+        "counts": [2, 1, 0, 0, 0, 0],
+        "score": 987,
+        "accuracyE5": 9904820,
+        "grade": "SS"
+      }
+    },
+    {
+      "name": "mania-4k-random-play-judged-at-r7",
+      "mode": "mania",
+      "keyCount": 4,
+      "scratchMask": 0,
+      "ratePermille": 1000,
+      "audioOffsetMs": 0,
+      "releaseOffsetMs": 0,
+      "mods": ["random=42"],
+      "notes": [
+        { "column": 0, "kind": "tap", "startTicks": 10000000, "endTicks": 10000000 },
+        { "column": 1, "kind": "hold", "startTicks": 15000000, "endTicks": 20000000 }
+      ],
+      "events": [
+        { "ticks": 10100000, "column": 1, "kind": "press" },
+        { "ticks": 10500000, "column": 1, "kind": "release" },
+        { "ticks": 15200000, "column": 2, "kind": "press" },
+        { "ticks": 20150000, "column": 2, "kind": "release" }
+      ],
+      "expected": {
+        "counts": [2, 1, 0, 0, 0, 0],
+        "score": 986908,
+        "accuracyE5": 9904820,
+        "grade": "SS"
+      }
+    }
+  ]
+}

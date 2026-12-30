@@ -1,0 +1,24 @@
+{
+  "version": "draft",
+  "examples": [
+    {
+      "name": "4k-mixed-holds-chords-mines-rolls-1x",
+      "keyCount": 4,
+      "scratchMask": 0,
+      "rate": 1.0,
+      "notes": [
+        { "column": 0, "kind": "tap", "startMs": 1000 },
+        { "column": 1, "kind": "tap", "startMs": 1000 },
+        { "column": 2, "kind": "hold", "startMs": 1250, "endMs": 1750 },
+        { "column": 3, "kind": "mine", "startMs": 1500 },
+        { "column": 0, "kind": "roll", "startMs": 2000, "endMs": 2800 },
+        { "column": 1, "kind": "tap", "startMs": 3000 },
+        { "column": 2, "kind": "tap", "startMs": 3250 },
+        { "column": 3, "kind": "tap", "startMs": 3500 }
+      ],
+      "expectedOverall": 3.4847480400342601,
+      "expectedAverageNps": 3.2000000000000002,
+      "expectedPeakNps": 4.0
+    }
+  ]
+}

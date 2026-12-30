@@ -1,0 +1,11 @@
+{
+  "version": "draft",
+  "examples": [
+    { "name": "below-floor", "rr": 20.0, "accuracy": 79.5, "expected": 0.0 },
+    { "name": "at-floor", "rr": 20.0, "accuracy": 80.0, "expected": 0.0 },
+    { "name": "mid-below-par", "rr": 20.0, "accuracy": 87.5, "expected": 7.0710678118654755 },
+    { "name": "at-par", "rr": 20.0, "accuracy": 95.0, "expected": 20.0 },
+    { "name": "above-par", "rr": 20.0, "accuracy": 98.0, "expected": 22.16 },
+    { "name": "perfect", "rr": 20.0, "accuracy": 100.0, "expected": 26.0 }
+  ]
+}

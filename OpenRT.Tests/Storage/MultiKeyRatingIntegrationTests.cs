@@ -275,7 +275,7 @@ namespace OpenRT.Tests.Storage
                 ChartHashHex = diff.ChartHash,
                 ChartName = diff.Name,
                 Ruleset = rulesetId,
-                RulesVersion = 1,
+                RulesVersion = OrtrPackage.CurrentRulesVersionFor(rulesetId)!,
                 KeyCount = 4,
                 ScratchMask = 0UL,
                 RatePermille = 1000,

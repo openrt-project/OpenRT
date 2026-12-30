@@ -400,11 +400,11 @@ namespace OpenRT.Tests.Storage
             var sample = new Dictionary<string, ChartRatings>(StringComparer.Ordinal) { [RatingCache.KeyOf(difficulty)] = RatingsFor(difficulty) };
             string modelAlone = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(defaultModelPath)))[..16];
 
-            store.SaveChanges(sample, Array.Empty<string>(), modelAlone, OfficialFormulas.FormulaVersion);
+            store.SaveChanges(sample, Array.Empty<string>(), modelAlone, OfficialFormulas.CacheVersion);
             using (var cache = new RatingCache(store, modelPath: defaultModelPath, persist: false))
                 Assert.That(cache.TryGet(difficulty, out _), Is.False);
 
-            store.SaveChanges(sample, Array.Empty<string>(), FingerprintOf(defaultModelPath), OfficialFormulas.FormulaVersion);
+            store.SaveChanges(sample, Array.Empty<string>(), FingerprintOf(defaultModelPath), OfficialFormulas.CacheVersion);
             using (var cache = new RatingCache(store, modelPath: defaultModelPath, persist: false))
                 Assert.That(cache.TryGet(difficulty, out _), Is.True);
         }

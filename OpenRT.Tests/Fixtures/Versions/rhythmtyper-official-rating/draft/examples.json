@@ -1,0 +1,28 @@
+{
+  "version": "draft",
+  "upstreamFormulaVersion": "10.0.0",
+  "examples": [
+    {
+      "name": "od7-stream-nm-and-dt",
+      "overallDifficulty": 7.0,
+      "notes": [
+        { "key": "a", "kind": "tap", "startMs": 1000 },
+        { "key": "s", "kind": "tap", "startMs": 1200 },
+        { "key": "d", "kind": "tap", "startMs": 1400 },
+        { "key": "f", "kind": "tap", "startMs": 1600 },
+        { "key": "j", "kind": "tap", "startMs": 1800 },
+        { "key": "k", "kind": "tap", "startMs": 2000 },
+        { "key": "l", "kind": "hold", "startMs": 2200, "endMs": 2800 },
+        { "key": "d", "kind": "tap", "startMs": 3000 }
+      ],
+      "typingSections": [
+        { "startMs": 3500, "endMs": 5500, "text": "hello world" }
+      ],
+      "accuracy": 96.5,
+      "counts": [6, 1, 1, 0, 0, 0],
+      "expectedSrNm": 1.1340661864476109,
+      "expectedSrDt": 1.7656196374814519,
+      "expectedPpNm": 12.274100000000001
+    }
+  ]
+}

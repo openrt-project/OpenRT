@@ -329,7 +329,7 @@ namespace OpenRT.Tests.Formats
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = VsrgRhythmJudgeRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 RhythmJudgeLevel = 7,
@@ -392,7 +392,7 @@ namespace OpenRT.Tests.Formats
 
             // 3. Re-evaluating with ReplayRepairScanner when library no longer has v1Diff (only v2Diff or completely removed)
             //    uses kept chart_notes of v1Diff — NEVER judges on v2Diff (which would miss lane 1!).
-            playStore.UpsertAsync(v1Record with { R7Version = 0, R7Grade = "", R7Score = 0 }).GetAwaiter().GetResult();
+            playStore.UpsertAsync(v1Record with { R7Version = "", R7Grade = "", R7Score = 0 }).GetAwaiter().GetResult();
             using var scanner = new ReplayRepairScanner(root, playStore, chartResolver: (_, _) => default);
             scanner.ScanOnce();
 
@@ -539,7 +539,7 @@ namespace OpenRT.Tests.Formats
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = VsrgRhythmJudgeRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 RhythmJudgeLevel = 7,
@@ -646,7 +646,7 @@ namespace OpenRT.Tests.Formats
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = VsrgRhythmJudgeRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 RhythmJudgeLevel = 7,
@@ -677,7 +677,7 @@ namespace OpenRT.Tests.Formats
                 Grade = "SS",
                 Marvelous = 1,
                 OverallDifficulty = 8.5,
-                R7Version = 0
+                R7Version = ""
             }).GetAwaiter().GetResult();
 
             // 2. Preserving rhythm_score, pp, rating_hash, and OD on Typing kept-notes R7 repair when FirstTicks is known (set == null).
@@ -706,7 +706,7 @@ namespace OpenRT.Tests.Formats
                 PlayedAtUnixSeconds = 1_784_116_900UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeTyping,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = RhythmJudgeRules.RhythmTyperVersion,
                 RatePermille = 1000,
                 RhythmJudgeLevel = 7,
                 WindowsTicks = new[] { pressW.Marvelous, pressW.Perfect, pressW.Great, pressW.Good, pressW.Bad, pressW.Miss },
@@ -739,7 +739,7 @@ namespace OpenRT.Tests.Formats
                 MaxCombo = 1,
                 Grade = "SS",
                 Marvelous = 1,
-                R7Version = 0
+                R7Version = ""
             }).GetAwaiter().GetResult();
 
             // 3. Extreme-tick chart spanning > MaxMagnitudeTicks (-(1<<60) to +(1<<60)): fails if loaded at firstTicks=0, succeeds with exact FirstTicks.
@@ -770,7 +770,7 @@ namespace OpenRT.Tests.Formats
 
             // Null-FirstTicks play stayed waiting without corruption or negative R7 failure mark.
             PlayRecord nullFirstRow = playStore.GetByReplayPath(nullFirstWritten.RelativePath)!;
-            Assert.That(nullFirstRow.R7Version, Is.EqualTo(0));
+            Assert.That(nullFirstRow.R7Version, Is.EqualTo(""));
             Assert.That(nullFirstRow.Score, Is.EqualTo(1_000_000));
             Assert.That(nullFirstRow.Miss, Is.EqualTo(0));
             Assert.That(report.WaitingForR7, Is.EqualTo(1));
@@ -859,7 +859,7 @@ namespace OpenRT.Tests.Formats
                 ReplayPath = "Replays/2026-07/synth.ortr",
                 ChartHash = new string('a', 64),
                 Ruleset = (int)OrtrReplay.RulesetOpenRt,
-                RulesVersion = (int)OrtrPackage.SupportedOpenRtRulesVersion,
+                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 Score = 950_000,
                 Accuracy = 98.5,
                 Grade = "S",
@@ -940,7 +940,7 @@ namespace OpenRT.Tests.Formats
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = VsrgRhythmJudgeRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 RhythmJudgeLevel = 7,
@@ -970,7 +970,7 @@ namespace OpenRT.Tests.Formats
                 PlayedAtUnixSeconds = 1_784_116_900UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = VsrgRhythmJudgeRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 RhythmJudgeLevel = 7,
@@ -996,7 +996,7 @@ namespace OpenRT.Tests.Formats
                 PlayedAtUnixSeconds = 1_784_116_950UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = VsrgRhythmJudgeRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 RhythmJudgeLevel = 7,

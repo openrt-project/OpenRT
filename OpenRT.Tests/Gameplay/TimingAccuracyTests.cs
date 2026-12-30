@@ -136,21 +136,21 @@ namespace OpenRT.Tests.Gameplay
                 ChartHash = new byte[32],
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetOpenRt,
-                RulesVersion = 1,
+                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = 1000,
                 WindowsTicks = new[] { 225_000L, 450_000L, 900_000L, 1_350_000L, 1_800_000L, 1_800_000L },
                 Results = new OrtrResults { Counts = new ulong[] { 2, 0, 0, 0, 0, 0 }, Score = 656, Accuracy = 9_876_543, MaxCombo = 2 }
             };
             var evalOpenRt = PlayEvaluator.Evaluate(openRtStored, "Replays/2026-08/a.ortr", new string('a', 64), 128, 100L);
             Assert.That(evalOpenRt.Accuracy, Is.EqualTo(98.76543).Within(1e-12));
-            Assert.That((evalOpenRt.R7Version, evalOpenRt.R7Grade), Is.EqualTo((0, "")), "no chart, so no R7 result yet");
+            Assert.That((evalOpenRt.R7Version, evalOpenRt.R7Grade), Is.EqualTo(("", "")), "no chart, so no R7 result yet");
 
             var unknownFallback = new OrtrReplay
             {
                 Origin = OrtrReplay.OriginOpenRt,
                 GameVersion = "0.1.0",
                 Ruleset = 99,
-                RulesVersion = 1,
+                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = 1000,
                 Results = new OrtrResults { Counts = new ulong[] { 1, 0, 1, 0, 0, 0 }, Score = 500, Accuracy = 0, MaxCombo = 2 }
             };
