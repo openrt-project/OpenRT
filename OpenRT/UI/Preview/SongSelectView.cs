@@ -352,10 +352,19 @@ namespace OpenRT.UI.Preview
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
     /// <param name="Index">The absolute row for <see cref="RowAction"/>, the score index for <see cref="ScoreAction"/>, the set position for <see cref="PillAction"/>, the tab position for <see cref="TabAction"/>, <see cref="ModeChoiceAction"/> and <see cref="ModeToggleAction"/>, the entry for <see cref="RailAction"/>, or the choice index for <see cref="RulesetChoiceAction"/>; otherwise -1.</param>
     /// <param name="Layout">
-    /// The layout a <see cref="ModeChoiceAction"/> row stands for, or null where the row names a tab only; for
-    /// <see cref="ModeToggleAction"/> the layout whose charts it switches.
+    /// The layout a <see cref="ModeChoiceAction"/> row stands for, or null where the row names a tab or RhythmTyper variation;
+    /// for <see cref="ModeToggleAction"/> the Mania layout whose charts it switches.
     /// </param>
-    public readonly record struct SongSelectHit(string Action, int Index, RectangleF Rect, KeymodeKey? Layout = null)
+    /// <param name="TypingVariation">
+    /// The RhythmTyper keymode variation a <see cref="ModeChoiceAction"/> or <see cref="ModeToggleAction"/> row stands for,
+    /// or null for Mania layouts and mode tabs.
+    /// </param>
+    public readonly record struct SongSelectHit(
+        string Action,
+        int Index,
+        RectangleF Rect,
+        KeymodeKey? Layout = null,
+        TypingVariation? TypingVariation = null)
     {
         public const string RowAction = "row";
         public const string PillAction = "pill";

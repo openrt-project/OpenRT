@@ -215,6 +215,23 @@ song-select-mode-empty-help = Drop { $format } or .ortm files here, or add a son
 # Room: about 70 letters, one line; cut with an ellipsis when longer
 song-select-layout-empty-help = No songs in this layout. Pick another or show more in the tab menu.
 
+# Where: Song Select, in place of song-select-mode-empty-help when the typing mode has songs and the chosen keymode variation shows none
+# Means: another variation on the typing mode tab, or a switch there, brings the songs into the list
+# Room: about 70 letters, one line; cut with an ellipsis when longer
+song-select-typing-variation-empty-help = No songs in this keymode. Pick another or show more in the tab menu.
+
+# Where: Song Select, header at the top, on the typing mode tab when a non-default keymode variation filter is active
+# Means: names the typing mode together with the keymode variations currently listed
+# Room: about 28 letters, one line
+# $mode: name of the typing mode, common-typing-mode
+# $filter: selected keymode variations such as 40K, 30K + 31K, or song-select-typing-variations-all
+song-select-typing-tab-filtered = { $mode } · { $filter }
+
+# Where: Song Select, header at the top, as the filter value in song-select-typing-tab-filtered
+# Means: every keymode variation of the typing mode is listed together
+# Room: about 6 letters, one line
+song-select-typing-variations-all = All
+
 # Where: first or second button of an empty Song Select list
 # Means: asks for a folder of songs on this computer, which then joins the collection; the settings row for the same is settings-new-song-folder
 # Room: about 20 letters, one line

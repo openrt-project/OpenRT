@@ -231,6 +231,10 @@ namespace OpenRT
                 if (held.Any(made.IsInterchangeableWith)) namedBy = held;
                 layouts = layouts.Opening(made, namedBy);
             }
+            else if (dropped?.Difficulties.FirstOrDefault() is { Mode: GameMode.Typing } droppedTyping)
+            {
+                layouts = layouts.OpeningTyping(droppedTyping.TypingVariation);
+            }
             var tab = TabFor(wanted, asked.Chosen, tabs, layouts);
             // Read before the rows are sorted, so that a rating which arrives meanwhile counts as after them.
             int ratingsSeen = Volatile.Read(ref ratingChanges);
@@ -297,6 +301,8 @@ namespace OpenRT
             var shownBefore = keymodeTabs.ActiveKeymode;
             if (dropped?.Difficulties.FirstOrDefault()?.Keymode is { Mode: GameMode.Vsrg, IsValid: true } made)
                 vsrgSettings.ShowOpened(made, library.NamedBy);
+            else if (dropped?.Difficulties.FirstOrDefault() is { Mode: GameMode.Typing } droppedTyping)
+                vsrgSettings.ShowOpenedTyping(droppedTyping.TypingVariation);
             GoByLayouts(library.Layouts);
             // The rows are made by them.
             bool relisted = listDue;

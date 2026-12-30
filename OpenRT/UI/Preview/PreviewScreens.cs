@@ -1158,9 +1158,9 @@ namespace OpenRT.UI.Preview
         private static string TabName(SongSelectView view, int tab) =>
             view.ModeTabs is { } modes && tab < modes.Count ? modes[tab].Label : view.Tabs[tab];
 
-        // A tab with a layout to choose carries a small arrow.
-        private static bool HasLayouts(SongSelectView view, int tab) =>
-            view.ModeTabs is { } modes && tab < modes.Count && modes[tab].HasLayouts;
+        // A tab with a layout or RhythmTyper variation menu carries a small arrow.
+        private static bool HasTabMenu(SongSelectView view, int tab) =>
+            view.ModeTabs is { } modes && tab < modes.Count && modes[tab].HasTabMenu;
 
         /// <summary>Draws the mode tabs from <paramref name="left"/>; returns where they end, or <paramref name="left"/> without tabs.</summary>
         private static float DrawModeTabs(
@@ -1174,7 +1174,7 @@ namespace OpenRT.UI.Preview
             var widths = new float[tabs.Count];
             for (int i = 0; i < tabs.Count; i++)
                 widths[i] = p.Measure(TabName(view, i), 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad
-                    + (HasLayouts(view, i) ? ModeTabChevron : 0f);
+                    + (HasTabMenu(view, i) ? ModeTabChevron : 0f);
             string moreLabel = Texts.Sidebar.ShowOtherModes();
             float moreWidth = p.Measure(moreLabel, 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad + ModeTabChevron;
             // Without the modes behind the labels there is nothing to say which tabs to keep, so all are shown.
@@ -1195,10 +1195,10 @@ namespace OpenRT.UI.Preview
                 var tabRect = new RectangleF(x, strip.Y + ModeTabPadding, widths[i], ModeTabHeight);
                 if (active) p.Fill(tabRect, c.Accent, 7f);
                 var tabColour = active ? c.OnAccent : c.Muted;
-                bool layouts = HasLayouts(view, i);
-                float nameMiddle = tabRect.X + (tabRect.Width - (layouts ? ModeTabChevron : 0f)) / 2f;
+                bool hasMenu = HasTabMenu(view, i);
+                float nameMiddle = tabRect.X + (tabRect.Width - (hasMenu ? ModeTabChevron : 0f)) / 2f;
                 p.TextMiddle(TabName(view, i), nameMiddle, cy, 15f, tabColour, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-                if (layouts)
+                if (hasMenu)
                     DrawSmallChevron(p, tabRect.Right - ModeTabTextPad / 2f - 4f, cy, active && view.ModeMenuOpen && view.ModeMenuLayouts, tabColour);
                 hits.Add(new SongSelectHit(SongSelectHit.TabAction, i, tabRect));
                 x += widths[i] + ModeTabGap;
@@ -1218,10 +1218,10 @@ namespace OpenRT.UI.Preview
             return strip.Right;
         }
 
-        // One line of a list of modes: a tab, one of the layouts of a tab, a switch of what the layout in use shows, or a
-        // heading over such lines.
+        // One line of a list of modes: a tab, one of the layouts or RhythmTyper variations of a tab, a switch of what
+        // the one in use shows, or a heading over such lines.
         private readonly record struct ModeLine(int Tab, KeymodeKey? Layout, string Name, string Note,
-            bool Chosen = false, bool Heading = false, bool? On = null);
+            bool Chosen = false, bool Heading = false, bool? On = null, TypingVariation? Typing = null);
 
         /// <summary>
         /// The list open under the header. Behind the More tab it holds every mode without a tab of its own, with how many
@@ -1254,7 +1254,7 @@ namespace OpenRT.UI.Preview
             }
             if (view.ModeMenuLayouts)
             {
-                if (HasLayouts(view, active))
+                if (active < modes.Count && modes[active].HasLayouts)
                 {
                     AddLayouts(active);
                     if (modes[active].AlsoShow is { Count: > 0 } others)
@@ -1262,6 +1262,33 @@ namespace OpenRT.UI.Preview
                         lines.Add(new ModeLine(active, null, Texts.Sidebar.AlsoShow(), "", Heading: true));
                         foreach (var other in others)
                             lines.Add(new ModeLine(active, other.Layout, TextNames.Mode(other.Layout), "", On: other.On));
+                    }
+                }
+                else if (active < modes.Count && modes[active].TypingVariations is { Count: > 1 } variations)
+                {
+                    foreach (var entry in variations)
+                    {
+                        lines.Add(new ModeLine(
+                            active,
+                            null,
+                            TextNames.TypingVariation(entry.Variation),
+                            Texts.SongSelect.DifficultyCount(entry.ChartCount),
+                            Chosen: entry.Variation == modes[active].TypingChoice,
+                            Typing: entry.Variation));
+                    }
+                    if (modes[active].TypingAlsoShow is { Count: > 0 } typingOthers)
+                    {
+                        lines.Add(new ModeLine(active, null, Texts.Sidebar.AlsoShow(), "", Heading: true));
+                        foreach (var other in typingOthers)
+                        {
+                            lines.Add(new ModeLine(
+                                active,
+                                null,
+                                TextNames.TypingVariation(other.Variation),
+                                Texts.SongSelect.DifficultyCount(other.ChartCount),
+                                On: other.On,
+                                Typing: other.Variation));
+                        }
                     }
                 }
             }
@@ -1311,13 +1338,16 @@ namespace OpenRT.UI.Preview
                 // Behind More the layouts stand in from the modes, under their heading.
                 float indent = !view.ModeMenuLayouts && line.Layout != null ? 24f : 12f;
                 p.TextMiddle(line.Name, rect.X + indent, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                if (line.Note.Length > 0)
+                {
+                    float noteRight = view.ModeMenuLayouts ? rect.Right - 36f : rect.Right - 12f;
+                    p.TextMiddle(line.Note, noteRight, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                }
                 if (line.On is bool on) DrawSwitchBox(p, new RectangleF(rect.Right - 26f, middle - 8f, 16f, 16f), on);
                 else if (line.Chosen) p.Fill(new RectangleF(rect.Right - 20f, middle - 4f, 8f, 8f), c.Accent, 4f);
-                else if (line.Note.Length > 0)
-                    p.TextMiddle(line.Note, rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
                 hits.Add(line.On == null
-                    ? new SongSelectHit(SongSelectHit.ModeChoiceAction, line.Tab, rect, line.Layout ?? modes[line.Tab].Keymode)
-                    : new SongSelectHit(SongSelectHit.ModeToggleAction, line.Tab, rect, line.Layout));
+                    ? new SongSelectHit(SongSelectHit.ModeChoiceAction, line.Tab, rect, line.Typing == null ? (line.Layout ?? modes[line.Tab].Keymode) : null, line.Typing)
+                    : new SongSelectHit(SongSelectHit.ModeToggleAction, line.Tab, rect, line.Layout, line.Typing));
                 row++;
             }
         }

@@ -277,6 +277,29 @@ namespace OpenRT
             public static partial string LayoutEmptyHelp();
 
             /// <summary>
+            /// Where: Song Select, in place of song-select-mode-empty-help when the typing mode has songs and the chosen keymode variation shows none
+            /// Means: another variation on the typing mode tab, or a switch there, brings the songs into the list
+            /// Room: about 70 letters, one line; cut with an ellipsis when longer
+            /// </summary>
+            public static partial string TypingVariationEmptyHelp();
+
+            /// <summary>
+            /// Where: Song Select, header at the top, on the typing mode tab when a non-default keymode variation filter is active
+            /// Means: names the typing mode together with the keymode variations currently listed
+            /// Room: about 28 letters, one line
+            /// </summary>
+            /// <param name="mode">name of the typing mode, common-typing-mode</param>
+            /// <param name="filter">selected keymode variations such as 40K, 30K + 31K, or song-select-typing-variations-all</param>
+            public static partial string TypingTabFiltered(string mode, string filter);
+
+            /// <summary>
+            /// Where: Song Select, header at the top, as the filter value in song-select-typing-tab-filtered
+            /// Means: every keymode variation of the typing mode is listed together
+            /// Room: about 6 letters, one line
+            /// </summary>
+            public static partial string TypingVariationsAll();
+
+            /// <summary>
             /// Where: first or second button of an empty Song Select list
             /// Means: asks for a folder of songs on this computer, which then joins the collection; the settings row for the same is settings-new-song-folder
             /// Room: about 20 letters, one line

@@ -240,6 +240,34 @@ namespace OpenRT.Configuration
             ChangeLayouts(chosen => chosen.WithShown(layout, other, listed));
         }
 
+        /// <summary>Chooses <paramref name="variation"/> as the primary RhythmTyper keymode variation.</summary>
+        public void ChooseTypingVariation(TypingVariation variation)
+        {
+            ValidateTypingVariation(variation);
+            ChangeLayouts(chosen => chosen.WithTyping(variation));
+        }
+
+        /// <summary>Has RhythmTyper variation <paramref name="primary"/> list, or no longer list, charts of <paramref name="other"/>.</summary>
+        public void SetTypingShown(TypingVariation primary, TypingVariation other, bool listed)
+        {
+            ValidateTypingVariation(primary);
+            ValidateTypingVariation(other);
+            ChangeLayouts(chosen => chosen.WithTypingShown(primary, other, listed));
+        }
+
+        /// <summary>Keeps the active RhythmTyper variation and adds <paramref name="variation"/> to what it lists when needed.</summary>
+        public void ShowOpenedTyping(TypingVariation variation)
+        {
+            ValidateTypingVariation(variation);
+            ChangeLayouts(chosen => chosen.OpeningTyping(variation));
+        }
+
+        private static void ValidateTypingVariation(TypingVariation variation)
+        {
+            if (!TypingVariations.IsDefined(variation))
+                throw new ArgumentOutOfRangeException(nameof(variation), variation, "ERR_TYPING_VARIATION_INVALID: unknown RhythmTyper variation.");
+        }
+
         private void ChangeLayouts(Func<LaneLayouts, LaneLayouts> change)
         {
             lock (sync)
@@ -591,6 +619,7 @@ namespace OpenRT.Configuration
                 {
                     reportedFallbackKeymodes.Clear();
                     preservedModes = (JObject)root.DeepClone();
+                    layouts = LaneLayouts.Default;
                     LoadTyping(root["typing"]);
                     LoadVsrg(root["vsrg"]);
                 }
@@ -619,6 +648,42 @@ namespace OpenRT.Configuration
                 else
                     report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.typing.activeRulesetId' invalid; keeping default");
             }
+
+            if (obj.TryGetValue("keymode", StringComparison.Ordinal, out var keymodeToken) && keymodeToken.Type != JTokenType.Null)
+            {
+                if (keymodeToken.Type == JTokenType.String && TypingVariations.TryParse(keymodeToken.Value<string>(), out var variation))
+                    layouts = layouts.WithTyping(variation);
+                else
+                    report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.typing.keymode' names no keymode; keeping default");
+            }
+
+            if (obj["alsoShow"] is JObject typingAlsoShow)
+                LoadTypingLists(typingAlsoShow);
+            else if (obj["alsoShow"] != null && obj["alsoShow"]!.Type != JTokenType.Null)
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.typing.alsoShow' expected JSON object; keeping defaults");
+        }
+
+        private void LoadTypingLists(JObject listsObj)
+        {
+            foreach (var entry in listsObj.Properties())
+            {
+                if (entry.Value is not JArray others || !TypingVariations.TryParse(entry.Name, out var primary))
+                {
+                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.typing.alsoShow.{entry.Name}' is no keymode's list; showing its own charts");
+                    continue;
+                }
+
+                foreach (var named in others)
+                {
+                    if (named.Type != JTokenType.String || !TypingVariations.TryParse(named.Value<string>(), out var other)
+                        || other == primary)
+                    {
+                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.typing.alsoShow.{entry.Name}' names a keymode it cannot show; left out");
+                        continue;
+                    }
+                    layouts = layouts.WithTypingShown(primary, other, listed: true);
+                }
+            }
         }
 
         private void LoadVsrg(JToken? token)
@@ -640,7 +705,6 @@ namespace OpenRT.Configuration
                 report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.splitRatings' expected true or false; keeping default");
             SplitRatings.Value = split is { Type: JTokenType.Boolean } && split.Value<bool>();
 
-            layouts = LaneLayouts.Default;
             LoadObject(vsrgObj, "layouts", LoadLayouts);
             LoadObject(vsrgObj, "alsoShow", shown => LoadLists(shown, "alsoShow", listed: true));
             LoadObject(vsrgObj, "hide", hidden => LoadLists(hidden, "hide", listed: false));
@@ -810,6 +874,8 @@ namespace OpenRT.Configuration
                 typingObj["activeRulesetId"] = string.IsNullOrWhiteSpace(TypingActiveRulesetId.Value)
                     ? DefaultTypingActiveRulesetId
                     : TypingActiveRulesetId.Value.Trim();
+                typingObj["keymode"] = TypingVariations.Label(layouts.TypingChoice);
+                typingObj["alsoShow"] = SerializeTypingLists(layouts.TypingAlsoShown);
                 root["typing"] = typingObj;
 
                 var vsrgObj = root["vsrg"] as JObject ?? new JObject();
@@ -851,6 +917,19 @@ namespace OpenRT.Configuration
                 if (obj[layout.Label] is not JArray others)
                     obj[layout.Label] = others = new JArray();
                 others.Add(other.Label);
+            }
+            return obj;
+        }
+
+        private static JObject SerializeTypingLists(IEnumerable<(TypingVariation Primary, TypingVariation Other)> pairs)
+        {
+            var obj = new JObject();
+            foreach (var (primary, other) in pairs)
+            {
+                string key = TypingVariations.Label(primary);
+                if (obj[key] is not JArray others)
+                    obj[key] = others = new JArray();
+                others.Add(TypingVariations.Label(other));
             }
             return obj;
         }

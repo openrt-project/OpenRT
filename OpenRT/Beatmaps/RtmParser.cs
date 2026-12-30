@@ -368,6 +368,9 @@ namespace OpenRT.Beatmaps
             difficulty.KeyCount = full.KeyCount;
             difficulty.ScratchMask = full.ScratchMask;
             difficulty.TwoHalves = full.TwoHalves;
+            difficulty.CustomKeysEnabled = full.CustomKeysEnabled;
+            difficulty.NumberRowEnabled = full.NumberRowEnabled;
+            difficulty.SpacebarEnabled = full.SpacebarEnabled;
             difficulty.Notes = full.Notes;
             difficulty.TypingSections = full.TypingSections;
             difficulty.TimingPoints = full.TimingPoints;
@@ -758,6 +761,12 @@ namespace OpenRT.Beatmaps
             difficulty.TypingSections.RemoveAll(section => section == null);
             // The value of a file that states none: with NaN or infinity no list and no play could be saved.
             if (!double.IsFinite(difficulty.OverallDifficulty)) difficulty.OverallDifficulty = 5.0;
+            // In .rtm files, customKeysEnabled gates numberRowEnabled and spacebarEnabled.
+            if (!difficulty.CustomKeysEnabled)
+            {
+                difficulty.NumberRowEnabled = false;
+                difficulty.SpacebarEnabled = false;
+            }
             // TODO(#24): the converter does not know mines and takes one for a tap. As long as it does, so does this, or
             // a map would play one way before it is converted and another way after. The keyboard has no rolls at all.
             foreach (HitNote note in difficulty.Notes)

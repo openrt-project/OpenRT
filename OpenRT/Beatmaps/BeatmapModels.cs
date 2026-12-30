@@ -188,6 +188,10 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public KeymodeKey Keymode => KeymodeKey.Own(Mode, KeyCount, ScratchMask, TwoHalves);
 
+        /// <summary>The normalized RhythmTyper keymode variation (30K, 31K, 40K, or 41K) from the chart's key flags.</summary>
+        [JsonIgnore]
+        public TypingVariation TypingVariation => TypingVariations.Of(NumberRowEnabled, SpacebarEnabled);
+
         /// <summary>Per-chart scroll-velocity changes (sorted by time), empty when none.</summary>
         [JsonIgnore]
         public List<ScrollVelocityPoint> ScrollVelocities { get; set; } = new();

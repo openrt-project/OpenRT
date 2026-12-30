@@ -345,12 +345,12 @@ namespace OpenRT.Tests
             {
                 var rect = DrawnTab(i);
                 var name = words.Single(word => word.Text == tab.Label && rect.Contains(CentreOf(word.Box)));
-                return (tab.HasLayouts, Math.Round(rect.Width - name.Box.Width));
+                return (tab.HasTabMenu, Math.Round(rect.Width - name.Box.Width));
             }).ToList();
 
-            var plain = spare.Where(tab => !tab.HasLayouts).Select(tab => tab.Item2).Distinct().Single();
-            var withLayouts = spare.Where(tab => tab.HasLayouts).Select(tab => tab.Item2).ToList();
-            Assert.That(withLayouts, Has.Count.EqualTo(2).And.All.GreaterThan(plain + 8));
+            var plain = spare.Where(tab => !tab.HasTabMenu).Select(tab => tab.Item2).Distinct().Single();
+            var withMenu = spare.Where(tab => tab.HasTabMenu).Select(tab => tab.Item2).ToList();
+            Assert.That(withMenu, Has.Count.EqualTo(3).And.All.GreaterThan(plain + 8));
         }
 
         [TestCase(true)]
@@ -741,6 +741,272 @@ namespace OpenRT.Tests
             read.Add(new BeatmapSet { Difficulties = null! });
 
             Assert.That(() => Input, Throws.Nothing);
+        }
+
+        // ---------------------------------------------------------------- RhythmTyper keymode variations
+
+        private List<BeatmapSet> TypingVariationsLibrary()
+        {
+            var read = ReadLibrary();
+            // Alpha: 30K, Bravo: 31K, Charlie: 40K, Delta: 30K (leaves 41K empty for empty-state test), Echo/Foxtrot: 4K.
+            void AsTyping(BeatmapSet set, bool numberRow, bool spacebar)
+            {
+                var d = set.Difficulties[0];
+                d.Mode = GameMode.Typing;
+                d.KeyCount = OpenRT.Formats.FormatKeys.KeyCount;
+                d.ScratchMask = 0UL;
+                d.TwoHalves = false;
+                d.NumberRowEnabled = numberRow;
+                d.SpacebarEnabled = spacebar;
+            }
+            AsTyping(read[0], false, false);
+            AsTyping(read[1], false, true);
+            AsTyping(read[2], true, false);
+            AsTyping(read[3], false, false);
+            read[4].Difficulties[0].KeyCount = 4;
+            read[5].Difficulties[0].KeyCount = 4;
+            return read;
+        }
+
+        private void ShowRhythmTyper()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            Call("ApplyLibrary", TypingVariationsLibrary(), true);
+            Assert.That(Tabs.SelectKeymode(KeymodeKey.Typing), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+            Assert.That(Tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Typing));
+            Shown();
+            Shown();
+        }
+
+        private void PickTyping(TypingVariation variation, bool mouse)
+        {
+            var rows = Choices.ToList();
+            int row = rows.FindIndex(hit => hit.TypingVariation == variation);
+            Assert.That(row, Is.GreaterThanOrEqualTo(0), TypingVariations.Label(variation));
+            if (mouse)
+            {
+                Click(rows[row].Rect);
+            }
+            else
+            {
+                for (int i = 0; i < rows.Count + 4; i++) Press(Key.Up);
+                for (int i = 0; i < row; i++) Press(Key.Down);
+                Press(Key.Enter);
+            }
+            Assert.That(Screen.IsModeMenuOpen, Is.False);
+            Tick();
+            Shown();
+        }
+
+        private void FlipTyping(TypingVariation variation, bool mouse)
+        {
+            var rows = Hits.Where(hit => SongSelectHit.IsModeRow(hit.Action)).ToList();
+            int row = rows.FindIndex(hit => hit.Action == SongSelectHit.ModeToggleAction && hit.TypingVariation == variation);
+            Assert.That(row, Is.GreaterThanOrEqualTo(0), TypingVariations.Label(variation));
+            if (mouse)
+            {
+                Click(rows[row].Rect);
+            }
+            else
+            {
+                for (int i = 0; i < rows.Count; i++) Press(Key.Up);
+                for (int i = 0; i < row; i++) Press(Key.Down);
+                Press(Key.Enter);
+            }
+            Assert.That(Screen.IsModeMenuOpen, Is.True, "a switch keeps its list open");
+            Tick();
+            Shown();
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RhythmTyperTabDropdownSwitchesVariationsCombinesAlsoShowAndUpdatesLabels(bool mouse)
+        {
+            ShowRhythmTyper();
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Delta" }), "defaults to 30K only");
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.Common.TypingMode()));
+
+            OpenLayouts(mouse);
+            var words = Shown();
+            Assert.That(words, Does.Contain(Texts.Sidebar.AlsoShow()));
+            Assert.That(words, Does.Contain(Texts.SongSelect.DifficultyCount(2)), "30K count");
+            Assert.That(words, Does.Contain(Texts.SongSelect.DifficultyCount(1)), "31K and 40K counts");
+            Assert.That(words, Does.Contain(Texts.SongSelect.DifficultyCount(0)), "41K count");
+            Assert.That(Choices.Select(hit => hit.TypingVariation),
+                Is.EqualTo(new TypingVariation?[] { TypingVariation.Keys30, TypingVariation.Keys31, TypingVariation.Keys40, TypingVariation.Keys41 }));
+
+            // Switch to 40K only.
+            PickTyping(TypingVariation.Keys40, mouse);
+            Assert.That(Listed, Is.EqualTo(new[] { "Charlie" }));
+            Assert.That(Settings.Layouts.TypingChoice, Is.EqualTo(TypingVariation.Keys40));
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.SongSelect.TypingTabFiltered(
+                Texts.Common.TypingMode(), TextNames.TypingVariation(TypingVariation.Keys40))));
+
+            // Switch to 4K tab and back: RhythmTyper choice is preserved.
+            Press(Key.Tab, ModifierKeys.Control);
+            Assert.That(Tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Vsrg(4)));
+            Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
+            Assert.That(Tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Typing));
+            Assert.That(Listed, Is.EqualTo(new[] { "Charlie" }));
+
+            // Open dropdown, pick 30K, then toggle Also show for 31K, 40K, 41K.
+            OpenLayouts(mouse);
+            PickTyping(TypingVariation.Keys30, mouse);
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.Common.TypingMode()));
+
+            OpenLayouts(mouse);
+            FlipTyping(TypingVariation.Keys31, mouse);
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Bravo", "Delta" }));
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.SongSelect.TypingTabFiltered(
+                Texts.Common.TypingMode(),
+                $"{TextNames.TypingVariation(TypingVariation.Keys30)} + {TextNames.TypingVariation(TypingVariation.Keys31)}")));
+
+            FlipTyping(TypingVariation.Keys40, mouse);
+            FlipTyping(TypingVariation.Keys41, mouse);
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Bravo", "Charlie", "Delta" }));
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.SongSelect.TypingTabFiltered(
+                Texts.Common.TypingMode(), Texts.SongSelect.TypingVariationsAll())));
+        }
+
+        [Test]
+        public void RhythmTyperEmptyVariationShowsVariationEmptyCopyAndDismissesCleanly()
+        {
+            ShowRhythmTyper();
+            OpenLayouts(mouse: true);
+            PickTyping(TypingVariation.Keys41, mouse: true);
+
+            Assert.That(Listed, Is.Empty);
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.LibraryCount(0)));
+            Assert.That((Input.ListMessage, Input.EmptyMessage),
+                Is.EqualTo((Texts.SongSelect.TypingVariationEmptyHelp(), Texts.SongSelect.TypingVariationEmptyHelp())));
+
+            // Escape closes an open RhythmTyper dropdown without leaving Song Select.
+            OpenLayouts(mouse: false);
+            Press(Key.Escape);
+            Assert.That((Screen.IsModeMenuOpen, State), Is.EqualTo((false, ScreenState.SongSelect)));
+
+            // Clicking outside closes the dropdown without triggering the click underneath.
+            OpenLayouts(mouse: true);
+            Click(new RectangleF(1400f, 500f, 20f, 20f));
+            Assert.That((Screen.IsModeMenuOpen, Tabs.ActiveKeymode), Is.EqualTo((false, (KeymodeKey?)KeymodeKey.Typing)));
+        }
+
+        [Test]
+        public void RhythmTyperTabMenuDrivesGameListLabelsCountsEmptyCopyAndTabPersistenceWithoutGpu()
+        {
+            var lib = TypingVariationsLibrary();
+            Call("ApplyLibrary", lib, true);
+            Assert.That(Tabs.SelectKeymode(KeymodeKey.Typing), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+
+            // Defaults to RhythmTyper 30K only with clean "RhythmTyper" label and live counts.
+            Assert.That(Tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Typing));
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Delta" }));
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.Common.TypingMode()));
+            Assert.That(Input.ModeTabs![0].TypingVariations, Is.EqualTo(new[]
+            {
+                new TypingVariationCount(TypingVariation.Keys30, 2),
+                new TypingVariationCount(TypingVariation.Keys31, 1),
+                new TypingVariationCount(TypingVariation.Keys40, 1),
+                new TypingVariationCount(TypingVariation.Keys41, 0)
+            }));
+
+            // Populate drawn hits for the RhythmTyper tab dropdown without needing a Vulkan device.
+            void DrawRtMenu()
+            {
+                var rtTab = Input.ModeTabs![0];
+                var hits = new List<SongSelectHit>
+                {
+                    new(SongSelectHit.TabAction, 0, TabRect(0)),
+                    new(SongSelectHit.TabAction, 1, TabRect(1)),
+                    new(SongSelectHit.ModeMenuAreaAction, -1, new RectangleF(100f, 70f, 250f, 340f)),
+                    new(SongSelectHit.ModeChoiceAction, 0, new RectangleF(106f, 76f, 238f, 36f), null, TypingVariation.Keys30),
+                    new(SongSelectHit.ModeChoiceAction, 0, new RectangleF(106f, 112f, 238f, 36f), null, TypingVariation.Keys31),
+                    new(SongSelectHit.ModeChoiceAction, 0, new RectangleF(106f, 148f, 238f, 36f), null, TypingVariation.Keys40),
+                    new(SongSelectHit.ModeChoiceAction, 0, new RectangleF(106f, 184f, 238f, 36f), null, TypingVariation.Keys41)
+                };
+                float ty = 248f;
+                foreach (var sw in rtTab.TypingAlsoShow!)
+                {
+                    hits.Add(new SongSelectHit(SongSelectHit.ModeToggleAction, 0, new RectangleF(106f, ty, 238f, 36f), null, sw.Variation));
+                    ty += 36f;
+                }
+                var drawnField = typeof(SongSelectScreen).GetField("drawn", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                object frame = Activator.CreateInstance(drawnField.FieldType, hits.ToArray(), List.Items, Get<ChartListItem?>("highlighted")?.Set)!;
+                drawnField.FieldType.GetProperty("Modes")!.SetValue(frame, Input.ModeTabs);
+                drawnField.SetValue(Screen, frame);
+            }
+
+            // Clicking active RhythmTyper tab opens menu; choosing 40K closes menu and filters to Charlie.
+            DrawRtMenu();
+            Click(TabRect(0));
+            Assert.That(Screen.IsModeMenuOpen, Is.True);
+            Click(Hits.Single(h => h.Action == SongSelectHit.ModeChoiceAction && h.TypingVariation == TypingVariation.Keys40).Rect);
+            Assert.That(Screen.IsModeMenuOpen, Is.False);
+            Assert.That(Listed, Is.EqualTo(new[] { "Charlie" }));
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.SongSelect.TypingTabFiltered(
+                Texts.Common.TypingMode(), TextNames.TypingVariation(TypingVariation.Keys40))));
+
+            // Switching to 4K and back preserves 40K selection.
+            Press(Key.Tab, ModifierKeys.Control);
+            Assert.That(Tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Vsrg(4)));
+            Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
+            Assert.That(Tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Typing));
+            Assert.That(Listed, Is.EqualTo(new[] { "Charlie" }));
+
+            // Selecting empty variation (41K) shows TypingVariationEmptyHelp.
+            DrawRtMenu();
+            Click(TabRect(0));
+            Click(Hits.Single(h => h.Action == SongSelectHit.ModeChoiceAction && h.TypingVariation == TypingVariation.Keys41).Rect);
+            Assert.That(Listed, Is.Empty);
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.LibraryCount(0)));
+            Assert.That((Input.ListMessage, Input.EmptyMessage),
+                Is.EqualTo((Texts.SongSelect.TypingVariationEmptyHelp(), Texts.SongSelect.TypingVariationEmptyHelp())));
+
+            // Switching back to 30K and toggling Also show for 31K, 40K, 41K reaches "RhythmTyper · All".
+            DrawRtMenu();
+            Click(TabRect(0));
+            Click(Hits.Single(h => h.Action == SongSelectHit.ModeChoiceAction && h.TypingVariation == TypingVariation.Keys30).Rect);
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.Common.TypingMode()));
+
+            DrawRtMenu();
+            Click(TabRect(0));
+            Click(Hits.Single(h => h.Action == SongSelectHit.ModeToggleAction && h.TypingVariation == TypingVariation.Keys31).Rect);
+            Assert.That(Screen.IsModeMenuOpen, Is.True, "Also show toggle keeps menu open");
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Bravo", "Delta" }));
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.SongSelect.TypingTabFiltered(
+                Texts.Common.TypingMode(),
+                $"{TextNames.TypingVariation(TypingVariation.Keys30)} + {TextNames.TypingVariation(TypingVariation.Keys31)}")));
+
+            Click(Hits.Single(h => h.Action == SongSelectHit.ModeToggleAction && h.TypingVariation == TypingVariation.Keys40).Rect);
+            Click(Hits.Single(h => h.Action == SongSelectHit.ModeToggleAction && h.TypingVariation == TypingVariation.Keys41).Rect);
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Bravo", "Charlie", "Delta" }));
+            Assert.That(Input.Tabs![Input.ActiveTabIndex], Is.EqualTo(Texts.SongSelect.TypingTabFiltered(
+                Texts.Common.TypingMode(), Texts.SongSelect.TypingVariationsAll())));
+
+            // Escape closes menu; outside click also closes menu.
+            Press(Key.Escape);
+            Assert.That(Screen.IsModeMenuOpen, Is.False);
+            DrawRtMenu();
+            Click(TabRect(0));
+            Assert.That(Screen.IsModeMenuOpen, Is.True);
+            Click(new RectangleF(1400f, 500f, 20f, 20f));
+            Assert.That(Screen.IsModeMenuOpen, Is.False);
+
+            // Opening a hidden 40K chart via SelectInSongSelect reveals it without replacing 30K as primary.
+            Call("ChooseTypingVariation", TypingVariation.Keys30);
+            Settings.SetTypingShown(TypingVariation.Keys30, TypingVariation.Keys31, false);
+            Settings.SetTypingShown(TypingVariation.Keys30, TypingVariation.Keys40, false);
+            Settings.SetTypingShown(TypingVariation.Keys30, TypingVariation.Keys41, false);
+            Call("TakeLaneLayouts");
+            Call("RelistIfDue");
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Delta" }));
+
+            Call("SelectInSongSelect", lib[2], lib[2].Difficulties[0]);
+            Assert.That(Settings.Layouts.TypingChoice, Is.EqualTo(TypingVariation.Keys30));
+            Assert.That(Listed, Does.Contain("Charlie"));
+            Assert.That(Chosen, Is.EqualTo("Charlie"));
         }
 
         // ---------------------------------------------------------------- keys and the pointer

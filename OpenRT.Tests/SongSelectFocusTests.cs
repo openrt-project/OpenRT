@@ -302,6 +302,74 @@ namespace OpenRT.Tests
             Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.Ruleset), "non-search focus is left intact");
         }
 
+        [Test]
+        public void RhythmTyperTabMenuSupportsClickKeyboardNavigationTogglesAndDismissal()
+        {
+            var rtTab = new SongSelectKeymodeTab(KeymodeKey.Typing, 4, 2)
+            {
+                TypingChoice = TypingVariation.Keys40,
+                TypingVariations = new[]
+                {
+                    new TypingVariationCount(TypingVariation.Keys30, 2),
+                    new TypingVariationCount(TypingVariation.Keys31, 1),
+                    new TypingVariationCount(TypingVariation.Keys40, 1),
+                    new TypingVariationCount(TypingVariation.Keys41, 0)
+                },
+                TypingAlsoShow = new[]
+                {
+                    new TypingVariationSwitch(TypingVariation.Keys30, false, 2),
+                    new TypingVariationSwitch(TypingVariation.Keys31, false, 1),
+                    new TypingVariationSwitch(TypingVariation.Keys41, false, 0)
+                },
+                ListedCount = 1
+            };
+            var modes = new[] { rtTab, new SongSelectKeymodeTab(KeymodeKey.Vsrg(4), 1, 1) };
+            var tabRect = new RectangleF(100f, 16f, 140f, 32f);
+            var areaRect = new RectangleF(100f, 58f, 250f, 300f);
+            var choice30 = new SongSelectHit(SongSelectHit.ModeChoiceAction, 0, new RectangleF(106f, 64f, 238f, 36f), null, TypingVariation.Keys30);
+            var choice31 = new SongSelectHit(SongSelectHit.ModeChoiceAction, 0, new RectangleF(106f, 100f, 238f, 36f), null, TypingVariation.Keys31);
+            var choice40 = new SongSelectHit(SongSelectHit.ModeChoiceAction, 0, new RectangleF(106f, 136f, 238f, 36f), null, TypingVariation.Keys40);
+            var choice41 = new SongSelectHit(SongSelectHit.ModeChoiceAction, 0, new RectangleF(106f, 172f, 238f, 36f), null, TypingVariation.Keys41);
+            var toggle30 = new SongSelectHit(SongSelectHit.ModeToggleAction, 0, new RectangleF(106f, 236f, 238f, 36f), null, TypingVariation.Keys30);
+            var hits = new[]
+            {
+                new SongSelectHit(SongSelectHit.TabAction, 0, tabRect),
+                new SongSelectHit(SongSelectHit.ModeMenuAreaAction, -1, areaRect),
+                choice30, choice31, choice40, choice41, toggle30
+            };
+
+            var drawnField = typeof(SongSelectScreen).GetField("drawn", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            object frame = Activator.CreateInstance(drawnField.FieldType, hits, Array.Empty<ChartListItem>(), null)!;
+            drawnField.FieldType.GetProperty("Modes")!.SetValue(frame, modes);
+            drawnField.SetValue(screen, frame);
+            screen.SyncTopControls(visibleTabCount: 2, activeTabIndex: 0, rulesetSwitcherVisible: false);
+
+            // Keyboard opens the menu with active primary variation (40K at index 2) highlighted.
+            screen.SetFocus(SongSelectFocus.Tabs);
+            Assert.That(screen.OpenLayoutMenu(), Is.True);
+            Assert.That(screen.IsModeMenuOpen, Is.True);
+            Assert.That(screen.HandleModeMenuKey(Veldrid.Key.Enter, out var pickedInitial), Is.True);
+            Assert.That(pickedInitial?.TypingVariation, Is.EqualTo(TypingVariation.Keys40));
+            Assert.That(screen.IsModeMenuOpen, Is.False);
+
+            // Clicking the active tab opens the menu; clicking a toggle keeps it open; clicking outside dismisses it.
+            Assert.That(screen.PressModeMenu(new Vector2(150f, 30f), out var tabPick), Is.True);
+            Assert.That((screen.IsModeMenuOpen, tabPick), Is.EqualTo((true, (SongSelectHit?)null)));
+
+            Assert.That(screen.PressModeMenu(new Vector2(150f, 250f), out var togglePick), Is.True);
+            Assert.That((screen.IsModeMenuOpen, togglePick?.Action, togglePick?.TypingVariation),
+                Is.EqualTo((true, SongSelectHit.ModeToggleAction, (TypingVariation?)TypingVariation.Keys30)));
+
+            Assert.That(screen.PressModeMenu(new Vector2(900f, 500f), out var outsidePick), Is.False);
+            Assert.That((screen.IsModeMenuOpen, outsidePick), Is.EqualTo((false, (SongSelectHit?)null)));
+
+            // Down opens from Tabs focus; Escape closes without picking.
+            Assert.That(screen.HandleModeMenuKey(Veldrid.Key.Down, out _), Is.True);
+            Assert.That(screen.IsModeMenuOpen, Is.True);
+            Assert.That(screen.HandleModeMenuKey(Veldrid.Key.Escape, out var escPick), Is.True);
+            Assert.That((screen.IsModeMenuOpen, escPick), Is.EqualTo((false, (SongSelectHit?)null)));
+        }
+
         private Vector2? Hover() => (Vector2?)typeof(SongSelectScreen).GetField("hover", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(screen);
     }
 }

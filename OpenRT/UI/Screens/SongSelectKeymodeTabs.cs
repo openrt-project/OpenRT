@@ -11,29 +11,81 @@ namespace OpenRT.UI.Screens
     /// </summary>
     public readonly record struct LayoutSwitch(KeymodeKey Layout, bool On);
 
+    /// <summary>A RhythmTyper keymode variation and how many charts of it the library holds.</summary>
+    public readonly record struct TypingVariationCount(TypingVariation Variation, int ChartCount);
+
+    /// <summary>A switch under the RhythmTyper tab's chosen variation: whether it lists charts of <paramref name="Variation"/> as well.</summary>
+    public readonly record struct TypingVariationSwitch(TypingVariation Variation, bool On, int ChartCount);
+
     /// <summary>
     /// One mode tab of the Song Select top bar: RhythmTyper, or a number of lanes, with the difficulty and song counts of
     /// all its charts. <paramref name="Keymode"/> is the layout in use.
     /// </summary>
     public readonly record struct SongSelectKeymodeTab(KeymodeKey Keymode, int ChartCount, int SongCount = 0)
     {
-        /// <summary>Player-facing tab label such as <c>"RhythmTyper"</c>, <c>"4K"</c>, <c>"7K"</c>, or <c>"7K+1"</c>.</summary>
-        public string Label => TextNames.Mode(Keymode);
+        /// <summary>
+        /// Player-facing tab label such as <c>"RhythmTyper"</c>, <c>"RhythmTyper · 40K"</c>, <c>"RhythmTyper · 30K + 31K"</c>,
+        /// <c>"RhythmTyper · All"</c>, <c>"4K"</c>, <c>"7K"</c>, or <c>"7K+1"</c>.
+        /// </summary>
+        public string Label
+        {
+            get
+            {
+                if (Keymode.Mode != GameMode.Typing || TypingChoice is not { } primary)
+                    return TextNames.Mode(Keymode);
+
+                var shown = ShownTypingVariations(primary, TypingAlsoShow);
+                if (shown.Count == 1 && shown[0] == Beatmaps.TypingVariations.Default)
+                    return TextNames.Mode(Keymode);
+
+                string filter = shown.Count == Beatmaps.TypingVariations.All.Count
+                    ? Texts.SongSelect.TypingVariationsAll()
+                    : string.Join(" + ", shown.Select(TextNames.TypingVariation));
+                return Texts.SongSelect.TypingTabFiltered(TextNames.Mode(Keymode), filter);
+            }
+        }
 
         /// <summary>The layouts the tab can be switched to, <see cref="Keymode"/> among them; null for RhythmTyper.</summary>
         public IReadOnlyList<KeymodeKey>? Layouts { get; init; }
 
-        /// <summary>Whether there is a layout to choose.</summary>
+        /// <summary>Whether there is a Mania lane layout to choose.</summary>
         public bool HasLayouts => Layouts is { Count: > 1 };
 
         /// <summary>The other layouts whose charts <see cref="Keymode"/> can list as well, in order; null for RhythmTyper.</summary>
         public IReadOnlyList<LayoutSwitch>? AlsoShow { get; init; }
+
+        /// <summary>The primary RhythmTyper keymode variation chosen; null for Mania tabs.</summary>
+        public TypingVariation? TypingChoice { get; init; }
+
+        /// <summary>All four RhythmTyper keymode variations with their live chart counts; null for Mania tabs.</summary>
+        public IReadOnlyList<TypingVariationCount>? TypingVariations { get; init; }
+
+        /// <summary>The other RhythmTyper variations whose charts can be listed alongside <see cref="TypingChoice"/>; null for Mania tabs.</summary>
+        public IReadOnlyList<TypingVariationSwitch>? TypingAlsoShow { get; init; }
+
+        /// <summary>Whether this tab opens a dropdown menu (Mania layouts or RhythmTyper keymode variations).</summary>
+        public bool HasTabMenu => HasLayouts || TypingVariations is { Count: > 1 };
 
         /// <summary>How many of the tab's charts <see cref="Keymode"/> lists.</summary>
         public int ListedCount { get; init; }
 
         /// <summary>Whether the header keeps this tab in view when the tabs do not all fit: a core mode that has songs.</summary>
         public bool StaysInView => SongCount > 0 && SongSelectKeymodeTabs.IsCore(Keymode);
+
+        private static List<TypingVariation> ShownTypingVariations(TypingVariation primary, IReadOnlyList<TypingVariationSwitch>? alsoShow)
+        {
+            var shown = new List<TypingVariation>(Beatmaps.TypingVariations.All.Count) { primary };
+            if (alsoShow != null)
+            {
+                for (int i = 0; i < alsoShow.Count; i++)
+                {
+                    if (alsoShow[i].On && !shown.Contains(alsoShow[i].Variation))
+                        shown.Add(alsoShow[i].Variation);
+                }
+            }
+            shown.Sort();
+            return shown;
+        }
     }
 
     /// <summary>
@@ -88,12 +140,15 @@ namespace OpenRT.UI.Screens
             set
             {
                 choices = value;
-                tabs = Named(tabs, LibraryLayouts, charted, value);
+                tabs = Named(tabs, LibraryLayouts, charted, typingCharted, value);
             }
         }
 
         // How many charts were made for each own layout, as last built.
         private IReadOnlyDictionary<KeymodeKey, int> charted = new Dictionary<KeymodeKey, int>();
+
+        // How many RhythmTyper charts exist for each keymode variation, as last built.
+        private IReadOnlyDictionary<TypingVariation, int> typingCharted = new Dictionary<TypingVariation, int>();
 
         /// <summary>The own layouts of the charts the tabs were last built from; a new list after each build.</summary>
         public IReadOnlyList<KeymodeKey> LibraryLayouts { get; private set; } = Array.Empty<KeymodeKey>();
@@ -125,7 +180,11 @@ namespace OpenRT.UI.Screens
         public static IReadOnlyList<SongSelectKeymodeTab> BuildTabs(IEnumerable<BeatmapSet> library) => Build(library).Tabs;
 
         /// <summary>The tabs of a library with the own layouts of its charts.</summary>
-        internal readonly record struct Built(SongSelectKeymodeTab[] Tabs, KeymodeKey[] Layouts, IReadOnlyDictionary<KeymodeKey, int> Charts)
+        internal readonly record struct Built(
+            SongSelectKeymodeTab[] Tabs,
+            KeymodeKey[] Layouts,
+            IReadOnlyDictionary<KeymodeKey, int> Charts,
+            IReadOnlyDictionary<TypingVariation, int> TypingCharts)
         {
             /// <summary>Whether there is a tab for the lanes of <paramref name="keymode"/>.</summary>
             public bool Has(KeymodeKey keymode) => Array.Exists(Tabs, tab => tab.Keymode.IsInterchangeableWith(keymode));
@@ -142,7 +201,7 @@ namespace OpenRT.UI.Screens
         // The tabs named by the layouts chosen: the counts stay, since a tab counts every chart of its lanes. It passes
         // over the library's layouts, never its charts.
         private static SongSelectKeymodeTab[] Named(SongSelectKeymodeTab[] tabs, IReadOnlyList<KeymodeKey> library,
-            IReadOnlyDictionary<KeymodeKey, int> charted, LaneLayouts chosen)
+            IReadOnlyDictionary<KeymodeKey, int> charted, IReadOnlyDictionary<TypingVariation, int> typingCharted, LaneLayouts chosen)
         {
             var named = new SongSelectKeymodeTab[tabs.Length];
             for (int i = 0; i < tabs.Length; i++)
@@ -160,7 +219,30 @@ namespace OpenRT.UI.Screens
                     int listed = charted.Where(made => chosen.Shows(layout, made.Key)).Sum(made => made.Value);
                     tab = tab with { Keymode = layout, Layouts = LaneLayouts.Offered(lanes, library), AlsoShow = others, ListedCount = listed };
                 }
-                else tab = tab with { ListedCount = tab.ChartCount };
+                else
+                {
+                    var primary = chosen.TypingChoice;
+                    var variations = new TypingVariationCount[TypingVariations.All.Count];
+                    var others = new List<TypingVariationSwitch>(TypingVariations.All.Count - 1);
+                    int listed = 0;
+                    for (int v = 0; v < TypingVariations.All.Count; v++)
+                    {
+                        var variation = TypingVariations.All[v];
+                        int count = typingCharted.GetValueOrDefault(variation);
+                        variations[v] = new TypingVariationCount(variation, count);
+                        bool shown = chosen.ShowsTyping(primary, variation);
+                        if (shown) listed += count;
+                        if (variation != primary)
+                            others.Add(new TypingVariationSwitch(variation, shown, count));
+                    }
+                    tab = tab with
+                    {
+                        TypingChoice = primary,
+                        TypingVariations = variations,
+                        TypingAlsoShow = others,
+                        ListedCount = listed
+                    };
+                }
                 named[i] = tab;
             }
             return named;
@@ -171,6 +253,7 @@ namespace OpenRT.UI.Screens
         {
             ArgumentNullException.ThrowIfNull(library);
             var owns = new Dictionary<KeymodeKey, int>();
+            var typingOwns = new Dictionary<TypingVariation, int>(TypingVariations.All.Count);
             var counts = new Dictionary<KeymodeKey, int>(CoreKeymodes.Count);
             for (int i = 0; i < CoreKeymodes.Count; i++)
                 counts[TabOf(CoreKeymodes[i])] = 0;
@@ -183,9 +266,15 @@ namespace OpenRT.UI.Screens
                 inSet.Clear();
                 for (int i = 0; i < set.Difficulties.Count; i++)
                 {
-                    var own = set.Difficulties[i].Keymode;
+                    var diff = set.Difficulties[i];
+                    var own = diff.Keymode;
                     if (!own.IsValid) continue;
                     owns[own] = owns.GetValueOrDefault(own) + 1;
+                    if (own.Mode == GameMode.Typing)
+                    {
+                        var variation = diff.TypingVariation;
+                        typingOwns[variation] = typingOwns.GetValueOrDefault(variation) + 1;
+                    }
                     var tab = TabOf(own);
                     counts.TryGetValue(tab, out int current);
                     counts[tab] = current + 1;
@@ -205,7 +294,7 @@ namespace OpenRT.UI.Screens
             var layouts = new KeymodeKey[owns.Count];
             owns.Keys.CopyTo(layouts, 0);
             Array.Sort(layouts);
-            return new Built(Named(result, layouts, owns, LaneLayouts.Default), layouts, owns);
+            return new Built(Named(result, layouts, owns, typingOwns, LaneLayouts.Default), layouts, owns, typingOwns);
         }
 
         /// <summary>Rebuilds the tab list from <paramref name="library"/> while keeping the active or preferred tab.</summary>
@@ -216,9 +305,10 @@ namespace OpenRT.UI.Screens
         internal void Rebuild(Built built, KeymodeKey? preferredKeymode = null)
         {
             KeymodeKey? previous = ActiveKeymode;
-            tabs = Named(built.Tabs, built.Layouts, built.Charts, choices);
+            tabs = Named(built.Tabs, built.Layouts, built.Charts, built.TypingCharts, choices);
             LibraryLayouts = built.Layouts;
             charted = built.Charts;
+            typingCharted = built.TypingCharts;
 
             if (tabs.Length == 0)
             {

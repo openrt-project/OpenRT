@@ -11,25 +11,43 @@ namespace OpenRT.Beatmaps
     /// </summary>
     public sealed class LaneLayouts
     {
-        /// <summary>No choice made: each layout lists what <see cref="ListsAtFirst"/> gives it.</summary>
+        /// <summary>No choice made: each layout lists what <see cref="ListsAtFirst"/> gives it, and RhythmTyper lists 30K.</summary>
         public static LaneLayouts Default { get; } =
-            new(new Dictionary<int, KeymodeKey>(), new HashSet<(KeymodeKey, KeymodeKey)>(), new HashSet<(KeymodeKey, KeymodeKey)>());
+            new(
+                new Dictionary<int, KeymodeKey>(),
+                new HashSet<(KeymodeKey, KeymodeKey)>(),
+                new HashSet<(KeymodeKey, KeymodeKey)>(),
+                TypingVariations.Default,
+                new HashSet<(TypingVariation, TypingVariation)>());
 
         // By number of lanes.
         private readonly Dictionary<int, KeymodeKey> chosen;
         private readonly HashSet<(KeymodeKey Layout, KeymodeKey Other)> shown;
         // Only pairs that are listed at first.
         private readonly HashSet<(KeymodeKey Layout, KeymodeKey Other)> hidden;
+        private readonly TypingVariation typingChoice;
+        private readonly HashSet<(TypingVariation Primary, TypingVariation Other)> typingShown;
 
         private LaneLayouts(
             Dictionary<int, KeymodeKey> chosen,
             HashSet<(KeymodeKey Layout, KeymodeKey Other)> shown,
-            HashSet<(KeymodeKey Layout, KeymodeKey Other)> hidden)
+            HashSet<(KeymodeKey Layout, KeymodeKey Other)> hidden,
+            TypingVariation typingChoice,
+            HashSet<(TypingVariation Primary, TypingVariation Other)> typingShown)
         {
             this.chosen = chosen;
             this.shown = shown;
             this.hidden = hidden;
+            this.typingChoice = typingChoice;
+            this.typingShown = typingShown;
         }
+
+        /// <summary>The primary RhythmTyper keymode variation chosen (defaults to 30K).</summary>
+        public TypingVariation TypingChoice => typingChoice;
+
+        /// <summary>Each RhythmTyper variation told to list another variation's charts as well, in order.</summary>
+        public IEnumerable<(TypingVariation Primary, TypingVariation Other)> TypingAlsoShown =>
+            typingShown.OrderBy(pair => pair.Primary).ThenBy(pair => pair.Other);
 
         /// <summary>The layouts chosen, in the order of their numbers of lanes.</summary>
         public IEnumerable<KeymodeKey> Choices => chosen.OrderBy(choice => choice.Key).Select(choice => choice.Value);
@@ -103,6 +121,42 @@ namespace OpenRT.Beatmaps
             layout == own || (layout.IsInterchangeableWith(own)
                 && (ListsAtFirst(layout, own) ? !hidden.Contains((layout, own)) : shown.Contains((layout, own))));
 
+        /// <summary>Whether the active RhythmTyper filter lists charts of <paramref name="variation"/>.</summary>
+        public bool ShowsTyping(TypingVariation variation) => ShowsTyping(typingChoice, variation);
+
+        /// <summary>Whether RhythmTyper variation <paramref name="primary"/> lists charts of <paramref name="variation"/>.</summary>
+        public bool ShowsTyping(TypingVariation primary, TypingVariation variation) =>
+            variation == primary || typingShown.Contains((primary, variation));
+
+        /// <summary>All RhythmTyper variations currently listed, in ascending key-count order.</summary>
+        public IReadOnlyList<TypingVariation> ShownTypingVariations()
+        {
+            var listed = new List<TypingVariation>(TypingVariations.All.Count);
+            for (int i = 0; i < TypingVariations.All.Count; i++)
+            {
+                var variation = TypingVariations.All[i];
+                if (ShowsTyping(variation)) listed.Add(variation);
+            }
+            return listed;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="layout"/> lists a chart with own keymode <paramref name="own"/> and RhythmTyper
+        /// variation <paramref name="typingVariation"/>.
+        /// </summary>
+        public bool Shows(KeymodeKey layout, KeymodeKey own, TypingVariation typingVariation) =>
+            layout.Mode == GameMode.Typing
+                ? own.Mode == GameMode.Typing && ShowsTyping(typingVariation)
+                : Shows(layout, own);
+
+        /// <summary>Whether <paramref name="layout"/> lists <paramref name="difficulty"/>.</summary>
+        public bool Shows(KeymodeKey layout, BeatmapDifficulty difficulty) =>
+            Shows(layout, difficulty.Keymode, difficulty.TypingVariation);
+
+        /// <summary>Whether <paramref name="layout"/> lists <paramref name="summary"/>.</summary>
+        public bool Shows(KeymodeKey layout, DifficultySummary summary) =>
+            Shows(layout, KeymodeKey.Own(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves), summary.TypingVariation);
+
         /// <summary>
         /// The layout a chart made for <paramref name="own"/> is reached in: the one in use for its lanes where that lists
         /// it, else its own, so that it is never looked for in a list without it.
@@ -119,8 +173,37 @@ namespace OpenRT.Beatmaps
         {
             if (layout.Mode != GameMode.Vsrg || (chosen.TryGetValue(layout.KeyCount, out var old) && old == layout)) return this;
             var next = new Dictionary<int, KeymodeKey>(chosen) { [layout.KeyCount] = layout };
-            return new LaneLayouts(next, shown, hidden);
+            return new LaneLayouts(next, shown, hidden, typingChoice, typingShown);
         }
+
+        /// <summary>These choices with <paramref name="variation"/> chosen as the primary RhythmTyper variation.</summary>
+        public LaneLayouts WithTyping(TypingVariation variation)
+        {
+            if (!TypingVariations.IsDefined(variation) || typingChoice == variation) return this;
+            return new LaneLayouts(chosen, shown, hidden, variation, typingShown);
+        }
+
+        /// <summary>
+        /// These choices with RhythmTyper variation <paramref name="primary"/> told to list, or no longer to list,
+        /// charts of <paramref name="other"/>; unchanged when both are the same or invalid.
+        /// </summary>
+        public LaneLayouts WithTypingShown(TypingVariation primary, TypingVariation other, bool listed)
+        {
+            if (!TypingVariations.IsDefined(primary) || !TypingVariations.IsDefined(other)
+                || primary == other || ShowsTyping(primary, other) == listed)
+                return this;
+            var next = new HashSet<(TypingVariation Primary, TypingVariation Other)>(typingShown);
+            if (listed) next.Add((primary, other));
+            else next.Remove((primary, other));
+            return new LaneLayouts(chosen, shown, hidden, typingChoice, next);
+        }
+
+        /// <summary>
+        /// These choices once a RhythmTyper chart of <paramref name="variation"/> has been opened: the primary variation
+        /// stays in use and lists <paramref name="variation"/> as well when it did not.
+        /// </summary>
+        public LaneLayouts OpeningTyping(TypingVariation variation) =>
+            WithTypingShown(typingChoice, variation, listed: true);
 
         /// <summary>
         /// These choices with <paramref name="layout"/> chosen where nothing is chosen for its number of lanes; a choice
@@ -154,7 +237,9 @@ namespace OpenRT.Beatmaps
             var next = new HashSet<(KeymodeKey Layout, KeymodeKey Other)>(atFirst ? hidden : shown);
             if (atFirst != listed) next.Add((layout, other));
             else next.Remove((layout, other));
-            return atFirst ? new LaneLayouts(chosen, shown, next) : new LaneLayouts(chosen, next, hidden);
+            return atFirst
+                ? new LaneLayouts(chosen, shown, next, typingChoice, typingShown)
+                : new LaneLayouts(chosen, next, hidden, typingChoice, typingShown);
         }
     }
 }

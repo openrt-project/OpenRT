@@ -92,7 +92,7 @@ namespace OpenRT.Beatmaps.Filtering
         private static bool Listed(LaneLayouts layouts, KeymodeKey mode, BeatmapDifficulty difficulty)
         {
             var own = difficulty.Keymode;
-            return own.IsValid && layouts.Shows(mode, own);
+            return own.IsValid && layouts.Shows(mode, difficulty);
         }
     }
 }

@@ -26,6 +26,9 @@ namespace OpenRT.Localization
         /// <summary>The name of the typing mode, or of the falling-note modes as one group.</summary>
         public static string Mode(GameMode mode) => mode == GameMode.Typing ? Texts.Common.TypingMode() : Texts.Common.LaneMode();
 
+        /// <summary>The player-facing label of a RhythmTyper keymode variation, such as 30K, 31K, 40K, or 41K.</summary>
+        public static string TypingVariation(TypingVariation variation) => Texts.Common.ModeKeys((int)variation);
+
         /// <summary>The mode a ruleset is for; null, and a value the game does not know, mean every mode.</summary>
         public static string TargetMode(GameMode? mode) =>
             mode is GameMode.Typing or GameMode.Vsrg ? Mode(mode.Value) : Texts.Rulesets.ModeTargetAny();

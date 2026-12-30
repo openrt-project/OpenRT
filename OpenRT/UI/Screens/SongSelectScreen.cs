@@ -652,20 +652,30 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        // The chosen tab where there is a layout to choose, else null.
+        // The chosen tab where there is a layout or variation menu to choose from, else null.
         private SongSelectKeymodeTab? ActiveLayoutsLocked() =>
-            drawn.Modes is { } modes && activeTab < modes.Count && modes[activeTab].HasLayouts ? modes[activeTab] : null;
+            drawn.Modes is { } modes && activeTab < modes.Count && modes[activeTab].HasTabMenu ? modes[activeTab] : null;
 
-        // The row of the layout in use is marked first.
+        // The row of the layout or variation in use is marked first.
         private void OpenLayoutsLocked()
         {
             var tab = ActiveLayoutsLocked()!.Value;
             modeMenuOpen = true;
             modeMenuLayouts = true;
             modeMenuHighlight = 0;
-            for (int i = 0; i < tab.Layouts!.Count; i++)
+            if (tab.HasLayouts)
             {
-                if (tab.Layouts[i] == tab.Keymode) modeMenuHighlight = i;
+                for (int i = 0; i < tab.Layouts!.Count; i++)
+                {
+                    if (tab.Layouts[i] == tab.Keymode) modeMenuHighlight = i;
+                }
+            }
+            else if (tab.TypingVariations is { Count: > 0 } variations && tab.TypingChoice is { } primary)
+            {
+                for (int i = 0; i < variations.Count; i++)
+                {
+                    if (variations[i].Variation == primary) modeMenuHighlight = i;
+                }
             }
         }
 
@@ -1290,7 +1300,7 @@ namespace OpenRT.UI.Screens
 
             var effectiveSelected = input.Selected is { } rawSel
                 && (input.ActiveKeymode is not KeymodeKey filterKm
-                    || (input.Layouts ?? LaneLayouts.Default).Shows(filterKm, rawSel.Difficulty.Keymode))
+                    || (input.Layouts ?? LaneLayouts.Default).Shows(filterKm, rawSel.Difficulty))
                 ? rawSel
                 : ((BeatmapSet Set, BeatmapDifficulty Difficulty)?)null;
             var setDifficulties = effectiveSelected is { } selForCount
