@@ -60,6 +60,12 @@ namespace OpenRT.Tests
             Assert.That(OfficialModResolver.TryFromRatePermille(1500), Is.EqualTo(OfficialMods.DoubleTime));
             Assert.That(OfficialModResolver.TryFromRatePermille(750), Is.EqualTo(OfficialMods.HalfTime));
             Assert.That(OfficialModResolver.TryFromRatePermille(1150), Is.Null);
+
+            foreach (int nearBoundary in new[] { 749, 751, 999, 1001, 1499, 1501 })
+            {
+                Assert.That(OfficialModResolver.TryFromRatePermille(nearBoundary), Is.Null, $"permille {nearBoundary}");
+                Assert.That(OfficialModResolver.TryFromRate(nearBoundary / 1000.0), Is.Null, $"rate {nearBoundary / 1000.0}");
+            }
         }
 
         [Test]

@@ -28,7 +28,6 @@ namespace OpenRT.Storage
     /// </summary>
     public static class PlayEvaluator
     {
-        private const double SpeedMatchTolerance = 0.001;
         private const double AccuracyE5Divisor = 100_000.0;
         private static readonly Lazy<string> DefaultTypingModelFingerprint = new(() =>
         {
@@ -360,7 +359,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 judgeLevel,
                 chartOd,
                 effectiveOdOverride);
@@ -446,6 +444,7 @@ namespace OpenRT.Storage
                 difficulty,
                 accuracy,
                 new JudgmentCounts(marvelous, perfect, great, good, bad, miss),
+                ratePermille,
                 playbackRate,
                 odOverride);
 
@@ -651,7 +650,6 @@ namespace OpenRT.Storage
             string playedAtUtc,
             string modsText,
             int ratePermille,
-            double playbackRate,
             int? judgeLevel,
             double chartOd,
             double? odOverride)
@@ -1105,6 +1103,7 @@ namespace OpenRT.Storage
             BeatmapDifficulty difficulty,
             double accuracy,
             JudgmentCounts counts,
+            int ratePermille,
             double playbackRate,
             double? odOverride)
         {
@@ -1112,7 +1111,7 @@ namespace OpenRT.Storage
             {
                 var officialJudgments = PlayRating.ToOfficial(counts);
                 double value;
-                if (OfficialModResolver.TryFromRate(playbackRate, SpeedMatchTolerance) is { } officialSpeed)
+                if (OfficialModResolver.TryFromRatePermille(ratePermille) is { } officialSpeed)
                 {
                     value = odOverride is double od
                         ? OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialSpeed, od)

@@ -59,7 +59,7 @@ namespace OpenRT.Rating.Official
         /// 1.00x, <see cref="OfficialMods.DoubleTime"/> at 1.50x, <see cref="OfficialMods.HalfTime"/> at 0.75x), or
         /// null for any other custom speed.
         /// </summary>
-        public static OfficialMods? TryFromRate(double rate, double tolerance = 0.001)
+        public static OfficialMods? TryFromRate(double rate, double tolerance = ChartRatings.RateTolerance)
         {
             if (!double.IsFinite(rate) || rate <= 0.0) return null;
             if (Math.Abs(rate - 1.0) <= tolerance) return OfficialMods.None;
