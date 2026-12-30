@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using OpenRT.Graphics.Fonts;
 
 namespace OpenRT.UI.Kit
 {
@@ -22,10 +23,25 @@ namespace OpenRT.UI.Kit
         /// </summary>
         public static string End(string text, float maxWidth, Func<string, float> measure)
         {
-            float full = measure(text);
-            if (full <= maxWidth) return text;
-            int[] starts = CharacterStarts(text);
-            string Cut(int kept) => text[..starts[kept]].TrimEnd() + Ellipsis;
+            string bounded = TextSanitiser.CapFromStart(text, TextSanitiser.MaxDisplayLength, out bool truncated);
+            string candidate;
+            if (truncated)
+            {
+                int bodyBudget = TextSanitiser.MaxDisplayLength - Ellipsis.Length;
+                bounded = bounded.TrimEnd();
+                if (bounded.Length > bodyBudget)
+                    bounded = TextSanitiser.CapFromStart(bounded, bodyBudget, out _).TrimEnd();
+                candidate = bounded + Ellipsis;
+            }
+            else
+            {
+                candidate = bounded;
+            }
+
+            float full = measure(candidate);
+            if (full <= maxWidth) return candidate;
+            int[] starts = CharacterStarts(bounded);
+            string Cut(int kept) => bounded[..starts[kept]].TrimEnd() + Ellipsis;
             int kept = LongestFitting(starts.Length, Guess(starts.Length, maxWidth, full), k => measure(Cut(k)) <= maxWidth);
             return kept > 0 ? Cut(kept) : Ellipsis;
         }
@@ -36,10 +52,25 @@ namespace OpenRT.UI.Kit
         /// </summary>
         public static string Start(string text, float maxWidth, Func<string, float> measure)
         {
-            float full = measure(text);
-            if (full <= maxWidth) return text;
-            int[] starts = CharacterStarts(text);
-            string Cut(int kept) => Ellipsis + text[starts[starts.Length - kept]..].TrimStart();
+            string bounded = TextSanitiser.CapFromEnd(text, TextSanitiser.MaxDisplayLength, out bool truncated);
+            string candidate;
+            if (truncated)
+            {
+                int bodyBudget = TextSanitiser.MaxDisplayLength - Ellipsis.Length;
+                bounded = bounded.TrimStart();
+                if (bounded.Length > bodyBudget)
+                    bounded = TextSanitiser.CapFromEnd(bounded, bodyBudget, out _).TrimStart();
+                candidate = Ellipsis + bounded;
+            }
+            else
+            {
+                candidate = bounded;
+            }
+
+            float full = measure(candidate);
+            if (full <= maxWidth) return candidate;
+            int[] starts = CharacterStarts(bounded);
+            string Cut(int kept) => Ellipsis + bounded[starts[starts.Length - kept]..].TrimStart();
             int kept = LongestFitting(starts.Length, Guess(starts.Length, maxWidth, full), k => measure(Cut(k)) <= maxWidth);
             return kept > 0 ? Cut(kept) : Ellipsis;
         }

@@ -526,7 +526,7 @@ namespace OpenRT.UI.Screens
             }
             hits.Add(new MusicHit(MusicHitKind.Seek, -1, wave));
 
-            long second = (long)(Math.Max(0.0, positionMs) / 1000.0);
+            long second = MusicTiming.WholeSeconds(positionMs);
             if (second != positionSecond)
             {
                 positionSecond = second;

@@ -96,7 +96,10 @@ namespace OpenRT.Beatmaps
             var difficulty = NoteDensity.Densest(set);
             if (difficulty == null) return Task.FromResult(new float[bars]);
 
-            var key = new Key(difficulty, bars, double.IsFinite(songLengthMs) ? (long)Math.Max(0.0, songLengthMs) : 0L);
+            long lengthMsKey = !double.IsFinite(songLengthMs) || songLengthMs <= 0.0
+                ? 0L
+                : songLengthMs >= long.MaxValue ? long.MaxValue : (long)songLengthMs;
+            var key = new Key(difficulty, bars, lengthMsKey);
             if (Find(key) is { } cached) return Task.FromResult(cached);
 
             return Task.Run(() =>

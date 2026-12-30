@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NUnit.Framework;
 using OpenRT.Graphics.Fonts;
 using SixLabors.Fonts;
@@ -139,6 +140,22 @@ namespace OpenRT.Tests
             Assert.That(Layout.Line(20f, FontFace.Text, FontWeight.SemiBold), Is.SameAs(line));
             Assert.That(line.CapHeight, Is.GreaterThan(0f).And.LessThan(line.Ascender));
             Assert.That(line.Ascender, Is.LessThan(line.LineHeight));
+        }
+
+        [Test]
+        public void AdvanceBoundsGiantStringsAndCombiningMarkRunsQuickly()
+        {
+            string giant = new string('W', 150_000);
+            string zalgo = "°" + new string('\u034C', 120_000);
+
+            var watch = Stopwatch.StartNew();
+            float giantWidth = Layout.Advance(giant, 17f);
+            float zalgoWidth = Layout.Advance(zalgo, 17f);
+            watch.Stop();
+
+            Assert.That(giantWidth, Is.EqualTo(Layout.Advance(new string('W', TextSanitiser.MaxDisplayLength), 17f)));
+            Assert.That(zalgoWidth, Is.EqualTo(Layout.Advance("°" + new string('\u034C', TextSanitiser.MaxCombiningMarksPerBase), 17f)));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(2000));
         }
     }
 }

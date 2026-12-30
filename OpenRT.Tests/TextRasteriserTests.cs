@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NUnit.Framework;
 using OpenRT.Graphics.Fonts;
 using SixLabors.Fonts;
@@ -243,6 +244,87 @@ namespace OpenRT.Tests
             };
 
             Assert.That(keys.Distinct().Count(), Is.EqualTo(keys.Length));
+        }
+
+        [Test]
+        public void RasteriseBoundsGiantAndCombiningMarkStringsWithinMaxTextureDimension()
+        {
+            string giant = new string('W', 150_000);
+            string zalgo = "°" + new string('\u034C', 120_000);
+
+            var watch = Stopwatch.StartNew();
+            var giantLine = Rasteriser.Rasterise(new TextLineSpec(giant, 64f, FontFace.Display, FontWeight.Bold, false));
+            var zalgoLine = Rasteriser.Rasterise(new TextLineSpec(zalgo, 17f, FontFace.Text, FontWeight.Regular, false));
+            watch.Stop();
+
+            Assert.That(giantLine.PixelWidth, Is.EqualTo(TextRasteriser.MaxTextureDimension));
+            Assert.That(giantLine.PixelHeight, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+            Assert.That(zalgoLine.PixelWidth, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+            Assert.That(zalgoLine.PixelHeight, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(5000));
+        }
+
+        [Test]
+        public void RasteriseGlyphClampsOversizedStringsAndFontSizes()
+        {
+            string giant = new string('W', 150_000);
+            string zalgo = "°" + new string('\u034C', 120_000);
+
+            var watch = Stopwatch.StartNew();
+            var giantGlyph = Rasteriser.RasteriseGlyph(giant, 64f, isBold: true);
+            var zalgoGlyph = Rasteriser.RasteriseGlyph(zalgo, 20f, isBold: false);
+            watch.Stop();
+
+            Assert.That(giantGlyph.PixelWidth, Is.EqualTo(TextRasteriser.MaxTextureDimension));
+            Assert.That(giantGlyph.PixelHeight, Is.InRange(8, TextRasteriser.MaxTextureDimension));
+            Assert.That(zalgoGlyph.PixelWidth, Is.InRange(8, TextRasteriser.MaxTextureDimension));
+            Assert.That(zalgoGlyph.PixelHeight, Is.InRange(8, TextRasteriser.MaxTextureDimension));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(5000));
+        }
+
+        [Test]
+        public void CharacterAdvancesBoundsGiantAndCombiningMarkStringsAndPreservesIndices()
+        {
+            string zalgo = "A" + new string('\u034C', 120_000) + "B";
+            string giant = new string('A', 150_000);
+
+            var watch = Stopwatch.StartNew();
+            float[] zalgoAdvances = Rasteriser.CharacterAdvances(zalgo, 16f, isBold: false);
+            float[] giantAdvances = Rasteriser.CharacterAdvances(giant, 16f, isBold: false);
+            watch.Stop();
+
+            Assert.That(zalgoAdvances.Length, Is.EqualTo(zalgo.Length));
+            Assert.That(zalgoAdvances[0], Is.GreaterThan(0f));
+            Assert.That(zalgoAdvances[^1], Is.GreaterThan(0f));
+            Assert.That(giantAdvances.Length, Is.EqualTo(giant.Length));
+            Assert.That(giantAdvances[0], Is.GreaterThan(0f));
+            Assert.That(giantAdvances[^1], Is.EqualTo(0f));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(5000));
+        }
+
+        [Test]
+        public void WideFitTruncatedStringsKeepTheirEllipsisAndEndCharacterThroughLayoutAndRasterisation()
+        {
+            string source = "A" + new string('x', 600) + "Z";
+            Func<string, float> measure = s => Layout.Advance(s, 14f);
+
+            string endFit = OpenRT.UI.Kit.TextFit.End(source, 100_000f, measure);
+            string startFit = OpenRT.UI.Kit.TextFit.Start(source, 100_000f, measure);
+
+            Assert.That(endFit.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(startFit.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(endFit, Does.EndWith(OpenRT.UI.Kit.TextFit.Ellipsis));
+            Assert.That(startFit, Does.StartWith(OpenRT.UI.Kit.TextFit.Ellipsis).And.EndWith("Z"));
+
+            Assert.That(TextSanitiser.Sanitise(endFit), Is.EqualTo(endFit));
+            Assert.That(TextSanitiser.Sanitise(startFit), Is.EqualTo(startFit));
+
+            var endLine = Rasteriser.Rasterise(new TextLineSpec(endFit, 14f, FontFace.Text, FontWeight.Regular, false));
+            var startLine = Rasteriser.Rasterise(new TextLineSpec(startFit, 14f, FontFace.Text, FontWeight.Regular, false));
+            Assert.That(endLine.Metrics.Width, Is.EqualTo(Layout.Advance(endFit, 14f)));
+            Assert.That(startLine.Metrics.Width, Is.EqualTo(Layout.Advance(startFit, 14f)));
+            Assert.That(endLine.PixelWidth, Is.InRange(1, TextRasteriser.MaxTextureDimension));
+            Assert.That(startLine.PixelWidth, Is.InRange(1, TextRasteriser.MaxTextureDimension));
         }
     }
 }

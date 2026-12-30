@@ -751,5 +751,41 @@ namespace OpenRT.Tests.Storyboards
             TestContext.Out.WriteLine($"[BENCH] 512 objects / 20k keyframes / 16 reactions: mean={meanMs:F4} ms/frame, alloc={allocated} B");
             Assert.That(meanMs, Is.LessThan(1.0), $"Expected < 1.0 ms mean frame eval for 144+ fps headroom, got {meanMs:F4} ms.");
         }
+
+        [Test]
+        public void StoryboardAssetStoreBoundsCombiningMarkRunsInTextObjects()
+        {
+            var storyboard = new OrtbStoryboard
+            {
+                Objects = new List<OrtbObject>
+                {
+                    new()
+                    {
+                        Kind = OrtbObjectKind.Text,
+                        Text = "°" + new string('\u034C', 1020),
+                        FontSize = 24
+                    },
+                    new()
+                    {
+                        Kind = OrtbObjectKind.Text,
+                        Text = "A" + new string('\u034C', 50_000),
+                        FontSize = 24
+                    }
+                }
+            };
+
+            var watch = Stopwatch.StartNew();
+            using var store = new StoryboardAssetStore(storyboard);
+            watch.Stop();
+
+            Assert.That(store.PreRasterizedTextCount, Is.EqualTo(2));
+            Assert.That(store.TryGetText(0, out var first), Is.True);
+            Assert.That(store.TryGetText(1, out var second), Is.True);
+            Assert.That(first!.Width, Is.InRange(1, OrtbLimits.DefaultMaxImageDimension));
+            Assert.That(first.Height, Is.InRange(1, OrtbLimits.DefaultMaxImageDimension));
+            Assert.That(second!.Width, Is.InRange(1, OrtbLimits.DefaultMaxImageDimension));
+            Assert.That(second.Height, Is.InRange(1, OrtbLimits.DefaultMaxImageDimension));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(2000));
+        }
     }
 }

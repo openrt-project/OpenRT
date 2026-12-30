@@ -194,7 +194,7 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public TextGlyph GetText(string text, float pixelSize, FontFace face = FontFace.Text, FontWeight weight = FontWeight.Regular, bool tabular = false)
         {
-            if (string.IsNullOrEmpty(text)) text = " ";
+            text = SanitiseLine(text);
             var spec = new TextLineSpec(text, pixelSize, face, weight, tabular);
             lock (lineSync)
             {
@@ -210,7 +210,7 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public TextGlyph? TryGetText(string text, float pixelSize, FontFace face, FontWeight weight, bool tabular, TextPriority priority, int rank = 0)
         {
-            if (string.IsNullOrEmpty(text)) text = " ";
+            text = SanitiseLine(text);
             var spec = new TextLineSpec(text, pixelSize, face, weight, tabular);
             BeginFrame();
             return TryGetLine(spec, priority, new TextJob(spec), rank);
@@ -261,6 +261,7 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public TextGlyph? TryGetFittedText(string text, float maxWidth, float pixelSize, FontFace face, FontWeight weight, bool keepEnd, TextPriority priority, int rank = 0)
         {
+            text = TextSanitiser.CapForFit(text, keepEnd);
             BeginFrame();
             var fitJob = new TextJob(new TextLineSpec(text, pixelSize, face, weight, false), maxWidth, keepEnd);
             string cut;
@@ -317,7 +318,7 @@ namespace OpenRT.Graphics.Fonts
         /// draw yet needs its width and baseline.
         /// </summary>
         public TextMetrics MetricsOf(string text, float pixelSize, FontFace face = FontFace.Text, FontWeight weight = FontWeight.Regular, bool tabular = false) =>
-            rasteriser.MetricsOf(new TextLineSpec(string.IsNullOrEmpty(text) ? " " : text, pixelSize, face, weight, tabular));
+            rasteriser.MetricsOf(new TextLineSpec(SanitiseLine(text), pixelSize, face, weight, tabular));
 
         /// <summary>The body height of a line at <paramref name="pixelSize"/> pixels per em (<see cref="TextLayout.BodyHeight"/>).</summary>
         public float BodyHeightOf(float pixelSize, FontFace face = FontFace.Text, FontWeight weight = FontWeight.Regular) =>
@@ -375,6 +376,7 @@ namespace OpenRT.Graphics.Fonts
 
         private string FitRemembered(string text, float maxWidth, float pixelSize, FontFace face, FontWeight weight, bool keepEnd)
         {
+            text = TextSanitiser.CapForFit(text, keepEnd);
             var key = (text, maxWidth, pixelSize, face, weight, keepEnd);
             lock (fitSync)
             {
@@ -424,7 +426,7 @@ namespace OpenRT.Graphics.Fonts
         public FontGlyph GetOrCreateText(string text, float fontSize = 20f, bool isBold = false)
         {
             TextAsked?.Invoke(text);
-            if (string.IsNullOrEmpty(text)) text = " ";
+            text = SanitiseLine(text);
             lock (glyphSync)
             {
                 if (!glyphKeys.TryGetValue((text, fontSize, isBold), out string? key))
@@ -450,6 +452,7 @@ namespace OpenRT.Graphics.Fonts
         public FontGlyph GetPinnedText(string text, float fontSize, bool isBold)
         {
             TextAsked?.Invoke(text);
+            text = TextSanitiser.Sanitise(text);
             var key = (text, fontSize, isBold);
             lock (glyphSync)
             {
@@ -486,7 +489,7 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public FontGlyph CreateText(string text, float fontSize = 20f, bool isBold = false)
         {
-            if (string.IsNullOrEmpty(text)) text = " ";
+            text = SanitiseLine(text);
             using var part = TickWatch.Within("draw new text");
             var drawn = rasteriser.RasteriseGlyph(text, fontSize, isBold);
             return new FontGlyph
@@ -497,6 +500,13 @@ namespace OpenRT.Graphics.Fonts
                 Ink = drawn.Ink,
                 Capital = drawn.Capital
             };
+        }
+
+        private static string SanitiseLine(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return " ";
+            string sanitised = TextSanitiser.Sanitise(text);
+            return sanitised.Length == 0 ? " " : sanitised;
         }
 
         public void Dispose()

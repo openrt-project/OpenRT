@@ -317,6 +317,10 @@ namespace OpenRT.Storyboards
             if (string.IsNullOrEmpty(text))
                 return new StoryboardTextAsset(objectIndex, 0, 0, null);
 
+            text = TextSanitiser.Sanitise(text, OrtbLimits.DefaultMaxTextLength);
+            if (text.Length == 0)
+                return new StoryboardTextAsset(objectIndex, 0, 0, null);
+
             Font font = CreateFont(obj.AssetIndex, obj.FontSize, obj.Bold, out FontFamily[] fallbacks);
 
             // At 72 DPI, SixLabors.Fonts maps font size 1:1 to canvas pixels (docs/formats/ortb.md).
@@ -338,8 +342,8 @@ namespace OpenRT.Storyboards
             float contentWidth = MathF.Max(bounds.Right, advance.Width) - minLeft;
             float contentHeight = MathF.Max(bounds.Bottom, advance.Height) - minTop;
 
-            int pixelWidth = Math.Clamp((int)MathF.Ceiling(contentWidth + TextPadding * 2f), 1, maxImageDimension);
-            int pixelHeight = Math.Clamp((int)MathF.Ceiling(contentHeight + TextPadding * 2f), 1, maxImageDimension);
+            int pixelWidth = ClampDimension(contentWidth + TextPadding * 2f, maxImageDimension);
+            int pixelHeight = ClampDimension(contentHeight + TextPadding * 2f, maxImageDimension);
 
             var (hAlign, tAlign, originX) = obj.Align switch
             {
@@ -369,6 +373,12 @@ namespace OpenRT.Storyboards
             }
 
             return new StoryboardTextAsset(objectIndex, pixelWidth, pixelHeight, texture);
+        }
+
+        private static int ClampDimension(float pixels, int max)
+        {
+            if (!float.IsFinite(pixels) || pixels <= 1f) return 1;
+            return pixels >= max ? max : (int)MathF.Ceiling(pixels);
         }
 
         internal static Font CreateFontWithFallbackStyle(FontFamily family, float fontSize, bool bold, FontStyle fallbackStyle)

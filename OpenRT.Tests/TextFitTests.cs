@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using NUnit.Framework;
@@ -179,6 +180,152 @@ namespace OpenRT.Tests
             Assert.That(TextFit.End("abc", 5f, measure), Is.EqualTo(TextFit.Ellipsis));
             Assert.That(TextFit.Start("abc", 5f, measure), Is.EqualTo(TextFit.Ellipsis));
             Assert.That(TextFit.End("abc", 30f, measure), Is.EqualTo("abc"));
+        }
+
+        [Test]
+        public void GiantStringsNeverReachTheMeasurerUnbounded()
+        {
+            string giant = "Start " + new string('A', 150_000) + " End";
+            int maxMeasured = 0;
+            Func<string, float> measure = s =>
+            {
+                maxMeasured = Math.Max(maxMeasured, s.Length);
+                return Layout.Advance(s, 17f, FontFace.Text, FontWeight.SemiBold);
+            };
+
+            var watch = Stopwatch.StartNew();
+            string endCut = TextFit.End(giant, 300f, measure);
+            string startCut = TextFit.Start(giant, 300f, measure);
+            watch.Stop();
+
+            Assert.That(maxMeasured, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(endCut, Does.StartWith("Start ").And.EndWith(TextFit.Ellipsis));
+            Assert.That(startCut, Does.StartWith(TextFit.Ellipsis).And.EndWith(" End"));
+            Assert.That(Layout.Advance(endCut, 17f, FontFace.Text, FontWeight.SemiBold), Is.LessThanOrEqualTo(300f));
+            Assert.That(Layout.Advance(startCut, 17f, FontFace.Text, FontWeight.SemiBold), Is.LessThanOrEqualTo(300f));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(2000));
+        }
+
+        [Test]
+        public void PreTruncatedGiantStringsStillCarryAnEllipsisAtWideWidths()
+        {
+            string giant = new string('x', 150_000);
+            Func<string, float> measure = s => s.Length;
+            int bodyLength = TextSanitiser.MaxDisplayLength - TextFit.Ellipsis.Length;
+
+            string endCut = TextFit.End(giant, 100_000f, measure);
+            string startCut = TextFit.Start(giant, 100_000f, measure);
+
+            Assert.That(endCut, Is.EqualTo(new string('x', bodyLength) + TextFit.Ellipsis));
+            Assert.That(startCut, Is.EqualTo(TextFit.Ellipsis + new string('x', bodyLength)));
+            Assert.That(endCut.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(startCut.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+        }
+
+        [Test]
+        public void CapForFitStaysWithinMaxDisplayLengthAndIsIdempotent()
+        {
+            string longText = "A" + new string('x', 600) + "Z";
+
+            string cappedEnd = TextSanitiser.CapForFit(longText, keepEnd: false);
+            string cappedStart = TextSanitiser.CapForFit(longText, keepEnd: true);
+
+            Assert.That(cappedEnd.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(cappedStart.Length, Is.LessThanOrEqualTo(TextSanitiser.MaxDisplayLength));
+            Assert.That(cappedEnd, Does.StartWith("A").And.EndWith(TextFit.Ellipsis));
+            Assert.That(cappedStart, Does.StartWith(TextFit.Ellipsis).And.EndWith("Z"));
+            Assert.That(TextSanitiser.CapForFit(cappedEnd, keepEnd: false), Is.EqualTo(cappedEnd));
+            Assert.That(TextSanitiser.CapForFit(cappedStart, keepEnd: true), Is.EqualTo(cappedStart));
+            Assert.That(TextSanitiser.Sanitise(cappedEnd), Is.EqualTo(cappedEnd));
+            Assert.That(TextSanitiser.Sanitise(cappedStart), Is.EqualTo(cappedStart));
+        }
+
+        [Test]
+        public void StackedCombiningMarksAreCappedWithoutStalling()
+        {
+            string zalgo = "°" + new string('\u034C', 120_000);
+            Func<string, float> measure = s => Layout.Advance(s, 17f);
+
+            var watch = Stopwatch.StartNew();
+            string endCut = TextFit.End(zalgo, 260f, measure);
+            string startCut = TextFit.Start(zalgo, 260f, measure);
+            watch.Stop();
+
+            string expected = "°" + new string('\u034C', TextSanitiser.MaxCombiningMarksPerBase);
+            Assert.That(endCut, Is.EqualTo(expected));
+            Assert.That(startCut, Is.EqualTo(expected));
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(2000));
+        }
+
+        [Test]
+        public void SanitiserPreservesLegitimateMultilingualAndEmojiTextVerbatim()
+        {
+            string[] samples =
+            {
+                "Tiếng Việt — nghệ thuật (decomposed: e\u0302\u0323)",
+                "ภาษาไทย กึ่ง ที่นี่",
+                "हिन्दी क्षत्रिय",
+                "Song 🎵 family 👨‍👩‍👧‍👦 flags 🇯🇵🇰🇷 keycap 1️⃣ IVS 葛\U000E0100城",
+                "Cafe\u0301 cre\u0300me bru\u0302le\u0301e"
+            };
+
+            foreach (string sample in samples)
+            {
+                Assert.That(TextSanitiser.CapFromStart(sample, TextSanitiser.MaxDisplayLength, out bool startTrunc), Is.SameAs(sample));
+                Assert.That(startTrunc, Is.False);
+                Assert.That(TextSanitiser.CapFromEnd(sample, TextSanitiser.MaxDisplayLength, out bool endTrunc), Is.SameAs(sample));
+                Assert.That(endTrunc, Is.False);
+            }
+        }
+
+        [Test]
+        public void SanitiserNeverSplitsGraphemeClustersAtTheLengthBoundary()
+        {
+            // Cutting right inside an emoji ZWJ sequence, flag pair, or combining mark trims to the whole cluster boundary.
+            string withFamily = "abc👨‍👩‍👧xyz";
+            Assert.That(TextSanitiser.CapFromStart(withFamily, 6, out bool t1), Is.EqualTo("abc"));
+            Assert.That(t1, Is.True);
+            Assert.That(TextSanitiser.CapFromEnd(withFamily, 6, out bool t2), Is.EqualTo("xyz"));
+            Assert.That(t2, Is.True);
+
+            string withFlags = "a🇯🇵🇰🇷b";
+            Assert.That(TextSanitiser.CapFromStart(withFlags, 3, out _), Is.EqualTo("a"));
+            Assert.That(TextSanitiser.CapFromStart(withFlags, 5, out _), Is.EqualTo("a🇯🇵"));
+            Assert.That(TextSanitiser.CapFromEnd(withFlags, 3, out _), Is.EqualTo("b"));
+            Assert.That(TextSanitiser.CapFromEnd(withFlags, 5, out _), Is.EqualTo("🇰🇷b"));
+
+            string withAccent = "abe\u0301z";
+            Assert.That(TextSanitiser.CapFromStart(withAccent, 3, out _), Is.EqualTo("ab"));
+            Assert.That(TextSanitiser.CapFromEnd(withAccent, 2, out _), Is.EqualTo("z"));
+        }
+
+        [Test]
+        public void CapFromEndNeverSplitsSurrogatePairsOrLeavesOrphanedRegionalIndicatorMarks()
+        {
+            string singleEmoji = TextSanitiser.CapFromEnd("🎵", 1, out bool emojiTruncated);
+            Assert.That(singleEmoji, Is.Empty);
+            Assert.That(emojiTruncated, Is.True);
+
+            string supplementaryMarksTight = TextSanitiser.CapFromEnd("a\U000E0100\U000E0101", 2, out bool tightTruncated);
+            Assert.That(supplementaryMarksTight, Is.EqualTo("a"));
+            Assert.That(tightTruncated, Is.True);
+
+            string supplementaryMarksRoom = TextSanitiser.CapFromEnd("a\U000E0100\U000E0101", 3, out bool roomTruncated);
+            Assert.That(supplementaryMarksRoom, Is.EqualTo("a\U000E0100"));
+            Assert.That(roomTruncated, Is.True);
+
+            string flagWithMarks = TextSanitiser.CapFromEnd("🇯🇵" + new string('\u0301', 10), 5, out bool flagTruncated);
+            Assert.That(flagTruncated, Is.True);
+            Assert.That(flagWithMarks.Length, Is.LessThanOrEqualTo(5));
+            Assert.That(flagWithMarks.EnumerateRunes().All(r => r != System.Text.Rune.ReplacementChar), Is.True);
+
+            string splitFlagWithMarksAndTail = TextSanitiser.CapFromEnd("🇯🇵\u0301\u0301xyz", 7, out bool splitTruncated);
+            Assert.That(splitTruncated, Is.True);
+            Assert.That(splitFlagWithMarksAndTail, Is.EqualTo("xyz"));
+
+            string splitFlagBeforeCompleteFlag = TextSanitiser.CapFromEnd("a🇯🇵🇰🇷xyz", 9, out bool pairTruncated);
+            Assert.That(pairTruncated, Is.True);
+            Assert.That(splitFlagBeforeCompleteFlag, Is.EqualTo("🇰🇷xyz"));
         }
     }
 }

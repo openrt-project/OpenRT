@@ -65,12 +65,24 @@ namespace OpenRT.Audio
         }
 
         /// <summary>
+        /// Whole non-negative seconds for <paramref name="ms"/>, rounded down and clamped to <see cref="long.MaxValue"/>;
+        /// negative or non-finite values return 0.
+        /// </summary>
+        internal static long WholeSeconds(double ms)
+        {
+            if (!double.IsFinite(ms) || ms <= 0.0) return 0L;
+            double seconds = ms / 1000.0;
+            // (double)long.MaxValue rounds up to 2^63, so anything below it converts without overflowing long.
+            return seconds >= long.MaxValue ? long.MaxValue : (long)seconds;
+        }
+
+        /// <summary>
         /// The number of characters <see cref="FormatTime"/> gives <paramref name="ms"/>, counted without building the string, for
         /// layouts that size a slot for a time label every frame.
         /// </summary>
         public static int TimeLabelLength(double ms)
         {
-            long seconds = double.IsNaN(ms) || ms < 0.0 ? 0 : (long)(ms / 1000.0);
+            long seconds = WholeSeconds(ms);
             long hours = seconds / 3600;
             if (hours > 0) return DigitCount(hours) + 6;
             return DigitCount(seconds / 60) + 3;
@@ -87,10 +99,10 @@ namespace OpenRT.Audio
             return digits;
         }
 
-        /// <summary>A time as "0:13", "12:05" or, from an hour on, "1:02:03"; whole seconds, rounded down. Negative times read as 0:00.</summary>
+        /// <summary>A time as "0:13", "12:05" or, from an hour on, "1:02:03"; whole seconds, rounded down. Negative or non-finite times read as 0:00.</summary>
         public static string FormatTime(double ms)
         {
-            long seconds = double.IsNaN(ms) || ms < 0.0 ? 0 : (long)(ms / 1000.0);
+            long seconds = WholeSeconds(ms);
             long hours = seconds / 3600;
             long minutes = seconds / 60 % 60;
             long rest = seconds % 60;

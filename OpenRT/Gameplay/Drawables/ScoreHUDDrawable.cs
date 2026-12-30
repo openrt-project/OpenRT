@@ -349,11 +349,12 @@ namespace OpenRT.Gameplay.Drawables
                 return sum;
             }
 
-            string difficulty = $"[{DifficultyName}]";
-            if (Width(SongTitle, 20f, true) + 10f + Width(difficulty, 15f, false) <= room)
-                return new Header(false, SongTitle, null, 20f, difficulty, 15f, badge, 13f);
+            string songTitle = TextSanitiser.CapForFit(SongTitle, keepEnd: false);
+            string difficulty = TextSanitiser.CapForFit($"[{DifficultyName}]", keepEnd: false);
+            if (Width(songTitle, 20f, true) + 10f + Width(difficulty, 15f, false) <= room)
+                return new Header(false, songTitle, null, 20f, difficulty, 15f, badge, 13f);
 
-            string title = SongTitle;
+            string title = songTitle;
             string? rest = null;
             float titleSize = 20f;
             if (Width(title, titleSize, true) > room)

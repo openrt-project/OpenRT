@@ -587,5 +587,57 @@ namespace OpenRT.Tests
             Assert.That(screen.Rows.Single().Key, Is.EqualTo("Song 09999"));
             Assert.That(screen.RowBuilds, Is.EqualTo(builds + 1), "once for the query, whatever was typed within the tick");
         }
+
+        [Test]
+        public void ExtremeSongLengthsDoNotOverflowTheLibrarySummary()
+        {
+            var extreme = Enumerable.Range(0, 10).Select(i =>
+            {
+                var set = library.Song($"Long {i:00}");
+                set.Difficulties[0].Length = ChartTime.MaxMagnitude;
+                return set;
+            }).ToList();
+
+            screen.Close();
+            Assert.DoesNotThrow(() => Open(extreme));
+
+            int expectedHours = (int)Math.Round(ChartTime.MaxMagnitude.TotalSeconds * 10.0 / 3600.0);
+            Assert.That(expectedHours, Is.GreaterThan(0));
+            Assert.That(Model.Summary, Is.EqualTo(Texts.Music.SongsTotalHours(10, expectedHours)));
+            Assert.That(Model.Summary, Does.Not.Contain("-"));
+        }
+
+        [Test]
+        public void TotalHoursBeyondIntMaxClampWithoutWrappingNegative()
+        {
+            var extreme = Enumerable.Range(0, 50).Select(i =>
+            {
+                var set = library.Song($"Huge {i:00}");
+                set.Difficulties[0].Length = ChartTime.MaxMagnitude;
+                return set;
+            }).ToList();
+
+            screen.Close();
+            Assert.DoesNotThrow(() => Open(extreme));
+
+            Assert.That(Model.Summary, Is.EqualTo(Texts.Music.SongsTotalHours(50, int.MaxValue)));
+            Assert.That(Model.Summary, Does.Not.Contain("-"));
+        }
+
+        [Test]
+        public void NegativeAndZeroSongLengthsProduceAValidPositiveSummary()
+        {
+            var zeroed = Enumerable.Range(0, 3).Select(i =>
+            {
+                var set = library.Song($"Short {i:00}");
+                set.Difficulties[0].Length = i == 0 ? TimeSpan.FromSeconds(-30) : TimeSpan.Zero;
+                return set;
+            }).ToList();
+
+            screen.Close();
+            Assert.DoesNotThrow(() => Open(zeroed));
+
+            Assert.That(Model.Summary, Is.EqualTo(Texts.Music.SongsTotalMinutes(3, 1)));
+        }
     }
 }
