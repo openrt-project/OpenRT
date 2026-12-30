@@ -84,8 +84,31 @@ namespace OpenRT
         /// <summary>Selected playback speed multiplier (0.50..2.00; 1.00 is normal speed).</summary>
         internal double PlaybackRate => PlaybackSpeed.ToRate(playbackRatePermille);
 
-        /// <summary>Whether audio keeps its pitch when speed differs from 1.00x (defaults to keep pitch).</summary>
-        internal bool PreservePitch => PlaybackSpeed.DefaultPreservePitch;
+        /// <summary>Whether audio keeps its pitch when speed differs from 1.00x.</summary>
+        internal bool PreservePitch => audioManager?.PreservePitch.Value ?? PlaybackSpeed.DefaultPreservePitch;
+
+        private AudioManager? pitchBoundAudio;
+
+        private void SubscribePitchChanges()
+        {
+            if (audioManager == null || ReferenceEquals(pitchBoundAudio, audioManager))
+                return;
+            if (pitchBoundAudio != null)
+                pitchBoundAudio.PreservePitch.ValueChanged -= HandlePreservePitchChanged;
+            pitchBoundAudio = audioManager;
+            audioManager.PreservePitch.ValueChanged += HandlePreservePitchChanged;
+        }
+
+        private void HandlePreservePitchChanged(ValueChangedEvent<bool> _) => OnPreservePitchChanged();
+
+        internal void OnPreservePitchChanged()
+        {
+            bool preservePitch = PreservePitch;
+            double rate = activeReplayPlayer?.PlaybackRate ?? PlaybackRate;
+            currentTrack?.SetRate(rate, preservePitch);
+            musicPlayer?.RefreshPitch();
+            RefreshChartSoundsForPitch();
+        }
 
         /// <summary>Whether a debounced Song Select speed side effect (preview audio rate and full-list re-sort) is pending.</summary>
         internal bool IsSpeedChangeDebouncePending => speedChangeDebounce.IsPending;
@@ -5177,7 +5200,7 @@ namespace OpenRT
             shuffle.Note(diff);
 
             double rate = activeReplayPlayer?.PlaybackRate ?? PlaybackRate;
-            bool preservePitch = activeReplayPlayer?.PreservesPitch ?? PreservePitch;
+            bool preservePitch = PreservePitch;
             currentTrack?.SetRate(rate, preservePitch);
             if (!string.IsNullOrEmpty(set.AudioFileOf(diff)) || diff.PlaysNoMusic)
             {
@@ -10904,6 +10927,8 @@ namespace OpenRT
             settings.Bind("audio.music", audioManager.MusicVolume, SettingsStore.QuickSaveDelayMs);
             settings.Bind("audio.hitsounds", audioManager.HitsoundVolume, SettingsStore.QuickSaveDelayMs);
             settings.Bind("audio.buttons", audioManager.ButtonVolume, SettingsStore.QuickSaveDelayMs);
+            settings.Bind("audio.preservePitch", audioManager.PreservePitch);
+            SubscribePitchChanges();
         }
 
         /// <summary>Resolves a saved UI skin name against the loaded skins, falling back to <see cref="UiSkinLoader.DefaultName"/>.</summary>
@@ -11257,6 +11282,11 @@ namespace OpenRT
             if (LeaveGraphicsToTheProcessEnd()) return;
             skinGallery?.Dispose();
             uiSkins?.Dispose();
+            if (pitchBoundAudio != null)
+            {
+                pitchBoundAudio.PreservePitch.ValueChanged -= HandlePreservePitchChanged;
+                pitchBoundAudio = null;
+            }
             if (!LeaveSoundToTheProcessEnd())
             {
                 TakeLoadedPreview()?.Track?.Dispose();

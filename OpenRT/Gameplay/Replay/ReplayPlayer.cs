@@ -168,8 +168,6 @@ namespace OpenRT.Gameplay.Replay
             PlaybackRate = PlaybackSpeed.ToRate(ratePermille);
             Windows = windows;
             ReleaseWindows = releaseWindows;
-            // Pitch is not stored in replays; replay playback uses the default pitch behavior (keep pitch).
-            PreservesPitch = PlaybackSpeed.DefaultPreservePitch;
             HasHiddenMod = ContainsHiddenMod(replay.Mods);
             playerName = SkinManager.NormalizePlayerName(displayPlayerName);
 
@@ -183,8 +181,8 @@ namespace OpenRT.Gameplay.Replay
         public int KeyCount { get; }
         public ulong ScratchMask { get; }
         public int RatePermille { get; }
+        /// <summary>Recorded playback speed multiplier; pitch is not stored in replays and follows the viewer's audio setting.</summary>
         public double PlaybackRate { get; }
-        public bool PreservesPitch { get; }
         public bool HasHiddenMod { get; }
         public TickJudgeWindows Windows { get; }
         public TickJudgeWindows ReleaseWindows { get; }

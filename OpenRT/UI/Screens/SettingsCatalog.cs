@@ -980,6 +980,10 @@ namespace OpenRT.UI.Screens
                         SliderPart.Of(audio.ButtonVolume, SettingsLabels.Volume, NumberEntry.Percent))
                     {
                         SearchWords = Texts.Settings.MenuClickVolumeSearch
+                    },
+                    new ToggleRow(Texts.Settings.KeepPitch, Texts.Settings.KeepPitchDescription, audio.PreservePitch)
+                    {
+                        SearchWords = Texts.Settings.KeepPitchSearch
                     }
                 }),
                 new SettingsSection(SettingsSectionId.Timing, Texts.Settings.SectionTiming, Texts.Settings.SectionTimingDescription, new CatalogEntry[]

@@ -328,13 +328,14 @@ namespace OpenRT.Tests
             var (_, texts, _) = DrawPanel();
 
             var shown = texts.Select(t => t.Text).ToList();
+            string drawn = string.Join(" ", shown);
             var tabs = Part<IReadOnlyList<RectangleF>>(panel, "Tabs");
             Assert.That(tabs, Has.Count.EqualTo(panel.SectionNames.Count));
             foreach (string name in panel.SectionNames) Assert.That(shown, Does.Contain(name));
             foreach (var setting in panel.Settings.Where(s => s.Section == Texts.Settings.SectionSound()))
             {
                 Assert.That(shown, Does.Contain(setting.Label));
-                Assert.That(shown, Does.Contain(setting.Description), setting.Label);
+                Assert.That(drawn, Does.Contain(setting.Description), setting.Label);
             }
             var rect = Part<RectangleF>(panel, "Panel");
             foreach (var hit in RowHits(panel))

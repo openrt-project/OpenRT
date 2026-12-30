@@ -119,7 +119,7 @@ namespace OpenRT
             if (diff.PlaysNoMusic && !ChartSounds.IsReady) return;
             musicOwed = false;
             if ((diff.PlaysNoMusic ? OpenSoundMix() : audioManager.LoadMusic(set, diff)) is not { } track) return;
-            track.SetRate(clock.Rate, activeReplayPlayer?.PreservesPitch ?? PreservePitch);
+            track.SetRate(clock.Rate, PreservePitch);
             currentTrack = track;
             currentTrackSetKey = set.SetKey;
             currentTrackSongKey = set.SongKeyOf(diff);
