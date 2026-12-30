@@ -263,12 +263,22 @@ namespace OpenRT.Tests
         public void AFileThatIsGoneBeforeTheMusicStartsLosesIt([Values] Format format, [Values(0.0, 1500.0)] double from)
         {
             var file = new DyingFile(Song(format));
-            var clock = new SongClock(Open(file), 1.0, () => wall);
+            var track = Open(file);
+            var clock = new SongClock(track, 1.0, () => wall);
 
             file.Gone = true;
             clock.Seek(from);
 
             HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+            if (format == Format.Wav)
+            {
+                // BASS stops WAV once SoundTouch drains; the clock must stay lost and not running meanwhile.
+                HangGuard.Until(() =>
+                {
+                    Assert.That((clock.MusicLost, clock.IsRunning), Is.EqualTo((true, false)));
+                    return track.IsStopped;
+                }, "the lost stream to stop");
+            }
             Assert.That(clock.CurrentTime, Is.InRange(from, from + 100.0), "at most what was read before");
             Assert.That(clock.IsRunning, Is.False);
         }
