@@ -4,6 +4,15 @@ The tables of `playdata.db` in the data folder: songs, ratings, plays, likes, li
 
 In code: `OpenRT/Storage/OpenRtDatabase.cs`, `CurrentSchemaVersion`
 
+## 2026-12-31.5
+
+- Changed: `chart_ratings` adds `overall_difficulty`, `tempo_bpm` and `timing_hash`; `plays` changes `rules_version` and `r7_version` to text and adds `chart_rating_version`, `play_rating_version` and `official_rating_version`.
+- Why: storing dated rule and rating versions on plays and rating inputs on cached chart ratings detects stale ratings and keeps plays under unknown rules untouched.
+- Features: none
+- Old data: databases of 2026-12-31.4 are upgraded in place after a backup copy; existing charts, ratings and plays keep their rows with empty defaults for the added columns and refreshed text version fields.
+- Examples: OpenRT.Tests/Fixtures/Versions/database/2026-12-31.5/
+- Change: #271
+
 ## 2026-12-31.4
 
 - Changed: `charts` adds `bms_md5`, and `plays` adds `bms_md5` and `profile_id`.
