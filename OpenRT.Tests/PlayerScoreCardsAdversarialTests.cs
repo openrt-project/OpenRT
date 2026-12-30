@@ -1261,8 +1261,10 @@ namespace OpenRT.Tests
                         JudgeLevel = tc.JudgeLevel,
                         OverallDifficulty = tc.OverallDifficulty,
                         OdOverride = tc.OdOverride,
-                        PlaybackRate = tc.PlaybackRate,
-                        Mods = tc.OdOverride != null ? "double-time,od-override=8.5" : "nc,hd",
+                        RatePermille = double.IsFinite(tc.PlaybackRate) && tc.PlaybackRate > 0.0 && tc.PlaybackRate <= 1_000_000.0
+                            ? OpenRT.Timing.InputTiming.RateToPermille(tc.PlaybackRate)
+                            : tc.PlaybackRate < 0.0 ? -1000 : int.MaxValue,
+                        Mods = tc.OdOverride != null ? "od-override=8.5" : "hd",
                         RhythmScore = tc.MeanErrorMs,
                         Pp = tc.UnstableRate,
                         MeanErrorMs = tc.MeanErrorMs,

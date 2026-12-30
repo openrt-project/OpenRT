@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Mods;
 
 namespace OpenRT.Storage
 {
@@ -23,7 +24,7 @@ namespace OpenRT.Storage
             played_at_utc, game_version, origin, ruleset, rules_version,
             score, accuracy, accuracy_e5, max_combo, grade,
             marvelous, perfect, great, good, bad, miss,
-            judge_level, overall_difficulty, od_override, playback_rate, rate_permille,
+            judge_level, overall_difficulty, od_override, rate_permille,
             mods, audio_offset_ms, visual_offset_ms, release_offset_ms, storyboard_visuals,
             rhythm_score, pp, mean_error_ms, unstable_rate,
             r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
@@ -77,6 +78,37 @@ namespace OpenRT.Storage
             "SELECT " + SelectColumns +
             " FROM plays WHERE source_file_sha256 = $source_file_sha256 AND source_chart = $source_chart" +
             TopStandardizedOrder;
+
+        internal const string TopRhythmScoreOrder =
+            " ORDER BY (r7_grade = ''), (rhythm_score IS NULL), rhythm_score DESC," +
+            " (CASE WHEN r7_grade != '' THEN r7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
+            " score DESC, played_at_utc DESC LIMIT $limit;";
+
+        private const string SelectTopAtRateSql =
+            "SELECT " + SelectColumns + " FROM plays WHERE chart_hash = $chart_hash AND rate_permille = $rate_permille" + TopStandardizedOrder;
+
+        private const string SelectTopAtRateWithSourceSql =
+            "SELECT " + SelectColumns +
+            " FROM plays WHERE (chart_hash = $chart_hash OR (source_file_sha256 = $source_file_sha256 AND source_chart = $source_chart)) AND rate_permille = $rate_permille" +
+            TopStandardizedOrder;
+
+        private const string SelectTopAtRateBySourceOnlySql =
+            "SELECT " + SelectColumns +
+            " FROM plays WHERE source_file_sha256 = $source_file_sha256 AND source_chart = $source_chart AND rate_permille = $rate_permille" +
+            TopStandardizedOrder;
+
+        private const string SelectTopByRhythmScoreSql =
+            "SELECT " + SelectColumns + " FROM plays WHERE chart_hash = $chart_hash" + TopRhythmScoreOrder;
+
+        private const string SelectTopByRhythmScoreWithSourceSql =
+            "SELECT " + SelectColumns +
+            " FROM plays WHERE chart_hash = $chart_hash OR (source_file_sha256 = $source_file_sha256 AND source_chart = $source_chart)" +
+            TopRhythmScoreOrder;
+
+        private const string SelectTopByRhythmScoreSourceOnlySql =
+            "SELECT " + SelectColumns +
+            " FROM plays WHERE source_file_sha256 = $source_file_sha256 AND source_chart = $source_chart" +
+            TopRhythmScoreOrder;
 
         private const string SelectByReplayPathSql =
             "SELECT " + SelectColumns +
@@ -158,7 +190,7 @@ namespace OpenRT.Storage
                 played_at_utc, game_version, origin, ruleset, rules_version,
                 score, accuracy, accuracy_e5, max_combo, grade,
                 marvelous, perfect, great, good, bad, miss,
-                judge_level, overall_difficulty, od_override, playback_rate, rate_permille,
+                judge_level, overall_difficulty, od_override, rate_permille,
                 mods, audio_offset_ms, visual_offset_ms, release_offset_ms, storyboard_visuals,
                 rhythm_score, pp, mean_error_ms, unstable_rate,
                 r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
@@ -174,7 +206,7 @@ namespace OpenRT.Storage
                 $played_at_utc, $game_version, $origin, $ruleset, $rules_version,
                 $score, $accuracy, $accuracy_e5, $max_combo, $grade,
                 $marvelous, $perfect, $great, $good, $bad, $miss,
-                $judge_level, $overall_difficulty, $od_override, $playback_rate, $rate_permille,
+                $judge_level, $overall_difficulty, $od_override, $rate_permille,
                 $mods, $audio_offset_ms, $visual_offset_ms, $release_offset_ms, $storyboard_visuals,
                 $rhythm_score, $pp, $mean_error_ms, $unstable_rate,
                 $r7_score, $r7_accuracy, $r7_accuracy_e5, $r7_grade,
@@ -213,7 +245,6 @@ namespace OpenRT.Storage
                 judge_level = excluded.judge_level,
                 overall_difficulty = excluded.overall_difficulty,
                 od_override = excluded.od_override,
-                playback_rate = excluded.playback_rate,
                 rate_permille = excluded.rate_permille,
                 mods = excluded.mods,
                 audio_offset_ms = excluded.audio_offset_ms,
@@ -518,6 +549,121 @@ namespace OpenRT.Storage
             return GetTopPlaysForChart(difficulty.ChartHash ?? "", difficulty.SourceFileSha256, difficulty.SourceChart, limit, orderByR7);
         }
 
+        /// <summary>
+        /// Returns up to <paramref name="limit"/> top plays for a chart at <paramref name="ratePermille"/>, ordered by
+        /// standardized R7 rank.
+        /// </summary>
+        public List<PlayRecord> GetTopPlaysForChartAtRate(
+            string chartHash,
+            int ratePermille,
+            string? sourceFileSha256 = null,
+            string? sourceChart = null,
+            int limit = 50)
+        {
+            ArgumentNullException.ThrowIfNull(chartHash);
+            if (ratePermille <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(ratePermille),
+                    ratePermille,
+                    "ERR_PLAY_STORE_RATE_INVALID: ratePermille must be greater than 0.");
+            }
+            if (limit <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(limit),
+                    limit,
+                    "ERR_PLAY_STORE_LIMIT_INVALID: limit must be greater than 0.");
+            }
+
+            bool hasHash = !string.IsNullOrEmpty(chartHash);
+            bool hasSource = !string.IsNullOrEmpty(sourceFileSha256);
+            if (!hasHash && !hasSource)
+                return new List<PlayRecord>();
+
+            var results = new List<PlayRecord>();
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            if (hasHash && hasSource)
+            {
+                cmd.CommandText = SelectTopAtRateWithSourceSql;
+                cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+                cmd.Parameters.AddWithValue("$source_file_sha256", sourceFileSha256!);
+                cmd.Parameters.AddWithValue("$source_chart", sourceChart ?? "");
+            }
+            else if (hasSource)
+            {
+                cmd.CommandText = SelectTopAtRateBySourceOnlySql;
+                cmd.Parameters.AddWithValue("$source_file_sha256", sourceFileSha256!);
+                cmd.Parameters.AddWithValue("$source_chart", sourceChart ?? "");
+            }
+            else
+            {
+                cmd.CommandText = SelectTopAtRateSql;
+                cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+            }
+            cmd.Parameters.AddWithValue("$rate_permille", ratePermille);
+            cmd.Parameters.AddWithValue("$limit", limit);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                results.Add(ReadPlay(reader));
+            return results;
+        }
+
+        /// <summary>
+        /// Returns up to <paramref name="limit"/> top plays for a chart across all playback speeds, ordered by
+        /// Rhythm Score descending, then standardized R7 accuracy, score, and play timestamp.
+        /// </summary>
+        public List<PlayRecord> GetTopPlaysForChartByRhythmScore(
+            string chartHash,
+            string? sourceFileSha256 = null,
+            string? sourceChart = null,
+            int limit = 50)
+        {
+            ArgumentNullException.ThrowIfNull(chartHash);
+            if (limit <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(limit),
+                    limit,
+                    "ERR_PLAY_STORE_LIMIT_INVALID: limit must be greater than 0.");
+            }
+
+            bool hasHash = !string.IsNullOrEmpty(chartHash);
+            bool hasSource = !string.IsNullOrEmpty(sourceFileSha256);
+            if (!hasHash && !hasSource)
+                return new List<PlayRecord>();
+
+            var results = new List<PlayRecord>();
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            if (hasHash && hasSource)
+            {
+                cmd.CommandText = SelectTopByRhythmScoreWithSourceSql;
+                cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+                cmd.Parameters.AddWithValue("$source_file_sha256", sourceFileSha256!);
+                cmd.Parameters.AddWithValue("$source_chart", sourceChart ?? "");
+            }
+            else if (hasSource)
+            {
+                cmd.CommandText = SelectTopByRhythmScoreSourceOnlySql;
+                cmd.Parameters.AddWithValue("$source_file_sha256", sourceFileSha256!);
+                cmd.Parameters.AddWithValue("$source_chart", sourceChart ?? "");
+            }
+            else
+            {
+                cmd.CommandText = SelectTopByRhythmScoreSql;
+                cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+            }
+            cmd.Parameters.AddWithValue("$limit", limit);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                results.Add(ReadPlay(reader));
+            return results;
+        }
+
         /// <summary>Returns the highest-ranked play for <paramref name="chartHash"/>, or null when none exist.</summary>
         public PlayRecord? GetBestPlayForChart(string chartHash, bool orderByR7 = false)
         {
@@ -769,46 +915,45 @@ namespace OpenRT.Storage
             JudgeLevel = r.IsDBNull(26) ? null : r.GetInt32(26),
             OverallDifficulty = r.GetDouble(27),
             OdOverride = r.IsDBNull(28) ? null : r.GetDouble(28),
-            PlaybackRate = r.GetDouble(29),
-            RatePermille = r.GetInt32(30),
-            Mods = r.GetString(31),
-            AudioOffsetMs = r.GetInt64(32),
-            VisualOffsetMs = r.GetInt64(33),
-            ReleaseOffsetMs = r.GetInt64(34),
-            StoryboardVisuals = r.IsDBNull(35) ? null : r.GetInt64(35) != 0,
-            RhythmScore = r.IsDBNull(36) ? null : r.GetDouble(36),
-            Pp = r.IsDBNull(37) ? null : r.GetDouble(37),
-            MeanErrorMs = r.IsDBNull(38) ? null : r.GetDouble(38),
-            UnstableRate = r.IsDBNull(39) ? null : r.GetDouble(39),
-            R7Score = r.GetInt64(40),
-            R7Accuracy = r.GetDouble(41),
-            R7AccuracyE5 = r.GetInt64(42),
-            R7Grade = r.GetString(43),
-            R7Marvelous = r.GetInt32(44),
-            R7Perfect = r.GetInt32(45),
-            R7Great = r.GetInt32(46),
-            R7Good = r.GetInt32(47),
-            R7Bad = r.GetInt32(48),
-            R7Miss = r.GetInt32(49),
-            Mode = (GameMode)r.GetInt32(50),
-            KeyCount = r.GetInt32(51),
-            ScratchMask = unchecked((ulong)r.GetInt64(52)),
-            R7Version = r.GetString(53),
-            RhythmJudgeLevel = r.IsDBNull(54) ? null : r.GetInt32(54),
-            Halves = r.GetInt32(55),
-            FirstTicks = r.IsDBNull(56) ? null : r.GetInt64(56),
-            RatingHash = r.GetString(57),
-            SourceFileSha256 = r.GetString(58),
-            ReadingVersion = r.GetString(59),
-            SourceChart = r.GetString(60),
-            BmsMd5 = r.GetString(61),
-            ProfileId = r.GetString(62),
-            ChartRatingVersion = r.GetString(63),
-            PlayRatingVersion = r.GetString(64),
-            OfficialRatingVersion = r.GetString(65),
-            RatingCalcKey = r.IsDBNull(66) ? null : r.GetInt64(66),
-            ChartRating = r.IsDBNull(67) ? null : r.GetInt32(67),
-            ChartSkillsets = r.IsDBNull(68) ? null : (byte[])r.GetValue(68)
+            RatePermille = r.GetInt32(29),
+            Mods = r.GetString(30),
+            AudioOffsetMs = r.GetInt64(31),
+            VisualOffsetMs = r.GetInt64(32),
+            ReleaseOffsetMs = r.GetInt64(33),
+            StoryboardVisuals = r.IsDBNull(34) ? null : r.GetInt64(34) != 0,
+            RhythmScore = r.IsDBNull(35) ? null : r.GetDouble(35),
+            Pp = r.IsDBNull(36) ? null : r.GetDouble(36),
+            MeanErrorMs = r.IsDBNull(37) ? null : r.GetDouble(37),
+            UnstableRate = r.IsDBNull(38) ? null : r.GetDouble(38),
+            R7Score = r.GetInt64(39),
+            R7Accuracy = r.GetDouble(40),
+            R7AccuracyE5 = r.GetInt64(41),
+            R7Grade = r.GetString(42),
+            R7Marvelous = r.GetInt32(43),
+            R7Perfect = r.GetInt32(44),
+            R7Great = r.GetInt32(45),
+            R7Good = r.GetInt32(46),
+            R7Bad = r.GetInt32(47),
+            R7Miss = r.GetInt32(48),
+            Mode = (GameMode)r.GetInt32(49),
+            KeyCount = r.GetInt32(50),
+            ScratchMask = unchecked((ulong)r.GetInt64(51)),
+            R7Version = r.GetString(52),
+            RhythmJudgeLevel = r.IsDBNull(53) ? null : r.GetInt32(53),
+            Halves = r.GetInt32(54),
+            FirstTicks = r.IsDBNull(55) ? null : r.GetInt64(55),
+            RatingHash = r.GetString(56),
+            SourceFileSha256 = r.GetString(57),
+            ReadingVersion = r.GetString(58),
+            SourceChart = r.GetString(59),
+            BmsMd5 = r.GetString(60),
+            ProfileId = r.GetString(61),
+            ChartRatingVersion = r.GetString(62),
+            PlayRatingVersion = r.GetString(63),
+            OfficialRatingVersion = r.GetString(64),
+            RatingCalcKey = r.IsDBNull(65) ? null : r.GetInt64(65),
+            ChartRating = r.IsDBNull(66) ? null : r.GetInt32(66),
+            ChartSkillsets = r.IsDBNull(67) ? null : (byte[])r.GetValue(67)
         };
 
         private readonly record struct PlayParameters(
@@ -819,7 +964,7 @@ namespace OpenRT.Storage
             SqliteParameter AccuracyE5, SqliteParameter MaxCombo, SqliteParameter Grade, SqliteParameter Marvelous,
             SqliteParameter Perfect, SqliteParameter Great, SqliteParameter Good, SqliteParameter Bad, SqliteParameter Miss,
             SqliteParameter JudgeLevel, SqliteParameter OverallDifficulty, SqliteParameter OdOverride,
-            SqliteParameter PlaybackRate, SqliteParameter RatePermille, SqliteParameter Mods, SqliteParameter AudioOffsetMs,
+            SqliteParameter RatePermille, SqliteParameter Mods, SqliteParameter AudioOffsetMs,
             SqliteParameter VisualOffsetMs, SqliteParameter ReleaseOffsetMs, SqliteParameter StoryboardVisuals,
             SqliteParameter RhythmScore, SqliteParameter Pp, SqliteParameter MeanErrorMs, SqliteParameter UnstableRate,
             SqliteParameter R7Score, SqliteParameter R7Accuracy, SqliteParameter R7AccuracyE5, SqliteParameter R7Grade,
@@ -867,7 +1012,6 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$judge_level", SqliteType.Integer),
                 cmd.Parameters.Add("$overall_difficulty", SqliteType.Real),
                 cmd.Parameters.Add("$od_override", SqliteType.Real),
-                cmd.Parameters.Add("$playback_rate", SqliteType.Real),
                 cmd.Parameters.Add("$rate_permille", SqliteType.Integer),
                 cmd.Parameters.Add("$mods", SqliteType.Text),
                 cmd.Parameters.Add("$audio_offset_ms", SqliteType.Integer),
@@ -947,9 +1091,8 @@ namespace OpenRT.Storage
             p.JudgeLevel.Value = (object?)r.JudgeLevel ?? DBNull.Value;
             p.OverallDifficulty.Value = r.OverallDifficulty;
             p.OdOverride.Value = (object?)r.OdOverride ?? DBNull.Value;
-            p.PlaybackRate.Value = r.PlaybackRate;
-            p.RatePermille.Value = r.RatePermille;
-            p.Mods.Value = r.Mods ?? "";
+            p.RatePermille.Value = PlaybackSpeed.SanitizePermille(r.RatePermille);
+            p.Mods.Value = PlaybackSpeed.StripSpeedModsCsv(r.Mods);
             p.AudioOffsetMs.Value = r.AudioOffsetMs;
             p.VisualOffsetMs.Value = r.VisualOffsetMs;
             p.ReleaseOffsetMs.Value = r.ReleaseOffsetMs;

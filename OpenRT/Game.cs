@@ -8936,7 +8936,7 @@ namespace OpenRT
                     evalDiff,
                     odOverride: record.OdOverride);
 
-                double rate = eval.Record.PlaybackRate > 0 ? eval.Record.PlaybackRate : 1.0;
+                double rate = PlaybackSpeed.ToRate(eval.Record.RatePermille);
                 long[]? wt = readResult.Replay.WindowsTicks;
                 var (hydratedActiveRuleset, hydratedAvailableRulesets) = evalDiff != null
                     ? ConfigureResultsRescore(
@@ -9324,7 +9324,7 @@ namespace OpenRT
         }
 
         private static string? FormatStoredMods(PlayRecord record, bool includeRateSuffix) =>
-            FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, record.PlaybackRate, includeRateSuffix);
+            FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, PlaybackSpeed.ToRate(record.RatePermille), includeRateSuffix);
 
         internal static string? FormatModsSummary(
             string? modsText,
@@ -9382,7 +9382,7 @@ namespace OpenRT
             string primaryActionLabel = PlayResult.PlayAction)
         {
             ArgumentNullException.ThrowIfNull(record);
-            double rate = SanitizeRate(record.PlaybackRate);
+            double rate = SanitizeRate(PlaybackSpeed.ToRate(record.RatePermille));
             // A converted replay of another game holds no result of its own: its R7 one is shown, and rated, as every list
             // and the header's rating do.
             bool onlyR7 = record.HasOnlyR7;

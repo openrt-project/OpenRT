@@ -4,6 +4,7 @@ using System.Linq;
 using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
+using OpenRT.Gameplay.Mods;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 
@@ -134,7 +135,7 @@ namespace OpenRT.UI.Preview
             // The card's numbers are worked out from the same plays as the graphs, so that they say the same.
             double overall = Insights(ProfilePeriod.All).Over[^1].Value;
             var top = ProfileInsights.BestPerChart(history).Take(ProfileInsights.RatedCharts).Select((play, i) => new ProfileTopPlayRow(
-                i + 1, play.ChartHash, $"{play.Title} [{play.Level}]", play.Grade, play.R7Accuracy ?? double.NaN, play.Rating ?? 0.0, play.Rate, play.Mods.Value,
+                i + 1, play.ChartHash, $"{play.Title} [{play.Level}]", play.Grade, play.R7Accuracy ?? double.NaN, play.Rating ?? 0.0, PlaybackSpeed.FromRate(play.Rate), play.Mods.Value,
                 play.PlayedUtc.ToString("O"), 0, 0, play.ReplayPath)).ToList();
             string[] labels = mode.Mode != GameMode.Vsrg ? Array.Empty<string>()
                 : (mode.HasScratch ? ProfileSkillsetLabels.VsrgScratch : ProfileSkillsetLabels.VsrgNonScratch).ToArray();

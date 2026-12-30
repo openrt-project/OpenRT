@@ -459,7 +459,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 judgeLevel,
                 chartOd,
                 odOverride,
@@ -552,7 +551,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 judgeLevel: null,
                 chartOd,
                 odOverride: null,
@@ -622,7 +620,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 recordJudgeLevel,
                 chartOd,
                 odOverride,
@@ -714,7 +711,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 judgeLevel,
                 chartOd,
                 odOverride,
@@ -746,7 +742,6 @@ namespace OpenRT.Storage
             string playedAtUtc,
             string modsText,
             int ratePermille,
-            double playbackRate,
             int? judgeLevel,
             double chartOd,
             double? odOverride,
@@ -800,7 +795,6 @@ namespace OpenRT.Storage
                 JudgeLevel = judgeLevel,
                 OverallDifficulty = chartOd,
                 OdOverride = odOverride,
-                PlaybackRate = playbackRate,
                 RatePermille = ratePermille,
                 Mods = modsText,
                 AudioOffsetMs = replay.AudioOffsetMs,
@@ -839,9 +833,10 @@ namespace OpenRT.Storage
             int? chartRating = null;
             byte[]? chartSkillsets = null;
 
+            double playRate = PlaybackSpeed.ToRate(record.RatePermille);
             if (replay.IsVsrgRuleset)
             {
-                VsrgDifficultyBreakdown? breakdown = ComputeVsrgBreakdown(difficulty, record.PlaybackRate, precomputedLaneRating);
+                VsrgDifficultyBreakdown? breakdown = ComputeVsrgBreakdown(difficulty, playRate, precomputedLaneRating);
                 if (breakdown is { } b && double.IsFinite(b.Overall) && b.Overall > 0.0)
                 {
                     if (double.IsFinite(accuracy))
@@ -857,7 +852,7 @@ namespace OpenRT.Storage
             }
             else
             {
-                RatingResult? rating = precomputedRhythmRating ?? (set != null ? RhythmRating.Rate(set, difficulty, record.PlaybackRate) : null);
+                RatingResult? rating = precomputedRhythmRating ?? (set != null ? RhythmRating.Rate(set, difficulty, playRate) : null);
                 if (rating?.Rr is double rr && double.IsFinite(rr))
                 {
                     double value = RhythmScore.Calculate(rr, accuracy);

@@ -427,7 +427,6 @@ namespace OpenRT.Tests
                 AccuracyE5 = (long)Math.Round((accuracy - 3.0) * 100_000.0),
                 MaxCombo = 512,
                 Grade = "D",
-                PlaybackRate = playbackRate,
                 RatePermille = (int)Math.Round(playbackRate * 1000.0),
                 Mods = mods,
                 PlayedAtUtc = FixedNow.AddHours(-2).ToString("O", CultureInfo.InvariantCulture),

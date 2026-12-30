@@ -106,8 +106,8 @@ namespace OpenRT.Tests.Gameplay
                 MaxCombo = 420,
                 Marvelous = 350, Perfect = 60, Great = 8, Good = 2, Bad = 0, Miss = 0,
                 JudgeLevel = 7,
-                PlaybackRate = 1.5,
-                Mods = "double-time"
+                RatePermille = 1500,
+                Mods = ""
             };
 
             var watchable = Game.BuildPastPlayResult(openRtRecord, preferR7: false, canExport: true, now);

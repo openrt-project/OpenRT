@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Storage;
@@ -28,7 +29,7 @@ namespace OpenRT.UI.Screens
                 id, chart_hash, chart_name, replay_path, grade, accuracy,
                 CASE WHEN r7_grade != '' THEN r7_accuracy END,
                 CASE WHEN grade = '' AND r7_grade != '' THEN r7_score ELSE score END,
-                playback_rate, mods, played_at_utc,
+                rate_permille, mods, played_at_utc,
                 CASE WHEN r7_grade != '' THEN rhythm_score END,
                 miss, mean_error_ms, ruleset, rules_version, r7_grade,
                 CASE WHEN r7_grade != '' THEN r7_accuracy_e5 END,
@@ -81,7 +82,7 @@ namespace OpenRT.UI.Screens
                     CASE WHEN p.r7_grade != '' THEN p.r7_accuracy END AS accuracy,
                     p.score,
                     p.max_combo,
-                    p.playback_rate,
+                    p.rate_permille,
                     p.mods,
                     p.played_at_utc,
                     CASE WHEN p.r7_grade != '' THEN p.rhythm_score END AS perf_rating,
@@ -110,7 +111,7 @@ namespace OpenRT.UI.Screens
             )
             SELECT
                 chart_hash, resolved_title, replay_path, grade, accuracy,
-                score, max_combo, playback_rate, mods, played_at_utc, perf_rating, rating_hash,
+                score, max_combo, rate_permille, mods, played_at_utc, perf_rating, rating_hash,
                 source_file_sha256, source_chart, chart_skillsets, calc_slots, calc_decimals,
                 mode, key_count, scratch_mask, halves
             FROM ranked
@@ -325,7 +326,7 @@ namespace OpenRT.UI.Screens
                     double rawAcc = reader.IsDBNull(4) ? double.NaN : reader.GetDouble(4);
                     long score = reader.GetInt64(5);
                     int maxCombo = reader.GetInt32(6);
-                    double playbackRate = reader.GetDouble(7);
+                    int ratePermille = PlaybackSpeed.SanitizePermille(reader.GetInt32(7));
                     string mods = reader.GetString(8);
                     string playedAtUtc = reader.GetString(9);
                     double perfRating = 0.0;
@@ -341,7 +342,7 @@ namespace OpenRT.UI.Screens
                     }
 
                     double safeAcc = double.IsFinite(rawAcc) ? Math.Clamp(rawAcc, 0.0, 100.0) : double.NaN;
-                    double safeRate = double.IsFinite(playbackRate) && playbackRate > 0.0 ? playbackRate : 1.0;
+                    double safeRate = PlaybackSpeed.ToRate(ratePermille);
                     string grade = string.IsNullOrWhiteSpace(rawGrade) ? "-" : rawGrade.Trim();
 
                     string sourceFileSha256 = reader.GetString(12);
@@ -371,7 +372,7 @@ namespace OpenRT.UI.Screens
                         Grade: grade,
                         Accuracy: safeAcc,
                         PerformanceRating: perfRating,
-                        PlaybackRate: safeRate,
+                        RatePermille: ratePermille,
                         Mods: mods ?? "",
                         PlayedAtUtc: playedAtUtc ?? "",
                         Score: score,
@@ -436,8 +437,8 @@ namespace OpenRT.UI.Screens
                 string? name = reader.IsDBNull(2) ? null : reader.GetString(2);
                 string sourceFileSha256 = reader.GetString(23);
                 string sourceChart = reader.GetString(24);
-                double rate = reader.GetDouble(8);
-                rate = double.IsFinite(rate) && rate > 0.0 ? rate : 1.0;
+                int ratePermille = PlaybackSpeed.SanitizePermille(reader.GetInt32(8));
+                double rate = PlaybackSpeed.ToRate(ratePermille);
                 ProfileChartInfo? chart = null;
                 var cacheKey = (hash, name, sourceFileSha256, sourceChart, rate);
                 if (!charts.TryGetValue(cacheKey, out chart))
@@ -457,7 +458,7 @@ namespace OpenRT.UI.Screens
                     Grade = reader.GetString(4).Trim(),
                     Accuracy = reader.GetDouble(5),
                     Score = reader.GetInt64(7),
-                    PlaybackRate = rate,
+                    RatePermille = ratePermille,
                     Mods = reader.GetString(9),
                     Miss = reader.GetInt32(12),
                     MeanErrorMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
@@ -543,7 +544,7 @@ namespace OpenRT.UI.Screens
                 if (!double.IsFinite(play.Accuracy)) continue;
                 var lookupKeymode = play.PlayedIn.IsValid ? play.PlayedIn : keymode;
                 IReadOnlyList<ProfileSkillsetValue>? entries = DecodeStoredPlaySkillsets(keymode, play)
-                    ?? skillsetProvider?.GetSkillsets(play.ChartHash, play.RatingHash, lookupKeymode, play.PlaybackRate, play.Accuracy);
+                    ?? skillsetProvider?.GetSkillsets(play.ChartHash, play.RatingHash, lookupKeymode, PlaybackSpeed.ToRate(play.RatePermille), play.Accuracy);
                 if (entries == null || entries.Count == 0) continue;
 
                 perPlayMax.Clear();

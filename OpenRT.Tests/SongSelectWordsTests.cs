@@ -64,7 +64,7 @@ namespace OpenRT.Tests
                 Accuracy = 94.20,
                 MaxCombo = 412,
                 JudgeLevel = 7,
-                PlaybackRate = 1.0,
+                RatePermille = 1000,
                 R7Grade = "S"
             };
             return view with

@@ -1615,7 +1615,6 @@ namespace OpenRT.Tests.Versions
                 Accuracy = 99.0,
                 AccuracyE5 = 9_900_000,
                 OverallDifficulty = 7.0,
-                PlaybackRate = 1.0,
                 RatePermille = 1000,
                 R7Version = R7Evaluator.Version,
                 R7Grade = "S",

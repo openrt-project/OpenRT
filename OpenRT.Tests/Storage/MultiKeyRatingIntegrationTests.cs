@@ -618,7 +618,6 @@ namespace OpenRT.Tests.Storage
                 Marvelous = 180,
                 Perfect = 20,
                 OverallDifficulty = 8.0,
-                PlaybackRate = 1.0,
                 RatePermille = 1000,
                 RhythmScore = rhythmScore,
                 R7Version = R7Evaluator.Version,

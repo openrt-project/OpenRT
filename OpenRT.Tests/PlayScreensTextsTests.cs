@@ -69,7 +69,7 @@ namespace OpenRT.Tests
                 MaxCombo = 412,
                 Perfect = 90,
                 JudgeLevel = 7,
-                PlaybackRate = 1.5,
+                RatePermille = 1500,
                 Mods = "hidden"
             };
             var result = Game.BuildPastPlayResult(record, preferR7: false, canExport: true,
@@ -99,7 +99,7 @@ namespace OpenRT.Tests
         public void TheResultsCallAnUnnamedPlayerByTheWordsInUse()
         {
             const string profileId = "0123456789abcdef0123456789abcdef";
-            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", ProfileId = profileId, Grade = "A", PlaybackRate = 1.0 };
+            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", ProfileId = profileId, Grade = "A", RatePermille = 1000 };
             var result = Game.BuildPastPlayResult(record, preferR7: false, canExport: false, DateTimeOffset.UtcNow, currentProfileId: profileId);
             Assert.That(result.PlayerName, Is.EqualTo(Texts.Common.PlayerUnnamed()));
 

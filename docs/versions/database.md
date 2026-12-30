@@ -4,6 +4,15 @@ The tables of `playdata.db` in the data folder: songs, ratings, plays, likes, li
 
 In code: `OpenRT/Storage/OpenRtDatabase.cs`, `CurrentSchemaVersion`
 
+## 2026-12-31.9
+
+- Changed: `plays` drops `playback_rate`, keeps `rate_permille` as its sole playback speed column, and adds `idx_plays_chart_rate_score` and `idx_plays_chart_rhythm_score`.
+- Why: storing playback speed once as an integer permille value removes duplicate speed columns, and indexing `(chart_hash, rate_permille, score DESC)` and `(chart_hash, rhythm_score DESC, played_at_utc DESC)` supports per-speed and all-speeds score listings.
+- Features: none
+- Old data: databases of 2026-12-31.8 are upgraded in place after a backup copy; existing songs, charts, ratings, plays, song states and music queue keep their rows, `plays.playback_rate` is dropped while preserving `rate_permille` and rating snapshots, and the two speed and Rhythm Score indexes are created.
+- Examples: OpenRT.Tests/Fixtures/Versions/database/2026-12-31.9/
+- Change: #338
+
 ## 2026-12-31.8
 
 - Changed: adds `chart_readers` (`format`, `version`, `revision`) and `rating_calculators` (`STRICT`), replaces `map_sets.read_by` with `reader_key`, adds `map_sets.converted_reader_key`, changes `map_sets.stamp` to a 64-bit integer, rebuilds `charts` as `WITHOUT ROWID` keyed by `(map_set_id, sort_order)` with binary `BLOB` hashes (`chart_hash`, `rating_hash`, `source_file_sha256`, `bms_md5`) and without `id`, `star_rating_nc`, `star_rating_ht`, `reading_version` or redundant indexes, replaces `chart_ratings` with a `STRICT, WITHOUT ROWID` packed-blob table keyed by `(calc_key, rating_key)`, and adds `rating_calc_key`, `chart_rating` and `chart_skillsets` to `plays`.

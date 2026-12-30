@@ -245,7 +245,7 @@ namespace OpenRT.Tests
                 MaxCombo = 412,
                 Marvelous = 280, Perfect = 90, Great = 25, Good = 10, Bad = 2, Miss = 3,
                 JudgeLevel = 7,
-                PlaybackRate = 1.5,
+                RatePermille = 1500,
                 Mods = "",
                 RhythmScore = 28.45,
                 MeanErrorMs = -4.25,
@@ -340,7 +340,7 @@ namespace OpenRT.Tests
         public void TheSentenceAboutAPlayedDateDoesNotDependOnTheWordsOfItsAge()
         {
             var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
-            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", Grade = "A", PlaybackRate = 1.0 };
+            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", Grade = "A", RatePermille = 1000 };
             WithWords("common", "common-age-one-day = just now\ncommon-date-missing = just now\n", () =>
             {
                 (string At, string Text)[] ages =

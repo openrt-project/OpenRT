@@ -1189,7 +1189,6 @@ namespace OpenRT.Tests.Storage
             Assert.That(actual.JudgeLevel, Is.EqualTo(expected.JudgeLevel), $"{ctx}: JudgeLevel");
             AssertDoubleBitExact(actual.OverallDifficulty, expected.OverallDifficulty, $"{ctx}: OverallDifficulty");
             AssertNullableDoubleBitExact(actual.OdOverride, expected.OdOverride, $"{ctx}: OdOverride");
-            AssertDoubleBitExact(actual.PlaybackRate, expected.PlaybackRate, $"{ctx}: PlaybackRate");
             Assert.That(actual.RatePermille, Is.EqualTo(expected.RatePermille), $"{ctx}: RatePermille");
             Assert.That(actual.Mods, Is.EqualTo(expected.Mods), $"{ctx}: Mods");
             Assert.That(actual.AudioOffsetMs, Is.EqualTo(expected.AudioOffsetMs), $"{ctx}: AudioOffsetMs");

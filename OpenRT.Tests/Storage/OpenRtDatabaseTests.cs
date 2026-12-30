@@ -52,6 +52,8 @@ namespace OpenRT.Tests.Storage
                 "idx_map_sets_set_key",
                 "idx_charts_hash",
                 "idx_plays_chart_score",
+                "idx_plays_chart_rate_score",
+                "idx_plays_chart_rhythm_score",
                 "idx_plays_chart_ruleset_keys_score",
                 "idx_plays_chart_r7",
                 "idx_plays_chart_r7_acc",
@@ -63,10 +65,16 @@ namespace OpenRT.Tests.Storage
 
             Assert.That(ReadIndexColumns(conn, "idx_charts_hash"), Is.EqualTo(new[] { "chart_hash" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_score"), Is.EqualTo(new[] { "chart_hash", "score" }));
+            Assert.That(ReadIndexColumns(conn, "idx_plays_chart_rate_score"), Is.EqualTo(new[] { "chart_hash", "rate_permille", "score" }));
+            Assert.That(ReadIndexColumns(conn, "idx_plays_chart_rhythm_score"), Is.EqualTo(new[] { "chart_hash", "rhythm_score", "played_at_utc" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_ruleset_keys_score"), Is.EqualTo(new[] { "chart_hash", "ruleset", "key_count", "score" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_r7"), Is.EqualTo(new[] { "chart_hash", "r7_score", "r7_accuracy_e5" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_r7_acc"), Is.EqualTo(new[] { "chart_hash", "r7_accuracy_e5", "r7_miss", "r7_score" }));
             Assert.That(ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_score';"), Does.Contain("score DESC"));
+            string rateScoreSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_rate_score';");
+            Assert.That(rateScoreSql, Does.Contain("rate_permille").And.Contain("score DESC"));
+            string rhythmScoreSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_rhythm_score';");
+            Assert.That(rhythmScoreSql, Does.Contain("rhythm_score DESC").And.Contain("played_at_utc DESC"));
             string rulesetKeysScoreSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_ruleset_keys_score';");
             Assert.That(rulesetKeysScoreSql, Does.Contain("score DESC"));
             string r7IndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_r7';");
@@ -115,7 +123,7 @@ namespace OpenRT.Tests.Storage
                 "played_at_utc", "game_version", "origin", "ruleset", "rules_version",
                 "score", "accuracy", "accuracy_e5", "max_combo", "grade",
                 "marvelous", "perfect", "great", "good", "bad", "miss",
-                "judge_level", "overall_difficulty", "od_override", "playback_rate", "rate_permille",
+                "judge_level", "overall_difficulty", "od_override", "rate_permille",
                 "mods", "audio_offset_ms", "visual_offset_ms", "release_offset_ms", "storyboard_visuals",
                 "rhythm_score", "pp", "mean_error_ms", "unstable_rate",
                 "r7_score", "r7_accuracy", "r7_accuracy_e5", "r7_grade",

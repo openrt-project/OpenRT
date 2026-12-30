@@ -165,6 +165,20 @@ namespace OpenRT.Tests.Storage
                 // Unjudged plays sort last, which no index orders by: the chart's plays are found through one and then sorted.
                 Assert.That(standardizedPlan, Does.Match(@"SEARCH plays USING (COVERING )?INDEX \w+ \(chart_hash=\?"));
                 Assert.That(standardizedPlan, Does.Not.Contain("SCAN plays"));
+
+                string rateScorePlan = ExplainQueryPlan(
+                    conn,
+                    "SELECT id FROM plays WHERE chart_hash = $chart_hash AND rate_permille = 1000 ORDER BY score DESC LIMIT 50;",
+                    hotChartHash);
+                Assert.That(rateScorePlan, Does.Contain("idx_plays_chart_rate_score"));
+                Assert.That(rateScorePlan, Does.Not.Contain("SCAN plays"));
+
+                string rhythmScorePlan = ExplainQueryPlan(
+                    conn,
+                    "SELECT id FROM plays WHERE chart_hash = $chart_hash ORDER BY rhythm_score DESC, played_at_utc DESC LIMIT 50;",
+                    hotChartHash);
+                Assert.That(rhythmScorePlan, Does.Contain("idx_plays_chart_rhythm_score"));
+                Assert.That(rhythmScorePlan, Does.Not.Contain("SCAN plays"));
             }
 
             // Warm OS page cache and JIT for cold LibraryStore.LoadEntries() reopen.
@@ -834,7 +848,7 @@ namespace OpenRT.Tests.Storage
                         played_at_utc, game_version, origin, ruleset, rules_version,
                         score, accuracy, accuracy_e5, max_combo, grade,
                         marvelous, perfect, great, good, bad, miss,
-                        judge_level, overall_difficulty, playback_rate, rate_permille, mods,
+                        judge_level, overall_difficulty, rate_permille, mods,
                         r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
                         r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss
                     ) VALUES (
@@ -842,7 +856,7 @@ namespace OpenRT.Tests.Storage
                         $played, '0.9.0', 0, 0, 'draft',
                         $score, $acc, $acce5, $combo, 'S',
                         200, 50, 10, 2, 1, 0,
-                        4, 6.0, 1.0, 1000, '',
+                        4, 6.0, 1000, '',
                         $j4score, $j4acc, $j4acce5, 'S',
                         195, 55, 10, 2, 1, 0
                     );
@@ -935,7 +949,6 @@ namespace OpenRT.Tests.Storage
             Assert.That(actual.JudgeLevel, Is.EqualTo(expected.JudgeLevel));
             AssertDoubleBitExact(actual.OverallDifficulty, expected.OverallDifficulty, nameof(PlayRecord.OverallDifficulty));
             AssertNullableDoubleBitExact(actual.OdOverride, expected.OdOverride, nameof(PlayRecord.OdOverride));
-            AssertDoubleBitExact(actual.PlaybackRate, expected.PlaybackRate, nameof(PlayRecord.PlaybackRate));
             Assert.That(actual.RatePermille, Is.EqualTo(expected.RatePermille));
             Assert.That(actual.Mods, Is.EqualTo(expected.Mods));
             Assert.That(actual.AudioOffsetMs, Is.EqualTo(expected.AudioOffsetMs));
@@ -1027,6 +1040,64 @@ namespace OpenRT.Tests.Storage
                 Assert.That(replacedNamed.Player, Is.EqualTo("Aria"));
             });
         }
+
+        [Test]
+        public async Task PlayStoreStripsSpeedModNamesAndQueriesByRateOrRhythmScore()
+        {
+            using var db = OpenRtDatabase.Open(root);
+            var store = new PlayStore(db);
+            string hash = new string('c', 64);
+
+            PlayRecord Make(string name, int ratePermille, long score, long r7AccE5, double rhythmScore, string mods) => new()
+            {
+                ReplayPath = $"Replays/2026-12/{name}.ortr",
+                ReplaySha256 = new string(name[0], 64),
+                ChartHash = hash,
+                PlayedAtUtc = "2026-12-29T12:00:00Z",
+                Score = score,
+                Accuracy = r7AccE5 / 100_000.0,
+                AccuracyE5 = r7AccE5,
+                MaxCombo = 200,
+                Grade = "S",
+                RatePermille = ratePermille,
+                Mods = mods,
+                RhythmScore = rhythmScore,
+                R7Version = R7Evaluator.Version,
+                R7Score = score,
+                R7Accuracy = r7AccE5 / 100_000.0,
+                R7AccuracyE5 = r7AccE5,
+                R7Grade = "S"
+            };
+
+            await store.UpsertAsync(Make("slow", 750, 990_000, 99_500_00, 14.2, "HT,half-time,daycore,DC,mirror"));
+            await store.UpsertAsync(Make("normal", 1000, 960_000, 98_000_00, 21.5, "double-time,DT"));
+            await store.UpsertAsync(Make("fast", 1500, 940_000, 96_500_00, 31.8, "NC,nightcore,od-override=8.5"));
+            await store.UpsertAsync(Make("fast-low", 1500, 880_000, 93_000_00, 26.0, ""));
+
+            Assert.That(store.GetByReplayPath("Replays/2026-12/slow.ortr")!.Mods, Is.EqualTo("mirror"));
+            Assert.That(store.GetByReplayPath("Replays/2026-12/normal.ortr")!.Mods, Is.EqualTo(""));
+            Assert.That(store.GetByReplayPath("Replays/2026-12/fast.ortr")!.Mods, Is.EqualTo("od-override=8.5"));
+
+            var at1500 = store.GetTopPlaysForChartAtRate(hash, 1500);
+            Assert.That(at1500.Select(r => r.ReplayPath), Is.EqualTo(new[]
+            {
+                "Replays/2026-12/fast.ortr",
+                "Replays/2026-12/fast-low.ortr"
+            }));
+
+            var at750 = store.GetTopPlaysForChartAtRate(hash, 750);
+            Assert.That(at750.Select(r => r.ReplayPath), Is.EqualTo(new[] { "Replays/2026-12/slow.ortr" }));
+
+            var allByRhythmScore = store.GetTopPlaysForChartByRhythmScore(hash);
+            Assert.That(allByRhythmScore.Select(r => r.ReplayPath), Is.EqualTo(new[]
+            {
+                "Replays/2026-12/fast.ortr",
+                "Replays/2026-12/fast-low.ortr",
+                "Replays/2026-12/normal.ortr",
+                "Replays/2026-12/slow.ortr"
+            }));
+        }
+
         private static void AssertNullableDoubleBitExact(double? actual, double? expected, string field)
         {
             Assert.That(actual.HasValue, Is.EqualTo(expected.HasValue), $"Field {field} nullability differed.");

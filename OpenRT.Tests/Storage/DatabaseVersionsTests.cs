@@ -204,5 +204,73 @@ namespace OpenRT.Tests.Storage
                 Assert.That(r.GetString(1), Is.EqualTo(songJson));
             }
         }
+
+        [Test]
+        public void UpgradeFrom2026123108DropsPlaybackRatePreservesPlaysAndAddsSpeedIndexes()
+        {
+            string previous = Examples().Single(example => NumberOf(Path.GetFileName(example)) == 2026123108);
+            string folder = Restore(previous);
+            byte[] skillsetsBlob = { 0x10, 0x20, 0x30, 0x40 };
+            using (var seed = new SqliteConnection($"Data Source={OpenRtDatabase.PathIn(folder)};Pooling=False"))
+            {
+                seed.Open();
+                using var cmd = seed.CreateCommand();
+                cmd.CommandText = """
+                    UPDATE plays
+                    SET playback_rate = 1.5, rate_permille = 1500, rhythm_score = 24.5, chart_skillsets = $skills
+                    WHERE replay_path = 'Replays/2026-12/typing.ortr';
+                    UPDATE plays
+                    SET playback_rate = 1.25, rate_permille = 1000, rhythm_score = 18.25
+                    WHERE replay_path = 'Replays/2026-12/double.ortr';
+                    """;
+                cmd.Parameters.AddWithValue("$skills", skillsetsBlob);
+                cmd.ExecuteNonQuery();
+            }
+
+            using var upgraded = OpenRtDatabase.Open(folder);
+            using var conn = upgraded.CreateConnection();
+
+            using (var verCmd = conn.CreateCommand())
+            {
+                verCmd.CommandText = "PRAGMA user_version;";
+                Assert.That(Convert.ToInt32(verCmd.ExecuteScalar(), CultureInfo.InvariantCulture), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
+            }
+
+            var playColumns = new List<string>();
+            using (var colCmd = conn.CreateCommand())
+            {
+                colCmd.CommandText = "PRAGMA table_info(plays);";
+                using var r = colCmd.ExecuteReader();
+                while (r.Read()) playColumns.Add(r.GetString(1));
+            }
+            Assert.That(playColumns, Does.Not.Contain("playback_rate"));
+            Assert.That(playColumns, Does.Contain("rate_permille"));
+
+            var indexes = new List<string>();
+            using (var idxCmd = conn.CreateCommand())
+            {
+                idxCmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'plays';";
+                using var r = idxCmd.ExecuteReader();
+                while (r.Read()) indexes.Add(r.GetString(0));
+            }
+            Assert.That(indexes, Does.Contain("idx_plays_chart_rate_score").And.Contain("idx_plays_chart_rhythm_score"));
+
+            var store = new PlayStore(upgraded);
+            PlayRecord typing = store.GetByReplayPath("Replays/2026-12/typing.ortr")!;
+            PlayRecord doubled = store.GetByReplayPath("Replays/2026-12/double.ortr")!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(typing.RatePermille, Is.EqualTo(1500));
+                Assert.That(typing.RhythmScore, Is.EqualTo(24.5));
+                Assert.That(typing.RatingCalcKey, Is.EqualTo(1));
+                Assert.That(typing.ChartRating, Is.EqualTo(1250));
+                Assert.That(typing.ChartSkillsets, Is.EqualTo(skillsetsBlob));
+                Assert.That(doubled.RatePermille, Is.EqualTo(1250));
+                Assert.That(store.GetTopPlaysForChartAtRate(typing.ChartHash, 1500).Select(p => p.ReplayPath),
+                    Is.EqualTo(new[] { "Replays/2026-12/typing.ortr" }));
+                Assert.That(store.GetTopPlaysForChartByRhythmScore(typing.ChartHash).Select(p => p.ReplayPath),
+                    Is.EqualTo(new[] { "Replays/2026-12/typing.ortr" }));
+            });
+        }
     }
 }
