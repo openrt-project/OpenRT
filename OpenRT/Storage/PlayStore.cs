@@ -109,16 +109,41 @@ namespace OpenRT.Storage
             "UPDATE OR IGNORE plays SET replay_path = $replay_path, file_length = $file_length, write_ticks = $write_ticks" +
             " WHERE replay_path = $from_path;";
 
-        private const string SelectPlaysWithoutR7Sql =
-            "SELECT replay_path, chart_hash, chart_name, replay_sha256, first_ticks, overall_difficulty FROM plays" +
-            " WHERE r7_version != $failed_version" +
-            " AND (r7_version != $version" +
-            " OR (rhythm_score IS NOT NULL AND (" +
-            " (mode = 0 AND ((chart_rating_version != '' AND chart_rating_version != $typing_chart_ver)" +
-            " OR (play_rating_version != '' AND play_rating_version != $typing_play_ver)))" +
-            " OR (mode = 1 AND ((chart_rating_version != '' AND chart_rating_version != $mania_chart_ver)" +
-            " OR (play_rating_version != '' AND play_rating_version != $mania_play_ver))))))" +
-            " ORDER BY chart_hash, rate_permille, replay_path;";
+        private const string SelectPlaysWithoutR7Sql = """
+            SELECT
+                replay_path,
+                chart_hash,
+                chart_name,
+                replay_sha256,
+                first_ticks,
+                overall_difficulty,
+                mode,
+                (r7_version != $version) AS needs_r7,
+                (rhythm_score IS NOT NULL AND (
+                    (mode = 0 AND (chart_rating_version != $typing_chart_ver OR play_rating_version != $typing_play_ver))
+                    OR (mode = 1 AND (chart_rating_version != $mania_chart_ver OR play_rating_version != $mania_play_ver))
+                )) AS needs_rhythm_rating,
+                (ruleset = $ruleset_openrt AND pp IS NOT NULL AND official_rating_version != $official_ver) AS needs_official_rating
+            FROM plays
+            WHERE origin = $origin_openrt
+              AND (
+                  (ruleset = $ruleset_openrt AND rules_version = $rules_openrt_ver)
+                  OR (ruleset = $ruleset_vsrg_continuous AND rules_version = $rules_vsrg_continuous_ver)
+                  OR (ruleset = $ruleset_vsrg_timed_od AND rules_version = $rules_vsrg_timed_od_ver)
+                  OR (ruleset = $ruleset_rj_typing AND rules_version = $rules_rj_typing_ver)
+                  OR (ruleset = $ruleset_rj_lanes AND rules_version = $rules_rj_lanes_ver)
+              )
+              AND r7_version != $failed_version
+              AND (
+                  r7_version != $version
+                  OR (rhythm_score IS NOT NULL AND (
+                      (mode = 0 AND (chart_rating_version != $typing_chart_ver OR play_rating_version != $typing_play_ver))
+                      OR (mode = 1 AND (chart_rating_version != $mania_chart_ver OR play_rating_version != $mania_play_ver))
+                  ))
+                  OR (ruleset = $ruleset_openrt AND pp IS NOT NULL AND official_rating_version != $official_ver)
+              )
+            ORDER BY chart_hash, rate_permille, replay_path;
+            """;
 
         // Marks that this R7 version has tried the play and failed; another version tries it again.
         private const string MarkR7FailedSql = "UPDATE plays SET r7_version = $failed_version WHERE replay_path = $replay_path;";
@@ -192,8 +217,8 @@ namespace OpenRT.Storage
                 visual_offset_ms = excluded.visual_offset_ms,
                 release_offset_ms = excluded.release_offset_ms,
                 storyboard_visuals = excluded.storyboard_visuals,
-                rhythm_score = CASE WHEN (excluded.r7_version = '' OR excluded.rhythm_score IS NULL) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rhythm_score ELSE excluded.rhythm_score END,
-                pp = CASE WHEN (excluded.r7_version = '' OR excluded.pp IS NULL) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.pp ELSE excluded.pp END,
+                rhythm_score = CASE WHEN (excluded.r7_version = '' OR (excluded.rhythm_score IS NULL AND excluded.chart_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rhythm_score ELSE excluded.rhythm_score END,
+                pp = CASE WHEN (excluded.r7_version = '' OR (excluded.pp IS NULL AND excluded.official_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.pp ELSE excluded.pp END,
                 mean_error_ms = excluded.mean_error_ms,
                 unstable_rate = excluded.unstable_rate,
                 r7_score = CASE WHEN excluded.r7_version = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_score ELSE excluded.r7_score END,
@@ -219,9 +244,9 @@ namespace OpenRT.Storage
                 source_chart = CASE WHEN excluded.source_file_sha256 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.source_chart ELSE excluded.source_chart END,
                 bms_md5 = CASE WHEN excluded.bms_md5 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.bms_md5 ELSE excluded.bms_md5 END,
                 profile_id = CASE WHEN excluded.profile_id = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.profile_id ELSE excluded.profile_id END,
-                chart_rating_version = CASE WHEN (excluded.r7_version = '' OR excluded.rhythm_score IS NULL) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.chart_rating_version ELSE excluded.chart_rating_version END,
-                play_rating_version = CASE WHEN (excluded.r7_version = '' OR excluded.rhythm_score IS NULL) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.play_rating_version ELSE excluded.play_rating_version END,
-                official_rating_version = CASE WHEN (excluded.r7_version = '' OR excluded.pp IS NULL) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.official_rating_version ELSE excluded.official_rating_version END;
+                chart_rating_version = CASE WHEN (excluded.r7_version = '' OR (excluded.rhythm_score IS NULL AND excluded.chart_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.chart_rating_version ELSE excluded.chart_rating_version END,
+                play_rating_version = CASE WHEN (excluded.r7_version = '' OR (excluded.rhythm_score IS NULL AND excluded.chart_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.play_rating_version ELSE excluded.play_rating_version END,
+                official_rating_version = CASE WHEN (excluded.r7_version = '' OR (excluded.pp IS NULL AND excluded.official_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.official_rating_version ELSE excluded.official_rating_version END;
             """;
 
         public OpenRtDatabase Database { get; }
@@ -554,12 +579,24 @@ namespace OpenRT.Storage
             using var conn = Database.CreateConnection();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = SelectPlaysWithoutR7Sql;
+            cmd.Parameters.AddWithValue("$origin_openrt", (int)OrtrReplay.OriginOpenRt);
+            cmd.Parameters.AddWithValue("$ruleset_openrt", (int)OrtrReplay.RulesetOpenRt);
+            cmd.Parameters.AddWithValue("$rules_openrt_ver", OrtrPackage.CurrentRulesVersionFor(OrtrReplay.RulesetOpenRt)!);
+            cmd.Parameters.AddWithValue("$ruleset_vsrg_continuous", (int)OrtrReplay.RulesetVsrgContinuous);
+            cmd.Parameters.AddWithValue("$rules_vsrg_continuous_ver", OrtrPackage.CurrentRulesVersionFor(OrtrReplay.RulesetVsrgContinuous)!);
+            cmd.Parameters.AddWithValue("$ruleset_vsrg_timed_od", (int)OrtrReplay.RulesetVsrgTimedOd);
+            cmd.Parameters.AddWithValue("$rules_vsrg_timed_od_ver", OrtrPackage.CurrentRulesVersionFor(OrtrReplay.RulesetVsrgTimedOd)!);
+            cmd.Parameters.AddWithValue("$ruleset_rj_typing", (int)OrtrReplay.RulesetRhythmJudgeTyping);
+            cmd.Parameters.AddWithValue("$rules_rj_typing_ver", OrtrPackage.CurrentRulesVersionFor(OrtrReplay.RulesetRhythmJudgeTyping)!);
+            cmd.Parameters.AddWithValue("$ruleset_rj_lanes", (int)OrtrReplay.RulesetRhythmJudgeLanes);
+            cmd.Parameters.AddWithValue("$rules_rj_lanes_ver", OrtrPackage.CurrentRulesVersionFor(OrtrReplay.RulesetRhythmJudgeLanes)!);
             cmd.Parameters.AddWithValue("$version", R7Evaluator.Version);
             cmd.Parameters.AddWithValue("$failed_version", R7Evaluator.FailedVersion);
             cmd.Parameters.AddWithValue("$typing_chart_ver", Rating.RhythmRating.Version);
             cmd.Parameters.AddWithValue("$typing_play_ver", Rating.RhythmScore.Version);
             cmd.Parameters.AddWithValue("$mania_chart_ver", Rating.MultiKeyRatingCalculator.DefaultCalcVersion);
             cmd.Parameters.AddWithValue("$mania_play_ver", Rating.VsrgPerformanceCalculator.Version);
+            cmd.Parameters.AddWithValue("$official_ver", Rating.Official.OfficialFormulas.Version);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
@@ -569,7 +606,11 @@ namespace OpenRT.Storage
                     reader.IsDBNull(2) ? null : reader.GetString(2),
                     reader.GetString(3),
                     reader.IsDBNull(4) ? null : reader.GetInt64(4),
-                    reader.IsDBNull(5) ? 5.0 : reader.GetDouble(5)));
+                    reader.IsDBNull(5) ? 5.0 : reader.GetDouble(5),
+                    (GameMode)reader.GetInt32(6),
+                    reader.GetInt64(7) != 0,
+                    reader.GetInt64(8) != 0,
+                    reader.GetInt64(9) != 0));
             }
             return plays;
         }

@@ -7545,10 +7545,11 @@ namespace OpenRT
             && OrtrPackage.IsSupportedRulesVersion(ruleset, rulesVersion);
 
         internal static bool IsReplayWatchable(OrtrReplay replay) =>
-            IsTypingPlayable(replay.Ruleset, replay.RulesVersion)
-            || (replay.IsVsrgRuleset
-                && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
-                && string.Equals(replay.RulesVersion, vsrgRuleset.RulesVersion, StringComparison.Ordinal));
+            replay.Origin == OrtrReplay.OriginOpenRt
+            && (IsTypingPlayable(replay.Ruleset, replay.RulesVersion)
+                || (replay.IsVsrgRuleset
+                    && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
+                    && string.Equals(replay.RulesVersion, vsrgRuleset.RulesVersion, StringComparison.Ordinal)));
 
         /// <summary>Outcome of validating and compiling an <c>.ortr</c> package for live replay playback.</summary>
         public readonly record struct ReplayPlaybackLoadResult(
@@ -7602,8 +7603,10 @@ namespace OpenRT
                 }
 
                 var replay = OrtrPackage.Read(resolvedFullPath).Replay;
-                bool isTypingReplay = IsTypingPlayable(replay.Ruleset, replay.RulesVersion);
-                bool isVsrgReplay = replay.IsVsrgRuleset
+                bool isTypingReplay = replay.Origin == OrtrReplay.OriginOpenRt
+                    && IsTypingPlayable(replay.Ruleset, replay.RulesVersion);
+                bool isVsrgReplay = replay.Origin == OrtrReplay.OriginOpenRt
+                    && replay.IsVsrgRuleset
                     && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
                     && string.Equals(replay.RulesVersion, vsrgRuleset.RulesVersion, StringComparison.Ordinal);
 
@@ -7611,7 +7614,9 @@ namespace OpenRT
                 {
                     return ReplayPlaybackLoadResult.Fail(
                         "ERR_ORTR_RULESET_UNSUPPORTED",
-                        Texts.Results.ReplayRulesForeign());
+                        replay.Origin == OrtrReplay.OriginOpenRt
+                            ? Texts.Results.ReplayUnknownRules()
+                            : Texts.Results.ReplayRulesForeign());
                 }
                 if (replay.WindowsTicks is not { Length: 6 }
                     || replay.ReleaseWindowsTicks is not { Length: 6 }

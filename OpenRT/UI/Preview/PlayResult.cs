@@ -768,6 +768,11 @@ namespace OpenRT.UI.Preview
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(entry);
+            if (!R7Evaluator.CanJudgeRules(replay))
+            {
+                throw new InvalidDataException(
+                    $"ERR_RESULTS_RESCORE_UNAVAILABLE: replay ruleset {replay.Ruleset} (version '{replay.RulesVersion}') cannot be rescored.");
+            }
 
             CustomRulesetDefinition def = entry.Definition;
             if (def.RhythmJudgeLevel is int level) return RescoreAtRhythmJudge(replay, difficulty, entry, level);

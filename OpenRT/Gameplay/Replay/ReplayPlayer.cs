@@ -13,7 +13,7 @@ using OpenRT.Timing;
 namespace OpenRT.Gameplay.Replay
 {
     /// <summary>
-    /// Compiles an <see cref="OrtrReplay"/> (Typing rulesets 0 and 4 v1, or VSRG rulesets 2/3/5 v1) into a deterministic
+    /// Compiles an <see cref="OrtrReplay"/> (supported Typing rulesets 0 and 4, or VSRG rulesets 2/3/5) into a deterministic
     /// chronological tick stream and drives <see cref="PlayfieldDrawable"/> or VSRG column callbacks frame-by-frame
     /// with zero floating-point drift.
     /// </summary>

@@ -99,6 +99,7 @@ namespace OpenRT.Tests.Gameplay
                 PlayedAtUtc = "2026-07-20T11:55:00Z",
                 Origin = OrtrReplay.OriginOpenRt,
                 Ruleset = (int)OrtrReplay.RulesetOpenRt,
+                RulesVersion = TickJudge.OpenRtRulesVersion,
                 Grade = "S",
                 Score = 9_100_000,
                 Accuracy = 99.10,

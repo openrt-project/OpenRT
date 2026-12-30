@@ -4,14 +4,18 @@ using OpenRT.Formats;
 
 namespace OpenRT.Storage
 {
-    /// <summary>An indexed play that has not been judged at R7 yet.</summary>
+    /// <summary>An indexed play that needs R7 judging or a rating refresh.</summary>
     public readonly record struct PlayWithoutR7(
         string ReplayPath,
         string ChartHash,
         string? ChartName,
         string ReplaySha256,
         long? FirstTicks = null,
-        double OverallDifficulty = 5.0);
+        double OverallDifficulty = 5.0,
+        GameMode Mode = GameMode.Typing,
+        bool NeedsR7 = true,
+        bool NeedsRhythmRating = false,
+        bool NeedsOfficialRating = false);
 
     /// <summary>
     /// Cached file size and UTC write timestamp for an indexed <c>.ortr</c> replay, and the hash of the replay itself.

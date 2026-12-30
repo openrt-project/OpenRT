@@ -446,20 +446,26 @@ namespace OpenRT.Storage
                 }
 
                 // A replay that reads but cannot be evaluated keeps the row it has, which still follows its file.
+                // An unknown-rule replay that already has a row keeps all stored results untouched; only its file stamp
+                // or path updates.
+                bool knownRules = R7Evaluator.CanJudgeRules(read.Replay);
                 PlayRecord? existingRow = null;
-                var record = TryEvaluate(
-                    read,
-                    relativePath,
-                    fileLength,
-                    writeTicks,
-                    charts,
-                    existingRowLookup: savedAs != null ? () => existingRow ??= store.GetByReplayPath(savedAs) : null);
-                if (record == null && (savedAs == null || savedAs == relativePath))
+                PlayRecord? record = (savedAs != null && !knownRules)
+                    ? null
+                    : TryEvaluate(
+                        read,
+                        relativePath,
+                        fileLength,
+                        writeTicks,
+                        charts,
+                        existingRowLookup: savedAs != null ? () => existingRow ??= store.GetByReplayPath(savedAs) : null);
+                if (record == null && (savedAs == null || (savedAs == relativePath && knownRules)))
                     continue;
 
-                // Without its chart a replay says less than its row holds, such as the result at R7 and the timing
-                // figures, so only the file of such a row changes.
-                bool keepsRow = savedAs != null && (record == null || !R7Evaluator.IsCurrentVersion(record.R7Version));
+                // Without its chart or known judging rules a replay says less than its row holds, such as the result at
+                // R7 and the timing figures, so only the file of such a row changes.
+                bool keepsRow = savedAs != null
+                    && (record == null || !knownRules || !R7Evaluator.IsCurrentVersion(record.R7Version));
                 if (savedAs != null && (keepsRow || savedAs != relativePath))
                     pendingChanges.Add(new PlayFileChange(savedAs, relativePath, fileLength, writeTicks));
                 if (!keepsRow)
@@ -516,6 +522,7 @@ namespace OpenRT.Storage
 
                 PlayRecord? record = null;
                 bool judgingFailed = false;
+                bool skippedUnknownRules = false;
                 try
                 {
                     string fullPath = ReplayPath.ResolveFullPath(dataRoot, play.ReplayPath);
@@ -525,8 +532,13 @@ namespace OpenRT.Storage
                     {
                         var libraryChart = ResolveLibraryChart(play.ChartHash, play.ChartName, charts);
                         bool hasChart = libraryChart.Difficulty is { IsLoaded: true };
-                        bool hasKeptNotes = !hasChart && store.ChartNotes.HasNotes(play.ChartHash);
-                        if (hasChart || hasKeptNotes)
+                        bool canUseWithoutSet = play.NeedsR7
+                            || play.NeedsOfficialRating
+                            || (play.NeedsRhythmRating && play.Mode != GameMode.Typing);
+                        bool hasUsableChart = hasChart
+                            && ((libraryChart.Set ?? libraryChart.Difficulty!.ParentSet) != null || canUseWithoutSet);
+                        bool hasKeptNotes = !hasChart && canUseWithoutSet && store.ChartNotes.HasNotes(play.ChartHash);
+                        if (hasUsableChart || hasKeptNotes)
                         {
                             var read = TryRead(fullPath, play.ReplayPath, out _, out _);
                             // A file exchanged since the walk holds another play; the next pass sorts the two out.
@@ -534,14 +546,25 @@ namespace OpenRT.Storage
                                 || string.Equals(read.ReplaySha256, play.ReplaySha256, StringComparison.OrdinalIgnoreCase));
                             if (sameReplay)
                             {
-                                ResolvedReplayChart target = hasChart
-                                    ? libraryChart
-                                    : ResolveKeptNotesChart(read!.Replay, play.FirstTicks, play.OverallDifficulty);
-                                if (target.Difficulty is { IsLoaded: true })
+                                if (!R7Evaluator.CanJudgeRules(read!.Replay))
                                 {
-                                    record = TryEvaluateWithChart(read!, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, target, charts);
-                                    // The chart is there and the file holds the play, so what stops the play is its judging.
-                                    judgingFailed = record == null || !R7Evaluator.IsCurrentVersion(record.R7Version);
+                                    skippedUnknownRules = true;
+                                }
+                                else
+                                {
+                                    ResolvedReplayChart target = hasUsableChart
+                                        ? libraryChart
+                                        : ResolveKeptNotesChart(read.Replay, play.FirstTicks, play.OverallDifficulty);
+                                    if (target.Difficulty is { IsLoaded: true })
+                                    {
+                                        bool hasSet = (target.Set ?? target.Difficulty.ParentSet) != null;
+                                        if (hasSet || read.Replay.IsVsrgRuleset || play.NeedsR7 || play.NeedsOfficialRating)
+                                        {
+                                            record = TryEvaluateWithChart(read, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, target, charts);
+                                            // The chart is there and the file holds the play, so what stops the play is its judging.
+                                            judgingFailed = record == null || !R7Evaluator.IsCurrentVersion(record.R7Version);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -551,6 +574,9 @@ namespace OpenRT.Storage
                 {
                     SafeReport($"[WARN] ERR_REPLAY_REPAIR_R7_FAILED: {play.ReplayPath}: {ex.Message}");
                 }
+
+                if (skippedUnknownRules)
+                    continue;
 
                 if (record == null || !R7Evaluator.IsCurrentVersion(record.R7Version))
                 {

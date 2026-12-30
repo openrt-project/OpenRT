@@ -249,7 +249,7 @@ namespace OpenRT.Storage
             bool canRejudgeRhythmJudgeTyping = difficulty != null
                 && difficulty.IsLoaded
                 && replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping
-                && OrtrPackage.IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion)
+                && R7Evaluator.CanJudgeRules(replay)
                 && replay.RhythmJudgeLevel is int storedLevel && RhythmJudgeRules.IsValidLevel(storedLevel)
                 && replay.WindowsTicks is { Length: 6 }
                 && replay.ReleaseWindowsTicks is { Length: 6 }
@@ -278,7 +278,7 @@ namespace OpenRT.Storage
             bool canRejudgeTyping = difficulty != null
                 && difficulty.IsLoaded
                 && replay.Ruleset == OrtrReplay.RulesetOpenRt
-                && OrtrPackage.IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion)
+                && R7Evaluator.CanJudgeRules(replay)
                 && replay.WindowsTicks is { Length: 6 }
                 && replay.RatePermille > 0
                 && replay.RatePermille <= int.MaxValue
@@ -307,8 +307,8 @@ namespace OpenRT.Storage
             bool canRejudgeVsrg = difficulty != null
                 && difficulty.IsLoaded
                 && replay.IsVsrgRuleset
-                && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
-                && string.Equals(replay.RulesVersion, vsrgRuleset.RulesVersion, StringComparison.Ordinal)
+                && R7Evaluator.CanJudgeRules(replay)
+                && VsrgRulesetRegistry.TryGet(replay.Ruleset, out _)
                 && replay.KeyCount is int rk && FormatKeys.IsValidVsrgKeyCount(rk)
                 && replay.RatePermille > 0
                 && replay.RatePermille <= int.MaxValue
@@ -461,7 +461,8 @@ namespace OpenRT.Storage
                 miss,
                 pp,
                 meanErrorMs,
-                unstableRate);
+                unstableRate,
+                OfficialFormulas.Version);
 
             var (matches, detail) = CompareWithStoredResults(playedSummary, replay.Results);
             return new PlayEvaluation(record, hitErrorsMs, Rejudged: true, matches, detail);
@@ -747,7 +748,8 @@ namespace OpenRT.Storage
             int miss,
             double? pp,
             double? meanErrorMs,
-            double? unstableRate) => new()
+            double? unstableRate,
+            string officialRatingVersion = "") => new()
             {
                 ReplayPath = replayRelativePath,
                 ReplaySha256 = replaySha256,
@@ -791,7 +793,7 @@ namespace OpenRT.Storage
                 ReleaseOffsetMs = replay.ReleaseOffsetMs,
                 StoryboardVisuals = replay.StoryboardVisuals,
                 Pp = pp,
-                OfficialRatingVersion = pp is not null ? OfficialFormulas.Version : "",
+                OfficialRatingVersion = officialRatingVersion,
                 MeanErrorMs = meanErrorMs,
                 UnstableRate = unstableRate,
                 RhythmJudgeLevel = replay.IsRhythmJudgeRuleset ? replay.RhythmJudgeLevel : null
@@ -808,23 +810,22 @@ namespace OpenRT.Storage
             VsrgDifficultyBreakdown? precomputedLaneRating,
             R7Judgement? judged)
         {
-            if (difficulty == null || !difficulty.IsLoaded)
+            if (difficulty == null || !difficulty.IsLoaded || !R7Evaluator.CanJudgeRules(replay))
                 return record;
 
             R7Judgement judgement = judged ?? R7Evaluator.TryJudge(replay, difficulty, record.ReplayPath);
-            if (judgement.Failed)
+            if (judgement.Failed || judgement.Result is not { } r7)
                 return record;
-            if (judgement.Result is not { } r7)
-                return record with { R7Version = R7Evaluator.Version };
 
             double accuracy = r7.AccuracyE5 / AccuracyE5Divisor;
+            bool attemptedRating = replay.IsVsrgRuleset || set != null || precomputedRhythmRating != null;
             double? rhythmScore = replay.IsVsrgRuleset
                 ? ComputeVsrgRhythmScore(difficulty, record.PlaybackRate, accuracy, precomputedLaneRating)
                 : ComputeRhythmScore(set, difficulty, record.PlaybackRate, accuracy, precomputedRhythmRating);
-            string chartRatingVersion = rhythmScore is not null
+            string chartRatingVersion = attemptedRating
                 ? (replay.IsVsrgRuleset ? MultiKeyRatingCalculator.DefaultCalcVersion : RhythmRating.Version)
                 : "";
-            string playRatingVersion = rhythmScore is not null
+            string playRatingVersion = attemptedRating
                 ? (replay.IsVsrgRuleset ? VsrgPerformanceCalculator.Version : RhythmScore.Version)
                 : "";
 

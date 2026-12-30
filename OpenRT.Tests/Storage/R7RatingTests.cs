@@ -143,7 +143,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(R7Evaluator.CanJudge(replay, chart), Is.False);
             PlayRecord record = Evaluate(replay, set, chart);
 
-            Assert.That((record.R7Version, record.R7Grade, record.RhythmScore), Is.EqualTo((R7Evaluator.Version, "", (double?)null)));
+            Assert.That((record.R7Version, record.R7Grade, record.RhythmScore), Is.EqualTo(("", "", (double?)null)));
 
             var rejectedSession = new ResultsLiveRescoreSession();
             rejectedSession.Configure(replay, notes, rulesets, RulesetLibrary.IdTypingStandardJ4, "J4", chart);
