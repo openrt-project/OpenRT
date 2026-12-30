@@ -101,10 +101,7 @@ namespace OpenRT.Library
         /// <summary>The archive at <paramref name="path"/> (following links to the real file), or null when it is gone.</summary>
         protected static FoundSong? LookArchive(string path)
         {
-            var info = new FileInfo(path);
-            if (info.Attributes == (FileAttributes)(-1)) return null;
-            FileSystemInfo target = TargetOf(info);
-            if (target is not FileInfo file || !file.Exists) return null;
+            if (ChartLibrary.ResolveArchiveFile(path) is not { } file) return null;
             var written = WrittenAt(file);
             return new FoundSong(file.Length, written.Ticks, "", written, IsFolder: false);
         }
@@ -117,7 +114,7 @@ namespace OpenRT.Library
             {
                 return entry.ResolveLinkTarget(returnFinalTarget: true) ?? entry;
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Console.WriteLine($"[WARN] ERR_LIBRARY_LINK_UNRESOLVED: {entry.FullName}: {ex.Message}");
                 return entry;

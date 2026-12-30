@@ -287,8 +287,8 @@ namespace OpenRT.Beatmaps
         public BeatmapSet? Get(string archivePath)
         {
             string key = Path.GetFullPath(archivePath);
-            var info = new FileInfo(key);
-            if (!info.Exists) return null;
+            var info = ChartLibrary.ResolveArchiveFile(key);
+            if (info == null) return null;
 
             if (Entries.TryGetValue(key, out var entry) && entry.Length == info.Length && entry.WriteTicks == info.LastWriteTimeUtc.Ticks)
                 return entry.ToSet(key);

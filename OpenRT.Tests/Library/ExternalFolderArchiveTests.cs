@@ -4,10 +4,12 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Library;
+using OpenRT.Rating;
 using OpenRT.Storage;
 
 namespace OpenRT.Tests.Library
@@ -46,7 +48,14 @@ namespace OpenRT.Tests.Library
             return path;
         }
 
-        private static string WriteRtm(string directory, string fileName, string title, string mapsetId = "", int firstNote = 1000) =>
+        private static string WriteRtm(
+            string directory,
+            string fileName,
+            string title,
+            string mapsetId = "",
+            int firstNote = 1000,
+            string audioContent = "audio-bytes",
+            string bgContent = "bg-bytes") =>
             WriteZip(
                 Path.Combine(directory, fileName),
                 ("meta.json",
@@ -57,8 +66,8 @@ namespace OpenRT.Tests.Library
                     "{ \"name\": \"Hard\", \"overallDifficulty\": 7, \"starRating\": 4.5, \"notes\": [ "
                     + $"{{ \"key\": \"a\", \"time\": {firstNote}, \"type\": \"tap\" }}, "
                     + $"{{ \"key\": \"s\", \"time\": {firstNote + 500}, \"type\": \"tap\" }} ] }}"),
-                ("audio.mp3", "audio-bytes"),
-                ("bg.jpg", "bg-bytes"));
+                ("audio.mp3", audioContent),
+                ("bg.jpg", bgContent));
 
         private static string WriteOsz(string directory, string fileName, string title, string mapsetId = "", int firstNote = 1100)
         {
@@ -447,6 +456,193 @@ namespace OpenRT.Tests.Library
             var updated = folder.Load(out var secondRead);
             Assert.That(secondRead, Is.EqualTo(new[] { linkFirst }));
             Assert.That(Titles(updated), Is.EqualTo(new[] { "Inside", "Remote V2" }));
+        }
+
+        [Test]
+        public void SymlinkedArchiveReextractsMediaAndReconvertsWhenTargetChanges()
+        {
+            string outside = Path.Combine(folder.Root, "outside");
+            string realTarget = WriteRtm(
+                outside, "target.rtm", "Linked Media V1", mapsetId: "linked-media-1",
+                firstNote: 1000, audioContent: "audio-v1", bgContent: "bg-v1");
+            string link = Path.Combine(folder.External, "linked.rtm");
+            LinkFile(link, realTarget);
+
+            var first = folder.Load(out _);
+            var set = first.Single();
+            string mediaDir = ChartLibrary.MediaDirectory(folder.Root);
+            RtmParser.ExtractMedia(set, mediaDir);
+
+            Assert.That(File.ReadAllText(set.AudioFilePath!), Is.EqualTo("audio-v1"));
+            Assert.That(File.ReadAllText(set.BackgroundFilePath!), Is.EqualTo("bg-v1"));
+
+            using (var database = OpenRtDatabase.Open(folder.Root))
+            using (var worker = new OrtmConversionWorker(folder.Root, new LibraryStore(database)))
+            {
+                worker.Start(first);
+                HangGuard.Until(() => !worker.Busy, "first symlinked rtm conversion to finish");
+                Assert.That(worker.Converted, Is.EqualTo(1));
+            }
+
+            var cached = folder.Load(out var cachedRead);
+            Assert.That(cachedRead, Is.Empty);
+            using (var database = OpenRtDatabase.Open(folder.Root))
+            using (var worker = new OrtmConversionWorker(folder.Root, new LibraryStore(database)))
+            {
+                worker.Start(cached);
+                HangGuard.Until(() => !worker.Busy, "unchanged symlinked rtm conversion check to finish");
+                Assert.That(worker.Converted, Is.EqualTo(0));
+            }
+
+            // Replace the symlink target without touching the symlink itself.
+            WriteRtm(
+                outside, "target.rtm", "Linked Media V2", mapsetId: "linked-media-1",
+                firstNote: 2200, audioContent: "audio-v2-updated", bgContent: "bg-v2-updated");
+            File.SetLastWriteTimeUtc(realTarget, File.GetLastWriteTimeUtc(realTarget).AddMinutes(1));
+
+            RtmParser.ExtractMedia(set, mediaDir);
+            Assert.That(File.ReadAllText(set.AudioFilePath!), Is.EqualTo("audio-v2-updated"));
+            Assert.That(File.ReadAllText(set.BackgroundFilePath!), Is.EqualTo("bg-v2-updated"));
+
+            var updated = folder.Load(out var updatedRead);
+            Assert.That(updatedRead, Is.EqualTo(new[] { link }));
+            using (var database = OpenRtDatabase.Open(folder.Root))
+            using (var worker = new OrtmConversionWorker(folder.Root, new LibraryStore(database)))
+            {
+                worker.Start(updated);
+                HangGuard.Until(() => !worker.Busy, "updated symlinked rtm reconversion to finish");
+                Assert.That(worker.Converted, Is.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public void RatingCacheRetainsAndInvalidatesSymlinkedArchivesByTargetMetadata()
+        {
+            string outside = Path.Combine(folder.Root, "outside");
+            string realRtm = WriteRtm(outside, "target.rtm", "Rated Rtm V1", mapsetId: "rated-rtm-1", firstNote: 1000);
+            string realOsz = WriteOsz(outside, "target.osz", "Rated Osz V1", mapsetId: "rated-osz-1", firstNote: 1100);
+            string linkRtm = Path.Combine(folder.External, "link-rtm.rtm");
+            string linkOsz = Path.Combine(folder.External, "link-osz.osz");
+            LinkFile(linkRtm, realRtm);
+            LinkFile(linkOsz, realOsz);
+
+            var first = folder.Load(out var firstRead);
+            Assert.That(firstRead, Is.EquivalentTo(new[] { linkRtm, linkOsz }));
+
+            int initialCalls = 0;
+            using (var database = OpenRtDatabase.Open(folder.Root))
+            using (var cache = new RatingCache(
+                new RatingStore(database),
+                workers: 1,
+                rater: d => { Interlocked.Increment(ref initialCalls); return RatingCache.Rate(d); }))
+            {
+                cache.Start(first);
+                HangGuard.Until(() => !cache.Busy, "initial rating of symlinked archives to finish");
+
+                Assert.That(initialCalls, Is.EqualTo(2));
+                var rtmTargetV1 = new FileInfo(realRtm);
+                var rtmDiff = first.Single(s => s.ArchivePath == linkRtm).Difficulties.Single();
+                var oszDiff = first.Single(s => s.ArchivePath == linkOsz).Difficulties.Single();
+                Assert.That(cache.TryGet(rtmDiff, out var rtmRatings), Is.True);
+                Assert.That(cache.TryGet(oszDiff, out _), Is.True);
+                Assert.That((rtmRatings.Length, rtmRatings.WriteTicks),
+                    Is.EqualTo((rtmTargetV1.Length, rtmTargetV1.LastWriteTimeUtc.Ticks)));
+            }
+
+            // Cached reload must retain both ratings without re-rating.
+            var cached = folder.Load(out var cachedRead);
+            Assert.That(cachedRead, Is.Empty);
+            int reloadCalls = 0;
+            using (var database = OpenRtDatabase.Open(folder.Root))
+            using (var cache = new RatingCache(
+                new RatingStore(database),
+                workers: 1,
+                rater: d => { Interlocked.Increment(ref reloadCalls); return RatingCache.Rate(d); }))
+            {
+                cache.Start(cached);
+                HangGuard.Until(() => !cache.Busy, "cached reload rating check to finish");
+
+                Assert.That(reloadCalls, Is.EqualTo(0));
+                foreach (var set in cached)
+                    Assert.That(cache.TryGet(set.Difficulties.Single(), out _), Is.True, set.Meta.SongName);
+            }
+
+            // Updating the symlink targets invalidates the cached ratings and triggers re-rating.
+            WriteRtm(outside, "target.rtm", "Rated Rtm V2", mapsetId: "rated-rtm-1", firstNote: 2400, audioContent: "audio-longer-v2");
+            File.SetLastWriteTimeUtc(realRtm, File.GetLastWriteTimeUtc(realRtm).AddMinutes(1));
+            WriteOsz(outside, "target.osz", "Rated Osz V2", mapsetId: "rated-osz-1", firstNote: 2500);
+            File.SetLastWriteTimeUtc(realOsz, File.GetLastWriteTimeUtc(realOsz).AddMinutes(1));
+
+            var updated = folder.Load(out var updatedRead);
+            Assert.That(updatedRead, Is.EquivalentTo(new[] { linkRtm, linkOsz }));
+            int updatedCalls = 0;
+            using (var database = OpenRtDatabase.Open(folder.Root))
+            using (var cache = new RatingCache(
+                new RatingStore(database),
+                workers: 1,
+                rater: d => { Interlocked.Increment(ref updatedCalls); return RatingCache.Rate(d); }))
+            {
+                cache.Start(updated);
+                HangGuard.Until(() => !cache.Busy, "re-rating after symlink target update to finish");
+
+                Assert.That(updatedCalls, Is.EqualTo(2));
+                var rtmTargetV2 = new FileInfo(realRtm);
+                var rtmDiff = updated.Single(s => s.ArchivePath == linkRtm).Difficulties.Single();
+                Assert.That(cache.TryGet(rtmDiff, out var updatedRtmRatings), Is.True);
+                Assert.That((updatedRtmRatings.Length, updatedRtmRatings.WriteTicks),
+                    Is.EqualTo((rtmTargetV2.Length, rtmTargetV2.LastWriteTimeUtc.Ticks)));
+            }
+        }
+
+        [Test]
+        public void SwitchingPathBetweenFolderAndArchiveInvalidatesCache()
+        {
+            string path = Path.Combine(folder.External, "morph.rtm");
+
+            using (var database = OpenRtDatabase.Open(folder.Root))
+            {
+                var read = new List<string>();
+                using var library = new SongLibrary(folder.Root, new LibraryStore(database)) { Reading = read.Add };
+
+                // Start as an unpacked folder named *.rtm.
+                folder.OsuFolder("morph.rtm", "Folder Phase");
+                var asFolder = library.Load();
+                Assert.That(read, Is.EqualTo(new[] { path }));
+                Assert.That(Titles(asFolder), Is.EqualTo(new[] { "Folder Phase" }));
+                Assert.That(asFolder.Single().ArchivePath, Is.Null);
+                Assert.That(asFolder.Single().SourceKind, Is.EqualTo(ExternalFolderChartSource.ExternalSourceKind));
+
+                // Replace the folder with an archive file at the exact same path on the same SongLibrary instance.
+                Directory.Delete(path, recursive: true);
+                WriteRtm(folder.External, "morph.rtm", "Archive Phase", mapsetId: "morph-archive");
+                read.Clear();
+                var asArchive = library.Load();
+                Assert.That(read, Is.EqualTo(new[] { path }));
+                Assert.That(Titles(asArchive), Is.EqualTo(new[] { "Archive Phase" }));
+                Assert.That(asArchive.Single().ArchivePath, Is.EqualTo(path));
+                Assert.That(asArchive.Single().SourceKind, Is.EqualTo(0));
+            }
+
+            // Reopening the library reuses the cached archive entry without re-reading.
+            var cachedArchive = folder.Load(out var cachedArchiveRead);
+            Assert.That(cachedArchiveRead, Is.Empty);
+            Assert.That(Titles(cachedArchive), Is.EqualTo(new[] { "Archive Phase" }));
+            Assert.That(cachedArchive.Single().ArchivePath, Is.EqualTo(path));
+
+            // Replace the archive file back with a folder of the same name across a reopened SongLibrary instance.
+            File.Delete(path);
+            folder.OsuFolder("morph.rtm", "Folder Again");
+            var backToFolder = folder.Load(out var folderRead);
+            Assert.That(folderRead, Is.EqualTo(new[] { path }));
+            Assert.That(Titles(backToFolder), Is.EqualTo(new[] { "Folder Again" }));
+            Assert.That(backToFolder.Single().ArchivePath, Is.Null);
+            Assert.That(backToFolder.Single().SourceKind, Is.EqualTo(ExternalFolderChartSource.ExternalSourceKind));
+
+            // Reopening again reuses the cached folder entry.
+            var cachedFolder = folder.Load(out var cachedFolderRead);
+            Assert.That(cachedFolderRead, Is.Empty);
+            Assert.That(Titles(cachedFolder), Is.EqualTo(new[] { "Folder Again" }));
+            Assert.That(cachedFolder.Single().ArchivePath, Is.Null);
         }
     }
 }

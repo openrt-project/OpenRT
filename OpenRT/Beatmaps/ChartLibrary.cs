@@ -325,7 +325,7 @@ namespace OpenRT.Beatmaps
             for (int i = 0; i < archives.Count; i++)
             {
                 var set = index.Get(archives[i]);
-                if (set != null) Add(set, File.GetLastWriteTimeUtc(archives[i]));
+                if (set != null) Add(set, ArchiveWriteUtc(archives[i]));
                 if ((i + 1) % ProgressEvery == 0 || i + 1 == archives.Count) progress?.Report((i + 1, archives.Count));
             }
 
@@ -378,22 +378,35 @@ namespace OpenRT.Beatmaps
             }
         }
 
-        private static DateTime ArchiveWriteUtc(string archivePath)
+        /// <summary>
+        /// Returns the resolved archive file for <paramref name="archivePath"/>, following file links to their final
+        /// target, or null when the file does not exist or cannot be inspected.
+        /// </summary>
+        internal static FileInfo? ResolveArchiveFile(string archivePath)
         {
-            var info = new FileInfo(archivePath);
-            if (info.Attributes != (FileAttributes)(-1) && (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (string.IsNullOrWhiteSpace(archivePath))
+                return null;
+
+            try
             {
-                try
+                var info = new FileInfo(archivePath);
+                if (info.Attributes == (FileAttributes)(-1))
+                    return null;
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
                 {
-                    if (info.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target && target.Exists)
-                        return target.LastWriteTimeUtc;
+                    if (info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                        return target is FileInfo targetFile && targetFile.Exists ? targetFile : null;
                 }
-                catch (IOException)
-                {
-                }
+                return info.Exists ? info : null;
             }
-            return info.Exists ? info.LastWriteTimeUtc : DateTime.MinValue;
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
+
+        private static DateTime ArchiveWriteUtc(string archivePath) =>
+            ResolveArchiveFile(archivePath) is { } file ? file.LastWriteTimeUtc : DateTime.MinValue;
 
         internal static bool IsChartArchive(string path)
         {
