@@ -49,6 +49,24 @@ namespace OpenRT.Tests
         private static BeatmapDifficulty ParseDifficulty(string json) =>
             JsonSerializer.CreateDefault().Deserialize<BeatmapDifficulty>(new JsonTextReader(new StringReader(json)))!;
 
+        private static bool HasNonEmptyTypingSections(BeatmapDifficulty difficulty) =>
+            difficulty.TypingSections.Any(s => s != null && !string.IsNullOrEmpty(s.Text));
+
+        private static OfficialFormulaInput UnscaledTypingInputAtRate(BeatmapDifficulty difficulty, double rate)
+        {
+            var scaled = OfficialFormulaInput.FromDifficulty(difficulty, rate);
+            var unscaledSections = new List<OfficialFormulaTypingSection>(difficulty.TypingSections.Count);
+            foreach (var section in difficulty.TypingSections)
+            {
+                if (section == null) continue;
+                unscaledSections.Add(new OfficialFormulaTypingSection(
+                    section.Text ?? "",
+                    ChartTime.ToSeconds(section.StartTime),
+                    ChartTime.ToSeconds(section.EndTime)));
+            }
+            return new OfficialFormulaInput(scaled.Notes, unscaledSections, scaled.OverallDifficulty);
+        }
+
         private static double StarRatingFor(BeatmapDifficulty difficulty, string variant) => variant switch
         {
             "none" => OfficialStarRating.Calculate(difficulty, OfficialMods.None),
@@ -57,9 +75,25 @@ namespace OpenRT.Tests
             "HT" => OfficialStarRating.Calculate(difficulty, OfficialMods.HalfTime),
             "DC" => OfficialStarRating.Calculate(difficulty, OfficialMods.Daycore),
             _ when variant.StartsWith("rate", StringComparison.Ordinal) =>
-                OfficialStarRating.Calculate(difficulty, double.Parse(variant[4..], System.Globalization.CultureInfo.InvariantCulture)),
+                StarRatingForRateFixture(difficulty, double.Parse(variant[4..], System.Globalization.CultureInfo.InvariantCulture)),
             _ => throw new ArgumentException("ERR_OFFICIAL_FIXTURE_VARIANT: unknown star rating variant " + variant),
         };
+
+        private static double StarRatingForRateFixture(BeatmapDifficulty difficulty, double rate)
+        {
+            if (!HasNonEmptyTypingSections(difficulty))
+                return OfficialStarRating.Calculate(difficulty, rate);
+
+            // Upstream custom-rate fixtures leave typing sections unscaled, whereas OpenRT scales typing sections
+            // at every speed so 0.75x and 1.50x match neighboring speeds without a jump.
+            double scaled = OfficialStarRating.Calculate(difficulty, rate);
+            double unscaled = OfficialStarRating.Calculate(UnscaledTypingInputAtRate(difficulty, rate));
+            if (rate > 1.0)
+                Assert.That(scaled, Is.GreaterThanOrEqualTo(unscaled), $"scaled typing sections at {rate}x");
+            else if (rate < 1.0)
+                Assert.That(scaled, Is.LessThanOrEqualTo(unscaled), $"scaled typing sections at {rate}x");
+            return unscaled;
+        }
 
         private static OfficialJudgments JudgmentsOf(JToken j) =>
             new((int)j["perfect"]!, (int)j["good"]!, (int)j["ok"]!, (int)j["miss"]!, (int)j["caught"]!, (int)j["catch_miss"]!);
@@ -68,7 +102,20 @@ namespace OpenRT.Tests
         {
             var judgments = JudgmentsOf(entry["judgments"]!);
             double accuracy = (double)entry["accuracy"]!;
-            if (entry["rate"] != null) return OfficialPerformance.Calculate(difficulty, accuracy, judgments, (double)entry["rate"]!);
+            if (entry["rate"] != null)
+            {
+                double rate = (double)entry["rate"]!;
+                if (!HasNonEmptyTypingSections(difficulty))
+                    return OfficialPerformance.Calculate(difficulty, accuracy, judgments, rate);
+
+                double scaled = OfficialPerformance.Calculate(difficulty, accuracy, judgments, rate);
+                double unscaled = OfficialPerformance.Calculate(UnscaledTypingInputAtRate(difficulty, rate), accuracy, judgments);
+                if (rate > 1.0)
+                    Assert.That(scaled, Is.GreaterThanOrEqualTo(unscaled), $"scaled typing sections pp at {rate}x");
+                else if (rate < 1.0)
+                    Assert.That(scaled, Is.LessThanOrEqualTo(unscaled), $"scaled typing sections pp at {rate}x");
+                return unscaled;
+            }
             var mods = OfficialModResolver.FromNames(entry["mods"]!.Select(m => (string?)m));
             return OfficialPerformance.Calculate(difficulty, accuracy, judgments, mods);
         }

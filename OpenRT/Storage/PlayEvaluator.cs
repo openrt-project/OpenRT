@@ -1119,12 +1119,7 @@ namespace OpenRT.Storage
                 }
                 else if (odOverride is double customOd)
                 {
-                    var baseInput = OfficialFormulaInput.FromDifficulty(difficulty, playbackRate);
-                    var customInput = new OfficialFormulaInput(
-                        baseInput.Notes,
-                        baseInput.TypingSections,
-                        OfficialModTransforms.TransformOverallDifficultyAtRate(customOd, playbackRate));
-                    value = OfficialPerformance.Calculate(customInput, accuracy, officialJudgments);
+                    value = OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, playbackRate, customOd);
                 }
                 else
                 {

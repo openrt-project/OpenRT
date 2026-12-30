@@ -101,14 +101,24 @@ namespace OpenRT.Rating.Official
             Calculate(OfficialFormulaInput.FromDifficulty(difficulty, mods, overallDifficulty), accuracy, judgments);
 
         /// <summary>
-        /// The pp of a play at a custom playback <paramref name="rate"/> (1 is normal speed); the rate
-        /// replaces any speed mod and, like the game, leaves the typing sections unscaled.
+        /// The pp of a play at playback <paramref name="rate"/> (1 is normal speed); note times, typing
+        /// sections, and overall difficulty are scaled consistently for the speed.
         /// </summary>
         /// <exception cref="ArgumentNullException"><c>ERR_OFFICIAL_DIFFICULTY_NULL</c>: no difficulty.</exception>
         /// <exception cref="InvalidOperationException"><c>ERR_OFFICIAL_DIFFICULTY_NOT_LOADED</c>: the notes have not been read from the archive.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><c>ERR_OFFICIAL_RATE_INVALID</c> or <c>ERR_OFFICIAL_JUDGMENTS_INVALID</c>.</exception>
         public static double Calculate(BeatmapDifficulty difficulty, double accuracy, OfficialJudgments judgments, double rate) =>
             Calculate(OfficialFormulaInput.FromDifficulty(difficulty, rate), accuracy, judgments);
+
+        /// <summary>
+        /// The pp of a play at playback <paramref name="rate"/> with <paramref name="overallDifficulty"/>
+        /// in place of the chart's own (an OD override).
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><c>ERR_OFFICIAL_DIFFICULTY_NULL</c>: no difficulty.</exception>
+        /// <exception cref="InvalidOperationException"><c>ERR_OFFICIAL_DIFFICULTY_NOT_LOADED</c>: the notes have not been read from the archive.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><c>ERR_OFFICIAL_RATE_INVALID</c> or <c>ERR_OFFICIAL_JUDGMENTS_INVALID</c>.</exception>
+        public static double Calculate(BeatmapDifficulty difficulty, double accuracy, OfficialJudgments judgments, double rate, double overallDifficulty) =>
+            Calculate(OfficialFormulaInput.FromDifficulty(difficulty, rate, overallDifficulty), accuracy, judgments);
 
         /// <summary>
         /// The formula's <c>calculate(scoreData)</c> on an input that already carries the speed change,

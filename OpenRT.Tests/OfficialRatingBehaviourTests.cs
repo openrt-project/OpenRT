@@ -141,17 +141,78 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ACustomRateScalesNotesButNotTypingSections()
+        public void EveryRateScalesBothNotesAndTypingSectionsConsistently()
         {
             var difficulty = Chart(5, Tap("a", 3000));
             difficulty.TypingSections.Add(new TypingSection { Text = "hi", StartTime = Ms(6000), EndTime = Ms(9000) });
 
             var rated = OfficialFormulaInput.FromDifficulty(difficulty, 2.0);
             Assert.That(rated.Notes[0].StartTime, Is.EqualTo(1.5));
-            Assert.That(rated.TypingSections[0].StartTime, Is.EqualTo(6.0));
+            Assert.That(rated.TypingSections[0].StartTime, Is.EqualTo(3.0));
+            Assert.That(rated.TypingSections[0].EndTime, Is.EqualTo(4.5));
 
             var modded = OfficialFormulaInput.FromDifficulty(difficulty, OfficialMods.DoubleTime);
-            Assert.That(modded.TypingSections[0].StartTime, Is.EqualTo(4.0));
+            var dtByRate = OfficialFormulaInput.FromDifficulty(difficulty, 1.5);
+            Assert.That(dtByRate.TypingSections[0].StartTime, Is.EqualTo(modded.TypingSections[0].StartTime));
+            Assert.That(dtByRate.TypingSections[0].EndTime, Is.EqualTo(modded.TypingSections[0].EndTime));
+            Assert.That(dtByRate.OverallDifficulty, Is.EqualTo(modded.OverallDifficulty));
+
+            var htModded = OfficialFormulaInput.FromDifficulty(difficulty, OfficialMods.HalfTime);
+            var htByRate = OfficialFormulaInput.FromDifficulty(difficulty, 0.75);
+            Assert.That(htByRate.TypingSections[0].StartTime, Is.EqualTo(htModded.TypingSections[0].StartTime));
+            Assert.That(htByRate.TypingSections[0].EndTime, Is.EqualTo(htModded.TypingSections[0].EndTime));
+            Assert.That(htByRate.OverallDifficulty, Is.EqualTo(htModded.OverallDifficulty));
+        }
+
+        [Test]
+        public void TypingSectionsScaleSmoothlyAcrossSpeedsWithoutHalfTimeOrDoubleTimeJump()
+        {
+            var difficulty = SteadyChart(6.0);
+            difficulty.TypingSections.Add(new TypingSection { Text = "type this section smoothly", StartTime = Ms(20000), EndTime = Ms(26000) });
+            difficulty.TypingSections.Add(new TypingSection { Text = "another typing section", StartTime = Ms(30000), EndTime = Ms(35000) });
+
+            Assert.That(OfficialStarRating.Calculate(difficulty, 0.75), Is.EqualTo(OfficialStarRating.Calculate(difficulty, OfficialMods.HalfTime)));
+            Assert.That(OfficialStarRating.Calculate(difficulty, 1.00), Is.EqualTo(OfficialStarRating.Calculate(difficulty, OfficialMods.None)));
+            Assert.That(OfficialStarRating.Calculate(difficulty, 1.50), Is.EqualTo(OfficialStarRating.Calculate(difficulty, OfficialMods.DoubleTime)));
+
+            double[] rates = { 0.70, 0.75, 0.80, 1.00, 1.25, 1.45, 1.50, 1.55 };
+            double[] stars = rates.Select(r => OfficialStarRating.Calculate(difficulty, r)).ToArray();
+            for (int i = 1; i < stars.Length; i++)
+            {
+                Assert.That(stars[i], Is.GreaterThan(stars[i - 1]),
+                    $"stars should rise smoothly from {rates[i - 1]:0.00}x to {rates[i]:0.00}x");
+            }
+
+            // No artificial step discontinuity at 0.75x or 1.50x: neighboring 0.05x steps stay proportionate.
+            double stepBeforeHt = stars[1] - stars[0];
+            double stepAfterHt = stars[2] - stars[1];
+            Assert.That(Math.Abs(stepAfterHt - stepBeforeHt), Is.LessThan(0.05));
+
+            double stepBeforeDt = stars[6] - stars[5];
+            double stepAfterDt = stars[7] - stars[6];
+            Assert.That(Math.Abs(stepAfterDt - stepBeforeDt), Is.LessThan(0.05));
+        }
+
+        [Test]
+        public void OverallDifficultyOverrideWorksAtEverySpeedForStarsAndPerformance()
+        {
+            var chart = SteadyChart(6.0);
+            chart.TypingSections.Add(new TypingSection { Text = "typing section", StartTime = Ms(20000), EndTime = Ms(24000) });
+            var sameAtOd9 = SteadyChart(9.0);
+            sameAtOd9.TypingSections.Add(new TypingSection { Text = "typing section", StartTime = Ms(20000), EndTime = Ms(24000) });
+            var judgments = new OfficialJudgments(70, 6, 3, 1);
+
+            foreach (double rate in new[] { 0.50, 0.75, 0.80, 1.00, 1.25, 1.45, 1.50, 1.55, 2.00 })
+            {
+                Assert.That(
+                    OfficialStarRating.Calculate(chart, rate, 9.0),
+                    Is.EqualTo(OfficialStarRating.Calculate(sameAtOd9, rate)),
+                    $"stars at {rate:0.00}x");
+                Assert.That(
+                    OfficialPerformance.Calculate(chart, 96.5, judgments, rate, 9.0),
+                    Is.EqualTo(OfficialPerformance.Calculate(sameAtOd9, 96.5, judgments, rate)),
+                    $"pp at {rate:0.00}x");
+            }
         }
 
         [Test]

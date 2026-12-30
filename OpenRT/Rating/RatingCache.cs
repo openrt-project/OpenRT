@@ -1086,9 +1086,9 @@ namespace OpenRT.Rating
             {
                 if (OfficialModResolver.TryFromRate(rate, ChartRatings.RateTolerance) is { } speed)
                     return overallDifficulty is double od ? OfficialStarRating.Calculate(full, speed, od) : OfficialStarRating.Calculate(full, speed);
-                if (overallDifficulty != null)
-                    throw new ArgumentOutOfRangeException(nameof(rate), rate, "ERR_RATING_OD_OVERRIDE_RATE: an overall difficulty override is rated at 0.75x, 1.00x or 1.50x only");
-                return OfficialStarRating.Calculate(full, rate);
+                return overallDifficulty is double customOd
+                    ? OfficialStarRating.Calculate(full, rate, customOd)
+                    : OfficialStarRating.Calculate(full, rate);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NullReferenceException or IndexOutOfRangeException or KeyNotFoundException)
             {

@@ -69,13 +69,26 @@ namespace OpenRT.Rating.Official
         }
 
         /// <summary>
-        /// Builds the input for a chart played at a custom playback <paramref name="rate"/>. Like the game,
-        /// this scales the note times and the overall difficulty but leaves the typing sections unscaled.
+        /// Builds the input for a chart played at playback <paramref name="rate"/>: note times,
+        /// typing-section times, and overall difficulty are all scaled consistently for the speed.
         /// </summary>
         /// <exception cref="ArgumentNullException"><c>ERR_OFFICIAL_DIFFICULTY_NULL</c>: no difficulty.</exception>
         /// <exception cref="InvalidOperationException"><c>ERR_OFFICIAL_DIFFICULTY_NOT_LOADED</c>: the notes have not been read from the archive.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><c>ERR_OFFICIAL_RATE_INVALID</c>: the rate is not a positive finite number.</exception>
         public static OfficialFormulaInput FromDifficulty(BeatmapDifficulty difficulty, double rate)
+        {
+            RequireLoaded(difficulty);
+            return FromDifficulty(difficulty, rate, difficulty.OverallDifficulty);
+        }
+
+        /// <summary>
+        /// Like <see cref="FromDifficulty(BeatmapDifficulty, double)"/>, with <paramref name="overallDifficulty"/>
+        /// (an OD override) in place of the chart's own.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><c>ERR_OFFICIAL_DIFFICULTY_NULL</c>: no difficulty.</exception>
+        /// <exception cref="InvalidOperationException"><c>ERR_OFFICIAL_DIFFICULTY_NOT_LOADED</c>: the notes have not been read from the archive.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><c>ERR_OFFICIAL_RATE_INVALID</c>: the rate is not a positive finite number.</exception>
+        public static OfficialFormulaInput FromDifficulty(BeatmapDifficulty difficulty, double rate, double overallDifficulty)
         {
             RequireLoaded(difficulty);
             if (!double.IsFinite(rate) || rate <= 0)
@@ -84,8 +97,8 @@ namespace OpenRT.Rating.Official
             return Build(
                 difficulty,
                 noteSpeed: rate,
-                typingSpeed: 1,
-                OfficialModTransforms.TransformOverallDifficultyAtRate(difficulty.OverallDifficulty, rate));
+                typingSpeed: rate,
+                OfficialModTransforms.TransformOverallDifficultyAtRate(overallDifficulty, rate));
         }
 
         private static void RequireLoaded(BeatmapDifficulty difficulty)

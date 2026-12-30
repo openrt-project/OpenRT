@@ -51,12 +51,7 @@ namespace OpenRT.Rating
                 }
                 else if (overallDifficulty is double customOd)
                 {
-                    var baseInput = OfficialFormulaInput.FromDifficulty(difficulty, rate);
-                    var customInput = new OfficialFormulaInput(
-                        baseInput.Notes,
-                        baseInput.TypingSections,
-                        OfficialModTransforms.TransformOverallDifficultyAtRate(customOd, rate));
-                    pp = OfficialPerformance.Calculate(customInput, accuracy, officialJudgments);
+                    pp = OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, rate, customOd);
                 }
                 else
                 {

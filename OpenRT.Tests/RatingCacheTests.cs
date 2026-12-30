@@ -630,8 +630,10 @@ namespace OpenRT.Tests
             Assert.That(ratings.RatingAt(0.75)!.Sr, Is.EqualTo(OfficialStarRating.Calculate(difficulty, OfficialMods.HalfTime)));
             Assert.That(ratings.RatingAt(1.5)!.Sr, Is.EqualTo(OfficialStarRating.Calculate(difficulty, OfficialMods.DoubleTime)));
             Assert.That(ratings.RatingAt(1.0)!.Sr, Is.EqualTo(OfficialStarRating.Calculate(difficulty, OfficialMods.None)));
-            Assert.That(OfficialStarRating.Calculate(difficulty, OfficialMods.DoubleTime), Is.Not.EqualTo(OfficialStarRating.Calculate(difficulty, 1.5)),
-                "the free-rate calculation leaves typing sections unscaled, so it would not match the mod");
+            Assert.That(OfficialStarRating.Calculate(difficulty, OfficialMods.DoubleTime), Is.EqualTo(OfficialStarRating.Calculate(difficulty, 1.5)),
+                "scaling typing sections at every speed keeps 1.50x equal to double time");
+            Assert.That(OfficialStarRating.Calculate(difficulty, OfficialMods.HalfTime), Is.EqualTo(OfficialStarRating.Calculate(difficulty, 0.75)),
+                "scaling typing sections at every speed keeps 0.75x equal to half time");
         }
 
         [Test]
