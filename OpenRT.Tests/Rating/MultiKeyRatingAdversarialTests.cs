@@ -435,6 +435,9 @@ namespace OpenRT.Tests.Rating
             {
                 Length = typingInfo.Length,
                 WriteTicks = typingInfo.LastWriteTimeUtc.Ticks,
+                OverallDifficulty = RatingCache.InputOdOf(typingDiff),
+                TempoBpm = RatingCache.InputTempoOf(typingDiff),
+                TimingHash = RatingCache.InputTimingHashOf(typingDiff),
                 At =
                 {
                     new RateRating { Rate = 0.75, Rr = 12.25, RrStatus = RatingStatus.Rated, Sr = 4.10 },

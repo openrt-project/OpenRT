@@ -184,12 +184,12 @@ namespace OpenRT.Rating
         /// <summary>The ratings of <paramref name="difficulty"/> when they are known (cheap: one lookup, safe on any thread).</summary>
         public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings)
         {
-            if (entries.TryGetValue(KeyOf(difficulty), out ratings!) && ScalarInputsMatch(ratings, difficulty))
+            if (entries.TryGetValue(KeyOf(difficulty), out ratings!) && InputsMatch(ratings, difficulty))
                 return true;
             // A rating of a file that was replaced since it was listed is kept by the place alone (KeyFor).
             if (!string.IsNullOrEmpty(difficulty.ChartHash)
                 && entries.TryGetValue(PlaceKeyOf(difficulty), out ratings!)
-                && ScalarInputsMatch(ratings, difficulty))
+                && InputsMatch(ratings, difficulty))
             {
                 return true;
             }
@@ -319,28 +319,81 @@ namespace OpenRT.Rating
         private static bool Wanted(BeatmapDifficulty difficulty, HashSet<string> wanted) =>
             wanted.Contains(KeyOf(difficulty)) || wanted.Contains(PlaceKeyOf(difficulty));
 
-        private static double InputOdOf(BeatmapDifficulty difficulty) =>
-            double.IsFinite(difficulty.OverallDifficulty) ? difficulty.OverallDifficulty : 0.0;
+        internal static double? InputOdOf(BeatmapDifficulty difficulty) =>
+            double.IsFinite(difficulty.OverallDifficulty) ? difficulty.OverallDifficulty : null;
 
-        private static double InputTempoOf(BeatmapDifficulty difficulty, BeatmapSet? set = null)
+        private static IReadOnlyList<TimingPoint>? ChartTimingOf(BeatmapDifficulty difficulty) =>
+            difficulty.ChartTimingPoints is { Count: > 0 } chartPoints
+                ? chartPoints
+                : difficulty.TimingPoints is { Count: > 0 } diffPoints
+                    ? diffPoints
+                    : null;
+
+        private static double? FirstFiniteTimingBpm(IReadOnlyList<TimingPoint> points)
         {
-            double bpm = (set ?? difficulty.ParentSet)?.Meta.Bpm ?? 0.0;
-            return double.IsFinite(bpm) ? bpm : 0.0;
+            List<SnapTimingPoint> sorted = Snaps.TimingFromPoints(points);
+            if (sorted.Count == 0)
+                return null;
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                if (!double.IsFinite(sorted[i].TimeSeconds) || !double.IsFinite(sorted[i].Bpm))
+                    return null;
+            }
+            return sorted[0].Bpm;
         }
 
-        private static string InputTimingHashOf(BeatmapDifficulty difficulty, BeatmapSet? set = null) =>
-            RatingHash.TimingOf((set ?? difficulty.ParentSet)?.Meta);
+        internal static double? InputTempoOf(BeatmapDifficulty difficulty, BeatmapSet? set = null)
+        {
+            IReadOnlyList<TimingPoint>? chartPoints = ChartTimingOf(difficulty);
+            if (chartPoints != null)
+                return FirstFiniteTimingBpm(chartPoints);
 
-        private static bool ScalarInputsMatch(ChartRatings known, BeatmapDifficulty difficulty)
+            BeatmapMeta? meta = (set ?? difficulty.ParentSet)?.Meta;
+            if (meta == null)
+                return 0.0;
+            if (!double.IsFinite(meta.Bpm))
+                return null;
+            if (meta.TimingPoints is { Count: > 0 } metaPoints)
+            {
+                double? firstBpm = FirstFiniteTimingBpm(metaPoints);
+                if (firstBpm is null)
+                    return null;
+                return meta.Bpm != 0.0 ? meta.Bpm : firstBpm.Value;
+            }
+            return meta.Bpm;
+        }
+
+        internal static string InputTimingHashOf(BeatmapDifficulty difficulty, BeatmapSet? set = null)
+        {
+            IReadOnlyList<TimingPoint>? chartPoints = ChartTimingOf(difficulty);
+            if (chartPoints != null)
+                return RatingHash.TimingOf(chartPoints);
+            BeatmapMeta? meta = (set ?? difficulty.ParentSet)?.Meta;
+            if (meta != null)
+                return RatingHash.TimingOf(meta);
+            return RatingHash.TimingOf(Array.Empty<TimingPoint>());
+        }
+
+        private static bool InputsMatch(ChartRatings known, BeatmapDifficulty difficulty)
         {
             if (known.Failed) return true;
-            if (known.OverallDifficulty is double storedOd
-                && Math.Abs(storedOd - InputOdOf(difficulty)) > InputTolerance)
+            if (known.OverallDifficulty is not double storedOd || !double.IsFinite(storedOd)
+                || InputOdOf(difficulty) is not double expectedOd
+                || !(Math.Abs(storedOd - expectedOd) <= InputTolerance))
             {
                 return false;
             }
-            if (known.TempoBpm is double storedBpm
-                && Math.Abs(storedBpm - InputTempoOf(difficulty)) > InputTolerance)
+            if (known.TempoBpm is not double storedBpm || !double.IsFinite(storedBpm)
+                || InputTempoOf(difficulty) is not double expectedBpm
+                || !(Math.Abs(storedBpm - expectedBpm) <= InputTolerance))
+            {
+                return false;
+            }
+            if (string.IsNullOrEmpty(known.TimingHash))
+                return false;
+            string expectedTiming = InputTimingHashOf(difficulty);
+            if (string.IsNullOrEmpty(expectedTiming)
+                || !string.Equals(known.TimingHash, expectedTiming, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -369,18 +422,7 @@ namespace OpenRT.Rating
             {
                 return false;
             }
-            if (!ScalarInputsMatch(known, difficulty) || !CoversRates(known))
-                return false;
-            if (!known.Failed && !string.IsNullOrEmpty(known.TimingHash))
-            {
-                string expectedTiming = InputTimingHashOf(difficulty);
-                if (!string.IsNullOrEmpty(expectedTiming)
-                    && !string.Equals(known.TimingHash, expectedTiming, StringComparison.Ordinal))
-                {
-                    return false;
-                }
-            }
-            return true;
+            return InputsMatch(known, difficulty) && CoversRates(known);
         }
 
         // Called with gate held.
@@ -633,8 +675,28 @@ namespace OpenRT.Rating
             if (TryGet(difficulty, out var known)) return known;
             var ratings = RateGuarded(difficulty);
             string key = KeyFor(difficulty, KeyOf(difficulty), ratings);
-            var stored = entries.GetOrAdd(key, ratings);
-            if (ReferenceEquals(stored, ratings))
+            ChartRatings stored = ratings;
+            bool updated = false;
+            entries.AddOrUpdate(
+                key,
+                _ =>
+                {
+                    updated = true;
+                    return ratings;
+                },
+                (_, existing) =>
+                {
+                    if (InputsMatch(existing, difficulty))
+                    {
+                        stored = existing;
+                        updated = false;
+                        return existing;
+                    }
+                    stored = ratings;
+                    updated = true;
+                    return ratings;
+                });
+            if (updated)
             {
                 var scope = ScopeOf(difficulty);
                 entryScopes[key] = scope;
@@ -654,8 +716,10 @@ namespace OpenRT.Rating
                 ChartRatings result = rater(difficulty);
                 if (result != null && !result.Failed)
                 {
-                    result.OverallDifficulty ??= InputOdOf(difficulty);
-                    result.TempoBpm ??= InputTempoOf(difficulty);
+                    if (result.OverallDifficulty is not double od || !double.IsFinite(od))
+                        result.OverallDifficulty = InputOdOf(difficulty);
+                    if (result.TempoBpm is not double bpm || !double.IsFinite(bpm))
+                        result.TempoBpm = InputTempoOf(difficulty);
                     if (string.IsNullOrEmpty(result.TimingHash))
                         result.TimingHash = InputTimingHashOf(difficulty);
                 }

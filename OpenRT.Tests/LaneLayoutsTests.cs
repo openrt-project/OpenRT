@@ -419,6 +419,9 @@ namespace OpenRT.Tests
             var ratings = new ChartRatings
             {
                 ChartHash = chart.ChartHash,
+                OverallDifficulty = RatingCache.InputOdOf(chart),
+                TempoBpm = RatingCache.InputTempoOf(chart),
+                TimingHash = RatingCache.InputTimingHashOf(chart),
                 At = RatingCache.Rates.Select(rate => new RateRating { Rate = rate, Rr = 14.0, RrStatus = RatingStatus.Rated, Sr = 14.0 }).ToList()
             };
             store.SaveChanges(scope, new Dictionary<string, ChartRatings> { [RatingCache.KeyOf(chart)] = ratings }, Array.Empty<string>());

@@ -616,7 +616,14 @@ namespace OpenRT.Tests.Storage
             }
 
             double seed = difficulty.Name.Length + difficulty.Name[^1] / 10.0;
-            var ratings = new ChartRatings { Length = length, WriteTicks = ticks };
+            var ratings = new ChartRatings
+            {
+                Length = length,
+                WriteTicks = ticks,
+                OverallDifficulty = RatingCache.InputOdOf(difficulty),
+                TempoBpm = RatingCache.InputTempoOf(difficulty),
+                TimingHash = RatingCache.InputTimingHashOf(difficulty)
+            };
             foreach (double rate in RatingCache.Rates)
                 ratings.At.Add(new RateRating { Rate = rate, Rr = seed * rate, RrStatus = RatingStatus.Rated, Sr = seed * 0.5 * rate });
             return ratings;

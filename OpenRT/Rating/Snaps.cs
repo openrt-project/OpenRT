@@ -41,8 +41,17 @@ namespace OpenRT.Rating
                 return new List<SnapTimingPoint> { new(ChartTime.ToSeconds(meta.Offset), meta.Bpm != 0 ? meta.Bpm : 120.0, 4) };
             }
 
+            return TimingFromPoints(meta.TimingPoints);
+        }
+
+        /// <summary>
+        /// Timing points in seconds, sorted stably by start time.
+        /// </summary>
+        public static List<SnapTimingPoint> TimingFromPoints(IReadOnlyList<TimingPoint> points)
+        {
             // OrderBy is stable, like the reference sort, so points at one time keep their listed order.
-            return meta.TimingPoints
+            return points
+                .Where(p => p != null)
                 .Select(p => new SnapTimingPoint(
                     SecondsOf(p),
                     p.Bpm,
@@ -57,8 +66,9 @@ namespace OpenRT.Rating
         private static double SecondsOf(TimingPoint point)
         {
             if (point.Offset is TimeSpan offset) return ChartTime.ToSeconds(offset);
-            double seconds = point.TimeSeconds ?? 0.0;
-            return Math.Abs(seconds) <= MaxChartSeconds ? seconds : ChartTime.ToSeconds(ChartTime.FromSeconds(seconds));
+            if (point.TimeSeconds is double seconds)
+                return Math.Abs(seconds) <= MaxChartSeconds ? seconds : ChartTime.ToSeconds(ChartTime.FromSeconds(seconds));
+            return ChartTime.ToSeconds(point.Time);
         }
 
         private static readonly double MaxChartSeconds = ChartTime.ToSeconds(ChartTime.MaxMagnitude);

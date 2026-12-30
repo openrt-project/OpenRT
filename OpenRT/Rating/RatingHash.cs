@@ -42,12 +42,33 @@ namespace OpenRT.Rating
 
         /// <summary>
         /// Compact 32-character lowercase hex hash of the chart's timing points (<see cref="Snaps.TimingFromMeta"/>),
-        /// used to detect tempo or timing-point changes on cached chart ratings.
+        /// used to detect tempo or timing-point changes on cached chart ratings. Returns empty when <paramref name="meta"/>
+        /// is null or any timing value is non-finite.
         /// </summary>
         public static string TimingOf(BeatmapMeta? meta)
         {
-            if (meta == null) return "";
-            List<SnapTimingPoint> timing = Snaps.TimingFromMeta(meta);
+            if (meta == null || !double.IsFinite(meta.Bpm)) return "";
+            return TimingOf(Snaps.TimingFromMeta(meta));
+        }
+
+        /// <summary>
+        /// Compact 32-character lowercase hex hash of an explicit timing-point list (<see cref="Snaps.TimingFromPoints"/>).
+        /// Returns empty when <paramref name="points"/> is null or any timing value is non-finite.
+        /// </summary>
+        public static string TimingOf(IReadOnlyList<TimingPoint>? points)
+        {
+            if (points == null) return "";
+            return TimingOf(Snaps.TimingFromPoints(points));
+        }
+
+        private static string TimingOf(List<SnapTimingPoint> timing)
+        {
+            for (int i = 0; i < timing.Count; i++)
+            {
+                if (!double.IsFinite(timing[i].TimeSeconds) || !double.IsFinite(timing[i].Bpm))
+                    return "";
+            }
+
             int length = CountBytes + (timing.Count * PointBytes);
             byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
             try
