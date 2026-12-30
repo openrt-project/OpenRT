@@ -71,8 +71,22 @@ namespace OpenRT.Rating
         public static ShownRating Rated(RatingKind kind, double value, string numberText) =>
             double.IsFinite(value) ? new(kind, ShownState.Rated, value, numberText) : Unrated(kind);
 
+        // Shared table of formatted hundredths strings for 0.00..99.99 so warm speed switches across large
+        // libraries reuse existing string instances and perform zero heap allocations on the frame thread.
+        private const int CachedHundredthsLimit = 10000;
+        private static readonly string?[] HundredthsTextCache = new string?[CachedHundredthsLimit];
+
         /// <summary>The number of a rating as shown, with two decimals.</summary>
-        public static string NumberTextOf(double value) => Hundredths(value).ToString("0.00", CultureInfo.InvariantCulture);
+        public static string NumberTextOf(double value)
+        {
+            double floored = Math.Floor(value * 100 + 1e-9);
+            if (floored >= 0.0 && floored < CachedHundredthsLimit)
+            {
+                int idx = (int)floored;
+                return HundredthsTextCache[idx] ??= (idx / 100.0).ToString("0.00", CultureInfo.InvariantCulture);
+            }
+            return (floored / 100.0).ToString("0.00", CultureInfo.InvariantCulture);
+        }
 
         /// <summary>
         /// The number as shown and as the search compares it: cut to two decimals, not rounded, so a chart never shows a
@@ -112,9 +126,12 @@ namespace OpenRT.Rating
     /// </summary>
     public sealed class ShownRatings
     {
+        private const int DefaultRateIndex = 10; // 1.00x on the 0.50x..2.00x (0.05x step) grid
+
         private readonly RatingCache cache;
         private readonly OdOverrideRatings? overrides;
         private long rateBits = BitConverter.DoubleToInt64Bits(1.0);
+        private int rateIndex = DefaultRateIndex;
         private long odBits = BitConverter.DoubleToInt64Bits(double.NaN);
         private int official;
 
@@ -149,7 +166,14 @@ namespace OpenRT.Rating
         public double Rate
         {
             get => BitConverter.Int64BitsToDouble(Interlocked.Read(ref rateBits));
-            set => Interlocked.Exchange(ref rateBits, BitConverter.DoubleToInt64Bits(value));
+            set
+            {
+                int idx = RatingBlobCodec.TryGetSpeedIndex(value, out int foundIdx) ? foundIdx : -1;
+                Volatile.Write(ref rateIndex, idx);
+                Interlocked.Exchange(ref rateBits, BitConverter.DoubleToInt64Bits(value));
+                cache.SetActiveRate(value);
+                overrides?.SetActiveRate(value);
+            }
         }
 
         /// <summary>Whether the official star rating is shown instead of Rhythm Rating.</summary>
@@ -167,11 +191,16 @@ namespace OpenRT.Rating
         /// <summary>The rating of <paramref name="difficulty"/> at the shown speed and of the shown kind.</summary>
         public ShownRating Of(BeatmapDifficulty difficulty)
         {
+            int idx = Volatile.Read(ref rateIndex);
             if (difficulty.Mode == GameMode.Vsrg)
             {
                 if (!cache.TryGet(difficulty, out var vsrgFound) || vsrgFound == null)
                     return ShownRating.Pending(RatingKind.Vsrg);
-                var vsrgAt = vsrgFound.RatingAt(Rate);
+                if (vsrgFound.Failed)
+                    return ShownRating.Unrated(RatingKind.Vsrg);
+                RateRating? vsrgAt = idx >= 0 ? vsrgFound.RatingAtIndex(idx) : vsrgFound.RatingAt(Rate);
+                if (vsrgAt == null)
+                    return idx >= 0 ? ShownRating.Pending(RatingKind.Vsrg) : ShownRating.Unrated(RatingKind.Vsrg);
                 if (vsrgAt is not { RrStatus: RatingStatus.Rated, Rr: double vsrgVal } || !double.IsFinite(vsrgVal))
                     return ShownRating.Unrated(RatingKind.Vsrg);
                 vsrgAt.RrText ??= ShownRating.NumberTextOf(vsrgVal);
@@ -184,8 +213,9 @@ namespace OpenRT.Rating
             ChartRatings? found;
             bool known = overridden ? overrides!.TryGet(difficulty, out found) : cache.TryGet(difficulty, out found);
             if (!known || found == null) return ShownRating.Pending(kind);
-            var at = found.RatingAt(Rate);
-            if (at == null) return ShownRating.Unrated(kind);
+            if (found.Failed) return ShownRating.Unrated(kind);
+            RateRating? at = idx >= 0 ? found.RatingAtIndex(idx) : found.RatingAt(Rate);
+            if (at == null) return idx >= 0 ? ShownRating.Pending(kind) : ShownRating.Unrated(kind);
             if (kind == RatingKind.Official)
             {
                 if (at.Sr is not double stars || !double.IsFinite(stars)) return ShownRating.Unrated(kind);

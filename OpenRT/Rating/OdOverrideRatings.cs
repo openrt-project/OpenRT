@@ -24,6 +24,7 @@ namespace OpenRT.Rating
 
         private RatingCache? cache;
         private double? od;
+        private double activeRate = 1.0;
         private IReadOnlyList<BeatmapSet> library = Array.Empty<BeatmapSet>();
         private bool paused;
         private bool disposed;
@@ -78,6 +79,7 @@ namespace OpenRT.Rating
                 {
                     // An empty path is never a file, so nothing is read from the real cache file under the same keys.
                     created = new RatingCache(string.Empty, persist: false, rater: difficulty => rater(difficulty, overallDifficulty));
+                    created.SetActiveRate(activeRate);
                     created.Pause();
                     settling = true;
                 }
@@ -129,6 +131,17 @@ namespace OpenRT.Rating
             if (current != null) return current.TryGet(difficulty, out ratings);
             ratings = null!;
             return false;
+        }
+
+        /// <summary>Updates the active display speed so urgent prioritization targets it.</summary>
+        internal void SetActiveRate(double rate)
+        {
+            if (!double.IsFinite(rate) || rate <= 0.0) return;
+            lock (gate)
+            {
+                activeRate = rate;
+                cache?.SetActiveRate(rate);
+            }
         }
 
         /// <summary>Makes <paramref name="difficulties"/> (the ones in view, nearest the middle first) the next to be rated.</summary>

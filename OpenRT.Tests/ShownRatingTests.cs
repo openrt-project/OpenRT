@@ -125,7 +125,7 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ARateTheCacheDoesNotHaveIsUnratedNotInterpolated()
+        public void AnUncalculatedGridSpeedIsPendingAndAnOffGridSpeedIsUnratedNeverInterpolated()
         {
             var set = Library("Song", Diff("a"));
             var (cache, shown) = Open(_ => Ratings(10));
@@ -133,8 +133,12 @@ namespace OpenRT.Tests
             cache.RateNow(set.Difficulties[0]);
 
             shown.Rate = 1.25;
+            Assert.That(shown.Of(set.Difficulties[0]).State, Is.EqualTo(ShownState.Pending),
+                "an on-grid speed not calculated yet must show pending, never an interpolated estimate");
 
-            Assert.That(shown.Of(set.Difficulties[0]).State, Is.EqualTo(ShownState.Unrated));
+            shown.Rate = 1.23;
+            Assert.That(shown.Of(set.Difficulties[0]).State, Is.EqualTo(ShownState.Unrated),
+                "an off-grid speed is unrated, never interpolated");
         }
 
         [Test]

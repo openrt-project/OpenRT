@@ -45,10 +45,44 @@ namespace OpenRT.Rating
         public const int MaxUrgent = 64;
 
         /// <summary>
-        /// The playback rates every difficulty is rated at, ascending: 0.75x, 1.00x and 1.50x. A later rate
-        /// grid only lengthens this list; <see cref="ChartRatings.RatingAt"/> looks values up by rate.
+        /// The 31 playback rates every difficulty is rated at, ascending from 0.50x to 2.00x in 0.05x steps.
+        /// Every speed is calculated exactly; <see cref="ChartRatings.RatingAt"/> never interpolates.
         /// </summary>
-        public static IReadOnlyList<double> Rates { get; } = new[] { 0.75, 1.0, 1.5 };
+        public static IReadOnlyList<double> Rates { get; } = BuildGridRates();
+
+        private static readonly double[][] SingleGridRateArrays = BuildSingleGridRateArrays();
+
+        private static IReadOnlyList<double> BuildGridRates()
+        {
+            var rates = new double[RatingBlobCodec.GridSpeedCount];
+            for (int i = 0; i < rates.Length; i++)
+                rates[i] = RatingBlobCodec.SpeedAtIndex(i);
+            return Array.AsReadOnly(rates);
+        }
+
+        private static double[][] BuildSingleGridRateArrays()
+        {
+            var arrays = new double[RatingBlobCodec.GridSpeedCount][];
+            for (int i = 0; i < arrays.Length; i++)
+                arrays[i] = new[] { RatingBlobCodec.SpeedAtIndex(i) };
+            return arrays;
+        }
+
+        private static double[] SingleRateArray(double rate) =>
+            RatingBlobCodec.TryGetSpeedIndex(rate, out int idx) ? SingleGridRateArrays[idx] : new[] { rate };
+
+        private static double NormalizeGridRate(double rate) =>
+            RatingBlobCodec.TryGetSpeedIndex(rate, out int idx) ? RatingBlobCodec.SpeedAtIndex(idx) : 1.0;
+
+        private enum WorkTier : byte
+        {
+            Urgent = 0,
+            TypingNormal = 1,
+            ManiaAllSpeeds = 2,
+            TypingRemaining = 3
+        }
+
+        private readonly record struct UrgentWorkItem(BeatmapDifficulty Difficulty, double TargetRate);
 
         private readonly record struct CompactCacheKey(string CalcId, RatingKey Key);
         private readonly record struct EngineRatingKey(string Engine, RatingKey Key);
@@ -128,7 +162,9 @@ namespace OpenRT.Rating
         private readonly int workerCount;
         private readonly bool persist;
         private readonly RatingCalculatorRegistry calculators;
-        private readonly Func<BeatmapDifficulty, ChartRatings> rater;
+        private readonly bool supportsPartialSpeeds;
+        private readonly Func<BeatmapDifficulty, IReadOnlyList<double>, ChartRatings> rater;
+        private long activeRateBits = BitConverter.DoubleToInt64Bits(1.0);
 
         // Compact in-memory slot table: TryGet reads a single array slot with zero string allocations.
         private readonly object slotWriteLock = new();
@@ -150,8 +186,14 @@ namespace OpenRT.Rating
         private readonly Dictionary<CompactCacheKey, CalcInfo> dirtyRemovals = new();
 
         private readonly object gate = new();
-        private readonly Queue<BeatmapDifficulty> queue = new();
-        private readonly List<BeatmapDifficulty> urgent = new();
+        private readonly List<UrgentWorkItem> urgent = new();
+        private readonly Queue<BeatmapDifficulty> typingNormalQueue = new();
+        private readonly Queue<BeatmapDifficulty> maniaQueue = new();
+        private readonly Queue<BeatmapDifficulty> typingRemainingQueue = new();
+        private readonly Dictionary<CompactCacheKey, UrgentWorkItem> deferredUrgent = new();
+        private readonly Dictionary<CompactCacheKey, BeatmapDifficulty> deferredTypingNormal = new();
+        private readonly Dictionary<CompactCacheKey, BeatmapDifficulty> deferredMania = new();
+        private readonly Dictionary<CompactCacheKey, BeatmapDifficulty> deferredTypingRemaining = new();
         private readonly HashSet<CompactCacheKey> inFlightKeys = new();
         private readonly Dictionary<CompactCacheKey, (long Length, long Ticks, int Generation)> inFlightStamps = new();
         private readonly Dictionary<CompactCacheKey, int> keyGenerations = new();
@@ -165,6 +207,20 @@ namespace OpenRT.Rating
         private int flushing;
         private int computed;
         private int progress;
+
+        /// <summary>The playback speed currently shown on song select; prioritized rows rate this speed first.</summary>
+        public double ActiveRate
+        {
+            get => BitConverter.Int64BitsToDouble(Interlocked.Read(ref activeRateBits));
+            set => SetActiveRate(value);
+        }
+
+        /// <summary>Updates the active playback speed targeted by urgent prioritization (lock-free, zero-allocation).</summary>
+        public void SetActiveRate(double rate)
+        {
+            if (!double.IsFinite(rate) || rate <= 0.0) return;
+            Interlocked.Exchange(ref activeRateBits, BitConverter.DoubleToInt64Bits(rate));
+        }
 
         /// <summary>Difficulties still waiting in the queue.</summary>
         public int Pending => Volatile.Read(ref pending);
@@ -193,7 +249,14 @@ namespace OpenRT.Rating
         }
 
         // Called with gate held.
-        private bool Drained => queue.Count == 0 && urgent.Count == 0 && inFlightKeys.Count == 0;
+        private int QueuedCount => typingNormalQueue.Count + maniaQueue.Count + typingRemainingQueue.Count;
+
+        // Called with gate held.
+        private int DeferredCount =>
+            deferredUrgent.Count + deferredTypingNormal.Count + deferredMania.Count + deferredTypingRemaining.Count;
+
+        // Called with gate held.
+        private bool Drained => QueuedCount == 0 && urgent.Count == 0 && inFlightKeys.Count == 0 && DeferredCount == 0;
 
         /// <param name="path">The cache file; none when empty.</param>
         /// <param name="modelPath">The RR model file whose content keys the cache; the shipped model when null.</param>
@@ -211,7 +274,10 @@ namespace OpenRT.Rating
             this.path = path;
             this.persist = persist;
             this.calculators = calculators ?? RatingCalculatorRegistry.Default;
-            this.rater = rater ?? (difficulty => Rate(difficulty, this.calculators));
+            supportsPartialSpeeds = rater == null;
+            this.rater = rater != null
+                ? (difficulty, _) => rater(difficulty)
+                : (difficulty, rates) => Rate(difficulty, rates, this.calculators);
             modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
             workerCount = workers > 0 ? workers : DefaultWorkers;
             jsonEntries = new ConcurrentDictionary<string, ChartRatings>(StringComparer.Ordinal);
@@ -239,7 +305,10 @@ namespace OpenRT.Rating
             this.store = store;
             this.persist = persist;
             this.calculators = calculators ?? RatingCalculatorRegistry.Default;
-            this.rater = rater ?? (difficulty => Rate(difficulty, this.calculators));
+            supportsPartialSpeeds = rater == null;
+            this.rater = rater != null
+                ? (difficulty, _) => rater(difficulty)
+                : (difficulty, rates) => Rate(difficulty, rates, this.calculators);
             modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
             workerCount = workers > 0 ? workers : DefaultWorkers;
             if (loadAsync)
@@ -252,6 +321,31 @@ namespace OpenRT.Rating
                 Load();
                 loaded = true;
             }
+        }
+
+        /// <summary>
+        /// Internal constructor accepting a rate-subset rater so tests can verify the 4-stage work order and
+        /// lossless partial-to-full SQLite merging deterministically without chart archives.
+        /// </summary>
+        internal RatingCache(
+            RatingStore store,
+            Func<BeatmapDifficulty, IReadOnlyList<double>, ChartRatings> subsetRater,
+            string? modelPath = null,
+            int workers = 0,
+            bool persist = true,
+            RatingCalculatorRegistry? calculators = null)
+        {
+            ArgumentNullException.ThrowIfNull(store);
+            ArgumentNullException.ThrowIfNull(subsetRater);
+            this.store = store;
+            this.persist = persist;
+            this.calculators = calculators ?? RatingCalculatorRegistry.Default;
+            supportsPartialSpeeds = true;
+            rater = subsetRater;
+            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
+            workerCount = workers > 0 ? workers : DefaultWorkers;
+            Load();
+            loaded = true;
         }
 
         private void LoadFromStoreAsync()
@@ -483,21 +577,24 @@ namespace OpenRT.Rating
             bool requiresInputCheck = false,
             bool onlyIfAbsent = false)
         {
+            ratings.WarmGrid();
             lock (slotWriteLock)
             {
                 if (keyToSlot.TryGetValue(cacheKey, out int existingSlot))
                 {
                     if (onlyIfAbsent) return existingSlot;
-                    long updateId = Interlocked.Increment(ref nextEntryId);
-                    slotArray[existingSlot] = new SlotEntry(updateId, cacheKey, calc, ratings, requiresInputCheck);
+                    SlotEntry? prev = (uint)existingSlot < (uint)slotArray.Length ? slotArray[existingSlot] : null;
+                    long entryId = prev != null && prev.CacheKey == cacheKey
+                        ? prev.EntryId
+                        : Interlocked.Increment(ref nextEntryId);
+                    slotArray[existingSlot] = new SlotEntry(entryId, cacheKey, calc, ratings, requiresInputCheck);
                     if (cacheKey.Key.Length == RatingKey.ShortLength)
                         ownerByRatingKey[new EngineRatingKey(calc.Engine, cacheKey.Key)] = cacheKey;
                     return existingSlot;
                 }
 
-                long entryId = Interlocked.Increment(ref nextEntryId);
-                var entry = new SlotEntry(entryId, cacheKey, calc, ratings, requiresInputCheck);
-
+                long newEntryId = Interlocked.Increment(ref nextEntryId);
+                var entry = new SlotEntry(newEntryId, cacheKey, calc, ratings, requiresInputCheck);
                 int slot = freeSlots.Count > 0 ? freeSlots.Pop() : nextSlot++;
                 if (slot >= slotArray.Length)
                 {
@@ -634,8 +731,13 @@ namespace OpenRT.Rating
                 lock (gate)
                 {
                     activeWantedKeys = wanted;
-                    var todo = new List<BeatmapDifficulty>();
-                    var queued = new HashSet<CompactCacheKey>();
+                    var todoTypingNormal = new List<BeatmapDifficulty>();
+                    var todoMania = new List<BeatmapDifficulty>();
+                    var todoTypingRemaining = new List<BeatmapDifficulty>();
+                    var queuedTypingNormal = new HashSet<CompactCacheKey>();
+                    var queuedMania = new HashSet<CompactCacheKey>();
+                    var queuedTypingRemaining = new HashSet<CompactCacheKey>();
+
                     foreach (var (key, placeKey, calc, length, ticks, stamped, difficulty) in candidates)
                     {
                         bool identified = !string.IsNullOrEmpty(difficulty.ChartHash);
@@ -669,22 +771,28 @@ namespace OpenRT.Rating
                             TryGetSlotEntry(key, out knownEntry);
                         }
 
+                        ChartRatings? keptKnown = null;
                         if (knownEntry != null)
                         {
                             ChartRatings known = knownEntry.Ratings;
                             if (!identified || known.Failed) EnsureStamp();
                             bool stampHolds = !identified ? known.Length == effectiveLength && known.WriteTicks == effectiveTicks
                                 : !known.Failed || stamps.Contains((key, known.Length, known.WriteTicks));
-                            if (stampHolds && Fits(knownEntry, difficulty))
+                            if (stampHolds && FitsInputs(knownEntry, difficulty))
                             {
                                 if (identified && TryGetSlotEntry(placeKey, out var leftEntry))
                                     Forget(placeKey, leftEntry.Ratings, leftEntry.Calculator, PlaceKeyOf(difficulty));
-                                continue;
+                                if (known.Failed || CoversRates(known) || (!supportsPartialSpeeds && known.At.Count > 0))
+                                    continue;
+                                keptKnown = known;
                             }
-                            Forget(key, known, knownEntry.Calculator, KeyOf(difficulty));
+                            else
+                            {
+                                Forget(key, known, knownEntry.Calculator, KeyOf(difficulty));
+                            }
                         }
 
-                        if (identified)
+                        if (keptKnown == null && identified)
                         {
                             if (!TryGetSlotEntry(placeKey, out var earlierEntry) && jsonEntries != null
                                 && jsonEntries.TryGetValue(PlaceKeyOf(difficulty), out var jsonPlaceKnown))
@@ -698,17 +806,36 @@ namespace OpenRT.Rating
                                 EnsureStamp();
                                 ChartRatings earlier = earlierEntry.Ratings;
                                 bool holds = (difficulty.ParentSet?.ListedFile ?? (effectiveLength, effectiveTicks)) == (effectiveLength, effectiveTicks)
-                                    && earlier.Length == effectiveLength && earlier.WriteTicks == effectiveTicks && Fits(earlierEntry, difficulty);
+                                    && earlier.Length == effectiveLength && earlier.WriteTicks == effectiveTicks && FitsInputs(earlierEntry, difficulty);
                                 Forget(placeKey, earlier, earlierEntry.Calculator, PlaceKeyOf(difficulty));
                                 if (holds)
                                 {
                                     Keep(key, earlier, calc, KeyOf(difficulty));
-                                    continue;
+                                    if (earlier.Failed || CoversRates(earlier) || (!supportsPartialSpeeds && earlier.At.Count > 0))
+                                        continue;
+                                    keptKnown = earlier;
                                 }
                             }
                         }
 
-                        if (queued.Add(key)) todo.Add(difficulty);
+                        if (difficulty.Mode == GameMode.Typing)
+                        {
+                            if (!supportsPartialSpeeds)
+                            {
+                                if (queuedTypingNormal.Add(key)) todoTypingNormal.Add(difficulty);
+                            }
+                            else
+                            {
+                                if (keptKnown?.RatingAt(1.0) == null && queuedTypingNormal.Add(key))
+                                    todoTypingNormal.Add(difficulty);
+                                if ((keptKnown == null || !CoversRates(keptKnown)) && queuedTypingRemaining.Add(key))
+                                    todoTypingRemaining.Add(difficulty);
+                            }
+                        }
+                        else
+                        {
+                            if (queuedMania.Add(key)) todoMania.Add(difficulty);
+                        }
                     }
 
                     foreach (var inFlightKey in inFlightKeys)
@@ -731,15 +858,47 @@ namespace OpenRT.Rating
                         }
                     }
 
-                    queue.Clear();
-                    urgent.RemoveAll(difficulty => !Wanted(difficulty, wanted));
-                    foreach (var difficulty in todo) queue.Enqueue(difficulty);
-                    pending = queue.Count;
+                    typingNormalQueue.Clear();
+                    maniaQueue.Clear();
+                    typingRemainingQueue.Clear();
+                    PruneDeferred(wanted);
+                    urgent.RemoveAll(item => !Wanted(item.Difficulty, wanted));
+                    foreach (var difficulty in todoTypingNormal) typingNormalQueue.Enqueue(difficulty);
+                    foreach (var difficulty in todoMania) maniaQueue.Enqueue(difficulty);
+                    foreach (var difficulty in todoTypingRemaining) typingRemainingQueue.Enqueue(difficulty);
+                    Volatile.Write(ref pending, QueuedCount);
                     EnsureWorkers();
-                    canSaveNow = todo.Count == 0 && inFlightKeys.Count == 0 && !paused;
+                    canSaveNow = QueuedCount == 0 && inFlightKeys.Count == 0 && !paused;
                 }
                 if (canSaveNow) SaveIfChanged();
             }
+        }
+
+        // Called with gate held.
+        private void PruneDeferred(HashSet<CompactCacheKey> wanted)
+        {
+            static void Prune<T>(Dictionary<CompactCacheKey, T> map, HashSet<CompactCacheKey> keep)
+            {
+                if (map.Count == 0) return;
+                List<CompactCacheKey>? remove = null;
+                foreach (var k in map.Keys)
+                {
+                    if (!keep.Contains(k))
+                    {
+                        remove ??= new List<CompactCacheKey>();
+                        remove.Add(k);
+                    }
+                }
+                if (remove != null)
+                {
+                    for (int i = 0; i < remove.Count; i++) map.Remove(remove[i]);
+                }
+            }
+
+            Prune(deferredUrgent, wanted);
+            Prune(deferredTypingNormal, wanted);
+            Prune(deferredMania, wanted);
+            Prune(deferredTypingRemaining, wanted);
         }
 
         private bool Wanted(BeatmapDifficulty difficulty, HashSet<CompactCacheKey> wanted)
@@ -832,14 +991,27 @@ namespace OpenRT.Rating
         {
             if (known.Failed) return true;
             if (known.At == null || known.At.Count < Rates.Count) return false;
-            for (int i = 0; i < Rates.Count; i++)
+            for (int i = 0; i < RatingBlobCodec.GridSpeedCount; i++)
             {
-                if (known.RatingAt(Rates[i]) == null) return false;
+                if (known.RatingAtIndex(i) == null) return false;
             }
             return true;
         }
 
-        private static bool Fits(SlotEntry entry, BeatmapDifficulty difficulty)
+        private static IReadOnlyList<double> MissingRates(ChartRatings? known)
+        {
+            if (known == null || known.At == null || known.At.Count == 0)
+                return Rates;
+            var missing = new List<double>(RatingBlobCodec.GridSpeedCount);
+            for (int i = 0; i < RatingBlobCodec.GridSpeedCount; i++)
+            {
+                if (known.RatingAtIndex(i) == null)
+                    missing.Add(RatingBlobCodec.SpeedAtIndex(i));
+            }
+            return missing;
+        }
+
+        private static bool FitsInputs(SlotEntry entry, BeatmapDifficulty difficulty)
         {
             ChartRatings known = entry.Ratings;
             if (!string.IsNullOrEmpty(known.ChartHash) && !string.IsNullOrEmpty(difficulty.ChartHash)
@@ -849,7 +1021,7 @@ namespace OpenRT.Rating
             }
             if (entry.RequiresInputCheck && !InputsMatch(known, difficulty))
                 return false;
-            return CoversRates(known);
+            return true;
         }
 
         // Called with gate held.
@@ -891,30 +1063,40 @@ namespace OpenRT.Rating
         }
 
         /// <summary>
-        /// Makes <paramref name="difficulties"/> (the ones in view, nearest the middle first) the next to be rated, in place
-        /// of an earlier call's. Those that already have ratings are left out and at most <see cref="MaxUrgent"/> are kept,
-        /// so calling it as the list scrolls never grows anything. A chart the library did not have at the last
-        /// <see cref="Start"/>, such as one of a scan that still runs, is rated and kept like any other.
+        /// Makes <paramref name="difficulties"/> (the ones in view, nearest the middle first) the next to be rated at the
+        /// currently chosen speed, in place of an earlier call's. Those that already have that speed rated are left out
+        /// and at most <see cref="MaxUrgent"/> are kept, so calling it as the list scrolls never grows anything. A chart
+        /// the library did not have at the last <see cref="Start"/>, such as one of a scan that still runs, is rated and
+        /// kept like any other.
         /// </summary>
-        public void Prioritize(IEnumerable<BeatmapDifficulty> difficulties)
+        public void Prioritize(IEnumerable<BeatmapDifficulty> difficulties) =>
+            Prioritize(difficulties, ActiveRate);
+
+        /// <summary>Like <see cref="Prioritize(IEnumerable{BeatmapDifficulty})"/>, targeting <paramref name="rate"/>.</summary>
+        public void Prioritize(IEnumerable<BeatmapDifficulty> difficulties, double rate)
         {
             WaitForLoad();
-            var wanted = Unrated(difficulties);
-            lock (gate) Urge(wanted);
+            double targetRate = NormalizeGridRate(rate);
+            var wanted = Unrated(difficulties, targetRate);
+            lock (gate) Urge(wanted, targetRate);
         }
 
         /// <summary>
-        /// <see cref="Prioritize"/> without waiting: false, and nothing changed, while the queue is busy, as while it is
-        /// rebuilt for a large library.
+        /// <see cref="Prioritize(IEnumerable{BeatmapDifficulty})"/> without waiting: false, and nothing changed, while the
+        /// queue is busy, as while it is rebuilt for a large library.
         /// </summary>
-        internal bool TryPrioritize(IEnumerable<BeatmapDifficulty> difficulties)
+        internal bool TryPrioritize(IEnumerable<BeatmapDifficulty> difficulties) =>
+            TryPrioritize(difficulties, ActiveRate);
+
+        internal bool TryPrioritize(IEnumerable<BeatmapDifficulty> difficulties, double rate)
         {
             if (!loaded) return false;
-            var wanted = Unrated(difficulties);
+            double targetRate = NormalizeGridRate(rate);
+            var wanted = Unrated(difficulties, targetRate);
             if (!Monitor.TryEnter(gate)) return false;
             try
             {
-                Urge(wanted);
+                Urge(wanted, targetRate);
             }
             finally
             {
@@ -923,22 +1105,36 @@ namespace OpenRT.Rating
             return true;
         }
 
-        private List<BeatmapDifficulty> Unrated(IEnumerable<BeatmapDifficulty> difficulties)
+        private List<BeatmapDifficulty> Unrated(IEnumerable<BeatmapDifficulty> difficulties, double targetRate)
         {
             var wanted = new List<BeatmapDifficulty>();
             foreach (var difficulty in difficulties)
             {
                 if (wanted.Count >= MaxUrgent) break;
-                if (!TryGet(difficulty, out _)) wanted.Add(difficulty);
+                if (NeedsUrgentRating(difficulty, targetRate)) wanted.Add(difficulty);
             }
             return wanted;
         }
 
+        private bool NeedsUrgentRating(BeatmapDifficulty difficulty, double targetRate)
+        {
+            if (!TryGet(difficulty, out var known))
+                return true;
+            if (known.Failed)
+                return false;
+            if (!supportsPartialSpeeds)
+                return false;
+            if (difficulty.Mode == GameMode.Typing)
+                return known.RatingAt(targetRate) == null;
+            return !CoversRates(known);
+        }
+
         // Called with gate held.
-        private void Urge(List<BeatmapDifficulty> wanted)
+        private void Urge(List<BeatmapDifficulty> wanted, double targetRate)
         {
             urgent.Clear();
-            urgent.AddRange(wanted);
+            for (int i = 0; i < wanted.Count; i++)
+                urgent.Add(new UrgentWorkItem(wanted[i], targetRate));
             if (activeWantedKeys != null)
             {
                 foreach (var difficulty in wanted)
@@ -957,15 +1153,24 @@ namespace OpenRT.Rating
         /// VSRG charts compute through <see cref="RatingCalculatorRegistry.Default"/>.
         /// </summary>
         public static ChartRatings Rate(BeatmapDifficulty difficulty) =>
-            Rate(difficulty, RatingCalculatorRegistry.Default);
+            Rate(difficulty, Rates, RatingCalculatorRegistry.Default);
 
         /// <summary>
         /// Rates one difficulty now on the calling thread using <paramref name="calculators"/> for non-Typing modes.
         /// </summary>
-        public static ChartRatings Rate(BeatmapDifficulty difficulty, RatingCalculatorRegistry calculators)
+        public static ChartRatings Rate(BeatmapDifficulty difficulty, RatingCalculatorRegistry calculators) =>
+            Rate(difficulty, Rates, calculators);
+
+        /// <summary>
+        /// Rates one difficulty now on the calling thread at the exact playback speeds in <paramref name="rates"/>.
+        /// For Mania charts, prepares once across all speeds (unless the chart contains rolls) and uses distinct-gap
+        /// power tables. For RhythmTyper charts, shares hand-placement caches and workspaces across speeds.
+        /// </summary>
+        public static ChartRatings Rate(BeatmapDifficulty difficulty, IReadOnlyList<double> rates, RatingCalculatorRegistry? calculators = null)
         {
             ArgumentNullException.ThrowIfNull(difficulty);
-            ArgumentNullException.ThrowIfNull(calculators);
+            ArgumentNullException.ThrowIfNull(rates);
+            calculators ??= RatingCalculatorRegistry.Default;
 
             var set = difficulty.ParentSet;
             var (length, ticks) = set == null ? (0L, 0L) : Stamp(set);
@@ -994,26 +1199,28 @@ namespace OpenRT.Rating
                 };
                 if (calculator is ISkillsetRatingCalculator skillsetCalculator)
                 {
-                    for (int i = 0; i < Rates.Count; i++)
+                    var sweep = skillsetCalculator.CalculateRateSweep(full, rates);
+                    for (int i = 0; i < sweep.Entries.Count; i++)
                     {
-                        double rate = Rates[i];
-                        var breakdown = skillsetCalculator.CalculateBreakdown(full, rate);
+                        var entry = sweep.Entries[i];
+                        var breakdown = entry.Breakdown;
                         bool rated = double.IsFinite(breakdown.Overall) && breakdown.Overall > 0.0;
                         vsrgRatings.At.Add(new RateRating
                         {
-                            Rate = rate,
+                            Rate = entry.Rate,
                             RrStatus = rated ? RatingStatus.Rated : RatingStatus.Unrated,
                             Rr = rated ? breakdown.Overall : null,
                             Sr = rated ? breakdown.Overall : null,
                             Skillsets = rated ? breakdown.Skillsets : null
                         });
                     }
+                    vsrgRatings.WarmGrid();
                     return vsrgRatings;
                 }
 
-                for (int i = 0; i < Rates.Count; i++)
+                for (int i = 0; i < rates.Count; i++)
                 {
-                    double rate = Rates[i];
+                    double rate = rates[i];
                     var computedResult = calculator.Calculate(full, rate);
                     bool rated = double.IsFinite(computedResult.Overall) && computedResult.Overall > 0.0;
                     vsrgRatings.At.Add(new RateRating
@@ -1024,12 +1231,13 @@ namespace OpenRT.Rating
                         Sr = rated ? computedResult.Overall : null
                     });
                 }
+                vsrgRatings.WarmGrid();
                 return vsrgRatings;
             }
 
             if (set == null || full == null) return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
 
-            var results = RhythmRating.RateAt(set, full, Rates);
+            var results = RhythmRating.RateAt(set, full, rates);
             var ratings = new ChartRatings
             {
                 Length = length,
@@ -1041,9 +1249,9 @@ namespace OpenRT.Rating
                 TimingHash = InputTimingHashOf(full, set)
             };
             bool loggedFailure = false;
-            for (int i = 0; i < Rates.Count; i++)
+            for (int i = 0; i < rates.Count; i++)
             {
-                double rate = Rates[i];
+                double rate = rates[i];
                 var result = results[i];
                 if (result.Status == RatingStatus.Failed && !loggedFailure)
                 {
@@ -1058,6 +1266,7 @@ namespace OpenRT.Rating
                     Sr = StarRatingAt(difficulty, full, rate)
                 });
             }
+            ratings.WarmGrid();
             return ratings;
         }
 
@@ -1077,6 +1286,7 @@ namespace OpenRT.Rating
             var ratings = new ChartRatings { Length = length, WriteTicks = ticks };
             foreach (double rate in Rates)
                 ratings.At.Add(new RateRating { Rate = rate, RrStatus = RatingStatus.Unrated, Sr = StarRatingAt(difficulty, full, rate, overallDifficulty) });
+            ratings.WarmGrid();
             return ratings;
         }
 
@@ -1098,14 +1308,23 @@ namespace OpenRT.Rating
         }
 
         /// <summary>
-        /// Rates <paramref name="difficulty"/> on the calling thread when it has no ratings yet, and keeps the result
-        /// (visual snapshots rate the charts on screen this way, so their labels never depend on background progress).
+        /// Rates <paramref name="difficulty"/> on the calling thread when it has no ratings yet (or is missing
+        /// speeds from <see cref="Rates"/>), and keeps the result (visual snapshots rate the charts on screen this
+        /// way, so their labels never depend on background progress).
         /// </summary>
         public ChartRatings RateNow(BeatmapDifficulty difficulty)
         {
             WaitForLoad();
-            if (TryGet(difficulty, out var known)) return known;
-            var ratings = RateGuarded(difficulty);
+            ChartRatings? known = null;
+            if (TryGet(difficulty, out var existingKnown))
+            {
+                if (existingKnown.Failed || !supportsPartialSpeeds || CoversRates(existingKnown))
+                    return existingKnown;
+                known = existingKnown;
+            }
+
+            IReadOnlyList<double> neededRates = supportsPartialSpeeds ? MissingRates(known) : Rates;
+            var ratings = RateGuarded(difficulty, neededRates);
             CalcInfo calc = CalcInfoOf(difficulty);
             var baseKey = new CompactCacheKey(calc.Id, RatingKey.FromDifficulty(difficulty));
             var targetKey = KeyFor(difficulty, baseKey, ratings, out string? jsonKey);
@@ -1117,15 +1336,30 @@ namespace OpenRT.Rating
                 if (TryGetSlotEntry(targetKey, out var existing)
                     && (!existing.RequiresInputCheck || InputsMatch(existing.Ratings, difficulty)))
                 {
-                    stored = existing.Ratings;
-                    updated = false;
+                    if (existing.Ratings.Failed || !supportsPartialSpeeds || CoversRates(existing.Ratings))
+                    {
+                        stored = existing.Ratings;
+                        updated = false;
+                    }
+                    else
+                    {
+                        ChartRatings merged = ratings.Failed ? ratings : ChartRatings.Merge(existing.Ratings, ratings);
+                        StoreSlotEntry(targetKey, calc, merged);
+                        if (jsonEntries != null && jsonKey != null)
+                            jsonEntries[jsonKey] = merged;
+                        stored = merged;
+                        updated = true;
+                    }
                 }
                 else
                 {
-                    StoreSlotEntry(targetKey, calc, ratings);
+                    ChartRatings finalRatings = known != null && !known.Failed && !ratings.Failed
+                        ? ChartRatings.Merge(known, ratings)
+                        : ratings;
+                    StoreSlotEntry(targetKey, calc, finalRatings);
                     if (jsonEntries != null && jsonKey != null)
-                        jsonEntries[jsonKey] = ratings;
-                    stored = ratings;
+                        jsonEntries[jsonKey] = finalRatings;
+                    stored = finalRatings;
                     updated = true;
                 }
             }
@@ -1139,11 +1373,11 @@ namespace OpenRT.Rating
             return stored;
         }
 
-        private ChartRatings RateGuarded(BeatmapDifficulty difficulty)
+        private ChartRatings RateGuarded(BeatmapDifficulty difficulty, IReadOnlyList<double> rates)
         {
             try
             {
-                ChartRatings result = rater(difficulty);
+                ChartRatings result = rater(difficulty, rates);
                 if (result != null && !result.Failed)
                 {
                     if (result.OverallDifficulty is not double od || !double.IsFinite(od))
@@ -1162,6 +1396,7 @@ namespace OpenRT.Rating
                             : difficulty.ParentSet == null ? (0L, 0L) : Stamp(difficulty.ParentSet);
                         return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
                     }
+                    result.WarmGrid();
                 }
                 return result!;
             }
@@ -1178,7 +1413,7 @@ namespace OpenRT.Rating
         {
             if (paused || !loaded) return;
             workers.RemoveAll(t => !t.IsAlive);
-            int wanted = Math.Min(workerCount, queue.Count + urgent.Count);
+            int wanted = Math.Min(workerCount, QueuedCount + urgent.Count);
             while (workers.Count < wanted && !stop.IsCancellationRequested)
             {
                 var thread = new Thread(Work) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "chart rating" };
@@ -1188,32 +1423,128 @@ namespace OpenRT.Rating
         }
 
         // Called with gate held; null when nothing is left, in which case the calling worker has left the worker list.
-        private (BeatmapDifficulty? Difficulty, CompactCacheKey Key, CalcInfo? Calc, int Generation) TakeNext()
+        private (BeatmapDifficulty? Difficulty, CompactCacheKey Key, CalcInfo? Calc, IReadOnlyList<double>? RatesToCompute, int Generation) TakeNext()
         {
+            // Tier 1: visible/prioritized rows at the currently chosen speed.
             while (urgent.Count > 0)
             {
-                var difficulty = urgent[0];
+                UrgentWorkItem item = urgent[0];
                 urgent.RemoveAt(0);
-                if (Claim(difficulty, out var key, out var calc, out int generation)) return (difficulty, key, calc, generation);
+                if (TryClaim(item.Difficulty, WorkTier.Urgent, item.TargetRate, out var key, out var calc, out var ratesToCompute, out int generation))
+                    return (item.Difficulty, key, calc, ratesToCompute, generation);
             }
-            while (queue.Count > 0)
+
+            // Tier 2: RhythmTyper charts at 1.00x first.
+            while (typingNormalQueue.Count > 0)
             {
-                var difficulty = queue.Dequeue();
-                bool claimed = Claim(difficulty, out var key, out var calc, out int generation);
-                Volatile.Write(ref pending, queue.Count);
-                if (claimed) return (difficulty, key, calc, generation);
+                BeatmapDifficulty difficulty = typingNormalQueue.Dequeue();
+                bool claimed = TryClaim(difficulty, WorkTier.TypingNormal, 1.0, out var key, out var calc, out var ratesToCompute, out int generation);
+                Volatile.Write(ref pending, QueuedCount);
+                if (claimed) return (difficulty, key, calc, ratesToCompute, generation);
             }
+
+            // Tier 3: Mania charts across all 31 speeds in a single job.
+            while (maniaQueue.Count > 0)
+            {
+                BeatmapDifficulty difficulty = maniaQueue.Dequeue();
+                bool claimed = TryClaim(difficulty, WorkTier.ManiaAllSpeeds, 1.0, out var key, out var calc, out var ratesToCompute, out int generation);
+                Volatile.Write(ref pending, QueuedCount);
+                if (claimed) return (difficulty, key, calc, ratesToCompute, generation);
+            }
+
+            // Tier 4: RhythmTyper charts for the remaining speeds on the 31-speed grid.
+            while (typingRemainingQueue.Count > 0)
+            {
+                BeatmapDifficulty difficulty = typingRemainingQueue.Dequeue();
+                bool claimed = TryClaim(difficulty, WorkTier.TypingRemaining, 1.0, out var key, out var calc, out var ratesToCompute, out int generation);
+                Volatile.Write(ref pending, QueuedCount);
+                if (claimed) return (difficulty, key, calc, ratesToCompute, generation);
+            }
+
             workers.Remove(Thread.CurrentThread);
-            return (null, default, null, 0);
+            return (null, default, null, null, 0);
         }
 
-        private bool Claim(BeatmapDifficulty difficulty, out CompactCacheKey key, out CalcInfo calc, out int generation)
+        // Called with gate held.
+        private bool TryClaim(
+            BeatmapDifficulty difficulty,
+            WorkTier tier,
+            double targetRate,
+            out CompactCacheKey key,
+            out CalcInfo calc,
+            out IReadOnlyList<double> ratesToCompute,
+            out int generation)
         {
             calc = CalcInfoOf(difficulty);
             key = new CompactCacheKey(calc.Id, RatingKey.FromDifficulty(difficulty));
-            if (TryGet(difficulty, out _) || !inFlightKeys.Add(key))
+            ratesToCompute = Rates;
+            generation = 0;
+
+            bool hasKnown = TryGet(difficulty, out var known);
+            if (!supportsPartialSpeeds)
             {
-                generation = 0;
+                if (hasKnown) return false;
+                ratesToCompute = Rates;
+            }
+            else
+            {
+                if (hasKnown && known.Failed)
+                    return false;
+
+                switch (tier)
+                {
+                    case WorkTier.Urgent:
+                        if (difficulty.Mode == GameMode.Typing)
+                        {
+                            if (hasKnown && known.RatingAt(targetRate) != null)
+                                return false;
+                            ratesToCompute = SingleRateArray(targetRate);
+                        }
+                        else
+                        {
+                            if (hasKnown && CoversRates(known))
+                                return false;
+                            ratesToCompute = Rates;
+                        }
+                        break;
+                    case WorkTier.TypingNormal:
+                        if (hasKnown && known.RatingAt(1.0) != null)
+                            return false;
+                        ratesToCompute = SingleRateArray(1.0);
+                        break;
+                    case WorkTier.ManiaAllSpeeds:
+                        if (hasKnown && CoversRates(known))
+                            return false;
+                        ratesToCompute = Rates;
+                        break;
+                    case WorkTier.TypingRemaining:
+                        IReadOnlyList<double> missing = MissingRates(hasKnown ? known : null);
+                        if (missing.Count == 0)
+                            return false;
+                        ratesToCompute = missing;
+                        break;
+                }
+            }
+
+            if (!inFlightKeys.Add(key))
+            {
+                // Another worker is currently rating this chart (e.g., 1.00x); defer this tier so it runs
+                // immediately once the in-flight job finishes rather than being dropped.
+                switch (tier)
+                {
+                    case WorkTier.Urgent:
+                        deferredUrgent[key] = new UrgentWorkItem(difficulty, targetRate);
+                        break;
+                    case WorkTier.TypingNormal:
+                        deferredTypingNormal[key] = difficulty;
+                        break;
+                    case WorkTier.ManiaAllSpeeds:
+                        deferredMania[key] = difficulty;
+                        break;
+                    case WorkTier.TypingRemaining:
+                        deferredTypingRemaining[key] = difficulty;
+                        break;
+                }
                 return false;
             }
             var (length, ticks) = string.IsNullOrEmpty(difficulty.ChartHash) && difficulty.ParentSet != null
@@ -1222,6 +1553,34 @@ namespace OpenRT.Rating
             generation = keyGenerations.GetValueOrDefault(key);
             inFlightStamps[key] = (length, ticks, generation);
             return true;
+        }
+
+        // Called with gate held.
+        private void RequeueStaleDifficulty(BeatmapDifficulty latest)
+        {
+            if (latest.Mode == GameMode.Typing)
+            {
+                typingNormalQueue.Enqueue(latest);
+                if (supportsPartialSpeeds)
+                    typingRemainingQueue.Enqueue(latest);
+            }
+            else
+            {
+                maniaQueue.Enqueue(latest);
+            }
+        }
+
+        // Called with gate held.
+        private void ReleaseDeferred(CompactCacheKey key)
+        {
+            if (deferredUrgent.Remove(key, out var du) && NeedsUrgentRating(du.Difficulty, du.TargetRate))
+                urgent.Insert(0, du);
+            if (deferredTypingNormal.Remove(key, out var dn))
+                typingNormalQueue.Enqueue(dn);
+            if (deferredMania.Remove(key, out var dm))
+                maniaQueue.Enqueue(dm);
+            if (deferredTypingRemaining.Remove(key, out var dr))
+                typingRemainingQueue.Enqueue(dr);
         }
 
         private void Work()
@@ -1233,6 +1592,7 @@ namespace OpenRT.Rating
                     BeatmapDifficulty? difficulty;
                     CompactCacheKey key = default;
                     CalcInfo? calc = null;
+                    IReadOnlyList<double>? ratesToCompute = null;
                     int claimedGeneration = 0;
                     bool shouldSave = false;
                     lock (gate)
@@ -1245,7 +1605,7 @@ namespace OpenRT.Rating
                         }
                         else
                         {
-                            (difficulty, key, calc, claimedGeneration) = TakeNext();
+                            (difficulty, key, calc, ratesToCompute, claimedGeneration) = TakeNext();
                         }
 
                         if (difficulty == null && Drained && !paused)
@@ -1263,7 +1623,7 @@ namespace OpenRT.Rating
                     ChartRatings? result = null;
                     try
                     {
-                        result = RateGuarded(difficulty);
+                        result = RateGuarded(difficulty, ratesToCompute!);
                     }
                     finally
                     {
@@ -1278,6 +1638,10 @@ namespace OpenRT.Rating
                                 bool staleGeneration = keyGenerations.GetValueOrDefault(key) != claimedGeneration;
                                 if (removedWhileInFlight)
                                 {
+                                    deferredUrgent.Remove(key);
+                                    deferredTypingNormal.Remove(key);
+                                    deferredMania.Remove(key);
+                                    deferredTypingRemaining.Remove(key);
                                     TryRemoveSlotEntry(key, null, out var removedCalc);
                                     if (jsonEntries != null)
                                         jsonEntries.TryRemove(KeyOf(difficulty), out _);
@@ -1286,20 +1650,45 @@ namespace OpenRT.Rating
                                 }
                                 else if (staleGeneration)
                                 {
+                                    deferredUrgent.Remove(key);
+                                    deferredTypingNormal.Remove(key);
+                                    deferredMania.Remove(key);
+                                    deferredTypingRemaining.Remove(key);
                                     if (staleRetries.Remove(key, out var latest) && !keyToSlot.ContainsKey(key))
                                     {
-                                        queue.Enqueue(latest);
-                                        pending = queue.Count;
+                                        RequeueStaleDifficulty(latest);
+                                        Volatile.Write(ref pending, QueuedCount);
                                         EnsureWorkers();
                                     }
                                 }
                                 else
                                 {
                                     var targetKey = KeyFor(difficulty, key, result, out string? jsonKey);
-                                    Keep(targetKey, result, calc, jsonKey);
-                                    Interlocked.Increment(ref computed);
+                                    bool wasComplete = false;
+                                    ChartRatings toStore = result;
+                                    if (TryGetSlotEntry(targetKey, out var existingEntry))
+                                    {
+                                        wasComplete = existingEntry.Ratings.Failed || CoversRates(existingEntry.Ratings);
+                                        if (!result.Failed && !existingEntry.Ratings.Failed)
+                                            toStore = ChartRatings.Merge(existingEntry.Ratings, result);
+                                    }
+                                    Keep(targetKey, toStore, calc, jsonKey);
                                     Interlocked.Increment(ref progress);
+                                    if (!supportsPartialSpeeds || (!wasComplete && (toStore.Failed || CoversRates(toStore))))
+                                        Interlocked.Increment(ref computed);
+
+                                    ReleaseDeferred(key);
+                                    Volatile.Write(ref pending, QueuedCount);
+                                    if (QueuedCount > 0 || urgent.Count > 0)
+                                        EnsureWorkers();
                                 }
+                            }
+                            else
+                            {
+                                ReleaseDeferred(key);
+                                Volatile.Write(ref pending, QueuedCount);
+                                if (QueuedCount > 0 || urgent.Count > 0)
+                                    EnsureWorkers();
                             }
 
                             int pendingSave = Volatile.Read(ref sinceSave);
@@ -1411,7 +1800,7 @@ namespace OpenRT.Rating
                 {
                     if (cancel.IsCancellationRequested) return;
                     CalcInfo typingCalc = RatingCatalog.ForTyping(modelFingerprint);
-                    foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.CacheVersion, Rates, cancel))
+                    foreach (var (key, value) in store.LoadPartial(modelFingerprint, OfficialFormulas.CacheVersion, Rates, cancel))
                     {
                         if (cancel.IsCancellationRequested) return;
                         var ck = new CompactCacheKey(typingCalc.Id, key);
@@ -1428,7 +1817,7 @@ namespace OpenRT.Rating
                                 ? RatingCatalog.ManiaBaselineEngine
                                 : calculator.CalcId;
 
-                        foreach (var item in store.LoadValidForEngine(
+                        foreach (var item in store.LoadPartialForEngine(
                             engine,
                             calculator.CalcVersion,
                             Rates,
