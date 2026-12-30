@@ -41,6 +41,7 @@ namespace OpenRT
         {
             if (retryPending || retryVerifying || currentBeatmapSet == null || currentDifficulty == null) return;
             if (viewingSyntheticChart && activeReplayPlayer == null) return;
+            CancelPendingStart();
             retryPending = true;
             CancelPendingReplayLoad();
             // Before the screen starts to fall, so that no frame shows the results getting lighter under it.

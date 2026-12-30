@@ -4240,7 +4240,7 @@ namespace OpenRT
 
         private void OpenSettings()
         {
-            if (currentScreen == ScreenState.SongSelect) CancelPendingStart();
+            if (!retryVerifying) CancelPendingStart();
             PauseForSettings();
             // The full page replaces the sidebar, the profile page and any open ruleset overlay.
             CloseMusic();
@@ -4266,7 +4266,7 @@ namespace OpenRT
 
         private void OpenSettingsSidebar()
         {
-            if (currentScreen == ScreenState.SongSelect) CancelPendingStart();
+            if (!retryVerifying) CancelPendingStart();
             PauseForSettings();
             CloseMusic();
             CloseRulesetScreens();
@@ -5653,7 +5653,8 @@ namespace OpenRT
             bool screenValid = pending.OriginScreen switch
             {
                 ScreenState.SongSelect => currentScreen == ScreenState.SongSelect && !HasSongSelectOverlayOpen,
-                ScreenState.Results => currentScreen == ScreenState.Results && (pending.Start == PlayStart.Retry || !viewingSyntheticChart),
+                ScreenState.Results => currentScreen == ScreenState.Results
+                    && (pending.Start == PlayStart.Retry || (!viewingSyntheticChart && !HasSongSelectOverlayOpen && !retryPending)),
                 ScreenState.Gameplay => currentScreen == ScreenState.Gameplay && pending.Start == PlayStart.Retry,
                 _ => false
             };

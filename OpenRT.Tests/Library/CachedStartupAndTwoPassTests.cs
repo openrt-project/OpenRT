@@ -1270,5 +1270,132 @@ namespace OpenRT.Tests.Library
                 Assert.That(loadTask!.IsCompleted, Is.True, "Dispose waits until LoadFromStoreAsync has exited completely");
             }
         }
+
+        [Test]
+        public void ResultsPendingFirstStartIsCanceledByOpenSettingsAndByRequestRetry()
+        {
+            string settingsPath = folder.OsuFolder("results-settings-cancel", "Results Settings Song", firstNote: 1000);
+            string sidebarPath = folder.OsuFolder("results-sidebar-cancel", "Before Sidebar Edit", firstNote: 1000);
+            string retryPath = folder.OsuFolder("results-retry-cancel", "Before Retry Cancel Edit", firstNote: 1000);
+            folder.Load(out _);
+
+            DateTime sidebarDirTime = Directory.GetLastWriteTimeUtc(sidebarPath);
+            string sidebarHard = Path.Combine(sidebarPath, "Hard.osu");
+            File.WriteAllText(sidebarHard, File.ReadAllText(sidebarHard).Replace("Title:Before Sidebar Edit", "Title:After Sidebar Edit"));
+            Directory.SetLastWriteTimeUtc(sidebarPath, sidebarDirTime);
+
+            DateTime retryDirTime = Directory.GetLastWriteTimeUtc(retryPath);
+            string retryHard = Path.Combine(retryPath, "Hard.osu");
+            File.WriteAllText(retryHard, File.ReadAllText(retryHard).Replace("Title:Before Retry Cancel Edit", "Title:After Retry Cancel Edit"));
+            Directory.SetLastWriteTimeUtc(retryPath, retryDirTime);
+
+            using var beforePass2 = new ManualResetEventSlim();
+            using var releasePass2 = new ManualResetEventSlim();
+            using var sidebarJitEntered = new ManualResetEventSlim();
+            using var releaseSidebarJit = new ManualResetEventSlim();
+            using var rig = new LibraryGameRig(folder.Root);
+            rig.Get<SongLibrary>("songLibrary").Dispose();
+            var library = new SongLibrary(folder.Root, rig.Store)
+            {
+                Reading = path =>
+                {
+                    if (string.Equals(path, sidebarPath, StringComparison.Ordinal))
+                    {
+                        sidebarJitEntered.Set();
+                        releaseSidebarJit.Wait(HangGuard.Limit);
+                    }
+                },
+                Pass2Starting = () =>
+                {
+                    beforePass2.Set();
+                    releasePass2.Wait(HangGuard.Limit);
+                }
+            };
+            rig.Set("songLibrary", library);
+
+            rig.Call("DiscoverBeatmaps");
+            try
+            {
+                HangGuard.Wait(beforePass2, "Pass 1 to finish before Pass 2");
+                TickUntil(rig, () => rig.Get<List<BeatmapSet>>("loadedBeatmaps").Count == 3, "cached songs");
+
+                var loaded = rig.Get<List<BeatmapSet>>("loadedBeatmaps");
+                bool HasPendingStart()
+                {
+                    lock (rig.Get<object>("pendingStartLock"))
+                        return rig.Get<object?>("pendingStartResult") != null;
+                }
+
+                // 1) OpenSettings cancels a queued PlayStart.First JIT verification on Results without launching gameplay.
+                var settingsSet = loaded.Single(s => s.FolderPath == settingsPath);
+                rig.Set("currentScreen", ScreenState.Results);
+                rig.Set("currentBeatmapSet", settingsSet);
+                rig.Set("currentDifficulty", settingsSet.Difficulties[0]);
+                rig.Set("viewingSyntheticChart", false);
+                rig.Call("PerformResultsAction", PlayResult.PlayAction);
+                HangGuard.Until(HasPendingStart, "Results PlayStart.First verification to queue");
+
+                rig.Call("OpenSettings");
+                for (int i = 0; i < 10; i++) rig.Tick();
+                Assert.That(rig.Get<ScreenState>("currentScreen"), Is.EqualTo(ScreenState.Results),
+                    "OpenSettings cancels pending Results PlayStart.First instead of launching gameplay under Settings");
+                Assert.That(rig.Get<bool>("settingsOpen"), Is.True);
+                Assert.That(HasPendingStart(), Is.False);
+                rig.Call("CloseSettings");
+
+                // 2) OpenSettingsSidebar cancels an in-flight PlayStart.First JIT verification on Results.
+                var sidebarSet = loaded.Single(s => s.FolderPath == sidebarPath);
+                rig.Set("currentScreen", ScreenState.Results);
+                rig.Set("currentBeatmapSet", sidebarSet);
+                rig.Set("currentDifficulty", sidebarSet.Difficulties[0]);
+                rig.Call("PerformResultsAction", PlayResult.PlayAction);
+                HangGuard.Wait(sidebarJitEntered, "Results PlayStart.First JIT read to enter");
+
+                rig.Call("OpenSettingsSidebar");
+                releaseSidebarJit.Set();
+                HangGuard.Until(() => library.TryResolveVerified(sidebarSet, out _), "in-flight JIT verification to finish");
+                for (int i = 0; i < 10; i++) rig.Tick();
+                Assert.That(rig.Get<ScreenState>("currentScreen"), Is.EqualTo(ScreenState.Results),
+                    "OpenSettingsSidebar cancels in-flight Results PlayStart.First");
+                Assert.That(rig.Get<bool>("settingsSidebarOpen"), Is.True);
+                rig.Call("CloseSettingsSidebar");
+
+                // 3) RequestRetry cancels an earlier PlayStart.First on Results so it cannot abort the retry fall.
+                var retrySet = loaded.Single(s => s.FolderPath == retryPath);
+                long clock = 20_000L;
+                rig.Set("frozenHoldClockMs", clock);
+                rig.Set("currentScreen", ScreenState.Results);
+                rig.Set("currentBeatmapSet", retrySet);
+                rig.Set("currentDifficulty", retrySet.Difficulties[0]);
+                rig.Call("PerformResultsAction", PlayResult.PlayAction);
+                HangGuard.Until(HasPendingStart, "Results PlayStart.First verification to queue before retry");
+
+                rig.Call("RequestRetry", false);
+                for (int i = 0; i < 10; i++) rig.Tick();
+                var retry = rig.Get<RetryTransition>("retry");
+                Assert.That(rig.Get<ScreenState>("currentScreen"), Is.EqualTo(ScreenState.Results),
+                    "canceled PlayStart.First must not preempt an in-progress retry fall");
+                Assert.That(rig.Get<bool>("retryPending"), Is.True);
+                Assert.That(retry.Peek(clock).Phase, Is.EqualTo(RetryPhase.Falling));
+
+                clock += RetryTransition.FallMs + 10;
+                rig.Set("frozenHoldClockMs", clock);
+                TickUntil(rig, () => rig.Get<ScreenState>("currentScreen") == ScreenState.Gameplay,
+                    "retry fall to finish and launch gameplay");
+                Assert.That(rig.Get<BeatmapSet>("currentBeatmapSet").Meta.SongName, Is.EqualTo("After Retry Cancel Edit"));
+                Assert.That(retry.Frame(clock).Phase, Is.EqualTo(RetryPhase.Black).Or.EqualTo(RetryPhase.Waiting));
+                Assert.That(retry.Frame(clock + RetryTransition.BlackMs + RetryTransition.LongestRiseMs + 50).Phase,
+                    Is.EqualTo(RetryPhase.None));
+
+                rig.Game.ReturnToSongSelect();
+                releasePass2.Set();
+                TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "Pass 2 to finish");
+            }
+            finally
+            {
+                releaseSidebarJit.Set();
+                releasePass2.Set();
+            }
+        }
     }
 }
