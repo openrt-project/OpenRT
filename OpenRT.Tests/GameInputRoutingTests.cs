@@ -1472,7 +1472,7 @@ namespace OpenRT.Tests
             modManager.OfficialMode = true;
             modManager.ToggleMod(OdOverrideMod.Id);
             OpenModSelect();
-            for (int i = 0; i < 5; i++) Press(Key.Down);
+            while (modSelect.FocusedModId != null && modSelect.FocusedModId != OdOverrideMod.Id) Press(Key.Down);
             Press(Key.Right);
             Type("9");
         }
@@ -1488,11 +1488,11 @@ namespace OpenRT.Tests
             field.SetValue(modSelect, frame);
         }
 
-        // Rhythm Rating mode (the default): the Rhythm Judge row is the sixth, after the five mods.
+        // Rhythm Rating mode (the default): move focus to the Rhythm Judge row.
         private void OpenModSelectOnTheRhythmJudgeRow()
         {
             OpenModSelect();
-            for (int i = 0; i < 5; i++) Press(Key.Down);
+            while (modSelect.FocusedModId != null && modSelect.FocusedModId != ModSelectScreen.RhythmJudgeId) Press(Key.Down);
             Assert.That(modSelect.FocusedModId, Is.EqualTo(ModSelectScreen.RhythmJudgeId));
         }
 
@@ -1626,7 +1626,7 @@ namespace OpenRT.Tests
             modManager.SetOd(4.0);
             OpenModSelect();
             SetModSelectDrawn(new RectangleF(100f, 100f, 800f, 600f), new RectangleF(600f, 300f, 130f, 38f));
-            for (int i = 0; i < 5; i++) Press(Key.Down);
+            while (modSelect.FocusedModId != null && modSelect.FocusedModId != OdOverrideMod.Id) Press(Key.Down);
             Press(Key.Right);
             Type("6");
             stack.PointerDown(new Vector2(5f, 5f));
