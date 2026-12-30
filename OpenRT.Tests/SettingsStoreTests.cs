@@ -8,6 +8,8 @@ using NUnit.Framework;
 using OpenRT.Configuration;
 using OpenRT.Framework.Bindables;
 using OpenRT.Skinning;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Preview;
 
 namespace OpenRT.Tests
 {
@@ -470,6 +472,57 @@ namespace OpenRT.Tests
             Assert.That((bool?)saved["modes"]?["futureMode"]?["enabled"], Is.True);
             Assert.That((double?)saved["modes"]?["vsrg"]?["defaults"]?["scrollSpeedPxPerSec"], Is.EqualTo(1150.0));
             Assert.That((bool?)saved["modes"]?["vsrg"]?["defaults"]?["upscroll"], Is.True);
+            Assert.That(reports, Is.Empty);
+        }
+
+        [Test]
+        public void UiSkinSelectionPersistsAcrossRestartsAndFallsBackToDefaultWhenMissing()
+        {
+            string uiSkinsDir = Path.Combine(dir, "UiSkins");
+            Directory.CreateDirectory(uiSkinsDir);
+            File.WriteAllText(Path.Combine(uiSkinsDir, "nightfall.json"), """{ "name": "nightfall", "extends": "default" }""");
+
+            using (var library = new UiSkinLibrary(uiSkinsDir, watch: false))
+            using (var store = new SettingsStore(dir, reports.Add))
+            {
+                var skins = new SkinManager(Path.Combine(dir, "Skins"));
+                store.Bind("ui.skin", skins.UiSkin);
+                using var gallery = new SkinGallery(library, _ => PreviewData.Samples(), skins);
+                Game.RestoreUiSkin(gallery, skins);
+                Assert.That(gallery.SkinName, Is.EqualTo(UiSkinLoader.DefaultName));
+
+                Game.SelectUiSkin(gallery, skins, "nightfall");
+                store.Flush();
+
+                Assert.That(gallery.SkinName, Is.EqualTo("nightfall"));
+                Assert.That(skins.UiSkin.Value, Is.EqualTo("nightfall"));
+            }
+
+            Assert.That((string?)JObject.Parse(File.ReadAllText(FilePath))["ui.skin"], Is.EqualTo("nightfall"));
+
+            using (var library = new UiSkinLibrary(uiSkinsDir, watch: false))
+            using (var store = new SettingsStore(dir, reports.Add))
+            {
+                var skins = new SkinManager(Path.Combine(dir, "Skins"));
+                store.Bind("ui.skin", skins.UiSkin);
+                using var gallery = new SkinGallery(library, _ => PreviewData.Samples(), skins);
+                Game.RestoreUiSkin(gallery, skins);
+
+                Assert.That(gallery.SkinName, Is.EqualTo("nightfall"));
+            }
+
+            File.Delete(Path.Combine(uiSkinsDir, "nightfall.json"));
+
+            using (var library = new UiSkinLibrary(uiSkinsDir, watch: false))
+            using (var store = new SettingsStore(dir, reports.Add))
+            {
+                var skins = new SkinManager(Path.Combine(dir, "Skins"));
+                store.Bind("ui.skin", skins.UiSkin);
+                using var gallery = new SkinGallery(library, _ => PreviewData.Samples(), skins);
+                Game.RestoreUiSkin(gallery, skins);
+
+                Assert.That(gallery.SkinName, Is.EqualTo(UiSkinLoader.DefaultName));
+            }
             Assert.That(reports, Is.Empty);
         }
     }
