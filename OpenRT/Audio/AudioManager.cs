@@ -24,8 +24,19 @@ namespace OpenRT.Audio
         private double heldPosition;
         // The track played when its output stopped, so it plays on once there is one again.
         private bool playsOn;
+        // Once a stream whose file was given up has stalled or stopped, no more music comes from the file;
+        // SoundTouch can still flush a brief tail of buffered samples on EOF without becoming playing again.
+        private volatile bool lost;
 
-        public bool IsPlaying => !OutputBusy && Bass.ChannelIsActive(playbackStream) == PlaybackState.Playing;
+        private PlaybackState ChannelState()
+        {
+            PlaybackState state = Bass.ChannelIsActive(playbackStream);
+            if (!lost && reads?.GivenUp == true && state is PlaybackState.Stopped or PlaybackState.Stalled)
+                lost = true;
+            return state;
+        }
+
+        public bool IsPlaying => !OutputBusy && !lost && ChannelState() == PlaybackState.Playing;
         public bool IsRunning => IsPlaying;
 
         /// <summary>Whether the stream has stopped, at its end or on a failure; a paused or waiting stream has not.</summary>
@@ -55,7 +66,7 @@ namespace OpenRT.Audio
         /// nothing since the song was started, and keeps asking for more.
         /// </summary>
         public bool IsLost =>
-            ReadFailed && !OutputBusy && Bass.ChannelIsActive(playbackStream) is PlaybackState.Stopped or PlaybackState.Stalled;
+            ReadFailed && !OutputBusy && (lost || ChannelState() is PlaybackState.Stopped or PlaybackState.Stalled);
 
         /// <summary>Whether the device the track plays on is still there.</summary>
         public bool HasDevice => !OutputBusy && Bass.GetDeviceInfo(Bass.ChannelGetDevice(playbackStream), out DeviceInfo info) && info.IsEnabled;
@@ -107,7 +118,9 @@ namespace OpenRT.Audio
         internal void HoldForOutput()
         {
             Volatile.Write(ref heldPosition, CurrentTime);
-            if (Bass.ChannelIsActive(playbackStream) is PlaybackState.Stopped or PlaybackState.Paused) return;
+            if (lost) return;
+            PlaybackState state = ChannelState();
+            if (lost || state is PlaybackState.Stopped or PlaybackState.Paused) return;
             playsOn = true;
             Bass.ChannelPause(playbackStream);
         }
@@ -207,7 +220,7 @@ namespace OpenRT.Audio
         /// <summary>Starts or resumes the track. False when BASS refuses, as it does while the output is stopped.</summary>
         public bool Play(bool restart = false)
         {
-            if (playbackStream == 0 || OutputBusy || !Bass.ChannelPlay(playbackStream, restart)) return false;
+            if (playbackStream == 0 || OutputBusy || lost || !Bass.ChannelPlay(playbackStream, restart)) return false;
             playsOn = false;
             return true;
         }
