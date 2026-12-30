@@ -169,8 +169,8 @@ namespace OpenRT.Rating
             set
             {
                 int idx = RatingBlobCodec.TryGetSpeedIndex(value, out int foundIdx) ? foundIdx : -1;
-                Volatile.Write(ref rateIndex, idx);
                 Interlocked.Exchange(ref rateBits, BitConverter.DoubleToInt64Bits(value));
+                Volatile.Write(ref rateIndex, idx);
                 cache.SetActiveRate(value);
                 overrides?.SetActiveRate(value);
             }

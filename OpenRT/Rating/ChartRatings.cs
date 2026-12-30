@@ -81,7 +81,7 @@ namespace OpenRT.Rating
         {
             if (Failed || At == null) return;
             int count = At.Count;
-            if (gridBySpeed == null || Volatile.Read(ref gridBuiltCount) != count)
+            if (Volatile.Read(ref gridBuiltCount) != count || gridBySpeed == null)
                 BuildGrid(count);
         }
 
@@ -97,8 +97,9 @@ namespace OpenRT.Rating
             if (list == null || list.Count == 0)
                 return null;
             int count = list.Count;
+            int built = Volatile.Read(ref gridBuiltCount);
             RateRating?[]? grid = gridBySpeed;
-            if (grid == null || Volatile.Read(ref gridBuiltCount) != count)
+            if (built != count || grid == null)
                 grid = BuildGrid(count);
             return grid[speedIndex];
         }

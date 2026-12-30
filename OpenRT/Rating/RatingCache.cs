@@ -1133,6 +1133,7 @@ namespace OpenRT.Rating
         private void Urge(List<BeatmapDifficulty> wanted, double targetRate)
         {
             urgent.Clear();
+            deferredUrgent.Clear();
             for (int i = 0; i < wanted.Count; i++)
                 urgent.Add(new UrgentWorkItem(wanted[i], targetRate));
             if (activeWantedKeys != null)
@@ -1341,6 +1342,11 @@ namespace OpenRT.Rating
                         stored = existing.Ratings;
                         updated = false;
                     }
+                    else if (ratings.Failed && !existing.Ratings.Failed && existing.Ratings.At is { Count: > 0 })
+                    {
+                        stored = existing.Ratings;
+                        updated = false;
+                    }
                     else
                     {
                         ChartRatings merged = ratings.Failed ? ratings : ChartRatings.Merge(existing.Ratings, ratings);
@@ -1353,7 +1359,7 @@ namespace OpenRT.Rating
                 }
                 else
                 {
-                    ChartRatings finalRatings = known != null && !known.Failed && !ratings.Failed
+                    ChartRatings finalRatings = targetKey == baseKey && known != null && !known.Failed && !ratings.Failed
                         ? ChartRatings.Merge(known, ratings)
                         : ratings;
                     StoreSlotEntry(targetKey, calc, finalRatings);
@@ -1665,17 +1671,33 @@ namespace OpenRT.Rating
                                 {
                                     var targetKey = KeyFor(difficulty, key, result, out string? jsonKey);
                                     bool wasComplete = false;
+                                    bool storedUpdated = true;
                                     ChartRatings toStore = result;
-                                    if (TryGetSlotEntry(targetKey, out var existingEntry))
+                                    lock (slotWriteLock)
                                     {
-                                        wasComplete = existingEntry.Ratings.Failed || CoversRates(existingEntry.Ratings);
-                                        if (!result.Failed && !existingEntry.Ratings.Failed)
-                                            toStore = ChartRatings.Merge(existingEntry.Ratings, result);
+                                        if (TryGetSlotEntry(targetKey, out var existingEntry)
+                                            && (!existingEntry.RequiresInputCheck || InputsMatch(existingEntry.Ratings, difficulty)))
+                                        {
+                                            wasComplete = existingEntry.Ratings.Failed || CoversRates(existingEntry.Ratings);
+                                            if (result.Failed && !existingEntry.Ratings.Failed && existingEntry.Ratings.At is { Count: > 0 })
+                                            {
+                                                toStore = existingEntry.Ratings;
+                                                storedUpdated = false;
+                                            }
+                                            else if (!result.Failed && !existingEntry.Ratings.Failed)
+                                            {
+                                                toStore = ChartRatings.Merge(existingEntry.Ratings, result);
+                                            }
+                                        }
+                                        if (storedUpdated)
+                                            Keep(targetKey, toStore, calc, jsonKey);
                                     }
-                                    Keep(targetKey, toStore, calc, jsonKey);
-                                    Interlocked.Increment(ref progress);
-                                    if (!supportsPartialSpeeds || (!wasComplete && (toStore.Failed || CoversRates(toStore))))
-                                        Interlocked.Increment(ref computed);
+                                    if (storedUpdated)
+                                    {
+                                        Interlocked.Increment(ref progress);
+                                        if (!supportsPartialSpeeds || (!wasComplete && (toStore.Failed || CoversRates(toStore))))
+                                            Interlocked.Increment(ref computed);
+                                    }
 
                                     ReleaseDeferred(key);
                                     Volatile.Write(ref pending, QueuedCount);

@@ -1035,6 +1035,244 @@ namespace OpenRT.Tests
             Assert.That(allocated, Is.EqualTo(0L), "warm speed switches across cached rows must allocate zero bytes");
         }
 
+        [Test]
+        public void TransientFollowUpFailurePreservesValidPartialRatingsInWorkAndRateNow()
+        {
+            var rt = SetOf("transient-fail", 1);
+            var diff = rt.Difficulties[0];
+            bool failFollowUp = true;
+
+            ChartRatings SubsetRater(BeatmapDifficulty d, IReadOnlyList<double> rates)
+            {
+                if (rates.Count == 1 && Math.Abs(rates[0] - 1.0) <= ChartRatings.RateTolerance)
+                {
+                    var partial = new ChartRatings();
+                    partial.At.Add(new RateRating { Rate = 1.0, RrStatus = RatingStatus.Rated, Rr = 14.2, Sr = 4.1 });
+                    return partial;
+                }
+                if (failFollowUp)
+                    return new ChartRatings { Failed = true };
+
+                var full = new ChartRatings();
+                foreach (double rate in rates)
+                    full.At.Add(new RateRating { Rate = rate, RrStatus = RatingStatus.Rated, Rr = Math.Round(14.2 * rate, 3), Sr = Math.Round(4.1 * rate, 3) });
+                return full;
+            }
+
+            string dbRoot = Path.Combine(folder, "transient-failure");
+            using var db = OpenRtDatabase.Open(dbRoot);
+            var store = new RatingStore(db);
+            using var cache = new RatingCache(store, SubsetRater, workers: 1, persist: false);
+
+            cache.Start(new[] { rt });
+            WaitUntilIdle(cache);
+
+            Assert.That(cache.TryGet(diff, out var afterWork), Is.True);
+            Assert.That(afterWork.Failed, Is.False);
+            Assert.That(afterWork.At, Has.Count.EqualTo(1));
+            Assert.That(afterWork.RatingAt(1.0)!.Rr, Is.EqualTo(14.2).Within(1e-9));
+            Assert.That(cache.Computed, Is.EqualTo(0));
+            Assert.That(cache.Progress, Is.EqualTo(1));
+
+            ChartRatings afterRateNow = cache.RateNow(diff);
+            Assert.That(afterRateNow.Failed, Is.False);
+            Assert.That(afterRateNow.At, Has.Count.EqualTo(1));
+            Assert.That(afterRateNow.RatingAt(1.0)!.Rr, Is.EqualTo(14.2).Within(1e-9));
+            Assert.That(cache.Progress, Is.EqualTo(1));
+
+            failFollowUp = false;
+            ChartRatings recovered = cache.RateNow(diff);
+            Assert.That(recovered.Failed, Is.False);
+            Assert.That(recovered.At, Has.Count.EqualTo(31));
+            Assert.That(recovered.RatingAt(1.0)!.Rr, Is.EqualTo(14.2).Within(1e-9));
+            Assert.That(recovered.RatingAt(1.5)!.Rr, Is.EqualTo(Math.Round(14.2 * 1.5, 3)).Within(1e-9));
+        }
+
+        [Test]
+        public void RateNowDoesNotMergePreviousChartPartialWhenFileHashChangesOnDisk()
+        {
+            var rt = SetOf("hash-change", 1);
+            var diff = rt.Difficulties[0];
+            diff.ChartHash = "hash-old";
+            bool hashChanged = false;
+
+            ChartRatings SubsetRater(BeatmapDifficulty d, IReadOnlyList<double> rates)
+            {
+                var ratings = new ChartRatings { ChartHash = hashChanged ? "hash-new" : "hash-old" };
+                double seed = hashChanged ? 22.2 : 11.1;
+                foreach (double rate in rates)
+                    ratings.At.Add(new RateRating { Rate = rate, RrStatus = RatingStatus.Rated, Rr = Math.Round(seed * rate, 3), Sr = Math.Round(seed * 0.5 * rate, 3) });
+                return ratings;
+            }
+
+            string dbRoot = Path.Combine(folder, "hash-change");
+            using var db = OpenRtDatabase.Open(dbRoot);
+            var store = new RatingStore(db);
+            using var cache = new RatingCache(store, SubsetRater, workers: 1, persist: false);
+
+            cache.Prioritize(new[] { diff }, 1.0);
+            WaitUntilIdle(cache);
+            Assert.That(cache.RatingAt(diff, 1.0)!.Rr, Is.EqualTo(11.1).Within(1e-9));
+
+            hashChanged = true;
+            ChartRatings updated = cache.RateNow(diff);
+            Assert.That(updated.ChartHash, Is.EqualTo("hash-new"));
+            Assert.That(updated.RatingAt(1.0), Is.Null);
+            Assert.That(updated.RatingAt(1.25)!.Rr, Is.EqualTo(Math.Round(22.2 * 1.25, 3)).Within(1e-9));
+        }
+
+        [Test]
+        public void ConcurrentWorkPartialAndRateNowNeverLoseSpeeds()
+        {
+            var set = SetOf("concurrent-merge", 17);
+            using var firstWorkEntered = new ManualResetEventSlim();
+            using var firstWorkRelease = new ManualResetEventSlim();
+            var raceWorkEntered = new ManualResetEventSlim[16];
+            var raceWorkRelease = new ManualResetEventSlim[16];
+            for (int i = 0; i < 16; i++)
+            {
+                raceWorkEntered[i] = new ManualResetEventSlim();
+                raceWorkRelease[i] = new ManualResetEventSlim();
+            }
+
+            try
+            {
+                var diffIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+                for (int i = 0; i < set.Difficulties.Count; i++)
+                    diffIndex[set.Difficulties[i].Name] = i;
+
+                ChartRatings SubsetRater(BeatmapDifficulty d, IReadOnlyList<double> rates)
+                {
+                    int idx = diffIndex[d.Name];
+                    var ratings = new ChartRatings();
+                    foreach (double rate in rates)
+                        ratings.At.Add(new RateRating { Rate = rate, RrStatus = RatingStatus.Rated, Rr = Math.Round((idx + 5.0) * rate, 3), Sr = Math.Round((idx + 2.0) * rate, 3) });
+
+                    if (idx == 0 && rates.Count == 1)
+                    {
+                        firstWorkEntered.Set();
+                        firstWorkRelease.Wait(HangGuard.Limit);
+                    }
+                    else if (idx > 0 && rates.Count == 1)
+                    {
+                        raceWorkEntered[idx - 1].Set();
+                        raceWorkRelease[idx - 1].Wait(HangGuard.Limit);
+                    }
+                    else if (idx > 0 && rates.Count == RatingCache.Rates.Count)
+                    {
+                        raceWorkRelease[idx - 1].Set();
+                    }
+                    return ratings;
+                }
+
+                string dbRoot = Path.Combine(folder, "concurrent-merge");
+                using var db = OpenRtDatabase.Open(dbRoot);
+                var store = new RatingStore(db);
+                using var cache = new RatingCache(store, SubsetRater, workers: 1, persist: false);
+
+                // Case 1: RateNow finishes all 31 speeds while Work is still computing 1.00x.
+                var first = set.Difficulties[0];
+                cache.Prioritize(new[] { first }, 1.0);
+                HangGuard.Wait(firstWorkEntered, "worker to enter 1.00x rating");
+                ChartRatings fromRateNow = cache.RateNow(first);
+                Assert.That(fromRateNow.At, Has.Count.EqualTo(31));
+                firstWorkRelease.Set();
+                WaitUntilIdle(cache);
+
+                Assert.That(cache.TryGet(first, out var mergedFirst), Is.True);
+                Assert.That(mergedFirst.At, Has.Count.EqualTo(31));
+                foreach (double rate in RatingCache.Rates)
+                    Assert.That(mergedFirst.RatingAt(rate), Is.Not.Null, $"first diff missing {rate:0.00}x");
+
+                // Case 2: Work (1-speed) and RateNow (31-speed) race to commit simultaneously.
+                for (int i = 1; i <= 16; i++)
+                {
+                    var diff = set.Difficulties[i];
+                    cache.Prioritize(new[] { diff }, 1.0);
+                    HangGuard.Wait(raceWorkEntered[i - 1], $"worker to enter diff {i}");
+                    ChartRatings rated = cache.RateNow(diff);
+                    Assert.That(rated.At, Has.Count.EqualTo(31));
+                    WaitUntilIdle(cache);
+
+                    Assert.That(cache.TryGet(diff, out var stored), Is.True);
+                    Assert.That(stored.At, Has.Count.EqualTo(31), $"diff {i} lost speeds");
+                    foreach (double rate in RatingCache.Rates)
+                        Assert.That(stored.RatingAt(rate), Is.Not.Null, $"diff {i} missing {rate:0.00}x");
+                }
+            }
+            finally
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    raceWorkEntered[i].Dispose();
+                    raceWorkRelease[i].Dispose();
+                }
+            }
+        }
+
+        [Test]
+        public void PrioritizeClearsStaleDeferredUrgentEntries()
+        {
+            var setA = SetOf("urge-a", 1);
+            var setB = SetOf("urge-b", 1);
+            var setC = SetOf("urge-c", 1);
+            var diffA = setA.Difficulties[0];
+            var diffB = setB.Difficulties[0];
+            var diffC = setC.Difficulties[0];
+
+            using var diffAStarted = new ManualResetEventSlim();
+            using var releaseA = new ManualResetEventSlim();
+            using var diffBStarted = new ManualResetEventSlim();
+            var jobs = new List<(string Name, double Rate)>();
+
+            ChartRatings SubsetRater(BeatmapDifficulty d, IReadOnlyList<double> rates)
+            {
+                lock (jobs)
+                {
+                    foreach (double rate in rates)
+                        jobs.Add((d.Name, rate));
+                }
+                if (d == diffA && rates.Count == 1 && Math.Abs(rates[0] - 1.0) <= ChartRatings.RateTolerance)
+                {
+                    diffAStarted.Set();
+                    releaseA.Wait(HangGuard.Limit);
+                }
+                else if (d == diffB)
+                {
+                    diffBStarted.Set();
+                }
+
+                var ratings = new ChartRatings();
+                foreach (double rate in rates)
+                    ratings.At.Add(new RateRating { Rate = rate, RrStatus = RatingStatus.Rated, Rr = Math.Round(12.0 * rate, 3), Sr = Math.Round(4.0 * rate, 3) });
+                return ratings;
+            }
+
+            string dbRoot = Path.Combine(folder, "urge-deferred");
+            using var db = OpenRtDatabase.Open(dbRoot);
+            var store = new RatingStore(db);
+            using var cache = new RatingCache(store, SubsetRater, workers: 2, persist: false);
+
+            // Worker 1 holds diffA in flight at 1.00x.
+            cache.Prioritize(new[] { diffA }, 1.0);
+            HangGuard.Wait(diffAStarted, "worker 1 to start diffA at 1.00x");
+
+            // Worker 2 pops (diffA, 1.25) -> deferredUrgent[diffA], then claims (diffB, 1.25).
+            cache.Prioritize(new[] { diffA, diffB }, 1.25);
+            HangGuard.Wait(diffBStarted, "worker 2 to defer diffA and start diffB at 1.25x");
+
+            // A new Prioritize call replaces urgent work and must also clear stale deferredUrgent[diffA].
+            cache.Prioritize(new[] { diffC }, 1.50);
+            releaseA.Set();
+            WaitUntilIdle(cache);
+
+            Assert.That(cache.RatingAt(diffA, 1.0), Is.Not.Null);
+            Assert.That(cache.RatingAt(diffA, 1.25), Is.Null, "stale deferredUrgent entry for diffA at 1.25x must not run");
+            Assert.That(cache.RatingAt(diffB, 1.25), Is.Not.Null);
+            Assert.That(cache.RatingAt(diffC, 1.50), Is.Not.Null);
+            Assert.That(jobs.Any(j => j.Name == diffA.Name && Math.Abs(j.Rate - 1.25) <= ChartRatings.RateTolerance), Is.False);
+        }
+
         private static BeatmapDifficulty ManiaChart(int keyCount, ulong scratchMask, bool withRolls)
         {
             var notes = new List<HitNote>();
