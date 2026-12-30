@@ -491,6 +491,7 @@ namespace OpenRT.Tests.OsuLazer
             Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
             File.WriteAllText(stored, "example");
             File.WriteAllText(Path.Combine(library.Folder, "storage.ini"), "FullPath = \n");
+            SettleTimes(library.Folder);
             // Open as it is while osu! runs.
             using Realm realm = library.Open();
             string[] before = State(library.Folder);
@@ -502,13 +503,36 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(State(library.Folder), Is.EqualTo(before));
         }
 
+        /// <summary>
+        /// Sets every file and folder in <paramref name="folder"/> to an earlier write time before the snapshot, so NTFS has
+        /// already flushed directory timestamps from fixture creation and any real write by the reader moves them visibly.
+        /// </summary>
+        private static void SettleTimes(string folder)
+        {
+            DateTime settled = LazerTestLibrary.Added.UtcDateTime;
+            FileSystemInfo[] entries =
+            [
+                .. new DirectoryInfo(folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories),
+                new DirectoryInfo(folder)
+            ];
+            foreach (FileInfo file in entries.OfType<FileInfo>())
+                file.LastWriteTimeUtc = settled;
+            foreach (DirectoryInfo dir in entries.OfType<DirectoryInfo>().OrderByDescending(dir => dir.FullName.Length))
+                dir.LastWriteTimeUtc = settled;
+        }
+
         /// <summary>Names, times, sizes and contents. Only the database, its settings and its stored files are plain files everywhere.</summary>
         private static string[] State(string folder) =>
         [
             .. new DirectoryInfo(folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories).Append(new DirectoryInfo(folder))
                 .OrderBy(entry => entry.FullName, StringComparer.Ordinal)
-                .Select(entry => $"{entry.FullName} {entry.Attributes} {entry.CreationTimeUtc:O} {entry.LastWriteTimeUtc:O} "
-                    + (entry is FileInfo file && (file.Name is "client.realm" or "storage.ini" || file.Name.Length == 64) ? $"{file.Length} {Digest(file)}" : ""))
+                .Select(entry =>
+                {
+                    // Query the entry's own metadata rather than its parent's directory index, which NTFS updates lazily.
+                    entry.Refresh();
+                    return $"{entry.FullName} {entry.Attributes} {entry.CreationTimeUtc:O} {entry.LastWriteTimeUtc:O} "
+                        + (entry is FileInfo file && (file.Name is "client.realm" or "storage.ini" || file.Name.Length == 64) ? $"{file.Length} {Digest(file)}" : "");
+                })
         ];
 
         private static string Digest(FileInfo file)
@@ -521,6 +545,7 @@ namespace OpenRT.Tests.OsuLazer
         public void TheReadingProcessOpensNothingOfTheGame()
         {
             library.Save(LazerTestLibrary.Example(1));
+            SettleTimes(library.Folder);
             string data = Directory.CreateDirectory(Path.Combine(library.WorkFolder, "data")).FullName;
             string own = Directory.CreateDirectory(Path.Combine(library.WorkFolder, "own")).FullName;
             File.Copy(library.Database, Path.Combine(own, LazerReadCommand.CopyName));
