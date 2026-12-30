@@ -1,4 +1,6 @@
+using System;
 using System.Numerics;
+using OpenRT.Gameplay.Mods;
 using Veldrid;
 
 namespace OpenRT.Input
@@ -50,6 +52,11 @@ namespace OpenRT.Input
     /// </summary>
     public sealed class SongSelectInputLayer : ScreenInputLayer
     {
+        // Window in milliseconds within which pressing both '-' and '=' resets speed to 1.00x.
+        private const double SpeedChordWindowMs = 50.0;
+        private double lastSpeedMinusMs = double.NegativeInfinity;
+        private double lastSpeedPlusMs = double.NegativeInfinity;
+
         public SongSelectInputLayer(IGameInputHost host)
             : base(host, ScreenState.SongSelect)
         {
@@ -101,7 +108,38 @@ namespace OpenRT.Input
             if (e.Key is Key.Left or Key.Right)
             {
                 int direction = e.Key == Key.Left ? -1 : 1;
-                if (Host.MoveSongSelectTopControl(direction) || Host.MoveSongSelectDifficulty(direction) || Host.MoveSongSelectScoreMode(direction)) return true;
+                if (Host.MoveSongSelectTopControl(direction, e.Modifiers) || Host.MoveSongSelectDifficulty(direction) || Host.MoveSongSelectScoreMode(direction)) return true;
+            }
+
+            if (!Host.IsSongSelectRulesetMenuOpen && (e.Modifiers & (ModifierKeys.Alt | ModifierKeys.Gui)) == 0)
+            {
+                bool withCtrl = e.Modifiers.HasFlag(ModifierKeys.Control);
+                if (withCtrl && e.Key is Key.Number0 or Key.Keypad0)
+                {
+                    ResetSpeedChord();
+                    Host.DropTextOfKey(e);
+                    if (!e.Repeat) Host.ResetSongSelectSpeed();
+                    return true;
+                }
+
+                int speedDirection = e.Key switch
+                {
+                    Key.Minus or Key.KeypadSubtract => -1,
+                    Key.Plus or Key.KeypadAdd => 1,
+                    _ => 0
+                };
+                if (speedDirection != 0 && (withCtrl || !Host.HasSearchQuery))
+                {
+                    Host.DropTextOfKey(e);
+                    if (CheckSpeedChordReset(speedDirection, e.TimestampMs, e.Repeat))
+                    {
+                        Host.ResetSongSelectSpeed();
+                        return true;
+                    }
+                    int steps = e.Modifiers.HasFlag(ModifierKeys.Shift) ? PlaybackSpeed.ShiftStepCount : 1;
+                    Host.StepSongSelectSpeed(speedDirection * steps);
+                    return true;
+                }
             }
 
             // The space the keyboard types next arrives as text and is dropped there, as a space opens no search.
@@ -146,13 +184,52 @@ namespace OpenRT.Input
             if (char.IsControl(character)) return false;
             // A search never starts with a space, and the space that pressed a button arrives here too.
             if (character == ' ' && !Host.HasSearchQuery) return true;
+            // Layouts that place '-' or '=' on other physical keys still step speed while the search is empty.
+            if (!Host.HasSearchQuery)
+            {
+                int layoutSteps = character switch
+                {
+                    '-' => -1,
+                    '_' => -PlaybackSpeed.ShiftStepCount,
+                    '=' or '+' => 1,
+                    _ => 0
+                };
+                if (layoutSteps != 0)
+                {
+                    Host.StepSongSelectSpeed(layoutSteps);
+                    return true;
+                }
+            }
             Host.TypeSearch(character);
             return true;
         }
 
-        public override bool HandlePointerDown(Vector2 point, double timestampMs)
+        private bool CheckSpeedChordReset(int direction, double timestampMs, bool repeat)
         {
-            Host.PressSongSelect(point, timestampMs);
+            if (repeat) return false;
+            double other = direction < 0 ? lastSpeedPlusMs : lastSpeedMinusMs;
+            if (direction < 0) lastSpeedMinusMs = timestampMs;
+            else lastSpeedPlusMs = timestampMs;
+            if (Math.Abs(timestampMs - other) <= SpeedChordWindowMs)
+            {
+                ResetSpeedChord();
+                return true;
+            }
+            return false;
+        }
+
+        private void ResetSpeedChord()
+        {
+            lastSpeedMinusMs = double.NegativeInfinity;
+            lastSpeedPlusMs = double.NegativeInfinity;
+        }
+
+        public override bool HandlePointerDown(Vector2 point, double timestampMs) =>
+            HandlePointerDown(point, timestampMs, ModifierKeys.None);
+
+        public override bool HandlePointerDown(Vector2 point, double timestampMs, ModifierKeys modifiers)
+        {
+            Host.PressSongSelect(point, timestampMs, modifiers);
             return true;
         }
 
@@ -164,8 +241,12 @@ namespace OpenRT.Input
 
         public override void HandlePointerUp(Vector2 point, double timestampMs) => Host.ReleaseSongSelect(point, timestampMs);
 
-        public override bool HandleWheel(float notches, Vector2 point)
+        public override bool HandleWheel(float notches, Vector2 point) =>
+            HandleWheel(notches, point, ModifierKeys.None);
+
+        public override bool HandleWheel(float notches, Vector2 point, ModifierKeys modifiers)
         {
+            if (Host.TryStepSongSelectSpeedWheel(notches, point, modifiers)) return true;
             if (!Host.TryScrollSongSelectScores(notches, point))
                 Host.ScrollSongList(notches);
             return true;

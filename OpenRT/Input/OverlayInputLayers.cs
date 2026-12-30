@@ -161,7 +161,10 @@ namespace OpenRT.Input
             return true;
         }
 
-        public override bool HandlePointerDown(Vector2 point, double timestampMs)
+        public override bool HandlePointerDown(Vector2 point, double timestampMs) =>
+            HandlePointerDown(point, timestampMs, ModifierKeys.None);
+
+        public override bool HandlePointerDown(Vector2 point, double timestampMs, ModifierKeys modifiers)
         {
             // An open colour picker may lie over the rail or the header; a press that reaches here then is the picker's.
             if (!screen.HasColourPicker)
@@ -177,7 +180,7 @@ namespace OpenRT.Input
                 {
                     // What the header does may hide the panel, so a number being typed is kept first.
                     screen.CommitNumberEdit();
-                    host.PressSongSelectHeader(point, timestampMs);
+                    host.PressSongSelectHeader(point, timestampMs, modifiers);
                     return true;
                 }
             }
@@ -204,8 +207,13 @@ namespace OpenRT.Input
 
         public override void HandlePointerUp(Vector2 point, double timestampMs) => screen.PointerUp(ToCanvas(point), timestampMs);
 
-        public override bool HandleWheel(float notches, Vector2 point)
+        public override bool HandleWheel(float notches, Vector2 point) =>
+            HandleWheel(notches, point, ModifierKeys.None);
+
+        public override bool HandleWheel(float notches, Vector2 point, ModifierKeys modifiers)
         {
+            if (!host.IsSongSelectHeaderPopupOpen && host.TryStepSongSelectSpeedWheel(notches, point, modifiers))
+                return true;
             // Under an open header list the panel stands still, as nothing on it can be pressed.
             if (!host.IsSongSelectHeaderPopupOpen) screen.Wheel(notches, ToCanvas(point));
             return true;

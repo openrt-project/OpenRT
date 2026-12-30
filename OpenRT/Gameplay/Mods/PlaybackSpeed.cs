@@ -22,6 +22,9 @@ namespace OpenRT.Gameplay.Mods
         /// <summary>Selectable step size in thousandths (0.05x).</summary>
         public const int StepPermille = 50;
 
+        /// <summary>Coarse step count used with Shift (2 steps = 100 permille = 0.10x).</summary>
+        public const int ShiftStepCount = 2;
+
         /// <summary>Default normal playback speed in thousandths (1.00x).</summary>
         public const int DefaultPermille = InputTiming.RatePermilleScale;
 
@@ -128,6 +131,32 @@ namespace OpenRT.Gameplay.Mods
         /// <summary>Formats a speed multiplier in the canonical display form (e.g. <c>"1.15x"</c>, <c>"1.00x"</c>).</summary>
         public static string Format(double rate) =>
             Texts.Common.SpeedFactor(FormatNumber(rate));
+
+        /// <summary>
+        /// Scales a chart's whole-second display length by <paramref name="ratePermille"/> (<c>baseSeconds / rate</c>).
+        /// Returns <paramref name="baseSeconds"/> unchanged at normal speed and clamps positive lengths to at least 1 second.
+        /// </summary>
+        public static int ScaleLengthSeconds(int baseSeconds, int ratePermille)
+        {
+            if (baseSeconds <= 0)
+                return 0;
+            if (IsNormal(ratePermille))
+                return baseSeconds;
+            return Math.Max(1, (int)Math.Round(baseSeconds / ToRate(ratePermille), MidpointRounding.AwayFromZero));
+        }
+
+        /// <summary>
+        /// Scales a chart's display tempo by <paramref name="ratePermille"/> (<c>baseBpm * rate</c>).
+        /// Returns <c>0</c> for non-finite or non-positive values and <paramref name="baseBpm"/> unchanged at normal speed.
+        /// </summary>
+        public static double ScaleBpm(double baseBpm, int ratePermille)
+        {
+            if (!double.IsFinite(baseBpm) || baseBpm <= 0.0)
+                return 0.0;
+            if (IsNormal(ratePermille))
+                return baseBpm;
+            return baseBpm * ToRate(ratePermille);
+        }
 
         /// <summary>
         /// Whether <paramref name="modName"/> names one of the retired speed mods (<c>HT</c>, <c>DC</c>, <c>DT</c>,

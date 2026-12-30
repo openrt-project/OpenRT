@@ -122,7 +122,7 @@ namespace OpenRT.Input
         /// A left button press at <paramref name="point"/>. A light-dismiss layer the press lands outside of is closed
         /// and the press ends there; otherwise the press goes down the open layers like any other event.
         /// </summary>
-        public bool PointerDown(Vector2 point, double timestampMs = 0.0)
+        public bool PointerDown(Vector2 point, double timestampMs = 0.0, ModifierKeys modifiers = ModifierKeys.None)
         {
             focusVisibility?.NotePointerPress();
             var snapshot = layers;
@@ -135,7 +135,7 @@ namespace OpenRT.Input
                     layer.Close();
                     return true;
                 }
-                if (layer.HandlePointerDown(point, timestampMs)) return true;
+                if (layer.HandlePointerDown(point, timestampMs, modifiers)) return true;
                 if (layer.IsModal) return false;
             }
             return false;
@@ -199,7 +199,7 @@ namespace OpenRT.Input
                 var layer = snapshot[i];
                 if (!layer.IsOpen) continue;
                 if (!layer.IsModal && !layer.Contains(point)) continue;
-                if (layer.HandleWheel(notches, point)) return true;
+                if (layer.HandleWheel(notches, point, modifiers)) return true;
                 if (layer.IsModal) return false;
             }
             return false;
