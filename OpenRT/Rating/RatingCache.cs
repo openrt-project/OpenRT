@@ -278,7 +278,7 @@ namespace OpenRT.Rating
 
         private void WaitForLoad()
         {
-            if (loadTask is { } task && !loaded)
+            if (loadTask is { } task && !task.IsCompleted)
             {
                 try
                 {
@@ -476,19 +476,27 @@ namespace OpenRT.Rating
             return false;
         }
 
-        private int StoreSlotEntry(CompactCacheKey cacheKey, CalcInfo calc, ChartRatings ratings, bool requiresInputCheck = false)
+        private int StoreSlotEntry(
+            CompactCacheKey cacheKey,
+            CalcInfo calc,
+            ChartRatings ratings,
+            bool requiresInputCheck = false,
+            bool onlyIfAbsent = false)
         {
             lock (slotWriteLock)
             {
-                long entryId = Interlocked.Increment(ref nextEntryId);
-                var entry = new SlotEntry(entryId, cacheKey, calc, ratings, requiresInputCheck);
                 if (keyToSlot.TryGetValue(cacheKey, out int existingSlot))
                 {
-                    slotArray[existingSlot] = entry;
+                    if (onlyIfAbsent) return existingSlot;
+                    long updateId = Interlocked.Increment(ref nextEntryId);
+                    slotArray[existingSlot] = new SlotEntry(updateId, cacheKey, calc, ratings, requiresInputCheck);
                     if (cacheKey.Key.Length == RatingKey.ShortLength)
                         ownerByRatingKey[new EngineRatingKey(calc.Engine, cacheKey.Key)] = cacheKey;
                     return existingSlot;
                 }
+
+                long entryId = Interlocked.Increment(ref nextEntryId);
+                var entry = new SlotEntry(entryId, cacheKey, calc, ratings, requiresInputCheck);
 
                 int slot = freeSlots.Count > 0 ? freeSlots.Pop() : nextSlot++;
                 if (slot >= slotArray.Length)
@@ -890,6 +898,7 @@ namespace OpenRT.Rating
         /// </summary>
         public void Prioritize(IEnumerable<BeatmapDifficulty> difficulties)
         {
+            WaitForLoad();
             var wanted = Unrated(difficulties);
             lock (gate) Urge(wanted);
         }
@@ -1099,6 +1108,7 @@ namespace OpenRT.Rating
         /// </summary>
         public ChartRatings RateNow(BeatmapDifficulty difficulty)
         {
+            WaitForLoad();
             if (TryGet(difficulty, out var known)) return known;
             var ratings = RateGuarded(difficulty);
             CalcInfo calc = CalcInfoOf(difficulty);
@@ -1409,8 +1419,9 @@ namespace OpenRT.Rating
                     foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.CacheVersion, Rates, cancel))
                     {
                         if (cancel.IsCancellationRequested) return;
-                        if (value?.At != null && !value.At.Contains(null!))
-                            StoreSlotEntry(new CompactCacheKey(typingCalc.Id, key), typingCalc, value);
+                        var ck = new CompactCacheKey(typingCalc.Id, key);
+                        if (value?.At != null && !value.At.Contains(null!) && !keyToSlot.ContainsKey(ck))
+                            StoreSlotEntry(ck, typingCalc, value, onlyIfAbsent: true);
                     }
 
                     foreach (var calculator in calculators.Calculators)
@@ -1432,7 +1443,7 @@ namespace OpenRT.Rating
                             if (cancel.IsCancellationRequested) return;
                             var ck = new CompactCacheKey(item.Calculator.Id, item.RatingKey);
                             if (item.Ratings?.At != null && !item.Ratings.At.Contains(null!) && !keyToSlot.ContainsKey(ck))
-                                StoreSlotEntry(ck, item.Calculator, item.Ratings);
+                                StoreSlotEntry(ck, item.Calculator, item.Ratings, onlyIfAbsent: true);
                         }
                     }
                 }

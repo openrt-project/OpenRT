@@ -122,6 +122,7 @@ namespace OpenRT.Tests
             ("Only in a visual snapshot run, which draws and rates inside the ticks.", new[]
             {
                 "RatingCache.Stamp -> DirectoryInfo.EnumerateFiles",
+                "RatingCache.WaitForLoad -> Task.Wait",
                 "SongArtLoader.Drain -> Thread.Sleep"
             })
         };
