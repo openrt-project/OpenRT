@@ -12,6 +12,7 @@ using OpenRT.Library;
 using OpenRT.Rating;
 using OpenRT.Storage;
 using OpenRT.UI.Notifications;
+using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Library
@@ -457,11 +458,18 @@ namespace OpenRT.Tests.Library
             Assert.That(editedResult.Status, Is.EqualTo(SongVerificationStatus.Changed));
             Assert.That(editedResult.Updated, Is.Not.Null);
             Assert.That(editedResult.Updated!.Meta.SongName, Is.EqualTo("JIT Updated Title"));
-            Assert.That(library.NeedsVerification(cachedEdited), Is.False);
+            Assert.That(library.NeedsVerification(editedResult.Updated), Is.False);
+            Assert.That(library.NeedsVerification(cachedEdited), Is.True,
+                "stale cached reference still resolves as superseded until the UI switches to the updated set");
+            var repeatedEdit = library.VerifyNow(cachedEdited);
+            Assert.That(repeatedEdit.Status, Is.EqualTo(SongVerificationStatus.Changed));
+            Assert.That(repeatedEdit.Updated, Is.SameAs(editedResult.Updated));
 
             var vanishedResult = library.VerifyNow(cachedVanished);
             Assert.That(vanishedResult.Status, Is.EqualTo(SongVerificationStatus.MissingOrUnreadable));
-            Assert.That(library.NeedsVerification(cachedVanished), Is.False);
+            Assert.That(library.NeedsVerification(cachedVanished), Is.True,
+                "stale cached reference for a vanished song continues to report missing until the scan reconciles");
+            Assert.That(library.VerifyNow(cachedVanished).Status, Is.EqualTo(SongVerificationStatus.MissingOrUnreadable));
 
             releasePass2.Set();
             HangGuard.Wait("Pass 2 to complete", load);
@@ -664,6 +672,603 @@ namespace OpenRT.Tests.Library
             HangGuard.Until(() => !cache.Busy, "rating start to finish");
             Assert.That(raterCalls, Is.Zero);
             Assert.That(cache.TryGet(chart, out _), Is.True);
+        }
+
+        [Test]
+        public void PreviewJitFollowedByStartOnInPlaceEditedCachedSongLaunchesUpdatedChart()
+        {
+            string editedPath = folder.OsuFolder("preview-edited", "Before Preview Edit", firstNote: 1000);
+            folder.Load(out _);
+
+            DateTime originalDirTime = Directory.GetLastWriteTimeUtc(editedPath);
+            string hardPath = Path.Combine(editedPath, "Hard.osu");
+            File.WriteAllText(hardPath, File.ReadAllText(hardPath)
+                .Replace("Title:Before Preview Edit", "Title:After Preview Edit")
+                .Replace("OverallDifficulty:8", "OverallDifficulty:6"));
+            Directory.SetLastWriteTimeUtc(editedPath, originalDirTime);
+
+            using var beforePass2 = new ManualResetEventSlim();
+            using var releasePass2 = new ManualResetEventSlim();
+
+            using var rig = new LibraryGameRig(folder.Root);
+            rig.Get<SongLibrary>("songLibrary").Dispose();
+            var library = new SongLibrary(folder.Root, rig.Store)
+            {
+                Pass2Starting = () =>
+                {
+                    beforePass2.Set();
+                    releasePass2.Wait(HangGuard.Limit);
+                }
+            };
+            rig.Set("songLibrary", library);
+
+            rig.Call("DiscoverBeatmaps");
+            HangGuard.Wait(beforePass2, "Pass 1 to finish before Pass 2");
+            TickUntil(rig, () => rig.Get<List<BeatmapSet>>("loadedBeatmaps").Count == 1, "cached song on song select");
+
+            var cachedSet = rig.Get<List<BeatmapSet>>("loadedBeatmaps")[0];
+            var cachedHard = cachedSet.Difficulties.Single(d => d.Name == "Hard");
+            Assert.That(cachedHard.OverallDifficulty, Is.EqualTo(8.0));
+
+            // Select the cached set and let preview debounce fire so LoadPreview performs JIT verification first.
+            var list = rig.Get<ChartList>("chartList");
+            list.Select(cachedSet, cachedHard);
+            TickUntil(rig,
+                () => rig.Get<BeatmapSet?>("currentBeatmapSet")?.Meta.SongName == "After Preview Edit",
+                "preview JIT verification to apply updated song");
+
+            // Starting gameplay with the stale cachedSet still held by ChartList must launch the updated chart.
+            rig.Game.StartGameplay(cachedSet, cachedHard);
+            TickUntil(rig, () => rig.Get<ScreenState>("currentScreen") == ScreenState.Gameplay,
+                "gameplay to begin after preview JIT verification");
+
+            Assert.That(rig.Get<BeatmapSet>("currentBeatmapSet").Meta.SongName, Is.EqualTo("After Preview Edit"));
+            Assert.That(rig.Get<BeatmapDifficulty>("currentDifficulty").OverallDifficulty, Is.EqualTo(6.0));
+
+            rig.Game.ReturnToSongSelect();
+            releasePass2.Set();
+            TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "Pass 2 to finish");
+        }
+
+        [Test]
+        public void VerifyNowBeforePass1ReachesEditedFolderDoesNotRevertKeptOrEmitStaleDelta()
+        {
+            string editedPath = folder.OsuFolder("early-jit", "Before Early JIT", firstNote: 1000);
+            folder.Load(out _);
+
+            DateTime originalDirTime = Directory.GetLastWriteTimeUtc(editedPath);
+            string hardPath = Path.Combine(editedPath, "Hard.osu");
+            File.WriteAllText(hardPath, File.ReadAllText(hardPath).Replace("Title:Before Early JIT", "Title:After Early JIT"));
+            Directory.SetLastWriteTimeUtc(editedPath, originalDirTime);
+
+            using var cachedArrived = new ManualResetEventSlim();
+            using var releasePass1 = new ManualResetEventSlim();
+            List<BeatmapSet>? cachedList = null;
+            List<BeatmapSet>? afterPass1 = null;
+            LibraryPortions? portions = null;
+            var deltaTitles = new List<string>();
+            int readCount = 0;
+
+            using var db = OpenRtDatabase.Open(folder.Root);
+            using var library = new SongLibrary(folder.Root, new LibraryStore(db))
+            {
+                Reading = path =>
+                {
+                    if (string.Equals(path, editedPath, StringComparison.Ordinal))
+                        Interlocked.Increment(ref readCount);
+                },
+                ListSubfolders = dir =>
+                {
+                    releasePass1.Wait(HangGuard.Limit);
+                    return dir.EnumerateDirectories();
+                },
+                Pass1Completed = () => afterPass1 = portions?.Sets.ToList()
+            };
+
+            var load = Task.Run(() => library.Load(
+                progress: null,
+                cached: sets =>
+                {
+                    cachedList = sets.ToList();
+                    portions = new LibraryPortions(Array.Empty<BeatmapSet>());
+                    portions.Reset(sets);
+                    cachedArrived.Set();
+                },
+                delta: d =>
+                {
+                    foreach (var s in d.Changed) deltaTitles.Add(s.Meta.SongName);
+                    foreach (var s in d.Added) deltaTitles.Add(s.Meta.SongName);
+                    portions?.Apply(d);
+                }));
+
+            HangGuard.Wait(cachedArrived, "cached snapshot before Pass 1 walks folders");
+            var cachedSet = cachedList!.Single(s => s.FolderPath == editedPath);
+
+            // Run VerifyNow BEFORE Pass 1 enumerates the external folder.
+            var jit = library.VerifyNow(cachedSet);
+            Assert.That(jit.Status, Is.EqualTo(SongVerificationStatus.Changed));
+            Assert.That(jit.Updated, Is.Not.Null);
+            Assert.That(jit.Updated!.Meta.SongName, Is.EqualTo("After Early JIT"));
+
+            releasePass1.Set();
+            HangGuard.Wait("Pass 1 and Pass 2 to complete", load);
+
+            Assert.That(readCount, Is.EqualTo(1), "edited folder is read once by VerifyNow and not reread by Pass 1 or Pass 2");
+            Assert.That(deltaTitles, Does.Not.Contain("Before Early JIT"), "Pass 1 must not emit a stale delta reverting the JIT update");
+            Assert.That(afterPass1!.Single().Meta.SongName, Is.EqualTo("After Early JIT"));
+            Assert.That(afterPass1!.Single(), Is.SameAs(jit.Updated));
+            Assert.That(load.Result.Single(), Is.SameAs(jit.Updated));
+
+            // Follow-up scan must keep the exact JIT-verified object reference (proving kept[path] was not corrupted).
+            var next = library.Load(progress: null, cached: _ => { }, delta: _ => { });
+            Assert.That(next.Single(), Is.SameAs(jit.Updated));
+        }
+
+        [Test]
+        public void OwningSourceIndexMatchesFolderFlagDirectRootAndCaseInsensitivePaths()
+        {
+            string sharedRoot = Path.Combine(folder.Root, "shared");
+            string directRoot = Path.Combine(folder.Root, "direct-song");
+            var sources = new SongSource[]
+            {
+                new ArchiveSource(sharedRoot),
+                new ExternalSource(sharedRoot),
+                new ExternalSource(directRoot)
+            };
+
+            Assert.That(SongLibrary.OwningSourceIndex(sources, Path.Combine(sharedRoot, "track.rtm"), isFolder: false), Is.EqualTo(0),
+                "archive directly in shared root matches ArchiveSource");
+            Assert.That(SongLibrary.OwningSourceIndex(sources, Path.Combine(sharedRoot, "MySong"), isFolder: true), Is.EqualTo(1),
+                "folder inside shared root matches ExternalSource rather than ArchiveSource");
+            Assert.That(SongLibrary.OwningSourceIndex(sources, directRoot, isFolder: true), Is.EqualTo(2),
+                "song folder mounted directly at source.Root matches its ExternalSource");
+            Assert.That(SongLibrary.OwningSourceIndex(sources, Path.Combine(sharedRoot, "track.rtm"), isFolder: true), Is.EqualTo(1),
+                "isFolder flag selects folder source");
+
+            var caseSources = new SongSource[]
+            {
+                new ArchiveSource(Path.Combine(folder.Root, "Maps")),
+                new ExternalSource(Path.Combine(folder.Root, "Songs")),
+                new ExternalSource(Path.Combine(folder.Root, "DirectTrack"))
+            };
+            Assert.That(
+                SongLibrary.OwningSourceIndex(caseSources, Path.Combine(folder.Root, "maps", "demo.rtm"), isFolder: false, StringComparison.OrdinalIgnoreCase),
+                Is.EqualTo(0));
+            Assert.That(
+                SongLibrary.OwningSourceIndex(caseSources, Path.Combine(folder.Root, "songs", "PackA"), isFolder: true, StringComparison.OrdinalIgnoreCase),
+                Is.EqualTo(1));
+            Assert.That(
+                SongLibrary.OwningSourceIndex(caseSources, Path.Combine(folder.Root, "directtrack"), isFolder: true, StringComparison.OrdinalIgnoreCase),
+                Is.EqualTo(2));
+
+            // End-to-end cached startup with a song folder mounted directly as an external root includes it in cached sets.
+            string directSongDir = folder.OsuFolder("mounted-direct", "Direct Root Song");
+            File.WriteAllText(Path.Combine(folder.Root, ChartLibrary.SettingsFileName),
+                "{ \"externalFolders\": [ " + System.Text.Json.JsonSerializer.Serialize(directSongDir) + " ] }");
+            folder.Load(out _);
+
+            List<BeatmapSet>? cached = null;
+            using var db = OpenRtDatabase.Open(folder.Root);
+            using var library = new SongLibrary(folder.Root, new LibraryStore(db));
+            var finalSets = library.Load(progress: null, cached: sets => cached = sets.ToList(), delta: _ => { });
+            Assert.That(cached, Is.Not.Null);
+            Assert.That(cached!.Select(s => s.Meta.SongName), Is.EqualTo(new[] { "Direct Root Song" }));
+            Assert.That(finalSets.Select(s => s.Meta.SongName), Is.EqualTo(new[] { "Direct Root Song" }));
+        }
+
+        [Test]
+        public void StaleFolderWriteTicksSelfHealsAndSubsequentScanHitsPass1WithZeroWrites()
+        {
+            string songDir = folder.OsuFolder("legacy-ticks", "Legacy Ticks Song");
+            folder.Load(out _);
+
+            // Simulate a pre-existing database row with zeroed folder write_ticks.
+            using (var db = OpenRtDatabase.Open(folder.Root))
+            using (var conn = db.CreateConnection())
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "UPDATE map_sets SET write_ticks = 0 WHERE source_path = $path;";
+                cmd.Parameters.AddWithValue("$path", songDir);
+                cmd.ExecuteNonQuery();
+            }
+
+            long expectedTicks = Directory.GetLastWriteTimeUtc(songDir).Ticks;
+            var readPaths = new List<string>();
+            using var openDb = OpenRtDatabase.Open(folder.Root);
+            using var library = new SongLibrary(folder.Root, new LibraryStore(openDb))
+            {
+                Reading = path => { lock (readPaths) readPaths.Add(path); }
+            };
+
+            var first = library.Load(progress: null, cached: _ => { }, delta: _ => { });
+            Assert.That(first.Select(s => s.Meta.SongName), Is.EqualTo(new[] { "Legacy Ticks Song" }));
+            Assert.That(readPaths, Is.Empty, "healing stale write_ticks does not re-parse unchanged chart files");
+            Assert.That(folder.Query<long>("SELECT write_ticks FROM map_sets WHERE source_path = '" + songDir.Replace("'", "''") + "'"),
+                Is.EqualTo(expectedTicks), "stale folder write_ticks is healed in SQLite");
+
+            using var watcher = openDb.CreateConnection();
+            long DataVersion()
+            {
+                using var cmd = watcher.CreateCommand();
+                cmd.CommandText = "PRAGMA data_version;";
+                return (long)cmd.ExecuteScalar()!;
+            }
+            long before = DataVersion();
+            var second = library.Load(progress: null, cached: _ => { }, delta: _ => { });
+            Assert.That(readPaths, Is.Empty);
+            Assert.That(DataVersion(), Is.EqualTo(before), "healed scan performs zero DB writes on subsequent startup");
+            Assert.That(second[0], Is.SameAs(first[0]));
+        }
+
+        [Test]
+        public void Pass2FlushesFinalDeltaImmediatelyEvenWithinPortionInterval()
+        {
+            string editedPath = folder.OsuFolder("pass2-flush", "Before Pass2 Flush", firstNote: 1000);
+            folder.Load(out _);
+
+            DateTime originalDirTime = Directory.GetLastWriteTimeUtc(editedPath);
+            string hardPath = Path.Combine(editedPath, "Hard.osu");
+            File.WriteAllText(hardPath, File.ReadAllText(hardPath).Replace("Title:Before Pass2 Flush", "Title:After Pass2 Flush"));
+            Directory.SetLastWriteTimeUtc(editedPath, originalDirTime);
+
+            bool pass1Done = false;
+            var pass2ChangedTitles = new List<string>();
+            using var db = OpenRtDatabase.Open(folder.Root);
+            using var library = new SongLibrary(folder.Root, new LibraryStore(db))
+            {
+                Pass1Completed = () => pass1Done = true
+            };
+
+            var finalSets = library.Load(
+                progress: null,
+                cached: _ => { },
+                delta: d =>
+                {
+                    if (pass1Done)
+                    {
+                        foreach (var set in d.Changed) pass2ChangedTitles.Add(set.Meta.SongName);
+                    }
+                });
+
+            Assert.That(pass2ChangedTitles, Is.EqualTo(new[] { "After Pass2 Flush" }),
+                "Pass 2 flushes its final delta even when it finishes within PortionEveryMs of Pass 1");
+            Assert.That(finalSets.Single().Meta.SongName, Is.EqualTo("After Pass2 Flush"));
+        }
+
+        [Test]
+        public void PausedScanPreservesPortionUpdatesWithoutHandingUntilResumed()
+        {
+            folder.OsuFolder("keep-song", "Keep Song");
+            folder.Load(out _);
+            folder.OsuFolder("new-song", "New Song");
+
+            using var pausedDuringCached = new ManualResetEventSlim();
+            using var pass1Done = new ManualResetEventSlim();
+            using var releasePass2 = new ManualResetEventSlim();
+
+            using var rig = new LibraryGameRig(folder.Root);
+            rig.Get<SongLibrary>("songLibrary").Dispose();
+            SongLibrary? library = null;
+            int probed = 0;
+            library = new SongLibrary(folder.Root, rig.Store)
+            {
+                RootProbe = root =>
+                {
+                    if (Interlocked.Exchange(ref probed, 1) == 0)
+                    {
+                        // Pause between ProbeRoots and onCached so onCached runs while Paused is true.
+                        library!.Pause();
+                        pausedDuringCached.Set();
+                    }
+                    return Directory.Exists(root);
+                },
+                Pass1Completed = () => pass1Done.Set(),
+                Pass2Starting = () => releasePass2.Wait(HangGuard.Limit)
+            };
+            rig.Set("songLibrary", library);
+
+            rig.Call("DiscoverBeatmaps");
+            HangGuard.Wait(pausedDuringCached, "probe to pause before cached callback");
+            rig.Tick();
+            Assert.That(rig.Get<List<BeatmapSet>>("loadedBeatmaps"), Is.Empty,
+                "paused scan does not hand cached portions to the update thread while paused");
+
+            // Resume: Pass 1 emits only the delta for New Song, which must merge onto Keep Song preserved in LibraryPortions.
+            library.Resume();
+            HangGuard.Wait(pass1Done, "Pass 1 to complete after resume");
+            TickUntil(rig, () => rig.Get<List<BeatmapSet>>("loadedBeatmaps").Count == 2,
+                "Pass 1 delta merged onto cached set preserved in LibraryPortions while paused");
+            Assert.That(rig.Get<List<BeatmapSet>>("loadedBeatmaps").Select(s => s.Meta.SongName),
+                Is.EqualTo(new[] { "Keep Song", "New Song" }));
+
+            releasePass2.Set();
+            TickUntil(rig, () => rig.Get<bool>("libraryApplied"), "scan to finish after Pass 2");
+        }
+
+        [Test]
+        public void ResultsPlayAndRetryAndOverlayCancellationHandlePendingStartCleanly()
+        {
+            string editedPath = folder.OsuFolder("results-play", "Before Results Play", firstNote: 1000);
+            string vanishedPath = folder.OsuFolder("gameplay-retry-vanish", "Before Vanish Retry", firstNote: 1000);
+            folder.Load(out _);
+
+            DateTime editedDirTime = Directory.GetLastWriteTimeUtc(editedPath);
+            string editedHard = Path.Combine(editedPath, "Hard.osu");
+            File.WriteAllText(editedHard, File.ReadAllText(editedHard)
+                .Replace("Title:Before Results Play", "Title:After Results Play")
+                .Replace("OverallDifficulty:8", "OverallDifficulty:5"));
+            Directory.SetLastWriteTimeUtc(editedPath, editedDirTime);
+
+            // 1) Results PlayAction on an unverified edited cached song starts gameplay with the updated chart.
+            using (var beforePass2 = new ManualResetEventSlim())
+            using (var releasePass2 = new ManualResetEventSlim())
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                rig.Get<SongLibrary>("songLibrary").Dispose();
+                rig.Set("songLibrary", new SongLibrary(folder.Root, rig.Store)
+                {
+                    Pass2Starting = () =>
+                    {
+                        beforePass2.Set();
+                        releasePass2.Wait(HangGuard.Limit);
+                    }
+                });
+
+                rig.Call("DiscoverBeatmaps");
+                HangGuard.Wait(beforePass2, "Pass 1 to finish before Pass 2");
+                TickUntil(rig, () => rig.Get<List<BeatmapSet>>("loadedBeatmaps").Count == 2, "cached songs");
+
+                var cachedEdited = rig.Get<List<BeatmapSet>>("loadedBeatmaps").Single(s => s.FolderPath == editedPath);
+                var cachedDiff = cachedEdited.Difficulties.Single(d => d.Name == "Hard");
+                rig.Set("currentScreen", ScreenState.Results);
+                rig.Set("currentBeatmapSet", cachedEdited);
+                rig.Set("currentDifficulty", cachedDiff);
+                rig.Set("viewingSyntheticChart", false);
+
+                rig.Call("PerformResultsAction", PlayResult.PlayAction);
+                TickUntil(rig, () => rig.Get<ScreenState>("currentScreen") == ScreenState.Gameplay,
+                    "Results Play action to launch updated chart");
+
+                Assert.That(rig.Get<BeatmapSet>("currentBeatmapSet").Meta.SongName, Is.EqualTo("After Results Play"));
+                Assert.That(rig.Get<BeatmapDifficulty>("currentDifficulty").OverallDifficulty, Is.EqualTo(5.0));
+
+                rig.Game.ReturnToSongSelect();
+                releasePass2.Set();
+                TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "Pass 2 to finish");
+            }
+
+            // 2) Retry from Results on an unverified edited song raises the retry curtain (never sticks black) and launches updated chart.
+            DateTime editedDirTime2 = Directory.GetLastWriteTimeUtc(editedPath);
+            File.WriteAllText(editedHard, File.ReadAllText(editedHard)
+                .Replace("Title:After Results Play", "Title:After Results Retry")
+                .Replace("OverallDifficulty:5", "OverallDifficulty:4"));
+            Directory.SetLastWriteTimeUtc(editedPath, editedDirTime2);
+
+            using (var beforePass2 = new ManualResetEventSlim())
+            using (var releasePass2 = new ManualResetEventSlim())
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                rig.Get<SongLibrary>("songLibrary").Dispose();
+                rig.Set("songLibrary", new SongLibrary(folder.Root, rig.Store)
+                {
+                    Pass2Starting = () =>
+                    {
+                        beforePass2.Set();
+                        releasePass2.Wait(HangGuard.Limit);
+                    }
+                });
+
+                rig.Call("DiscoverBeatmaps");
+                HangGuard.Wait(beforePass2, "Pass 1 to finish before Pass 2");
+                TickUntil(rig, () => rig.Get<List<BeatmapSet>>("loadedBeatmaps").Count == 2, "cached songs");
+
+                var cachedEdited = rig.Get<List<BeatmapSet>>("loadedBeatmaps").Single(s => s.FolderPath == editedPath);
+                var cachedDiff = cachedEdited.Difficulties.Single(d => d.Name == "Hard");
+                long clock = 10_000L;
+                rig.Set("frozenHoldClockMs", clock);
+                rig.Set("currentScreen", ScreenState.Results);
+                rig.Set("currentBeatmapSet", cachedEdited);
+                rig.Set("currentDifficulty", cachedDiff);
+                rig.Set("viewingSyntheticChart", false);
+
+                rig.Call("RequestRetry", false);
+                clock += RetryTransition.FallMs + 10;
+                rig.Set("frozenHoldClockMs", clock);
+                TickUntil(rig, () => rig.Get<ScreenState>("currentScreen") == ScreenState.Gameplay,
+                    "Results retry to launch updated chart");
+
+                Assert.That(rig.Get<BeatmapSet>("currentBeatmapSet").Meta.SongName, Is.EqualTo("After Results Retry"));
+                Assert.That(rig.Get<BeatmapDifficulty>("currentDifficulty").OverallDifficulty, Is.EqualTo(4.0));
+                var retry = rig.Get<RetryTransition>("retry");
+                Assert.That(retry.Peek(clock).Phase, Is.EqualTo(RetryPhase.Black).Or.EqualTo(RetryPhase.Waiting),
+                    "retry transition advanced past Falling so the curtain can rise");
+                Assert.That(retry.Frame(clock).Phase, Is.EqualTo(RetryPhase.Black).Or.EqualTo(RetryPhase.Waiting));
+                Assert.That(retry.Frame(clock + RetryTransition.BlackMs + RetryTransition.LongestRiseMs + 50).Phase,
+                    Is.EqualTo(RetryPhase.None), "retry curtain clears completely instead of staying black");
+
+                // 3) Retry from Gameplay on an unverified vanished song clears the retry curtain, returns to SongSelect, and posts a notice.
+                var cachedVanished = rig.Get<List<BeatmapSet>>("loadedBeatmaps").Single(s => s.FolderPath == vanishedPath);
+                Directory.Delete(vanishedPath, recursive: true);
+                rig.Set("currentScreen", ScreenState.Gameplay);
+                rig.Set("currentBeatmapSet", cachedVanished);
+                rig.Set("currentDifficulty", cachedVanished.Difficulties[0]);
+
+                clock += 1000;
+                rig.Set("frozenHoldClockMs", clock);
+                rig.Call("RequestRetry", false);
+                clock += RetryTransition.FallMs + 10;
+                rig.Set("frozenHoldClockMs", clock);
+                TickUntil(rig, () => rig.Get<ScreenState>("currentScreen") == ScreenState.SongSelect,
+                    "vanished Gameplay retry to return to SongSelect");
+
+                Assert.That(retry.Peek(clock).Phase, Is.EqualTo(RetryPhase.None), "failed retry clears black curtain");
+                Assert.That(Toasts(rig).Any(t => t.Title == Texts.Messages.SongNoticeTitle()), Is.True);
+
+                releasePass2.Set();
+                TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "Pass 2 to finish");
+            }
+
+            // 4) Opening an overlay cancels a pending SongSelect JIT start, and disposed SongLibrary bails out cleanly.
+            DateTime editedDirTime3 = Directory.GetLastWriteTimeUtc(editedPath);
+            File.WriteAllText(editedHard, File.ReadAllText(editedHard).Replace("Title:After Results Retry", "Title:Overlay Blocked Edit"));
+            Directory.SetLastWriteTimeUtc(editedPath, editedDirTime3);
+
+            using (var beforePass2 = new ManualResetEventSlim())
+            using (var releasePass2 = new ManualResetEventSlim())
+            using (var jitEntered = new ManualResetEventSlim())
+            using (var releaseJit = new ManualResetEventSlim())
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                rig.Get<SongLibrary>("songLibrary").Dispose();
+                var library = new SongLibrary(folder.Root, rig.Store)
+                {
+                    Reading = path =>
+                    {
+                        if (string.Equals(path, editedPath, StringComparison.Ordinal))
+                        {
+                            jitEntered.Set();
+                            releaseJit.Wait(HangGuard.Limit);
+                        }
+                    },
+                    Pass2Starting = () =>
+                    {
+                        beforePass2.Set();
+                        releasePass2.Wait(HangGuard.Limit);
+                    }
+                };
+                rig.Set("songLibrary", library);
+
+                rig.Call("DiscoverBeatmaps");
+                HangGuard.Wait(beforePass2, "Pass 1 to finish before Pass 2");
+                TickUntil(rig, () => rig.Get<List<BeatmapSet>>("loadedBeatmaps").Count == 1, "cached song");
+
+                var cached = rig.Get<List<BeatmapSet>>("loadedBeatmaps")[0];
+                rig.Game.StartGameplay(cached, cached.Difficulties[0]);
+                HangGuard.Wait(jitEntered, "VerifyBeforeStart to enter JIT read");
+
+                // Open Mods overlay while JIT start verification is in flight.
+                rig.Call("OpenMods");
+                releaseJit.Set();
+                for (int i = 0; i < 10; i++) rig.Tick();
+
+                Assert.That(rig.Get<ScreenState>("currentScreen"), Is.EqualTo(ScreenState.SongSelect),
+                    "opening Mods cancels pending JIT gameplay start");
+                Assert.That(rig.Get<ModSelectScreen>("modSelect").IsOpen, Is.True);
+
+                // Calling StartGameplay after SongLibrary is disposed bails out cleanly without starting gameplay.
+                releasePass2.Set();
+                TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "Pass 2 to finish");
+                rig.Get<ModSelectScreen>("modSelect").Close();
+                library.Dispose();
+                rig.Game.StartGameplay(cached, cached.Difficulties[0]);
+                rig.Tick();
+                Assert.That(rig.Get<ScreenState>("currentScreen"), Is.EqualTo(ScreenState.SongSelect));
+            }
+        }
+
+        [Test]
+        public void RatingCacheRateNowAndPrioritizeWaitForAsyncLoadAndDisposeWaitsForLoadCompletion()
+        {
+            // Seed 1 typing chart + 68 mania charts into RatingStore so Prioritize exceeds MaxUrgent (64).
+            var typingSet = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Typed" }, SetKey = "typed-key" };
+            var typingDiff = new BeatmapDifficulty
+            {
+                ParentSet = typingSet,
+                Name = "Normal",
+                Mode = GameMode.Typing,
+                ChartHash = "typing-hash-0001",
+                RatingHash = "typing-rating-0001",
+                OverallDifficulty = 7.0
+            };
+            typingSet.Difficulties.Add(typingDiff);
+
+            var allDiffs = new List<BeatmapDifficulty> { typingDiff };
+            var sets = new List<BeatmapSet> { typingSet };
+            for (int i = 0; i < 68; i++)
+            {
+                var set = new BeatmapSet { Meta = new BeatmapMeta { SongName = $"Mania {i:D2}" }, SetKey = $"mania-{i:D2}" };
+                var diff = new BeatmapDifficulty
+                {
+                    ParentSet = set,
+                    Name = "4K",
+                    Mode = GameMode.Vsrg,
+                    KeyCount = 4,
+                    ChartHash = $"mania-hash-{i:D4}",
+                    RatingHash = $"mania-rating-{i:D4}",
+                    OverallDifficulty = 8.0
+                };
+                set.Difficulties.Add(diff);
+                sets.Add(set);
+                allDiffs.Add(diff);
+            }
+
+            static ChartRatings MakeRatings(BeatmapDifficulty d, double rr) => new()
+            {
+                ChartHash = d.ChartHash,
+                RatingHash = d.RatingHash,
+                OverallDifficulty = d.OverallDifficulty,
+                TempoBpm = 120.0,
+                TimingHash = "timing",
+                At =
+                {
+                    new RateRating { Rate = 0.75, Rr = rr - 2.0, Sr = 4.0, RrStatus = RatingStatus.Rated },
+                    new RateRating { Rate = 1.0, Rr = rr, Sr = 5.0, RrStatus = RatingStatus.Rated },
+                    new RateRating { Rate = 1.5, Rr = rr + 2.0, Sr = 6.0, RrStatus = RatingStatus.Rated }
+                }
+            };
+
+            using (var seedDb = OpenRtDatabase.Open(folder.Root))
+            {
+                using var seedCache = new RatingCache(new RatingStore(seedDb), workers: 1, persist: true, rater: d => MakeRatings(d, 13.5));
+                seedCache.Start(sets);
+                HangGuard.Until(() => !seedCache.Busy, "seed 69 ratings into SQLite");
+            }
+
+            // Add an unrated 70th chart past MaxUrgent (64) to verify Prioritize does not drop it while async load runs.
+            var unratedSet = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Unrated Tail" }, SetKey = "unrated-tail" };
+            var unratedDiff = new BeatmapDifficulty
+            {
+                ParentSet = unratedSet,
+                Name = "4K",
+                Mode = GameMode.Vsrg,
+                KeyCount = 4,
+                ChartHash = "unrated-tail-hash",
+                RatingHash = "unrated-tail-rating",
+                OverallDifficulty = 8.0
+            };
+            unratedSet.Difficulties.Add(unratedDiff);
+            allDiffs.Add(unratedDiff);
+
+            using (var db = OpenRtDatabase.Open(folder.Root))
+            {
+                var ratedHashes = new List<string>();
+                using var cache = new RatingCache(new RatingStore(db), workers: 1, persist: false, rater: d =>
+                {
+                    lock (ratedHashes) ratedHashes.Add(d.ChartHash);
+                    return MakeRatings(d, 20.0);
+                }, loadAsync: true);
+
+                // RateNow waits for async load and returns the cached typing rating without re-rating or getting overwritten.
+                var typedNow = cache.RateNow(typingDiff);
+                Assert.That(typedNow.RatingAt(1.0)!.Rr, Is.EqualTo(13.5).Within(0.01));
+                Assert.That(ratedHashes, Does.Not.Contain(typingDiff.ChartHash));
+
+                // Prioritize waits for async load so the 69 already-rated charts do not exhaust MaxUrgent before unratedDiff.
+                cache.Prioritize(allDiffs);
+                HangGuard.Until(() => !cache.Busy && cache.TryGet(unratedDiff, out _), "unrated tail chart to be rated");
+                Assert.That(ratedHashes, Is.EqualTo(new[] { unratedDiff.ChartHash }));
+            }
+
+            // Dispose waits until the background load task has fully completed (loadTask.IsCompleted == true).
+            using (var db = OpenRtDatabase.Open(folder.Root))
+            {
+                var cache = new RatingCache(new RatingStore(db), workers: 1, persist: false, loadAsync: true);
+                var loadTaskField = typeof(RatingCache).GetField("loadTask", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                cache.Dispose();
+                var loadTask = (Task?)loadTaskField.GetValue(cache);
+                Assert.That(loadTask, Is.Not.Null);
+                Assert.That(loadTask!.IsCompleted, Is.True, "Dispose waits until LoadFromStoreAsync has exited completely");
+            }
         }
     }
 }

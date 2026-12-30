@@ -202,6 +202,7 @@ namespace OpenRT.Storage
             """;
 
         private const string UpdateStateSql = "UPDATE map_sets SET state = $state WHERE source_path = $source_path;";
+        private const string UpdateWriteTicksSql = "UPDATE map_sets SET write_ticks = $write_ticks WHERE source_path = $source_path;";
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
@@ -356,11 +357,14 @@ namespace OpenRT.Storage
         public void ApplyChanges(
             IReadOnlyDictionary<string, ChartIndexEntry> upserts,
             IReadOnlyCollection<string> removedPaths,
-            IReadOnlyDictionary<string, StoredSongState>? states = null)
+            IReadOnlyDictionary<string, StoredSongState>? states = null,
+            IReadOnlyDictionary<string, long>? writeTicks = null)
         {
             ArgumentNullException.ThrowIfNull(upserts);
             ArgumentNullException.ThrowIfNull(removedPaths);
-            if (!Database.IsWritable || (upserts.Count == 0 && removedPaths.Count == 0 && (states == null || states.Count == 0)))
+            if (!Database.IsWritable || (upserts.Count == 0 && removedPaths.Count == 0
+                && (states == null || states.Count == 0)
+                && (writeTicks == null || writeTicks.Count == 0)))
                 return;
 
             ExecuteWrite((connection, transaction) =>
@@ -377,6 +381,21 @@ namespace OpenRT.Storage
                         statePath.Value = path;
                         stateValue.Value = (int)state;
                         stateCmd.ExecuteNonQuery();
+                    }
+                }
+
+                if (writeTicks != null && writeTicks.Count > 0)
+                {
+                    using var ticksCmd = connection.CreateCommand();
+                    ticksCmd.Transaction = transaction;
+                    ticksCmd.CommandText = UpdateWriteTicksSql;
+                    var ticksPath = ticksCmd.Parameters.Add("$source_path", SqliteType.Text);
+                    var ticksValue = ticksCmd.Parameters.Add("$write_ticks", SqliteType.Integer);
+                    foreach (var (path, ticks) in writeTicks)
+                    {
+                        ticksPath.Value = path;
+                        ticksValue.Value = ticks;
+                        ticksCmd.ExecuteNonQuery();
                     }
                 }
 

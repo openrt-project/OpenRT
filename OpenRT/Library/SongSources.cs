@@ -243,7 +243,8 @@ namespace OpenRT.Library
         {
             var dir = new DirectoryInfo(path);
             if (!dir.Exists) return null;
-            return new FastSong(0, WrittenAt(dir).Ticks, ChartReading.FormatRtm, NeedsDeepCheck: true, IsFolder: true);
+            long ticks = (dir.Attributes & FileAttributes.ReparsePoint) != 0 ? 0L : WrittenAt(dir).Ticks;
+            return new FastSong(0, ticks, ChartReading.FormatRtm, NeedsDeepCheck: true, IsFolder: true);
         }
 
         public override FoundSong? Look(string path)
@@ -294,7 +295,8 @@ namespace OpenRT.Library
             if (Directory.Exists(path))
             {
                 var dir = new DirectoryInfo(path);
-                return new FastSong(0, WrittenAt(dir).Ticks, Format: null, NeedsDeepCheck: true, IsFolder: true);
+                long ticks = (dir.Attributes & FileAttributes.ReparsePoint) != 0 ? 0L : WrittenAt(dir).Ticks;
+                return new FastSong(0, ticks, Format: null, NeedsDeepCheck: true, IsFolder: true);
             }
             return ChartLibrary.IsChartArchive(path) ? LookArchiveFast(path) : null;
         }

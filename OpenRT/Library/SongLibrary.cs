@@ -254,6 +254,10 @@ namespace OpenRT.Library
                 int scanId = Interlocked.Increment(ref scanGeneration);
                 unverified.Clear();
                 jitResults.Clear();
+                lock (jitStateLock)
+                {
+                    if (activeJitCount == 0) jitPathLocks.Clear();
+                }
                 ReadBeforeAFault = Array.Empty<LibraryScan.ReadCopy>();
                 var known = store.LoadEntries();
                 var currentReaderKeys = LoadCurrentReaderKeys();
@@ -336,7 +340,12 @@ namespace OpenRT.Library
             {
                 var all = Task.WhenAll(tasks.Select(t => t.Task));
                 if (!all.IsCompleted && RootProbeTimeout > TimeSpan.Zero)
-                    Task.WhenAny(all, Task.Delay(RootProbeTimeout, cancel)).GetAwaiter().GetResult();
+                {
+                    using var delayStop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                    var delay = Task.Delay(RootProbeTimeout, delayStop.Token);
+                    Task.WhenAny(all, delay).GetAwaiter().GetResult();
+                    delayStop.Cancel();
+                }
             }
             catch (OperationCanceledException)
             {
@@ -345,11 +354,24 @@ namespace OpenRT.Library
 
             foreach (var (index, task) in tasks)
             {
-                results[index] = task.IsCompletedSuccessfully
-                    ? (task.Result ? RootProbeResult.Present : RootProbeResult.Missing)
-                    : task.IsFaulted
-                        ? RootProbeResult.Present
-                        : RootProbeResult.TimedOut;
+                if (task.IsCompletedSuccessfully)
+                {
+                    results[index] = task.Result ? RootProbeResult.Present : RootProbeResult.Missing;
+                }
+                else if (task.IsFaulted)
+                {
+                    _ = task.Exception;
+                    results[index] = RootProbeResult.Present;
+                }
+                else
+                {
+                    _ = task.ContinueWith(
+                        static t => _ = t.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                    results[index] = RootProbeResult.TimedOut;
+                }
             }
             return results;
         }
@@ -423,13 +445,17 @@ namespace OpenRT.Library
             return string.CompareOrdinal(one.Path, other.Path) < 0;
         }
 
+        internal static StringComparison PathComparison =>
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
         internal static int OwningSourceIndex(
             IReadOnlyList<SongSource> sources,
             string path,
-            bool isFolder = true,
+            bool isFolder,
+            StringComparison? pathComparison = null,
             int sourceKind = 0)
         {
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var comparison = pathComparison ?? PathComparison;
             string? directory = Path.GetDirectoryName(path);
             for (int i = 0; i < sources.Count; i++)
             {
@@ -437,7 +463,7 @@ namespace OpenRT.Library
                 if (source.SourceKind is { } kind)
                 {
                     if (kind != sourceKind) continue;
-                    if (IsUnder(path, source.Root)) return i;
+                    if (IsUnder(path, source.Root, comparison)) return i;
                     continue;
                 }
                 if (sourceKind == LazerSongFiles.SourceKind) continue;
@@ -449,12 +475,12 @@ namespace OpenRT.Library
                 }
                 else if (source.IsAddedFolder)
                 {
-                    if (string.Equals(path, source.Root, comparison) || IsUnder(path, source.Root))
+                    if (string.Equals(path, source.Root, comparison) || IsUnder(path, source.Root, comparison))
                         return i;
                 }
                 else
                 {
-                    if (isFolder && (string.Equals(path, source.Root, comparison) || IsUnder(path, source.Root)))
+                    if (isFolder && (string.Equals(path, source.Root, comparison) || IsUnder(path, source.Root, comparison)))
                         return i;
                 }
             }
@@ -485,16 +511,14 @@ namespace OpenRT.Library
         /// <summary>Stops a running scan and waits for it to write what it has read.</summary>
         public void Dispose()
         {
-            stop.Cancel();
-            var waited = Stopwatch.StartNew();
+            lock (jitStateLock) stop.Cancel();
             // The event and the cancellation source stay undisposed: a scan that outlives the wait still reads them.
             if (Monitor.TryEnter(loadLock, StopTimeout))
                 Monitor.Exit(loadLock);
             else
                 Console.WriteLine($"[WARN] ERR_LIBRARY_STOP_TIMEOUT: the library was still being read after {StopTimeout.TotalSeconds:F0} s");
 
-            var remaining = StopTimeout - waited.Elapsed;
-            if (remaining > TimeSpan.Zero && !jitIdle.Wait(remaining))
+            if (!jitIdle.Wait(StopTimeout))
                 Console.WriteLine($"[WARN] ERR_LIBRARY_STOP_TIMEOUT: a chart check was still running after {StopTimeout.TotalSeconds:F0} s");
         }
 
@@ -525,7 +549,8 @@ namespace OpenRT.Library
         {
             try
             {
-                return !Directory.EnumerateFileSystemEntries(folder).Any() && known.Keys.Any(path => IsUnder(path, folder));
+                return !Directory.EnumerateFileSystemEntries(folder).Any()
+                    && known.Keys.Any(path => string.Equals(path, folder, PathComparison) || IsUnder(path, folder, PathComparison));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -566,9 +591,12 @@ namespace OpenRT.Library
                     long writeTicks = now.IsFolder
                         ? (now.WriteTicks != 0 ? now.WriteTicks : now.Written.Ticks)
                         : now.WriteTicks;
+                    long? updatedWriteTicks = now.IsFolder && writeTicks != 0 && entry.WriteTicks != writeTicks
+                        ? writeTicks
+                        : null;
                     Kept? listed = entry.State == StoredSongState.Unreadable ? null
                         : KeptOf(path, now.IsFolder, now.Length, writeTicks, now.Stamp, entry.ReaderKey, now.Written, now.Format, () => entry.ToSet(path));
-                    return new Taken(listed?.Set, now.Written, There: true, NewState: state, Keep: listed);
+                    return new Taken(listed?.Set, now.Written, There: true, NewState: state, Keep: listed, UpdatedWriteTicks: updatedWriteTicks);
                 }
 
                 lock (hookLock) Reading?.Invoke(path);
@@ -662,9 +690,43 @@ namespace OpenRT.Library
             if (kept.TryGetValue(path, out var song)) kept[path] = song with { Source = -1 };
         }
 
-        /// <summary>True when <paramref name="set"/> came from the cached startup snapshot and has not yet been verified on disk.</summary>
-        internal bool NeedsVerification(BeatmapSet? set) =>
-            set?.Place is { Length: > 0 } path && unverified.ContainsKey(path);
+        /// <summary>
+        /// Resolves an already-verified song without disk I/O. Returns false when <paramref name="set"/> has no path or is
+        /// still waiting in <see cref="unverified"/>.
+        /// </summary>
+        internal bool TryResolveVerified(BeatmapSet? set, out SongVerification result)
+        {
+            result = new SongVerification(SongVerificationStatus.Current);
+            string? path = set?.Place;
+            if (string.IsNullOrEmpty(path) || unverified.ContainsKey(path)) return false;
+
+            if (jitResults.TryGetValue(path, out var prior) && prior.ScanId == Volatile.Read(ref scanGeneration))
+            {
+                if (!prior.Result.There || prior.Result.Set == null)
+                    result = new SongVerification(SongVerificationStatus.MissingOrUnreadable);
+                else if (!ReferenceEquals(prior.Result.Set, set))
+                    result = new SongVerification(SongVerificationStatus.Changed, prior.Result.Set);
+                return true;
+            }
+            if (kept.TryGetValue(path, out var already) && !ReferenceEquals(already.Set, set))
+            {
+                result = new SongVerification(SongVerificationStatus.Changed, already.Set);
+                return true;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// True when <paramref name="set"/> came from the cached startup snapshot and is still unverified or has already
+        /// been superseded by a newer verified set or found missing.
+        /// </summary>
+        internal bool NeedsVerification(BeatmapSet? set)
+        {
+            string? path = set?.Place;
+            if (string.IsNullOrEmpty(path)) return false;
+            if (unverified.ContainsKey(path)) return true;
+            return TryResolveVerified(set, out var resolved) && resolved.Status != SongVerificationStatus.Current;
+        }
 
         /// <summary>
         /// Just-in-time single-song verification before selecting or starting a cached song whose folder or archive has not yet
@@ -673,8 +735,15 @@ namespace OpenRT.Library
         internal SongVerification VerifyNow(BeatmapSet set)
         {
             string? path = set?.Place;
-            if (string.IsNullOrEmpty(path) || !unverified.TryGetValue(path, out var item))
+            if (string.IsNullOrEmpty(path))
                 return new SongVerification(SongVerificationStatus.Current);
+
+            if (!unverified.ContainsKey(path))
+            {
+                return TryResolveVerified(set, out var alreadyResolved)
+                    ? alreadyResolved
+                    : new SongVerification(SongVerificationStatus.Current);
+            }
 
             lock (jitStateLock)
             {
@@ -692,38 +761,33 @@ namespace OpenRT.Library
                     if (stop.IsCancellationRequested)
                         return new SongVerification(SongVerificationStatus.Current);
 
-                    if (!unverified.TryGetValue(path, out item))
+                    if (!unverified.TryGetValue(path, out var item))
                     {
-                        if (jitResults.TryGetValue(path, out var prior) && prior.ScanId == Volatile.Read(ref scanGeneration))
-                        {
-                            if (!prior.Result.There || prior.Result.Set == null)
-                                return new SongVerification(SongVerificationStatus.MissingOrUnreadable);
-                            return ReferenceEquals(prior.Result.Set, set)
-                                ? new SongVerification(SongVerificationStatus.Current)
-                                : new SongVerification(SongVerificationStatus.Changed, prior.Result.Set);
-                        }
-                        if (kept.TryGetValue(path, out var already) && !ReferenceEquals(already.Set, set))
-                            return new SongVerification(SongVerificationStatus.Changed, already.Set);
-                        return new SongVerification(SongVerificationStatus.Current);
+                        return TryResolveVerified(set, out var alreadyResolved)
+                            ? alreadyResolved
+                            : new SongVerification(SongVerificationStatus.Current);
                     }
 
                     var singleKnown = new Dictionary<string, ChartIndexEntry>(1, StringComparer.Ordinal) { [path] = item.Entry };
                     var taken = Take(item.Source, path, singleKnown, item.ReaderKeys);
 
-                    if (taken.Keep is { } keep && item.ScanId == Volatile.Read(ref scanGeneration))
-                        Keep(path, keep);
-
-                    if (taken.Upsert != null || taken.NewState != null)
+                    if (taken.Upsert != null || taken.NewState != null || taken.UpdatedWriteTicks != null)
                     {
                         var changes = new Changes();
                         if (taken.Upsert is { } upsert) changes.Upserts[path] = upsert;
                         if (taken.NewState is { } newState) changes.States[path] = newState;
+                        if (taken.UpdatedWriteTicks is { } writeTicks) changes.WriteTicks[path] = writeTicks;
                         Save(changes);
+                        if (taken.Keep is { } keptBefore && taken.Upsert?.ReaderKey is long resolvedKey && keptBefore.ReaderKey != resolvedKey)
+                            taken = taken with { Keep = keptBefore with { ReaderKey = resolvedKey } };
                     }
 
                     if (item.ScanId == Volatile.Read(ref scanGeneration))
+                    {
                         jitResults[path] = (item.ScanId, taken);
-                    unverified.TryRemove(path, out _);
+                        if (taken.Keep is { } keep) Keep(path, keep);
+                    }
+                    unverified.TryRemove(KeyValuePair.Create(path, item));
 
                     if (!taken.There || taken.Set == null)
                         return new SongVerification(SongVerificationStatus.MissingOrUnreadable);
@@ -741,11 +805,102 @@ namespace OpenRT.Library
             }
         }
 
-        internal void MarkVerified(string path) => unverified.TryRemove(path, out _);
-
-        internal bool TryTakeJitResult(string path, int scanId, out Taken taken)
+        internal Taken TakeOrReuseJit(
+            SongSource source,
+            string path,
+            IReadOnlyDictionary<string, ChartIndexEntry> known,
+            IReadOnlyDictionary<string, long> currentReaderKeys,
+            int scanId,
+            out bool alreadySaved)
         {
-            if (jitResults.TryRemove(path, out var entry) && entry.ScanId == scanId)
+            if (scanId == 0)
+            {
+                alreadySaved = false;
+                return Take(source, path, known, currentReaderKeys);
+            }
+
+            object pathLock = jitPathLocks.GetOrAdd(path, _ => new object());
+            lock (pathLock)
+            {
+                if (TryGetJitResult(path, scanId, out var jitTaken))
+                {
+                    alreadySaved = true;
+                    return jitTaken;
+                }
+                alreadySaved = false;
+                var taken = Take(source, path, known, currentReaderKeys);
+                if (scanId == Volatile.Read(ref scanGeneration))
+                {
+                    if (!taken.There || taken.Set == null) jitResults[path] = (scanId, taken);
+                    if (taken.Keep is { } keep) Keep(path, keep);
+                }
+                if (unverified.TryGetValue(path, out var item) && item.ScanId == scanId)
+                    unverified.TryRemove(KeyValuePair.Create(path, item));
+                return taken;
+            }
+        }
+
+        internal bool TryGetJitResultLocked(string path, int scanId, out Taken taken)
+        {
+            if (scanId != 0 && jitPathLocks.TryGetValue(path, out var pathLock))
+            {
+                lock (pathLock) return TryGetJitResult(path, scanId, out taken);
+            }
+            return TryGetJitResult(path, scanId, out taken);
+        }
+
+        internal bool TryAcceptFastHit(
+            string path,
+            int scanId,
+            int sourceIndex,
+            ChartIndexEntry entry,
+            IReadOnlyDictionary<string, long> currentReaderKeys,
+            out Taken jitTaken,
+            out Kept keep)
+        {
+            if (scanId != 0 && TryGetJitResultLocked(path, scanId, out jitTaken))
+            {
+                keep = default;
+                return true;
+            }
+
+            var written = new DateTime(Math.Clamp(entry.WriteTicks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks), DateTimeKind.Utc);
+            string? format = FormatOfReaderKey(entry.ReaderKey, currentReaderKeys);
+            if (kept.TryGetValue(path, out var existing)
+                && KeptMatches(existing, entry.IsFolder, entry.Length, entry.WriteTicks, entry.Stamp, entry.ReaderKey))
+            {
+                jitTaken = default;
+                keep = existing with { Written = written, Format = format ?? existing.Format, Source = sourceIndex };
+                Keep(path, keep);
+                return false;
+            }
+
+            if (scanId != 0 && TryGetJitResultLocked(path, scanId, out jitTaken))
+            {
+                keep = default;
+                return true;
+            }
+
+            jitTaken = default;
+            keep = new Kept(entry.Length, entry.WriteTicks, entry.Stamp, entry.IsFolder, entry.ReaderKey, entry.ToSet(path), written, format, sourceIndex);
+            Keep(path, keep);
+            return false;
+        }
+
+        internal void MarkVerified(string path, int scanId)
+        {
+            if (scanId == 0)
+            {
+                unverified.TryRemove(path, out _);
+                return;
+            }
+            if (unverified.TryGetValue(path, out var item) && item.ScanId == scanId)
+                unverified.TryRemove(KeyValuePair.Create(path, item));
+        }
+
+        internal bool TryGetJitResult(string path, int scanId, out Taken taken)
+        {
+            if (jitResults.TryGetValue(path, out var entry) && entry.ScanId == scanId)
             {
                 taken = entry.Result;
                 return true;
@@ -758,11 +913,15 @@ namespace OpenRT.Library
         {
             foreach (var (path, entry) in unverified)
             {
-                if (entry.ScanId == scanId) unverified.TryRemove(path, out _);
+                if (entry.ScanId == scanId) unverified.TryRemove(KeyValuePair.Create(path, entry));
             }
             foreach (var (path, entry) in jitResults)
             {
-                if (entry.ScanId == scanId) jitResults.TryRemove(path, out _);
+                if (entry.ScanId == scanId) jitResults.TryRemove(KeyValuePair.Create(path, entry));
+            }
+            lock (jitStateLock)
+            {
+                if (activeJitCount == 0 && scanId == Volatile.Read(ref scanGeneration)) jitPathLocks.Clear();
             }
         }
 
@@ -890,15 +1049,15 @@ namespace OpenRT.Library
         {
             foreach (var (path, entry) in known)
             {
-                if (found.Contains(path) || unlisted.Any(root => path == root || IsUnder(path, root))) continue;
+                if (found.Contains(path) || unlisted.Any(root => string.Equals(path, root, PathComparison) || IsUnder(path, root, PathComparison))) continue;
                 if (entry.State == StoredSongState.Unreadable && entry.SetKey.Length == 0) changes.Removed.Add(path);
                 else if (entry.State == StoredSongState.Here) changes.States[path] = StoredSongState.Missing;
             }
         }
 
         // The root of a drive ends in a separator already.
-        internal static bool IsUnder(string path, string root) => path.StartsWith(
-            Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        internal static bool IsUnder(string path, string root, StringComparison comparison = StringComparison.Ordinal) => path.StartsWith(
+            Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, comparison);
 
         // A database that takes no write, on a full disk for one, leaves the songs in memory for this run.
         internal void Save(Changes changes)
@@ -906,7 +1065,7 @@ namespace OpenRT.Library
             try
             {
                 // Not while a hook runs, so that a test sees the database between two writes.
-                lock (hookLock) store.ApplyChanges(changes.Upserts, changes.Removed, changes.States);
+                lock (hookLock) store.ApplyChanges(changes.Upserts, changes.Removed, changes.States, changes.WriteTicks);
                 foreach (var (path, entry) in changes.Upserts)
                 {
                     if (entry.ReaderKey is long resolvedKey
@@ -930,6 +1089,7 @@ namespace OpenRT.Library
             changes.Upserts.Clear();
             changes.Removed.Clear();
             changes.States.Clear();
+            changes.WriteTicks.Clear();
         }
 
         /// <summary>
@@ -943,13 +1103,15 @@ namespace OpenRT.Library
             ChartIndexEntry? Upsert = null,
             StoredSongState? NewState = null,
             bool Held = false,
-            Kept? Keep = null);
+            Kept? Keep = null,
+            long? UpdatedWriteTicks = null);
 
         internal sealed class Changes
         {
             public Dictionary<string, ChartIndexEntry> Upserts { get; } = new(StringComparer.Ordinal);
             public List<string> Removed { get; } = new();
             public Dictionary<string, StoredSongState> States { get; } = new(StringComparer.Ordinal);
+            public Dictionary<string, long> WriteTicks { get; } = new(StringComparer.Ordinal);
         }
     }
 }

@@ -160,6 +160,7 @@ namespace OpenRT.Library
                 {
                     library.Pass2Starting?.Invoke();
                     RunPass2(readers);
+                    if (!stop.IsCancellationRequested) Publish(force: true);
                 }
             }
             catch
@@ -206,7 +207,7 @@ namespace OpenRT.Library
                 {
                     try
                     {
-                        ReadSongs(toRead, read, pass2: false, halt.Token);
+                        ReadSongs(toRead, read, halt.Token);
                     }
                     finally
                     {
@@ -246,7 +247,7 @@ namespace OpenRT.Library
                 {
                     try
                     {
-                        ReadSongs(toCheck, read, pass2: true, halt.Token);
+                        ReadSongs(toCheck, read, halt.Token);
                     }
                     finally
                     {
@@ -335,7 +336,9 @@ namespace OpenRT.Library
             try
             {
                 var info = new DirectoryInfo(folder);
-                return info.Exists && info.LastWriteTimeUtc.Ticks == entry.WriteTicks;
+                return info.Exists
+                    && (info.Attributes & FileAttributes.ReparsePoint) == 0
+                    && info.LastWriteTimeUtc.Ticks == entry.WriteTicks;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentOutOfRangeException)
             {
@@ -409,7 +412,7 @@ namespace OpenRT.Library
             count.Incomplete = true;
         }
 
-        private void ReadSongs(BlockingCollection<Listed> toRead, BlockingCollection<Read> read, bool pass2, CancellationToken halt)
+        private void ReadSongs(BlockingCollection<Listed> toRead, BlockingCollection<Read> read, CancellationToken halt)
         {
             try
             {
@@ -419,10 +422,8 @@ namespace OpenRT.Library
                     Read result;
                     try
                     {
-                        if (pass2 && scanId != 0 && library.TryTakeJitResult(song.Path, scanId, out var jitTaken))
-                            result = new Read(song, jitTaken, null, AlreadySaved: true);
-                        else
-                            result = new Read(song, library.Take(song.Source, song.Path, known, currentReaderKeys), null);
+                        var taken = library.TakeOrReuseJit(song.Source, song.Path, known, currentReaderKeys, scanId, out bool alreadySaved);
+                        result = new Read(song, taken, null, AlreadySaved: alreadySaved);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
@@ -479,33 +480,43 @@ namespace OpenRT.Library
                 counts[song.SourceIndex].Incomplete = true;
                 library.KeepOutOfPlace(song.Path);
                 RemovePath(song.Path, markDelta: true);
-                library.MarkVerified(song.Path);
+                library.MarkVerified(song.Path, scanId);
                 return;
             }
 
-            found.Add(song.Path);
-            var entry = known[song.Path];
-            if (entry.State == StoredSongState.Missing) changes.States[song.Path] = StoredSongState.Here;
+            if (scanId != 0 && library.TryGetJitResultLocked(song.Path, scanId, out var jitTaken))
+            {
+                Accept(new Read(song, jitTaken, null, AlreadySaved: true));
+                return;
+            }
 
+            var entry = known[song.Path];
             BeatmapSet? shownSet = null;
             if (entry.State == StoredSongState.Unreadable)
             {
+                found.Add(song.Path);
                 if (entry.SetKey.Length > 0) counts[song.SourceIndex].Incomplete = true;
                 library.KeepOutOfPlace(song.Path);
                 RemovePath(song.Path, markDelta: true);
             }
             else if (entry.Difficulties.Count > 0)
             {
+                if (library.TryAcceptFastHit(song.Path, scanId, song.SourceIndex, entry, currentReaderKeys, out var racedJit, out var keep))
+                {
+                    Accept(new Read(song, racedJit, null, AlreadySaved: true));
+                    return;
+                }
+                found.Add(song.Path);
+                if (entry.State == StoredSongState.Missing) changes.States[song.Path] = StoredSongState.Here;
                 var written = new DateTime(Math.Clamp(entry.WriteTicks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks), DateTimeKind.Utc);
-                string? format = SongLibrary.FormatOfReaderKey(entry.ReaderKey, currentReaderKeys);
-                var keep = library.KeptOf(song.Path, entry.IsFolder, entry.Length, entry.WriteTicks, entry.Stamp, entry.ReaderKey, written, format, () => entry.ToSet(song.Path));
-                library.Keep(song.Path, keep with { Source = song.SourceIndex });
                 shownSet = keep.Set;
                 PutPath(song.Path, song.SourceIndex, keep.Set, written, markDelta: true);
             }
             else
             {
+                found.Add(song.Path);
                 library.KeepOutOfPlace(song.Path);
+                if (entry.State == StoredSongState.Missing) changes.States[song.Path] = StoredSongState.Here;
             }
 
             if (hit.NeedsPass2)
@@ -517,7 +528,7 @@ namespace OpenRT.Library
                 done++;
                 counts[song.SourceIndex].Done++;
                 if (song.Source.NameOf(song.Path, shownSet) is { Length: > 0 } hitName) current = hitName;
-                library.MarkVerified(song.Path);
+                library.MarkVerified(song.Path, scanId);
             }
         }
 
@@ -528,7 +539,7 @@ namespace OpenRT.Library
             done++;
             counts[song.SourceIndex].Done++;
             if (song.Source.NameOf(song.Path, taken.Set) is { Length: > 0 } name) current = name;
-            library.MarkVerified(song.Path);
+            library.MarkVerified(song.Path, scanId);
 
             if (taken.Keep is { } keep) library.Keep(song.Path, keep with { Source = song.SourceIndex });
             else library.KeepOutOfPlace(song.Path);
@@ -544,7 +555,8 @@ namespace OpenRT.Library
             {
                 if (taken.Upsert is { } upsert) changes.Upserts[song.Path] = upsert;
                 if (taken.NewState is { } state) changes.States[song.Path] = state;
-                if (changes.Upserts.Count >= SongLibrary.BatchSize) library.Save(changes);
+                if (taken.UpdatedWriteTicks is { } writeTicks) changes.WriteTicks[song.Path] = writeTicks;
+                if (changes.Upserts.Count + changes.WriteTicks.Count >= SongLibrary.BatchSize) library.Save(changes);
             }
 
             if (taken.Set is { Difficulties.Count: > 0 } set)
@@ -561,14 +573,16 @@ namespace OpenRT.Library
             foreach (string path in activeByPath.Keys)
             {
                 if (found.Contains(path)) continue;
-                if (unlistedRoots != null && unlistedRoots.Any(root => path == root || SongLibrary.IsUnder(path, root))) continue;
+                if (unlistedRoots != null && unlistedRoots.Any(root =>
+                    string.Equals(path, root, SongLibrary.PathComparison) || SongLibrary.IsUnder(path, root, SongLibrary.PathComparison)))
+                    continue;
                 (missing ??= new List<string>()).Add(path);
             }
             if (missing == null) return;
             foreach (string path in missing)
             {
                 RemovePath(path, markDelta: true);
-                library.MarkVerified(path);
+                library.MarkVerified(path, scanId);
             }
         }
 

@@ -12,6 +12,8 @@ namespace OpenRT
         private readonly RetryTransition retry = new();
         // The screen is falling black and the play has not been started again yet (update thread).
         private bool retryPending;
+        // The screen has fallen black and a just-in-time song check is running before the retry starts (update thread).
+        private bool retryVerifying;
         // The input that arrived while the screen fell is being handed to the new play (update thread).
         private bool deliveringHeldInput;
         // Input from before the new play counts as given at its start.
@@ -37,7 +39,7 @@ namespace OpenRT
         /// <param name="fromHold">The held retry key has already darkened the screen.</param>
         private void RequestRetry(bool fromHold = false)
         {
-            if (retryPending || currentBeatmapSet == null || currentDifficulty == null) return;
+            if (retryPending || retryVerifying || currentBeatmapSet == null || currentDifficulty == null) return;
             if (viewingSyntheticChart && activeReplayPlayer == null) return;
             retryPending = true;
             CancelPendingReplayLoad();
@@ -55,10 +57,25 @@ namespace OpenRT
         {
             if (!retry.HasFallen(HoldClockMs(NowMs()))) return;
             retryPending = false;
-            RetryPlay();
+            if (BeginRetryPlay(out bool hadMusic))
+            {
+                retryVerifying = true;
+                return;
+            }
+            CompleteRetryTransition(hadMusic);
+        }
+
+        private void CompleteRetryTransition(bool hadMusic)
+        {
+            // Music that was there and cannot be opened any more, whatever the retry came from. The play would otherwise start
+            // as one of a chart without music. A mix of sounds is only made later. Without an output no music opens, whatever its
+            // file is like, and the play goes on in silence.
+            if (currentScreen == ScreenState.Gameplay && hadMusic && currentTrack == null && audioManager.HasOutput && currentDifficulty is { PlaysNoMusic: false })
+                HoldPlay(PauseCause.MusicLost);
             // A chart that can no longer be read has gone back to song select, which what was meant for the play must not reach.
             if (currentScreen != ScreenState.Gameplay)
             {
+                CancelRetry();
                 DiscardWaitingInput();
                 return;
             }
@@ -79,7 +96,7 @@ namespace OpenRT
         // Once an input of a tick has asked for a retry, the ones behind it wait for the new play.
         private bool HoldBack<T>(List<T> arrived, int from, List<T> heldBack)
         {
-            if (!retryPending) return false;
+            if (!retryPending && !retryVerifying) return false;
             heldBack.AddRange(arrived.GetRange(from, arrived.Count - from));
             return true;
         }
@@ -87,7 +104,7 @@ namespace OpenRT
         // The end of a tick's input (update thread).
         private void FinishInput(double frameStampMs)
         {
-            if (retryPending) return;
+            if (retryPending || retryVerifying) return;
             if (deliveringHeldInput && releaseAfterHeldInput)
             {
                 ReleaseKeysOnFocusLoss();
@@ -111,6 +128,7 @@ namespace OpenRT
         private void CancelRetry()
         {
             retryPending = false;
+            retryVerifying = false;
             retry.Clear();
         }
 

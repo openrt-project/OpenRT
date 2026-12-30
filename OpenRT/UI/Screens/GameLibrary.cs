@@ -115,14 +115,14 @@ namespace OpenRT
                 {
                     Action<IReadOnlyList<BeatmapSet>>? onCached = portions == null ? null : cachedSets =>
                     {
-                        if (stop.IsCancellationRequested || songLibrary.Stopped || songLibrary.Paused) return;
-                        if (portions.Reset(cachedSets) is { } shown)
+                        if (stop.IsCancellationRequested || songLibrary.Stopped) return;
+                        if (portions.Reset(cachedSets) is { } shown && !songLibrary.Paused)
                             Hand(PrepareLibrary(scan, shown, final: false, everyFolderPresent: false));
                     };
                     Action<LibraryDelta>? onDelta = portions == null ? null : d =>
                     {
-                        if (stop.IsCancellationRequested || songLibrary.Stopped || songLibrary.Paused) return;
-                        if (portions.Apply(d) is { } shown)
+                        if (stop.IsCancellationRequested || songLibrary.Stopped) return;
+                        if (portions.Apply(d) is { } shown && !songLibrary.Paused)
                             Hand(PrepareLibrary(scan, shown, final: false, everyFolderPresent: false));
                     };
                     var sets = songLibrary.Load(Report, onCached, onDelta, stop.Token, onlyOsuLazer);
