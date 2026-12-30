@@ -144,6 +144,7 @@ namespace OpenRT.Tests
             Set("database", database);
             Set("dbWriteQueue", writes);
             Set("playStore", new PlayStore(database, writes));
+            Set("avatarStore", new AvatarStore(Root));
             Set("ratingStore", new RatingStore(database, writes));
             Set("ratingCache", ratings);
             Set("shownRatings", new ShownRatings(ratings));
@@ -157,6 +158,7 @@ namespace OpenRT.Tests
             Set("rulesetCompare", Compare);
             Set("rulesetEditor", Editor);
             Set("canvasWindowSize", (Func<(int Width, int Height)>)(() => (1920, 1080)));
+            Call("WireSongSelectScoreEvents");
             Call("CreateMusic");
             Call("CreateProfile");
             if (maps != null)

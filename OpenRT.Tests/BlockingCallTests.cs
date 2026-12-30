@@ -102,7 +102,6 @@ namespace OpenRT.Tests
                 "OrtbPackage.WriteFileAtomic -> File.Delete",
                 "OrtbPackage.WriteFileAtomic -> FileStream.new",
                 "PackageArchive.Open -> SongFiles.OpenShared",
-                "PlayStore.GetTopPlaysForChart -> SqliteCommand.ExecuteReader",
                 "RatingCache.Write -> File.Delete",
                 "RatingCache.Write -> FileStream.new",
                 "RatingStore.ExecuteWrite -> TaskAwaiter.GetResult",
