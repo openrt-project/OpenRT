@@ -50,6 +50,13 @@ namespace OpenRT
             public static partial string SixthTierPopup();
 
             /// <summary>
+            /// Where: during a song under Official Rhythm Typer rules, large over the playfield, and small beside a single note
+            /// Means: timing grade 3 of 4, barely in time. The same grade as common-official-ok-tier, written in capitals
+            /// Room: about 12 letters large, 10 small, one line
+            /// </summary>
+            public static partial string OfficialOkPopup();
+
+            /// <summary>
             /// Where: during a song with falling notes, in the middle of the lanes where the timing grades appear
             /// Means: the player pressed on a mine, a note that must not be pressed
             /// Room: about 12 letters, one line
@@ -105,6 +112,14 @@ namespace OpenRT
             /// </summary>
             /// <param name="count">such as 1</param>
             public static partial string SixthTierCount(string count);
+
+            /// <summary>
+            /// Where: during a song under Official Rhythm Typer rules, bottom left, third of four counts on one small line
+            /// Means: how many notes got common-official-ok-tier so far
+            /// Room: about 6 letters before the number
+            /// </summary>
+            /// <param name="count">such as 2</param>
+            public static partial string OfficialOkCount(string count);
 
             /// <summary>
             /// Where: during a song, bottom left, large, above the six counts

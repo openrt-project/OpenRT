@@ -69,7 +69,7 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>Judges a non-negative error magnitude in ticks against the inclusive windows.</summary>
         public HitResult JudgeAbsoluteError(long absErrorTicks)
         {
-            if (absErrorTicks <= Marvelous) return HitResult.Marvelous;
+            if ((Marvelous > 0 || Perfect == 0) && absErrorTicks <= Marvelous) return HitResult.Marvelous;
             if (absErrorTicks <= Perfect) return HitResult.Perfect;
             if (absErrorTicks <= Great) return HitResult.Great;
             if (absErrorTicks <= Good) return HitResult.Good;
@@ -279,6 +279,8 @@ namespace OpenRT.Gameplay.Scoring
         private readonly long[] latestHit = new long[256];
         private RhythmJudgeTickRules? rhythmJudge;
         private long rhythmJudgePoints;
+        private bool officialRtMode;
+        private readonly List<int> officialMissedStartHolds = new();
 
         private TypingSectionState[] typingSections = Array.Empty<TypingSectionState>();
         private int nextUnjudgedTypingIndex;
@@ -385,8 +387,20 @@ namespace OpenRT.Gameplay.Scoring
         }
 
         /// <summary>
-        /// Under Rhythm Judge, the chart ticks by which the release clock runs behind the press clock: a release at press-clock tick
-        /// <c>t</c> is judged at <c>t - ReleaseOffsetTicks</c>. It moves when a hold that is never released runs out.
+        /// When true (and <see cref="RhythmJudge"/> is null), judges under Official Rhythm Typer 4-tier rules
+        /// (Perfect / Good / OK / Miss, 1.5x hold releases, discrete 100/50/25/0 accuracy, and combo-scaled score).
+        /// </summary>
+        public bool OfficialRtMode
+        {
+            get => officialRtMode && rhythmJudge == null;
+            set => officialRtMode = value;
+        }
+
+        private TickJudgeWindows OfficialReleaseWindows => OfficialRtRules.ScaleReleaseWindows(windows);
+
+        /// <summary>
+        /// Under Rhythm Judge or Official RT, the chart ticks by which the release clock runs behind the press clock: a release
+        /// at press-clock tick <c>t</c> is judged at <c>t - ReleaseOffsetTicks</c>. It moves when a hold that is never released runs out.
         /// </summary>
         public long ReleaseOffsetTicks { get; set; }
 
@@ -401,7 +415,7 @@ namespace OpenRT.Gameplay.Scoring
         public long CountGood => countGood;
         public long CountBad => countBad;
         public long CountMiss => countMiss;
-        public double Accuracy => rhythmJudge != null ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
+        public double Accuracy => (rhythmJudge != null || OfficialRtMode) ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
 
         // Rounded down under Rhythm Judge, so that 100 % means that every result was worth everything.
         public long AccuracyE5
@@ -410,9 +424,11 @@ namespace OpenRT.Gameplay.Scoring
             {
                 // Read once: another thread can load a chart, which starts the count again.
                 long judged = judgedCount;
-                return rhythmJudge == null
-                    ? TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judged)
-                    : judged == 0 ? RhythmJudgeRules.FullPoints : rhythmJudgePoints / judged;
+                if (rhythmJudge != null)
+                    return judged == 0 ? RhythmJudgeRules.FullPoints : rhythmJudgePoints / judged;
+                if (OfficialRtMode)
+                    return OfficialRtRules.ComputeAccuracyE5(countPerfect, countGood, countBad, countMiss);
+                return TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judged);
             }
         }
 
@@ -432,6 +448,7 @@ namespace OpenRT.Gameplay.Scoring
             Array.Clear(holdBroken);
             Array.Clear(holdLetGo);
             brokenHolds.Clear();
+            officialMissedStartHolds.Clear();
             Array.Fill(latestHit, long.MinValue);
             rhythmJudgePoints = 0L;
             nextExpiringNotePos = 0;
@@ -547,11 +564,30 @@ namespace OpenRT.Gameplay.Scoring
                 // A later press only misses the note, as no press does, but what follows in a hold can still count.
                 if ((Int128)judgedTicks <= (Int128)notes[i].StartTicks + windows.Bad) return false;
                 if (!notes[i].IsHold) continue;
-                if (rhythmJudge is { } held ? ReleaseCounts(i, releaseTicks, held.ReleaseWindows.Bad) : LetGoBreaks(i, earliestRelease)) return false;
+                if (rhythmJudge is { } held ? ReleaseCounts(i, releaseTicks, held.ReleaseWindows.Bad)
+                    : OfficialRtMode ? ReleaseCounts(i, releaseTicks, OfficialReleaseWindows.Bad)
+                    : LetGoBreaks(i, earliestRelease)) return false;
             }
 
             if (rhythmJudge is not { } rules)
             {
+                if (OfficialRtMode)
+                {
+                    long offBad = OfficialReleaseWindows.Bad;
+                    foreach (int index in activeHeldNotes)
+                    {
+                        if (ReleaseCounts(index, releaseTicks, offBad)) return false;
+                    }
+                    foreach (int index in officialMissedStartHolds)
+                    {
+                        if (ReleaseCounts(index, releaseTicks, offBad)) return false;
+                    }
+                    foreach (SuspendedHold hold in suspendedHolds)
+                    {
+                        if (ReleaseCounts(hold.NoteIndex, checked(hold.PausedAtJudgedTicks - ReleaseOffsetTicks), offBad)) return false;
+                    }
+                    return true;
+                }
                 foreach (int index in activeHeldNotes)
                 {
                     if (LetGoBreaks(index, earliestRelease)) return false;
@@ -672,6 +708,13 @@ namespace OpenRT.Gameplay.Scoring
                     bestExpiry = releaseExpiry;
                     releaseNoteIndex = releasing;
                 }
+                else if (OfficialRtMode && NextOfficialRelease(out int officialReleasing, out Int128 officialReleaseExpiry)
+                    && (drainAll || officialReleaseExpiry < judgedTicks) && (bestKind < 0 || officialReleaseExpiry < bestExpiry))
+                {
+                    bestKind = 4;
+                    bestExpiry = officialReleaseExpiry;
+                    releaseNoteIndex = officialReleasing;
+                }
 
                 if (bestKind < 0) break;
 
@@ -693,6 +736,10 @@ namespace OpenRT.Gameplay.Scoring
                         holdBroken[candidateNoteIndex] = true;
                         brokenHolds.Add(candidateNoteIndex);
                     }
+                    else if (OfficialRtMode && notes[candidateNoteIndex].IsHold)
+                    {
+                        officialMissedStartHolds.Add(candidateNoteIndex);
+                    }
                     RecordJudgment(TickJudgeJudgmentKind.NoteMiss, HitResult.Miss, windows.Miss, ClampInt128ToLong(bestExpiry), candidateNoteIndex);
                     // A later note may have been hit while this one was still open.
                     MissPassedHolds(notes[candidateNoteIndex].Key, ClampInt128ToLong(bestExpiry));
@@ -711,11 +758,31 @@ namespace OpenRT.Gameplay.Scoring
                         ClampInt128ToLong((Int128)notes[releaseNoteIndex].EndTicks + rules.ReleaseWindows.Miss),
                         releaseNoteIndex);
                 }
+                else if (bestKind == 4)
+                {
+                    var rel = OfficialReleaseWindows;
+                    activeHeldNotes.Remove(releaseNoteIndex);
+                    officialMissedStartHolds.Remove(releaseNoteIndex);
+                    noteHolding[releaseNoteIndex] = false;
+                    RecordJudgment(
+                        TickJudgeJudgmentKind.HoldRelease,
+                        HitResult.Miss,
+                        rel.Miss,
+                        ClampInt128ToLong((Int128)notes[releaseNoteIndex].EndTicks + rel.Miss),
+                        releaseNoteIndex);
+                }
                 else if (rhythmJudge is { } rules)
                 {
                     var hold = suspendedHolds[candidateHoldPos];
                     suspendedHolds.RemoveAt(candidateHoldPos);
                     ReleaseRhythmJudgeHold(rules, hold.NoteIndex, ClampInt128ToLong((Int128)hold.PausedAtJudgedTicks - ReleaseOffsetTicks));
+                }
+                else if (OfficialRtMode)
+                {
+                    var hold = suspendedHolds[candidateHoldPos];
+                    suspendedHolds.RemoveAt(candidateHoldPos);
+                    var outcome = ReleaseOfficialRtHold(hold.NoteIndex, ClampInt128ToLong((Int128)hold.PausedAtJudgedTicks - ReleaseOffsetTicks));
+                    onSuspendedHoldSettled?.Invoke(outcome);
                 }
                 else
                 {
@@ -829,8 +896,46 @@ namespace OpenRT.Gameplay.Scoring
             return chosen;
         }
 
-        // Null outside Rhythm Judge, where a press takes the oldest note within reach.
-        private NoteSwitchPoint? SwitchPoint => rhythmJudge is { } rules ? rules.SwitchPoint ?? RhythmJudgeRules.NoteSwitch : null;
+        private bool NextOfficialRelease(out int noteIndex, out Int128 expiry)
+        {
+            noteIndex = -1;
+            expiry = Int128.MaxValue;
+            long relMiss = OfficialReleaseWindows.Miss;
+            foreach (int index in CollectionsMarshal.AsSpan(activeHeldNotes)) Consider(index, ref noteIndex, ref expiry);
+            foreach (int index in CollectionsMarshal.AsSpan(officialMissedStartHolds)) Consider(index, ref noteIndex, ref expiry);
+            return noteIndex >= 0;
+
+            void Consider(int index, ref int best, ref Int128 bestExpiry)
+            {
+                Int128 closes = (Int128)notes[index].EndTicks + relMiss + ReleaseOffsetTicks;
+                if (closes < bestExpiry || (closes == bestExpiry && index < best))
+                {
+                    best = index;
+                    bestExpiry = closes;
+                }
+            }
+        }
+
+        private TickJudgeReleaseOutcome ReleaseOfficialRtHold(int noteIndex, long releaseTicks)
+        {
+            var rel = OfficialReleaseWindows;
+            Int128 error = (Int128)releaseTicks - notes[noteIndex].EndTicks;
+            if (error < -(Int128)rel.Bad)
+            {
+                RecordJudgment(TickJudgeJudgmentKind.HoldEarlyRelease, HitResult.Miss, rel.Miss, releaseTicks, noteIndex);
+                return new TickJudgeReleaseOutcome(noteIndex, Suspended: false, ReleasedWithMiss: true, releaseTicks);
+            }
+
+            long absErr = ClampInt128ToLong(Int128.Abs(error));
+            HitResult result = absErr <= rel.Bad ? rel.JudgeAbsoluteError(absErr) : HitResult.Miss;
+            RecordJudgment(TickJudgeJudgmentKind.HoldRelease, result, ClampInt128ToLong(error), releaseTicks, noteIndex);
+            return new TickJudgeReleaseOutcome(noteIndex, Suspended: false, ReleasedWithMiss: result == HitResult.Miss, releaseTicks);
+        }
+
+        // Null outside Rhythm Judge and Official RT: Official RT picks the nearest note (1/2); legacy ruleset 0 picks the oldest.
+        private NoteSwitchPoint? SwitchPoint => rhythmJudge is { } rules
+            ? rules.SwitchPoint ?? RhythmJudgeRules.NoteSwitch
+            : OfficialRtMode ? new NoteSwitchPoint(1, 2) : null;
 
         /// <summary>Processes a key press at <paramref name="judgedTicks"/>, expiring overdue objects first.</summary>
         public TickJudgePressOutcome ProcessPress(long judgedTicks, byte key)
@@ -936,6 +1041,10 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     outcomes.Add(ReleaseRhythmJudgeHold(rules, idx, judgedReleaseTicks));
                 }
+                else if (OfficialRtMode)
+                {
+                    outcomes.Add(ReleaseOfficialRtHold(idx, judgedReleaseTicks));
+                }
                 else
                 {
                     bool missed = (Int128)judgedReleaseTicks < (Int128)notes[idx].EndTicks - windows.Miss;
@@ -976,7 +1085,12 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     sec.IsJudged = true;
                     sec.JudgedAtTicks = judgedTicks;
-                    RecordJudgment(TickJudgeJudgmentKind.TypingComplete, HitResult.Marvelous, 0L, judgedTicks, idx);
+                    RecordJudgment(
+                        TickJudgeJudgmentKind.TypingComplete,
+                        OfficialRtMode ? HitResult.Perfect : HitResult.Marvelous,
+                        0L,
+                        judgedTicks,
+                        idx);
                     return new TickJudgeTypingCharOutcome(true, idx, TypingKeyResult.Completed, judgedTicks);
                 }
                 return new TickJudgeTypingCharOutcome(true, idx, TypingKeyResult.Correct, judgedTicks);
@@ -1058,6 +1172,7 @@ namespace OpenRT.Gameplay.Scoring
             var judge = new TickJudge(notes, typingSections, windows, ratePermille, onJudgment)
             {
                 RhythmJudge = rhythmJudge,
+                OfficialRtMode = rhythmJudge == null && OfficialRtRules.IsOfficialRtWindows(windows),
                 ReleaseOffsetTicks = checked(releaseOffsetTotal - pressOffset)
             };
 
@@ -1219,6 +1334,11 @@ namespace OpenRT.Gameplay.Scoring
 
         private void RecordJudgment(TickJudgeJudgmentKind kind, HitResult result, long errorTicks, long judgedAtTicks, int targetIndex)
         {
+            bool officialRt = OfficialRtMode;
+            if (officialRt)
+                result = OfficialRtRules.NormalizeResult(result);
+
+            long comboBefore = combo;
             switch (result)
             {
                 case HitResult.Marvelous:
@@ -1229,7 +1349,9 @@ namespace OpenRT.Gameplay.Scoring
                 case HitResult.Perfect:
                     countPerfect++;
                     combo++;
-                    score = checked(score + ScoreDelta(HitResult.Perfect, combo));
+                    score = checked(score + (officialRt
+                        ? OfficialRtRules.ScoreDelta(HitResult.Perfect, comboBefore)
+                        : ScoreDelta(HitResult.Perfect, combo)));
                     break;
                 case HitResult.Great:
                     countGreat++;
@@ -1239,12 +1361,16 @@ namespace OpenRT.Gameplay.Scoring
                 case HitResult.Good:
                     countGood++;
                     combo++;
-                    score = checked(score + ScoreDelta(HitResult.Good, combo));
+                    score = checked(score + (officialRt
+                        ? OfficialRtRules.ScoreDelta(HitResult.Good, comboBefore)
+                        : ScoreDelta(HitResult.Good, combo)));
                     break;
                 case HitResult.Bad:
                     countBad++;
                     combo++;
-                    score = checked(score + ScoreDelta(HitResult.Bad, combo));
+                    score = checked(score + (officialRt
+                        ? OfficialRtRules.ScoreDelta(HitResult.Bad, comboBefore)
+                        : ScoreDelta(HitResult.Bad, combo)));
                     break;
                 case HitResult.Miss:
                     countMiss++;
@@ -1268,6 +1394,10 @@ namespace OpenRT.Gameplay.Scoring
                         isTyping: kind is TickJudgeJudgmentKind.TypingComplete or TickJudgeJudgmentKind.TypingTimeout,
                         afterBreak: isRelease && holdBroken[targetIndex]);
                     rhythmJudgePoints += points;
+                }
+                else if (officialRt)
+                {
+                    // Official RT uses discrete tier weights computed directly from judgment counts.
                 }
                 else if (result == HitResult.Miss)
                 {

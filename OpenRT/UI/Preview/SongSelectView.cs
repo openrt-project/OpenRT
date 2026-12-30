@@ -59,7 +59,8 @@ namespace OpenRT.UI.Preview
     {
         RhythmJudge = 0,
         Etterna = 1,
-        OsuMania = 2
+        OsuMania = 2,
+        OfficialRt = 3
     }
 
     /// <summary>
@@ -83,16 +84,24 @@ namespace OpenRT.UI.Preview
         CustomRulesetDefinition? ActiveRulesetForBar = null,
         Action<VeldridRenderer, RectangleF>? DrawRulesetBar = null,
         int? ActiveRhythmJudgeLevel = null,
-        bool RhythmJudgeUnused = false)
+        bool RhythmJudgeUnused = false,
+        bool SpeedScalesOd = true,
+        double PlaybackSpeed = 1.0,
+        double? OfficialOverrideOd = null)
     {
         /// <summary>Said of a Rhythm Judge level chosen while the typing mode's official rating judges by the chart's OD.</summary>
         public static string RhythmJudgeUnusedText => Texts.Common.RhythmJudgeRulesUnused();
 
         public static readonly string[] EtternaLevels = { "J4", "J5", "J6", "J7", "J8", "J9" };
 
-        /// <summary>The typing mode has Rhythm Judge alone.</summary>
+        /// <summary>
+        /// Constrains <paramref name="tab"/> to the tabs valid for the active mode: RhythmTyper offers Rhythm Judge and Official RT,
+        /// while Mania offers Rhythm Judge, Etterna, and osu!mania.
+        /// </summary>
         public static ScoringPopoverTab SanitizeTab(ScoringPopoverTab tab, bool isRhythmTyperMode) =>
-            isRhythmTyperMode ? ScoringPopoverTab.RhythmJudge : tab;
+            isRhythmTyperMode
+                ? (tab is ScoringPopoverTab.RhythmJudge or ScoringPopoverTab.OfficialRt ? tab : ScoringPopoverTab.RhythmJudge)
+                : (tab == ScoringPopoverTab.OfficialRt ? ScoringPopoverTab.RhythmJudge : tab);
 
         public static double EffectiveOd(bool useChartOd, double chartOd, int? overrideOd)
         {
@@ -123,8 +132,13 @@ namespace OpenRT.UI.Preview
             bool isTimedOd,
             double effectiveOd,
             int? rhythmJudgeLevel,
-            CustomRulesetDefinition? activeDefinition)
+            CustomRulesetDefinition? activeDefinition,
+            bool isOfficialRt = false,
+            double playbackSpeed = 1.0,
+            bool speedScalesOd = true)
         {
+            if (isRhythmTyperMode && isOfficialRt)
+                return OfficialRtRules.Preset(effectiveOd, playbackSpeed, speedScalesOd);
             if (isTimedOd && !isRhythmTyperMode)
                 return CustomRulesetPresets.VsrgTimedOd(effectiveOd);
             if (rhythmJudgeLevel is int level)
@@ -328,6 +342,9 @@ namespace OpenRT.UI.Preview
         public const string ScoringEtternaLevelAction = "scoring-etterna-level";
         public const string ScoringOsuAutoOdAction = "scoring-osu-auto-od";
         public const string ScoringOsuOdAction = "scoring-osu-od";
+        public const string ScoringOfficialAutoOdAction = "scoring-official-auto-od";
+        public const string ScoringOfficialOdAction = "scoring-official-od";
+        public const string ScoringOfficialSpeedScalesOdAction = "scoring-official-speed-scales-od";
         public const string ScoringManageAllAction = "scoring-manage-all";
         public const string ScoringDoneAction = "scoring-done";
         public const string SearchAction = "search";
@@ -359,6 +376,9 @@ namespace OpenRT.UI.Preview
             or ScoringEtternaLevelAction
             or ScoringOsuAutoOdAction
             or ScoringOsuOdAction
+            or ScoringOfficialAutoOdAction
+            or ScoringOfficialOdAction
+            or ScoringOfficialSpeedScalesOdAction
             or ScoringManageAllAction
             or ScoringDoneAction;
 

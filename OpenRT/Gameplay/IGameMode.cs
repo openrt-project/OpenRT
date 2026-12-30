@@ -49,6 +49,7 @@ namespace OpenRT.Gameplay
         public int ReleaseOffsetMs { get; init; }
         public bool IsAutoplay { get; init; }
         public bool OfficialMode { get; init; }
+        public bool OfficialSpeedScalesOd { get; init; } = true;
         public int JudgeLevel { get; init; } = JudgeLevels.Standard;
         /// <summary>The Rhythm Judge level of a play under a Rhythm Judge ruleset.</summary>
         public int RhythmJudgeLevel { get; init; } = RhythmJudgeRules.DefaultLevel;

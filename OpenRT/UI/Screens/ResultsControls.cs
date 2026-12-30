@@ -71,16 +71,48 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Whether <paramref name="action"/> belongs to the temporary live replay rescore controls.</summary>
         public static bool IsRescoreAction(string action) =>
-            action is PlayResult.RescorePreviousAction or PlayResult.RescoreNextAction or PlayResult.RescoreResetAction;
+            action is PlayResult.RescorePreviousAction or PlayResult.RescoreNextAction or PlayResult.RescoreResetAction or PlayResult.RescoreTogglePickerAction
+            || PlayResult.IsRescorePickerAction(action);
 
         /// <summary>Draws the hover wash and the ring over the buttons and mode segments the results screen just drew (draw thread, virtual viewport active).</summary>
         public void Paint(UiPainter p, IReadOnlyList<(string Action, RectangleF Rect)> buttons, string? primaryAction = null)
         {
+            string key;
+            Vector2? pointer;
+            lock (sync)
+            {
+                key = focus;
+                pointer = hover;
+            }
+
+            RectangleF? pickerArea = null;
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                if (buttons[i].Action == PlayResult.RescorePickerAreaAction)
+                {
+                    pickerArea = buttons[i].Rect;
+                    break;
+                }
+            }
+            bool pointerInsidePicker = pickerArea is { } area && pointer is { } pt && area.Contains(pt);
+
             var targets = new LookTargets();
             foreach (var (action, rect) in buttons)
             {
+                if (action == PlayResult.RescorePickerAreaAction)
+                    continue;
+                if (pointerInsidePicker && !PlayResult.IsRescorePickerAction(action))
+                {
+                    // Suppress hover bleed-through onto underlying Results buttons while pointing inside the open picker.
+                    bool primary = primaryAction != null
+                        ? action == primaryAction
+                        : action is PlayResult.RetryAction or PlayResult.PlayAction;
+                    targets.AddFocus(action, new FocusTarget(rect, p.Skin.Shape.Radius, p.PanelDepth(primary)));
+                    continue;
+                }
                 if (action is PlayResult.PlayedModeAction or PlayResult.R7ModeAction
-                    or PlayResult.RescorePreviousAction or PlayResult.RescoreNextAction or PlayResult.RescoreResetAction)
+                    or PlayResult.RescorePreviousAction or PlayResult.RescoreNextAction or PlayResult.RescoreResetAction or PlayResult.RescoreTogglePickerAction
+                    || PlayResult.IsRescorePickerAction(action))
                 {
                     FocusTargets.Segment(p, targets, action, rect);
                 }
@@ -91,13 +123,6 @@ namespace OpenRT.UI.Screens
                         : action is PlayResult.RetryAction or PlayResult.PlayAction;
                     FocusTargets.Button(p, targets, action, rect, primary: primary);
                 }
-            }
-            string key;
-            Vector2? pointer;
-            lock (sync)
-            {
-                key = focus;
-                pointer = hover;
             }
             targets.Paint(p, key, Visibility.Visible, pointer);
         }

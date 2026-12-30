@@ -638,7 +638,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < customEvents.Count; i++)
             {
                 var ev = customEvents[i];
-                if (ev.IsMineHit || ev.IsGhostTap || !ev.HasTiming || IsMissTier(ev.TierIndex))
+                if (ev.IsMineHit || ev.IsGhostTap || ev.IsRelease || !ev.HasTiming || IsMissTier(ev.TierIndex))
                     continue;
                 sum += ev.ErrorTicks / divisor;
                 count++;
@@ -652,7 +652,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < customEvents.Count; i++)
             {
                 var ev = customEvents[i];
-                if (ev.IsMineHit || ev.IsGhostTap || !ev.HasTiming || IsMissTier(ev.TierIndex))
+                if (ev.IsMineHit || ev.IsGhostTap || ev.IsRelease || !ev.HasTiming || IsMissTier(ev.TierIndex))
                     continue;
                 double delta = (ev.ErrorTicks / divisor) - mean;
                 varianceSum += delta * delta;

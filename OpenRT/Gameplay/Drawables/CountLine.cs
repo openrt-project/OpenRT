@@ -14,7 +14,7 @@ namespace OpenRT.Gameplay.Drawables
         private const string Mark = "\u0001";
 
         private TextSet? from;
-        private Words marvelousWords, perfectWords, greatWords, goodWords, badWords, missWords, comboWords, accuracyWords;
+        private Words marvelousWords, perfectWords, greatWords, goodWords, badWords, okWords, missWords, comboWords, accuracyWords;
         private char[] buffer = new char[128];
 
         public ReadOnlySpan<char> Of(int marvelous, int perfect, int great, int good, int bad, int miss)
@@ -28,6 +28,34 @@ namespace OpenRT.Gameplay.Drawables
                 Grow();
             }
             return buffer.AsSpan(0, written);
+        }
+
+        /// <summary>The four Official Rhythm Typer judgment counts (Perfect, Good, OK, Miss), omitting Marvelous.</summary>
+        public ReadOnlySpan<char> OfOfficial(int perfect, int good, int ok, int miss)
+        {
+            BuildWords();
+            int written;
+            while (!buffer.AsSpan().TryWrite(
+                $"{perfectWords.Before}{perfect}{perfectWords.After}   {goodWords.Before}{good}{goodWords.After}   {okWords.Before}{ok}{okWords.After}   {missWords.Before}{miss}{missWords.After}",
+                out written))
+            {
+                Grow();
+            }
+            return buffer.AsSpan(0, written);
+        }
+
+        /// <summary>One of the four Official RT judgments of <see cref="OfOfficial"/> as a text of its own, 0 for Perfect.</summary>
+        public ReadOnlySpan<char> OfficialItem(int tier, int count)
+        {
+            BuildWords();
+            var words = tier switch
+            {
+                0 => perfectWords,
+                1 => goodWords,
+                2 => okWords,
+                _ => missWords
+            };
+            return Around(words, count);
         }
 
         /// <summary>One of the six judgments of <see cref="Of"/> as a text of its own, 0 for the first.</summary>
@@ -86,6 +114,7 @@ namespace OpenRT.Gameplay.Drawables
             greatWords = Words.Around(Texts.Play.ThirdTierCount(Mark));
             goodWords = Words.Around(Texts.Play.FourthTierCount(Mark));
             badWords = Words.Around(Texts.Play.FifthTierCount(Mark));
+            okWords = Words.Around(Texts.Play.OfficialOkCount(Mark));
             missWords = Words.Around(Texts.Play.SixthTierCount(Mark));
             comboWords = Words.Around(Texts.Play.ComboCounter(Mark));
             accuracyWords = Words.Around(Texts.Common.PercentValue(Mark));

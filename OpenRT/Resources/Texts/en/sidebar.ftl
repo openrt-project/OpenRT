@@ -136,6 +136,29 @@ sidebar-judging-rules-count = { $mode } · { $count ->
 # Room: about 16 letters; cut with an ellipsis when longer
 sidebar-show-rhythm-judge-rules = Rhythm Judge
 
+# Where: second of the tabs in the panel, RhythmTyper mode only
+# Means: switches to Official Rhythm Typer scoring and OD controls
+# Room: about 16 letters; cut with an ellipsis when longer
+sidebar-show-official-rt-rules = Official RT
+
+# Where: Official RT tab of the scoring panel, toggle row under the OD chips
+# Means: when on, faster playback tightens hit windows and slower playback widens them, matching Rhythm Typer
+# Room: about 24 letters, one line
+sidebar-speed-scales-od = Speed scales OD
+
+# Where: right side of sidebar-speed-scales-od when playback speed differs from normal
+# Means: shows the active speed and the effective OD it produces
+# Room: about 20 characters, equal-width letters
+# $speed: playback speed, such as 1.50x
+# $od: effective OD with one decimal, such as 9.8
+sidebar-speed-scaled-od-preview = { $speed } → OD { $od }
+
+# Where: Official RT tab of the scoring panel, bottom right under the timing bar
+# Means: how far off a hold release may be for a Perfect in Official Rhythm Typer
+# Room: about 24 characters, equal-width letters
+# $ms: milliseconds with one decimal, such as 48.0
+sidebar-official-hold-release-window = Hold release ±{ $ms } ms
+
 # Where: second of the tabs in the panel, key modes only
 # Means: shows the choices that judge as Etterna does, with its judge levels
 # Room: about 16 letters; cut with an ellipsis when longer

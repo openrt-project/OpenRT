@@ -91,6 +91,16 @@ namespace OpenRT.Gameplay.Drawables
                 return Array.Empty<TimingWindowBand>();
 
             var colours = tierColours ?? DefaultTierPalette;
+            if (scoreProcessor.ActiveOfficialRtMode)
+            {
+                return new List<TimingWindowBand>(3)
+                {
+                    MakeSymmetricBand(0, "Perfect", scoreProcessor.WindowPerfect, colours[1]),
+                    MakeSymmetricBand(1, "Good", scoreProcessor.WindowGood, colours[3]),
+                    MakeSymmetricBand(2, "OK", scoreProcessor.WindowBad, colours[4])
+                };
+            }
+
             var bands = new List<TimingWindowBand>(6)
             {
                 MakeSymmetricBand(0, "Marvelous", scoreProcessor.WindowMarvelous, colours[0]),

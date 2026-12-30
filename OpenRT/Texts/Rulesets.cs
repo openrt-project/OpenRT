@@ -557,6 +557,14 @@ namespace OpenRT
             public static partial string NameTypingJudged(string level);
 
             /// <summary>
+            /// Where: name of the Official Rhythm Typer scoring preset at one overall difficulty
+            /// Means: Rhythm Typer's own scoring rules at the given OD
+            /// Room: about 35 letters
+            /// </summary>
+            /// <param name="od">a number from 0 to 10</param>
+            public static partial string NameOfficialRt(string od);
+
+            /// <summary>
             /// Where: name of the rulesets that come with the game that score like the game Etterna
             /// Means: Etterna's scoring at one level of judging; Etterna is a proper name
             /// Room: about 35 letters
@@ -629,6 +637,13 @@ namespace OpenRT
             /// Room: about 65 letters
             /// </summary>
             public static partial string TypingDescription();
+
+            /// <summary>
+            /// Where: rulesets screen and previews, description of the Official Rhythm Typer scoring preset
+            /// Means: Rhythm Typer's own OD-based scoring rules
+            /// Room: about 65 letters
+            /// </summary>
+            public static partial string OfficialRtDescription();
 
             /// <summary>
             /// Where: rulesets screen, details card, under the name of an osu!mania ruleset

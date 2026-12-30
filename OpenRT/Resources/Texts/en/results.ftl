@@ -37,11 +37,53 @@ results-finished-undated = Played
 # $rules: such as J4, R9, OD 8
 results-own-rules-tab-detail = Played ({ $rules })
 
-# Where: results screen, bottom, a box between two arrows that step through sets of rules
-# Means: which ruleset the numbers on screen are worked out with
+# Where: results screen, bottom, button that opens the ruleset preview picker while showing the play's own rules
+# Means: names the rules the play was judged by; clicking opens the picker to preview other rulesets
 # Room: about 44 letters with the name, cut off with dots, one line
-# $ruleset: a ruleset's name, such as Etterna Judge (J4) or common-show-recorded-result
-results-shown-ruleset = Ruleset: { $ruleset }
+# $ruleset: a ruleset's name, such as Official RT (OD 8) or common-show-recorded-result
+results-played-ruleset-trigger = Played: { $ruleset }
+
+# Where: results screen, bottom, accent-tinted button that opens the ruleset preview picker while previewing another ruleset
+# Means: names the ruleset currently previewed; clicking opens the picker to choose another
+# Room: about 44 letters with the name, cut off with dots, one line
+# $ruleset: a ruleset's name, such as Rhythm Judge (R7)
+results-previewing-ruleset-trigger = Previewing: { $ruleset }
+
+# Where: results screen, heading at the top of the ruleset preview popover
+# Means: lets the player recalculate the finished play under another ruleset or OD
+# Room: about 24 letters, one line
+results-picker-heading = Preview ruleset
+
+# Where: results screen, ruleset preview popover, section heading for Official RT OD options
+# Means: Rhythm Typer's own OD-based scoring rules
+# Room: about 20 letters, one line
+results-picker-official-rt-section = Official RT
+
+# Where: results screen, ruleset preview popover, section heading for Rhythm Judge R1 to R13 options
+# Means: OpenRT's own timing levels
+# Room: about 20 letters, one line
+results-picker-rhythm-judge-section = Rhythm Judge
+
+# Where: results screen, ruleset preview popover, section heading for Etterna J4 to J9 options
+# Means: Etterna timing levels
+# Room: about 20 letters, one line
+results-picker-etterna-section = Etterna
+
+# Where: results screen, ruleset preview popover, section heading for osu!mania OD options
+# Means: osu!mania OD timing rules
+# Room: about 20 letters, one line
+results-picker-osu-mania-section = osu!mania
+
+# Where: results screen, ruleset preview popover, section heading for installed custom rulesets
+# Means: rulesets created or added by the player
+# Room: about 20 letters, one line
+results-picker-custom-section = Custom
+
+# Where: results screen, ruleset preview popover, chip for using the chart's own OD
+# Means: previews the play at the chart's own overall difficulty
+# Room: about 20 letters, one line
+# $od: the chart's OD, such as 8.0
+results-picker-chart-od = Chart OD ({ $od })
 
 # Where: results screen, a coloured strip across the top
 # Means: the numbers shown are a temporary recalculation under another ruleset; nothing is saved, and leaving the screen brings the real result back

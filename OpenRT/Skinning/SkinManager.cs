@@ -263,6 +263,11 @@ namespace OpenRT.Skinning
         public BindableBool ShowOfficialRatings { get; } = new(false);
 
         /// <summary>
+        /// Whether playback speed scales hit windows / effective OD under Official RT rules (on by default, matching Rhythm Typer).
+        /// </summary>
+        public BindableBool OfficialRtSpeedScalesOd { get; } = new(true);
+
+        /// <summary>
         /// A developer aid: lists UI skin contrast (WCAG) and text size findings in the skin gallery. Off by default, so
         /// skins can use any colours without warnings.
         /// </summary>

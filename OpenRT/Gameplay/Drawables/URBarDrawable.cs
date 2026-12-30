@@ -73,13 +73,16 @@ namespace OpenRT.Gameplay.Drawables
             // than the ones the bar shows.
             if (evt.Result == HitResult.None || evt.IsTyping || evt.IsRelease) return;
 
+            HitResult effectiveResult = scoreProcessor.ActiveOfficialRtMode
+                ? OfficialRtRules.NormalizeResult(evt.Result)
+                : evt.Result;
             lock (tickLock)
             {
                 ticks.Add(new URErrorTick
                 {
                     OffsetMs = evt.TimeOffset,
                     SpawnTime = evt.Time,
-                    Result = evt.Result
+                    Result = effectiveResult
                 });
 
                 if (ticks.Count > 50)
@@ -138,7 +141,11 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         /// <summary>The colour of an error tick judged <paramref name="result"/>.</summary>
-        public Colour4 TickColour(HitResult result) => TierColours()[TierOf(result)];
+        public Colour4 TickColour(HitResult result)
+        {
+            HitResult effective = scoreProcessor.ActiveOfficialRtMode ? OfficialRtRules.NormalizeResult(result) : result;
+            return TierColours()[TierOf(effective)];
+        }
 
         private static int TierOf(HitResult result) => result switch
         {
@@ -241,13 +248,15 @@ namespace OpenRT.Gameplay.Drawables
                 maxTickX = innerTrack.Right;
             }
 
+            bool officialRt = scoreProcessor.ActiveOfficialRtMode;
             var colours = TierColours();
             foreach (var t in tickSnapshot)
             {
                 float tickX = TimingWindowBarRenderer.ProjectOffsetX(innerTrack, t.OffsetMs, maxRangeMs);
                 tickX = Math.Clamp(tickX, minTickX, maxTickX);
 
-                Colour4 tickCol = colours[TierOf(t.Result)];
+                HitResult effective = officialRt ? OfficialRtRules.NormalizeResult(t.Result) : t.Result;
+                Colour4 tickCol = colours[TierOf(effective)];
                 Quad tickQuad = Quad.FromRectangle(tickX - scale, pos.Y - scale, 2 * scale, sz.Y + 2 * scale);
                 renderer.DrawQuad(tickQuad, tickCol.MultiplyAlpha(0.9f * Alpha));
             }

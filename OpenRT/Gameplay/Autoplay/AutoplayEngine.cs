@@ -106,9 +106,15 @@ namespace OpenRT.Gameplay.Autoplay
                     playfield.Keyboard.ReleaseKey(hold.Key);
                     playfield.SettleHoldSound(hold);
 
-                    // Rhythm Judge judges the release too.
-                    if (scoreProcessor.ActiveRhythmJudgeLevel != null)
-                        scoreProcessor.ApplyJudgment(HitResult.Marvelous, 0.0, currentTime, hold.Key, hold, isRelease: true);
+                    // Rhythm Judge and Official RT judge the release too.
+                    if (scoreProcessor.ActiveRhythmJudgeLevel != null || scoreProcessor.ActiveOfficialRtMode)
+                        scoreProcessor.ApplyJudgment(
+                            scoreProcessor.ActiveOfficialRtMode ? HitResult.Perfect : HitResult.Marvelous,
+                            0.0,
+                            currentTime,
+                            hold.Key,
+                            hold,
+                            isRelease: true);
                 }
             }
         }
