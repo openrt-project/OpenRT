@@ -38,7 +38,8 @@ namespace OpenRT.Gameplay.Recording
         private string? mapId;
         private string? chartId;
         private string? chartName;
-        private string? player;
+        private string? recordedPlayerName;
+        private string? lastFinishedPlayerName;
         private ulong playedAtUnixSeconds;
         private string gameVersion = GameVersion.Current;
         private List<string> mods = new();
@@ -89,6 +90,18 @@ namespace OpenRT.Gameplay.Recording
 
         /// <summary>64-character lowercase hex chart hash of the active session, or <c>null</c> when idle.</summary>
         public string? ActiveChartHash => isRecording ? activeChartHash : null;
+
+        /// <summary>
+        /// Normalized player display name active for the current recording session (never written into <c>.ortr</c> CBOR),
+        /// or <c>null</c> when idle or blank.
+        /// </summary>
+        public string? ActivePlayerName => isRecording ? recordedPlayerName : null;
+
+        /// <summary>
+        /// Normalized player display name captured when the most recent recording finished, or <c>null</c> after
+        /// <see cref="Discard"/> or when blank.
+        /// </summary>
+        public string? LastFinishedPlayerName => lastFinishedPlayerName;
 
         /// <summary>Number of recorded key press/release events in the active session.</summary>
         public int EventCount => events.Count;
@@ -186,7 +199,7 @@ namespace OpenRT.Gameplay.Recording
             mapId = NullIfEmpty(effectiveSet?.Meta.MapsetId);
             chartId = NullIfEmpty(diff.DiffId);
             chartName = NullIfEmpty(diff.Name);
-            player = NormalizePlayerOrNull(playerName);
+            recordedPlayerName = NormalizePlayerOrNull(playerName);
             long unixSeconds = (playedAtUtc ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
             playedAtUnixSeconds = unixSeconds > 0 ? (ulong)unixSeconds : 0UL;
             this.gameVersion = string.IsNullOrWhiteSpace(gameVersion) ? GameVersion.Current : gameVersion;
@@ -291,7 +304,7 @@ namespace OpenRT.Gameplay.Recording
             mapId = NullIfEmpty(effectiveSet?.Meta.MapsetId);
             chartId = NullIfEmpty(diff.DiffId);
             chartName = NullIfEmpty(diff.Name);
-            player = NormalizePlayerOrNull(playerName);
+            recordedPlayerName = NormalizePlayerOrNull(playerName);
             long unixSeconds = (playedAtUtc ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
             playedAtUnixSeconds = unixSeconds > 0 ? (ulong)unixSeconds : 0UL;
             this.gameVersion = string.IsNullOrWhiteSpace(gameVersion) ? GameVersion.Current : gameVersion;
@@ -481,7 +494,8 @@ namespace OpenRT.Gameplay.Recording
             mapId = null;
             chartId = null;
             chartName = null;
-            player = null;
+            recordedPlayerName = null;
+            lastFinishedPlayerName = null;
             playedAtUnixSeconds = 0;
             gameVersion = GameVersion.Current;
             mods = new List<string>();
@@ -585,7 +599,7 @@ namespace OpenRT.Gameplay.Recording
                 MapId = mapId,
                 ChartId = chartId,
                 ChartName = chartName,
-                Player = player,
+                Player = null,
                 PlayedAtUnixSeconds = playedAtUnixSeconds,
                 GameVersion = gameVersion,
                 Ruleset = activeRuleset,
@@ -609,7 +623,9 @@ namespace OpenRT.Gameplay.Recording
                 Halves = isVsrg ? activeHalves : null
             };
 
+            string? finishedPlayerName = recordedPlayerName;
             Discard();
+            lastFinishedPlayerName = finishedPlayerName;
             return replay;
         }
 

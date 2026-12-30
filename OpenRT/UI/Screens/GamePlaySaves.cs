@@ -54,7 +54,15 @@ namespace OpenRT
                 && currentBeatmapSet is { } set && currentDifficulty is { } diff && NothingLeftToJudge()
                 && FinishRecording() is { } replay)
             {
-                SaveFinishedPlay(new FinishedPlay(replay, set, diff, playOdOverride, JudgeAtR7InBackground(replay, diff)), NoResults);
+                SaveFinishedPlay(
+                    new FinishedPlay(
+                        replay,
+                        set,
+                        diff,
+                        playOdOverride,
+                        JudgeAtR7InBackground(replay, diff),
+                        PlayerName: replayRecorder.LastFinishedPlayerName ?? ActiveRecordedPlayerName()),
+                    NoResults);
             }
             replayRecorder.Discard();
         }

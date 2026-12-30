@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using OpenRT.Accounts;
+using OpenRT.Beatmaps;
 using OpenRT.Graphics;
 using OpenRT.Skinning;
 using OpenRT.UI.Audit;
@@ -450,6 +452,55 @@ namespace OpenRT.Tests
             Assert.That(view.ScoringPopover.ActiveRulesetForBar, Is.Not.Null);
             Assert.That(view.EmptyMessage, Does.Not.Contain("ERR_"));
             Assert.That(Enum.GetValues<RulesetEditorSpoke>().Length, Is.EqualTo(5));
+        }
+
+        [TestCase(ThemeMode.Light)]
+        [TestCase(ThemeMode.Dark)]
+        public void SignedInUserPillTruncatesLongNamesWithoutHeaderOverlap(ThemeMode mode)
+        {
+            if (sharedCanvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var charts = UiCapture.BuildVsrgSampleCharts();
+            var ratingChips = new HashSet<string>(charts.Select(c => PreviewScreens.RatingChip(c.Rating)), StringComparer.Ordinal);
+            var longPill = SongSelectUserPill.Build(
+                "VeryLongLocalProfileName",
+                KeymodeKey.Vsrg(4),
+                14.82,
+                accountState: new AccountState.SignedIn("VeryLongAccountUsernameExample"));
+            var view = MenuRailScenes.Build(charts, MenuRailScenes.TwelveModes, activeMode: 1) with
+            {
+                UserPill = longPill,
+                Mods = new[] { "MR", "HD", "1.50x" }
+            };
+
+            var (_, theme) = sharedCanvas.ThemesFor(mode).First();
+            IReadOnlyList<SongSelectHit> hits = Array.Empty<SongSelectHit>();
+            var (audit, texts) = sharedCanvas.DrawAndRecord($"header-long-signedin-{mode}", r =>
+                hits = PreviewScreens.SongSelect(r, theme, view, sharedCanvas.Images, UiCapture.Width, UiCapture.Height));
+
+            var header = hits.Where(h => h.Action is SongSelectHit.TabAction or SongSelectHit.ModeMoreAction
+                or SongSelectHit.RulesetAction or SongSelectHit.ModsAction or SongSelectHit.UserPillAction
+                or SongSelectHit.PreviousSongAction or SongSelectHit.PlayPauseAction or SongSelectHit.NextSongAction or SongSelectHit.SeekAction).ToList();
+            var userPillHit = header.Single(h => h.Action == SongSelectHit.UserPillAction);
+
+            var controls = header.Where(h => !h.Action.StartsWith("player-", StringComparison.Ordinal)).Select(h => h.Rect).ToList();
+            var player = header.Where(h => h.Action.StartsWith("player-", StringComparison.Ordinal)).Select(h => h.Rect).ToList();
+            if (player.Count > 0)
+                controls.Add(new RectangleF(player.Min(r => r.X), player.Min(r => r.Y), player.Max(r => r.Right) - player.Min(r => r.X), player.Max(r => r.Bottom) - player.Min(r => r.Y)));
+            controls = controls.OrderBy(r => r.X).ToList();
+
+            var fails = audit.Findings
+                .Where(f => f.Severity == UiSeverity.Fail && !(f.AuditId == "text-contrast" && ratingChips.Contains(f.Text)))
+                .ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(audit.Unattributed, Is.Zero);
+                Assert.That(fails, Is.Empty, string.Join("\n", fails.Select(f => $"{f.AuditId}: {f.Text} ({f.Detail})")));
+                Assert.That(userPillHit.Rect.Right, Is.LessThanOrEqualTo(1920f));
+                Assert.That(userPillHit.Rect.Width, Is.LessThanOrEqualTo(230f), "bounded pill width");
+                Assert.That(texts.Any(t => t.Text.StartsWith("VeryLongAccount", StringComparison.Ordinal) && t.Text.EndsWith("…", StringComparison.Ordinal)), Is.True, "long signed-in name truncates cleanly");
+                for (int i = 1; i < controls.Count; i++)
+                    Assert.That(controls[i].X, Is.GreaterThanOrEqualTo(controls[i - 1].Right), $"header control {i} overlaps prior control");
+            });
         }
     }
 }

@@ -77,7 +77,7 @@ namespace OpenRT.Tests
             if (scene.Contains("profile"))
             {
                 data = data.Concat(ProfileScenes.History().SelectMany(p => new[] { p.Title, p.Level }))
-                    .Append(ProfileScenes.Overview().Player.DisplayName);
+                    .Concat(ProfileScenes.All().SelectMany(s => new[] { s.Scene.Player.DisplayName, s.Scene.Player.DistinctLocalProfileName ?? "" }));
             }
             if (scene.Contains("music"))
                 data = data.Concat(MusicScenes.Sets().SelectMany(s => new[] { s.Meta.SongName, s.Meta.ArtistName }));

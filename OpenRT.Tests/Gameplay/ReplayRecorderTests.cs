@@ -4,7 +4,10 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
 using NUnit.Framework;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Drawables;
@@ -367,11 +370,13 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(noSbReplay.Player, Is.Null);
             Assert.That(noSbReplay.StoryboardVisuals, Is.Null);
 
-            // set.HasStoryboard == true -> records StoryboardVisuals (true and false) and trimmed Player.
+            // set.HasStoryboard == true -> records StoryboardVisuals (true and false) and keeps trimmed player name out of .ortr.
             set.HasStoryboard = true;
             Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0, playerName: "  Kira  ", storyboardVisualsEnabled: false), Is.True);
+            Assert.That(recorder.ActivePlayerName, Is.EqualTo("Kira"));
             var sbFalseReplay = recorder.Finish(scores)!;
-            Assert.That(sbFalseReplay.Player, Is.EqualTo("Kira"));
+            Assert.That(sbFalseReplay.Player, Is.Null);
+            Assert.That(recorder.LastFinishedPlayerName, Is.EqualTo("Kira"));
             Assert.That(sbFalseReplay.StoryboardVisuals, Is.False);
 
             Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0, playerName: "Sora", storyboardVisualsEnabled: true), Is.True);
@@ -487,6 +492,55 @@ namespace OpenRT.Tests.Gameplay
             diff.Summarize();
             set.Difficulties.Add(diff);
             return (set, diff);
+        }
+
+        [Test]
+        public async Task RecordedPlayStampsActiveDisplayNameOnSavedPlayWhileOmittingPlayerFromOrtr()
+        {
+            var (set, diff) = CreateMultiFeatureChart();
+            var scores = new ScoreProcessor();
+
+            string dbDir = Path.Combine(root, "play-names-db");
+            Directory.CreateDirectory(dbDir);
+            using var db = OpenRtDatabase.Open(dbDir);
+            var playStore = new PlayStore(db);
+
+            async Task<PlayRecord> RecordAndSaveAsync(AccountState? accountState, string localName, DateTimeOffset playedAt)
+            {
+                string recordedName = PlayerDisplayIdentity.ResolveRecordedName(accountState, localName);
+                var recorder = new ReplayRecorder();
+                Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0,
+                    playerName: recordedName, playedAtUtc: playedAt), Is.True);
+                Assert.That(recorder.ActivePlayerName, Is.EqualTo(string.IsNullOrEmpty(recordedName) ? null : recordedName));
+
+                OrtrReplay replay = recorder.Finish(scores)!;
+                Assert.That(replay.Player, Is.Null);
+                Assert.That(recorder.ActivePlayerName, Is.Null);
+                Assert.That(recorder.LastFinishedPlayerName, Is.EqualTo(string.IsNullOrEmpty(recordedName) ? null : recordedName));
+
+                byte[] cbor = OrtrPackage.EncodeReplayCbor(replay);
+                if (!string.IsNullOrEmpty(recordedName))
+                    Assert.That(Encoding.UTF8.GetString(cbor), Does.Not.Contain(recordedName), "replay CBOR never embeds player name");
+
+                var saved = await PlaySaver.SaveAsync(
+                    dbDir,
+                    playStore,
+                    new FinishedPlay(replay, set, diff, null, Task.FromResult<R7Judgement?>(null), PlayerName: recorder.LastFinishedPlayerName),
+                    _ => { });
+                Assert.That(saved.Outcome, Is.EqualTo(PlaySaveOutcome.Saved));
+                return playStore.GetByReplayPath(saved.ScorePath!)!;
+            }
+
+            var signedInPlay = await RecordAndSaveAsync(new AccountState.SignedIn("Nova"), "Practice", new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero));
+            var signedOutNamedPlay = await RecordAndSaveAsync(new AccountState.SignedOut(SignOutCause.ByPlayer), "Practice", new DateTimeOffset(2026, 12, 20, 10, 1, 0, TimeSpan.Zero));
+            var signedOutBlankPlay = await RecordAndSaveAsync(null, "   ", new DateTimeOffset(2026, 12, 20, 10, 2, 0, TimeSpan.Zero));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(signedInPlay.Player, Is.EqualTo("Nova"));
+                Assert.That(signedOutNamedPlay.Player, Is.EqualTo("Practice"));
+                Assert.That(signedOutBlankPlay.Player, Is.Null);
+            });
         }
 
         private static string WriteRichRtmArchive(string path, bool includeTimingPoints)

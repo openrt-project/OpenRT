@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Gameplay.Scoring;
@@ -17,7 +18,9 @@ namespace OpenRT.UI.Preview
         string DisplayName,
         string ModeAndRatingSubtitle,
         string? AvatarPath = null,
-        long AvatarWriteTicks = 0)
+        long AvatarWriteTicks = 0,
+        bool IsSignedIn = false,
+        string? AvatarName = null)
     {
         /// <summary>Formats the mode and rating subtitle (for example <c>"4K · 14.82 RT"</c> or <c>"7K · Unrated"</c>).</summary>
         public static string FormatSubtitle(KeymodeKey keymode, double? rating)
@@ -28,16 +31,26 @@ namespace OpenRT.UI.Preview
             return Texts.Sidebar.PlayerRatingMissing(modeLabel);
         }
 
-        /// <summary>Builds a normalized <see cref="SongSelectUserPill"/> with safe display-name fallback.</summary>
+        /// <summary>
+        /// Builds a normalized <see cref="SongSelectUserPill"/> from the active account state and local profile name,
+        /// with safe display-name fallback and optional distinct local profile suffix.
+        /// </summary>
         public static SongSelectUserPill Build(
             string? playerName,
             KeymodeKey keymode,
             double? rating,
             string? avatarPath = null,
-            long avatarWriteTicks = 0)
+            long avatarWriteTicks = 0,
+            AccountState? accountState = null)
         {
-            string name = string.IsNullOrWhiteSpace(playerName) ? Texts.Common.PlayerUnnamed() : playerName.Trim();
-            return new SongSelectUserPill(name, FormatSubtitle(keymode, rating), avatarPath, avatarWriteTicks);
+            var resolved = PlayerDisplayIdentity.Resolve(accountState, playerName);
+            return new SongSelectUserPill(
+                resolved.HeaderPillName,
+                FormatSubtitle(keymode, rating),
+                avatarPath,
+                avatarWriteTicks,
+                resolved.IsSignedIn,
+                resolved.PrimaryName);
         }
     }
 

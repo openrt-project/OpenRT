@@ -236,7 +236,13 @@ namespace OpenRT
             var ratingNow = cachedModeRating;
             var keymode = activeKeymode ?? KeymodeKey.Typing;
             double? rating = ratingNow != null && ratingNow.Keymode == keymode ? ratingNow.Rating : null;
-            return SongSelectUserPill.Build(skinManager.PlayerName.Value, keymode, rating, avatar?.FullPath, avatar?.WriteTicks ?? 0);
+            return SongSelectUserPill.Build(
+                skinManager.PlayerName.Value,
+                keymode,
+                rating,
+                avatar?.FullPath,
+                avatar?.WriteTicks ?? 0,
+                mapDownloads?.Account?.State);
         }
 
         /// <summary>The header player's model while the music player has the music, else null (draw thread).</summary>

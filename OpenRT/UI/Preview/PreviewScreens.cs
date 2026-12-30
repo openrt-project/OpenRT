@@ -747,14 +747,23 @@ namespace OpenRT.UI.Preview
         internal static RectangleF DrawUserPill(UiPainter p, float right, float cy, SongSelectUserPill user)
         {
             var c = p.Skin.Colours;
-            string name = p.Fit(user.DisplayName, 148f, 14f, FontFace.Text, FontWeight.SemiBold);
+            string name = p.Fit(user.DisplayName, 168f, 14f, FontFace.Text, FontWeight.SemiBold);
             string sub = p.Fit(user.ModeAndRatingSubtitle, 168f, 14f, FontFace.Mono, FontWeight.Medium);
             float textW = Math.Max(p.Measure(name, 14f, FontFace.Text, FontWeight.SemiBold), p.Measure(sub, 14f, FontFace.Mono, FontWeight.Medium));
             float userW = 5f + 32f + 9f + textW + 14f;
             var userRect = new RectangleF(right - userW, cy - 21f, userW, 42f);
             p.Fill(userRect, c.Raised, 21f);
             p.Outline(userRect, 21f, 1f, c.Edge);
-            p.PlayerAvatar(new RectangleF(userRect.X + 5f, cy - 16f, 32f, 32f), user.DisplayName, user.AvatarPath, user.AvatarWriteTicks, 16f);
+            var avatarRect = new RectangleF(userRect.X + 5f, cy - 16f, 32f, 32f);
+            p.PlayerAvatar(avatarRect, user.AvatarName ?? user.DisplayName, user.AvatarPath, user.AvatarWriteTicks, 16f);
+            if (user.IsSignedIn)
+            {
+                float dotX = avatarRect.Right - 4f;
+                float dotY = avatarRect.Bottom - 4f;
+                var emerald = UiColourMath.ReadableOn(Colour4.FromHex("#10B981"), UiContrastCheck.LargeTextAndShapes, c.Raised);
+                p.Circle(dotX, dotY, 5.5f, c.Raised);
+                p.Circle(dotX, dotY, 3.8f, emerald);
+            }
             float ux = userRect.X + 46f;
             p.Text(name, ux, userRect.Y + 4f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
             p.Text(sub, ux, userRect.Y + 21f, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);

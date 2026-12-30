@@ -630,5 +630,36 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(maps.OpenedProfile, Is.EqualTo(1));
             Assert.That(maps.Screen.Panel, Is.EqualTo(GetMapsPanel.None));
         }
+
+        [Test]
+        public void HeaderUserPillRedrawsImmediatelyOnSignInLocalNameChangeAndSignOut()
+        {
+            Open(signedIn: false);
+            maps.LocalPlayerName = "Practice";
+            maps.Step();
+            Assert.That(maps.Model.UserPill, Is.Not.Null);
+            Assert.That((maps.Model.UserPill!.DisplayName, maps.Model.UserPill.IsSignedIn), Is.EqualTo(("Practice", false)));
+
+            Fill();
+            maps.Press(Key.Enter);
+            maps.Until(() => maps.Model.SignIn?.Stage == SignInStage.Done, "sign in");
+            maps.Step(1500.0);
+            UntilTheMaps();
+            Assert.That((maps.Model.UserPill!.DisplayName, maps.Model.UserPill.IsSignedIn),
+                Is.EqualTo(($"{Name} · Practice", true)));
+
+            // Changing local profile name to match account name (case-insensitively) deduplicates via PillStamp.
+            maps.LocalPlayerName = Name.ToLowerInvariant();
+            maps.Step();
+            Assert.That((maps.Model.UserPill!.DisplayName, maps.Model.UserPill.IsSignedIn),
+                Is.EqualTo((Name, true)));
+
+            // Signing out immediately restores offline display and clears the online flag.
+            maps.LocalPlayerName = "Practice";
+            Account.SignOut();
+            maps.Step();
+            Assert.That((maps.Model.UserPill!.DisplayName, maps.Model.UserPill.IsSignedIn),
+                Is.EqualTo(("Practice", false)));
+        }
     }
 }

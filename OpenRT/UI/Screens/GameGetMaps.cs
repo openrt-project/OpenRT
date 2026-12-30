@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
+using OpenRT.Accounts;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Input;
@@ -19,10 +21,58 @@ namespace OpenRT
         private GetMapsScreen? getMapsScreen;
         // The downloads the number on the menu rail was last counted from.
         private IReadOnlyList<MapDownload>? countedDownloads;
+        // Cached header user-pill stamp so unchanged ticks allocate nothing.
+        private GetMapsPillStamp? cachedGetMapsPillStamp;
         // Served by the message pump, on the window's thread.
         private readonly ClipboardText clipboard = ClipboardText.OfSystem(Console.WriteLine);
 
         private bool IsGetMapsOpen => getMapsScreen?.IsOpen == true;
+
+        /// <summary>
+        /// Immutable stamp for the Get Maps header user pill, reused across ticks when unchanged so polling allocates nothing.
+        /// </summary>
+        internal sealed record GetMapsPillStamp(
+            object? Rating,
+            bool IsSignedIn,
+            string? AccountName,
+            string LocalName,
+            int AvatarGeneration);
+
+        /// <summary>
+        /// Returns <paramref name="cached"/> unchanged when nothing affecting the header user pill changed, otherwise
+        /// updates <paramref name="cached"/> with a new <see cref="GetMapsPillStamp"/>.
+        /// </summary>
+        internal static GetMapsPillStamp UpdateGetMapsPillStamp(
+            ref GetMapsPillStamp? cached,
+            object? rating,
+            AccountState? accountState,
+            string? localName,
+            int avatarGen)
+        {
+            bool isSignedIn = accountState is AccountState.SignedIn { Name: var rawAccount } && !string.IsNullOrWhiteSpace(rawAccount);
+            string? accountName = isSignedIn ? ((AccountState.SignedIn)accountState!).Name.Trim() : null;
+            string local = localName ?? "";
+            if (cached is { } prev
+                && Equals(prev.Rating, rating)
+                && prev.IsSignedIn == isSignedIn
+                && string.Equals(prev.AccountName, accountName, StringComparison.Ordinal)
+                && string.Equals(prev.LocalName, local, StringComparison.Ordinal)
+                && prev.AvatarGeneration == avatarGen)
+            {
+                return prev;
+            }
+            return cached = new GetMapsPillStamp(rating, isSignedIn, accountName, local, avatarGen);
+        }
+
+        internal static GetMapsPillStamp BuildGetMapsPillStamp(
+            object? rating,
+            AccountState? accountState,
+            string? localName,
+            int avatarGen)
+        {
+            GetMapsPillStamp? stamp = null;
+            return UpdateGetMapsPillStamp(ref stamp, rating, accountState, localName, avatarGen);
+        }
 
         private void CreateGetMaps()
         {
@@ -42,7 +92,12 @@ namespace OpenRT
                 PlayerAction = ProfilePlayerAction,
                 PlayerStamp = () => (object?)headerSong ?? currentTrack,
                 UserPill = () => CurrentUserPill(keymodeTabSnapshot.ActiveKeymode),
-                PillStamp = () => cachedModeRating,
+                PillStamp = () => UpdateGetMapsPillStamp(
+                    ref cachedGetMapsPillStamp,
+                    cachedModeRating,
+                    service.Account?.State,
+                    skinManager.PlayerName.Value,
+                    Volatile.Read(ref avatarGeneration)),
                 RailStyle = () => skinManager.MenuRail.Value,
                 ShowExplicit = skinManager.ShowExplicitMaps,
                 OpenRail = OpenFromRail,

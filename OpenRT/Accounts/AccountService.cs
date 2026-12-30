@@ -61,7 +61,10 @@ namespace OpenRT.Accounts
             OperatingSystem.IsLinux() ? "OpenRT on Linux" :
             OperatingSystem.IsMacOS() ? "OpenRT on macOS" : "OpenRT";
 
-        public AccountState State { get; private set; } = new AccountState.SignedOut(SignOutCause.None);
+        // Read on the draw thread for header and profile identity; written only on the update thread.
+        private volatile AccountState state = new AccountState.SignedOut(SignOutCause.None);
+
+        public AccountState State { get => state; private set => state = value; }
 
         /// <summary>
         /// Whether a keyring answers that can keep the sign-in. False until it has been asked, which the first steps of the game

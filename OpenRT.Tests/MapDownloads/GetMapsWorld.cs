@@ -21,6 +21,7 @@ namespace OpenRT.Tests.MapDownloads
         private static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone("invented", TimeSpan.FromHours(-5), "invented", "invented");
 
         private readonly AudioManager audio = new(AudioManager.NoSoundDevice);
+        private Game.GetMapsPillStamp? pillStamp;
 
         /// <param name="signedIn">Starts with a sign-in kept from an earlier start, so that the page shows the maps.</param>
         public GetMapsWorld(bool signedIn = true)
@@ -56,7 +57,8 @@ namespace OpenRT.Tests.MapDownloads
                 OpenPage = OpenedPages.Add,
                 Notify = (message, type) => Notices.Add((message, type)),
                 Clipboard = Clipboard,
-                UserPill = () => SongSelectUserPill.Build("Player", OpenRT.Beatmaps.KeymodeKey.Typing, 24.10),
+                UserPill = () => SongSelectUserPill.Build(LocalPlayerName, OpenRT.Beatmaps.KeymodeKey.Typing, 24.10, accountState: World.Account.State),
+                PillStamp = () => Game.UpdateGetMapsPillStamp(ref pillStamp, null, World.Account.State, LocalPlayerName, 0),
                 Clock = () => World.Now,
                 Zone = Zone,
                 Culture = CultureInfo.GetCultureInfo("en-US")
@@ -77,6 +79,7 @@ namespace OpenRT.Tests.MapDownloads
         public List<string> OpenedPages { get; } = new();
         public List<(string Message, ToastType Type)> Notices { get; } = new();
         public ClipboardText Clipboard { get; }
+        public string LocalPlayerName { get; set; } = "";
 
         /// <summary>What the clipboard holds.</summary>
         public string? Copied { get; set; }
