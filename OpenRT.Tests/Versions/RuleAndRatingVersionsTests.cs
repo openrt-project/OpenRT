@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -17,6 +19,7 @@ using OpenRT.Rating.Official;
 using OpenRT.Storage;
 using OpenRT.Timing;
 using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Versions
 {
@@ -1117,6 +1120,23 @@ namespace OpenRT.Tests.Versions
             set.Difficulties.Add(diffInherited);
             set.Difficulties.Add(diffOverride);
 
+            var detachedOverride = new BeatmapDifficulty
+            {
+                Name = "DetachedOverride",
+                EntryName = "detached-override.ortm",
+                Mode = GameMode.Vsrg,
+                KeyCount = 4,
+                OverallDifficulty = 8.0,
+                ChartTimingPoints = new List<TimingPoint>
+                {
+                    new() { Time = TimeSpan.Zero, Bpm = 180.0, TimeSignature = new[] { 4, 4 } },
+                    new() { Time = TimeSpan.FromSeconds(10), Bpm = 200.0, TimeSignature = new[] { 4, 4 } }
+                },
+                TimingPoints = new List<TimingPoint>
+                {
+                    new() { Time = TimeSpan.Zero, Bpm = 140.0, TimeSignature = new[] { 4, 4 } }
+                }
+            };
             var detached = new BeatmapDifficulty
             {
                 Name = "Detached",
@@ -1153,28 +1173,470 @@ namespace OpenRT.Tests.Versions
 
             var inheritedRatings = cache.RateNow(diffInherited);
             var overrideRatings = cache.RateNow(diffOverride);
+            var detachedOverrideRatings = cache.RateNow(detachedOverride);
             var detachedRatings = cache.RateNow(detached);
 
+            // Attached difficulties always use set metadata so unloaded summaries and loaded charts agree.
             Assert.That(inheritedRatings.TempoBpm, Is.EqualTo(120.0));
-            Assert.That(overrideRatings.TempoBpm, Is.EqualTo(180.0));
-            Assert.That(overrideRatings.TimingHash, Is.Not.EqualTo(inheritedRatings.TimingHash));
+            Assert.That(overrideRatings.TempoBpm, Is.EqualTo(120.0));
+            Assert.That(overrideRatings.TimingHash, Is.EqualTo(inheritedRatings.TimingHash));
+
+            // Detached difficulties fall back to ChartTimingPoints, then TimingPoints.
+            Assert.That(detachedOverrideRatings.TempoBpm, Is.EqualTo(180.0));
+            Assert.That(detachedOverrideRatings.TimingHash, Is.Not.EqualTo(inheritedRatings.TimingHash));
             Assert.That(detachedRatings.TempoBpm, Is.EqualTo(165.0));
             Assert.That(detachedRatings.TimingHash, Is.Not.Empty);
 
-            // Editing per-chart mid-song timing invalidates only that difficulty and RateNow replaces the stale entry.
-            diffOverride.ChartTimingPoints[1].Bpm = 220.0;
-            Assert.That(cache.TryGet(diffInherited, out _), Is.True);
+            set.Meta.TimingPoints[0].Bpm = 132.0;
+            Assert.That(cache.TryGet(diffInherited, out _), Is.False);
             Assert.That(cache.TryGet(diffOverride, out _), Is.False);
             var refreshedOverride = cache.RateNow(diffOverride);
             Assert.That(refreshedOverride, Is.Not.SameAs(overrideRatings));
             Assert.That(cache.TryGet(diffOverride, out _), Is.True);
 
-            // Editing detached difficulty timing invalidates and re-rates it as well.
+            detachedOverride.ChartTimingPoints[1].Bpm = 220.0;
+            Assert.That(cache.TryGet(detachedOverride, out _), Is.False);
+            var refreshedDetachedOverride = cache.RateNow(detachedOverride);
+            Assert.That(refreshedDetachedOverride, Is.Not.SameAs(detachedOverrideRatings));
+            Assert.That(cache.TryGet(detachedOverride, out _), Is.True);
+
             detached.TimingPoints[1].Bpm = 215.0;
             Assert.That(cache.TryGet(detached, out _), Is.False);
             var refreshedDetached = cache.RateNow(detached);
             Assert.That(refreshedDetached, Is.Not.SameAs(detachedRatings));
             Assert.That(cache.TryGet(detached, out _), Is.True);
+        }
+
+        [Test]
+        public void RatingCacheRealRateMatchesUnloadedListedSummariesWithoutRerating()
+        {
+            string notesJson = string.Join(",", Enumerable.Range(0, 40)
+                .Select(i => $"{{\"key\":\"{"asdfjkl;"[i % 8]}\",\"time\":{1000 + i * 250},\"type\":\"tap\"}}"));
+
+            string WriteRtm(string fileName, string metaJson)
+            {
+                string path = Path.Combine(root, fileName);
+                using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+                void Add(string name, string text)
+                {
+                    using var w = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
+                    w.Write(text);
+                }
+                Add("meta.json", metaJson);
+                Add("audio.ogg", "no sound");
+                Add("hard.rtm.json", $"{{\"name\":\"Hard\",\"overallDifficulty\":7,\"notes\":[{notesJson}]}}");
+                return path;
+            }
+
+            // (a) meta.Bpm differs from meta.TimingPoints[0].Bpm.
+            string rtmMismatch = WriteRtm("bpm-mismatch.rtm",
+                "{\"songName\":\"Mismatch\",\"bpm\":140,\"audioFile\":\"audio.ogg\"," +
+                "\"timingPoints\":[{\"time\":0.5,\"bpm\":180,\"timeSignature\":[4,4]}]," +
+                "\"difficulties\":[{\"name\":\"Hard\",\"filename\":\"hard.rtm.json\"}]}");
+
+            // (b) meta.Bpm is 0 and meta.TimingPoints is empty (synthesized 120.0 BPM).
+            string rtmZeroBpm = WriteRtm("zero-bpm.rtm",
+                "{\"songName\":\"ZeroBpm\",\"bpm\":0,\"audioFile\":\"audio.ogg\"," +
+                "\"timingPoints\":[]," +
+                "\"difficulties\":[{\"name\":\"Hard\",\"filename\":\"hard.rtm.json\"}]}");
+
+            // (c) multi-timing .ortm with per-chart timing override.
+            string ortmOverride = Path.Combine(root, "per-chart-override.ortm");
+            var map = new OrtmMap
+            {
+                Title = "Override",
+                Artist = "Artist",
+                Mapper = "Mapper",
+                Audio = "audio.ogg",
+                TimingPoints = new List<OrtmTimingPoint>
+                {
+                    new() { TimeTicks = 0L, Bpm = 135.0, MeterNumerator = 4, MeterDenominator = 4 },
+                    new() { TimeTicks = TimeSpan.FromSeconds(5).Ticks, Bpm = 170.0, MeterNumerator = 4, MeterDenominator = 4 }
+                },
+                Charts = new List<OrtmChart>
+                {
+                    new()
+                    {
+                        Name = "4K Override",
+                        Mode = GameMode.Vsrg,
+                        KeyCount = 4,
+                        OverallDifficulty = 7.5,
+                        TimingPoints = new List<OrtmTimingPoint>
+                        {
+                            new() { TimeTicks = 0L, Bpm = 190.0, MeterNumerator = 4, MeterDenominator = 4 },
+                            new() { TimeTicks = TimeSpan.FromSeconds(4).Ticks, Bpm = 210.0, MeterNumerator = 4, MeterDenominator = 4 }
+                        },
+                        Notes = Enumerable.Range(0, 40)
+                            .Select(i => new OrtmNote((1000 + i * 200) * TimeSpan.TicksPerMillisecond, (byte)(i % 4), OrtmNoteKind.Tap))
+                            .ToList()
+                    }
+                }
+            };
+            using (var assets = PackageArchive.Create())
+            {
+                assets.SetEntry("audio.ogg", new byte[] { 1 });
+                OrtmPackage.Write(ortmOverride, map, assets);
+            }
+
+            var setA = RtmParser.ReadArchive(rtmMismatch)!;
+            var setB = RtmParser.ReadArchive(rtmZeroBpm)!;
+            var setC = RtmParser.ReadArchive(ortmOverride)!;
+            var diffA = setA.Difficulties.Single();
+            var diffB = setB.Difficulties.Single();
+            var diffC = setC.Difficulties.Single();
+            Assert.That(diffA.IsLoaded, Is.False);
+            Assert.That(diffB.IsLoaded, Is.False);
+            Assert.That(diffC.IsLoaded, Is.False);
+
+            int realRateCalls = 0;
+            ChartRatings RealRater(BeatmapDifficulty d)
+            {
+                Interlocked.Increment(ref realRateCalls);
+                return RatingCache.Rate(d);
+            }
+
+            using var db = OpenRtDatabase.Open(root);
+            var store = new RatingStore(db);
+            using (var cache = new RatingCache(store, workers: 1, persist: true, rater: RealRater))
+            {
+                cache.Start(new[] { setA, setC });
+                SpinWait.SpinUntil(() => !cache.Busy, TimeSpan.FromSeconds(10));
+                cache.RateNow(diffB);
+                cache.Save();
+
+                Assert.That(realRateCalls, Is.EqualTo(3));
+                Assert.That(cache.TryGet(diffA, out var hitA), Is.True);
+                Assert.That(cache.TryGet(diffB, out var hitB), Is.True);
+                Assert.That(cache.TryGet(diffC, out var hitC), Is.True);
+                Assert.That(hitA.TempoBpm, Is.EqualTo(180.0));
+                Assert.That(hitB.TempoBpm, Is.EqualTo(120.0));
+                Assert.That(hitC.TempoBpm, Is.EqualTo(135.0));
+                Assert.That(cache.RatingAt(diffA, 1.0)?.Rr, Is.GreaterThan(0.0));
+                Assert.That(cache.RatingAt(diffB, 1.0)?.Rr, Is.GreaterThan(0.0));
+                Assert.That(cache.RatingAt(diffC, 1.0)?.Rr, Is.GreaterThan(0.0));
+
+                cache.Start(new[] { setA, setB, setC });
+                SpinWait.SpinUntil(() => !cache.Busy, TimeSpan.FromSeconds(5));
+                Assert.That(realRateCalls, Is.EqualTo(3));
+            }
+
+            using (var reopened = new RatingCache(store, workers: 1, persist: false, rater: RealRater))
+            {
+                Assert.That(reopened.TryGet(diffA, out _), Is.True);
+                Assert.That(reopened.TryGet(diffB, out _), Is.True);
+                Assert.That(reopened.TryGet(diffC, out _), Is.True);
+                Assert.That(reopened.RatingAt(diffA, 1.0)?.Rr, Is.GreaterThan(0.0));
+                Assert.That(reopened.RatingAt(diffB, 1.0)?.Rr, Is.GreaterThan(0.0));
+                Assert.That(reopened.RatingAt(diffC, 1.0)?.Rr, Is.GreaterThan(0.0));
+                reopened.Start(new[] { setA, setB, setC });
+                SpinWait.SpinUntil(() => !reopened.Busy, TimeSpan.FromSeconds(5));
+                Assert.That(realRateCalls, Is.EqualTo(3));
+            }
+        }
+
+        [Test]
+        public void RatingCacheRateGuardedMarksNonFiniteInputsFailedWithoutLooping()
+        {
+            string modelPath = Path.Combine(root, "guarded-model.json");
+            File.WriteAllText(modelPath, "{\"intercept\":0,\"weights\":{\"stream\":1}}");
+            string archivePath = Path.Combine(root, "guarded.rtm");
+            File.WriteAllText(archivePath, "guarded-bytes");
+            var info = new FileInfo(archivePath);
+
+            BeatmapSet MakeBadSet(string key, double od, double metaBpm, double? pointBpm = null)
+            {
+                var meta = new BeatmapMeta { SongName = key, Bpm = metaBpm };
+                if (pointBpm.HasValue)
+                    meta.TimingPoints.Add(new TimingPoint { Time = TimeSpan.Zero, Bpm = pointBpm.Value, TimeSignature = new[] { 4, 4 } });
+                var set = new BeatmapSet { SetKey = key, ArchivePath = archivePath, Meta = meta };
+                set.Difficulties.Add(new BeatmapDifficulty
+                {
+                    Name = key,
+                    EntryName = $"{key}.rtm.json",
+                    Mode = GameMode.Typing,
+                    KeyCount = FormatKeys.KeyCount,
+                    OverallDifficulty = od,
+                    ParentSet = set
+                });
+                return set;
+            }
+
+            var cases = new[]
+            {
+                MakeBadSet("nan-od", double.NaN, 150.0),
+                MakeBadSet("inf-bpm", 7.0, double.PositiveInfinity),
+                MakeBadSet("nan-timing", 7.0, 150.0, double.NaN)
+            };
+
+            int calls = 0;
+            ChartRatings UnfailingRater(BeatmapDifficulty _)
+            {
+                Interlocked.Increment(ref calls);
+                return new ChartRatings
+                {
+                    Length = info.Length,
+                    WriteTicks = info.LastWriteTimeUtc.Ticks,
+                    At = RatingCache.Rates.Select(r => new RateRating
+                    {
+                        Rate = r,
+                        RrStatus = RatingStatus.Rated,
+                        Rr = 10.0,
+                        Sr = 4.0
+                    }).ToList()
+                };
+            }
+
+            using var db = OpenRtDatabase.Open(root);
+            var store = new RatingStore(db);
+            using (var cache = new RatingCache(store, modelPath: modelPath, workers: 1, persist: true, rater: UnfailingRater))
+            {
+                cache.Start(cases);
+                SpinWait.SpinUntil(() => !cache.Busy, TimeSpan.FromSeconds(5));
+                Assert.That(calls, Is.EqualTo(cases.Length));
+                foreach (var set in cases)
+                {
+                    var diff = set.Difficulties[0];
+                    Assert.That(cache.TryGet(diff, out var failed), Is.True, set.SetKey);
+                    Assert.That(failed.Failed, Is.True, set.SetKey);
+                    Assert.That(failed.Length, Is.EqualTo(info.Length), set.SetKey);
+                    Assert.That(failed.WriteTicks, Is.EqualTo(info.LastWriteTimeUtc.Ticks), set.SetKey);
+                    Assert.That(cache.RatingAt(diff, 1.0), Is.Null, set.SetKey);
+                }
+
+                cache.Start(cases);
+                SpinWait.SpinUntil(() => !cache.Busy, TimeSpan.FromSeconds(5));
+                Assert.That(calls, Is.EqualTo(cases.Length));
+            }
+
+            using (var reopened = new RatingCache(store, modelPath: modelPath, workers: 1, persist: false, rater: UnfailingRater))
+            {
+                reopened.Start(cases);
+                SpinWait.SpinUntil(() => !reopened.Busy, TimeSpan.FromSeconds(5));
+                Assert.That(calls, Is.EqualTo(cases.Length));
+            }
+        }
+
+        [Test]
+        public void PreviouslyUnratedAndNullPpPlaysRefreshOnceWhenRatingVersionsAdvance()
+        {
+            var unratedSet = new BeatmapSet
+            {
+                SetKey = "unrated-advance",
+                Meta = new BeatmapMeta
+                {
+                    SongName = "Unrated Advance",
+                    Bpm = 150.0,
+                    TimingPoints = new List<TimingPoint> { new() { Time = TimeSpan.Zero, Bpm = 150.0, TimeSignature = new[] { 4, 4 } } }
+                }
+            };
+            var unratedDiff = new BeatmapDifficulty
+            {
+                Name = "Unrated",
+                Mode = GameMode.Typing,
+                KeyCount = FormatKeys.KeyCount,
+                OverallDifficulty = 7.0,
+                Notes = new List<HitNote>
+                {
+                    new() { Key = "a", TypeString = "tap", Time = TimeSpan.FromMilliseconds(1000) },
+                    new() { Key = "a", TypeString = "tap", Time = TimeSpan.FromMilliseconds(1001) }
+                },
+                IsLoaded = true,
+                ParentSet = unratedSet
+            };
+            unratedSet.Difficulties.Add(unratedDiff);
+            unratedDiff.Summarize();
+            NotesIdentity.Give(unratedDiff);
+
+            var (ratedSet, ratedDiff) = BuildTypingChartForRepair(noteCount: 120);
+            var unratedReplay = BuildTypingReplayForRepair(unratedDiff);
+            var ratedReplay = BuildTypingReplayForRepair(ratedDiff);
+            var unratedWritten = ReplayPath.WriteAtomic(root, unratedReplay, "PreviouslyUnrated");
+            var ratedWritten = ReplayPath.WriteAtomic(root, ratedReplay, "NullPp");
+            var keptOnlyWritten = ReplayPath.WriteAtomic(root, ratedReplay, "KeptOnlyUnrated");
+
+            using var db = OpenRtDatabase.Open(root);
+            var playStore = new PlayStore(db);
+            var unratedEval = PlayEvaluator.Evaluate(
+                unratedReplay, unratedWritten.RelativePath, unratedWritten.ReplaySha256, unratedWritten.FileLength, unratedWritten.WriteTicks, unratedSet, unratedDiff);
+            var ratedEval = PlayEvaluator.Evaluate(
+                ratedReplay, ratedWritten.RelativePath, ratedWritten.ReplaySha256, ratedWritten.FileLength, ratedWritten.WriteTicks, ratedSet, ratedDiff);
+            // Kept-notes-only Typing play: rejudged at R7 without BeatmapSet, so rhythm_score is NULL and versions stay empty.
+            Assert.That(playStore.ChartNotes.TrySave(ratedDiff), Is.True);
+            var keptOnlyDiff = playStore.ChartNotes.LoadDifficulty(
+                ratedDiff.ChartHash, firstTicks: ratedDiff.FirstTicks, overallDifficulty: ratedDiff.OverallDifficulty, name: ratedDiff.Name)!;
+            var keptOnlyEval = PlayEvaluator.Evaluate(
+                ratedReplay, keptOnlyWritten.RelativePath, keptOnlyWritten.ReplaySha256, keptOnlyWritten.FileLength, keptOnlyWritten.WriteTicks, null, keptOnlyDiff);
+            Assert.That(unratedEval.RhythmScore, Is.Null);
+            Assert.That(keptOnlyEval.RhythmScore, Is.Null);
+            Assert.That(keptOnlyEval.ChartRatingVersion, Is.Empty);
+            Assert.That(keptOnlyEval.PlayRatingVersion, Is.Empty);
+            playStore.UpsertBatchAsync(new[] { unratedEval, ratedEval, keptOnlyEval }).GetAwaiter().GetResult();
+
+            db.ExecuteWriteTransaction((conn, tx) =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    UPDATE plays
+                    SET rhythm_score = NULL, chart_rating_version = '2026-01-01', play_rating_version = '2026-01-01'
+                    WHERE replay_path = $unrated_path;
+                    UPDATE plays
+                    SET pp = NULL, official_rating_version = '2026-01-01'
+                    WHERE replay_path = $rated_path;
+                    """;
+                cmd.Parameters.AddWithValue("$unrated_path", unratedWritten.RelativePath);
+                cmd.Parameters.AddWithValue("$rated_path", ratedWritten.RelativePath);
+                cmd.ExecuteNonQuery();
+            });
+
+            var pending = playStore.LoadPlaysWithoutR7();
+            Assert.That(pending.Select(p => p.ReplayPath), Is.EquivalentTo(new[] { unratedWritten.RelativePath, ratedWritten.RelativePath }));
+            Assert.That(pending.Single(p => p.ReplayPath == unratedWritten.RelativePath).NeedsRhythmRating, Is.True);
+            Assert.That(pending.Single(p => p.ReplayPath == ratedWritten.RelativePath).NeedsOfficialRating, Is.True);
+
+            using var scanner = new ReplayRepairScanner(
+                root,
+                playStore,
+                (hash, _) => hash == unratedDiff.ChartHash
+                    ? new ResolvedReplayChart(unratedSet, unratedDiff)
+                    : hash == ratedDiff.ChartHash
+                        ? new ResolvedReplayChart(ratedSet, ratedDiff)
+                        : default,
+                report: _ => { });
+            var first = scanner.ScanOnce();
+            Assert.That((first.ScoredAtR7, first.WaitingForR7), Is.EqualTo((2, 0)));
+
+            var refreshedUnrated = playStore.GetByReplayPath(unratedWritten.RelativePath)!;
+            Assert.That(refreshedUnrated.RhythmScore, Is.Null);
+            Assert.That(refreshedUnrated.ChartRatingVersion, Is.EqualTo(RhythmRating.Version));
+            Assert.That(refreshedUnrated.PlayRatingVersion, Is.EqualTo(RhythmScore.Version));
+
+            var refreshedOfficial = playStore.GetByReplayPath(ratedWritten.RelativePath)!;
+            Assert.That(refreshedOfficial.Pp, Is.EqualTo(ratedEval.Pp));
+            Assert.That(refreshedOfficial.OfficialRatingVersion, Is.EqualTo(OfficialFormulas.Version));
+
+            // Kept-notes-only play remains excluded and a second pass performs no work.
+            Assert.That(playStore.LoadPlaysWithoutR7(), Is.Empty);
+            var second = scanner.ScanOnce();
+            Assert.That((second.ScoredAtR7, second.WaitingForR7), Is.EqualTo((0, 0)));
+        }
+
+        [Test]
+        public void RatingHashNormalizesNegativeZeroAndRatingStoreRejectsCorruptSiblingInputs()
+        {
+            var posZeroPoints = new List<TimingPoint>
+            {
+                new() { TimeSeconds = 0.0, Bpm = 0.0, TimeSignature = new[] { 4, 4 } }
+            };
+            var negZeroPoints = new List<TimingPoint>
+            {
+                new() { TimeSeconds = -0.0, Bpm = -0.0, TimeSignature = new[] { 4, 4 } }
+            };
+            Assert.That(RatingHash.TimingOf(negZeroPoints), Is.EqualTo(RatingHash.TimingOf(posZeroPoints)).And.Not.Empty);
+
+            var posMeta = new BeatmapMeta { Bpm = 0.0, TimingPoints = posZeroPoints };
+            var negMeta = new BeatmapMeta { Bpm = -0.0, TimingPoints = negZeroPoints };
+            Assert.That(RatingHash.TimingOf(negMeta), Is.EqualTo(RatingHash.TimingOf(posMeta)).And.Not.Empty);
+
+            using var db = OpenRtDatabase.Open(root);
+            var store = new RatingStore(db);
+            var vsrgScope = new RatingScope(GameMode.Vsrg, 4, MultiKeyRatingCalculator.DefaultCalcId, MultiKeyRatingCalculator.DefaultCalcVersion);
+            const string key = "sibling-test.ortm|chart:0";
+            const string modelFp = "model-fp";
+            const string officialVer = "official-ver";
+
+            ChartRatings MakeValid() => new()
+            {
+                Length = 100,
+                WriteTicks = 200,
+                OverallDifficulty = 7.0,
+                TempoBpm = 150.0,
+                TimingHash = "abc123",
+                At = RatingCache.Rates.Select(r => new RateRating
+                {
+                    Rate = r,
+                    RrStatus = RatingStatus.Rated,
+                    Rr = 10.0 + r,
+                    Sr = 5.0
+                }).ToList()
+            };
+
+            string[] corruptions =
+            {
+                "UPDATE chart_ratings SET overall_difficulty = NULL WHERE rate = 1.0;",
+                "UPDATE chart_ratings SET tempo_bpm = NULL WHERE rate = 1.0;",
+                "UPDATE chart_ratings SET timing_hash = '' WHERE rate = 1.0;",
+                "UPDATE chart_ratings SET overall_difficulty = 9.5 WHERE rate = 1.0;",
+                "UPDATE chart_ratings SET tempo_bpm = 222.0 WHERE rate = 1.0;",
+                "UPDATE chart_ratings SET timing_hash = 'other-hash' WHERE rate = 1.0;"
+            };
+
+            foreach (string sql in corruptions)
+            {
+                store.SaveChanges(new Dictionary<string, ChartRatings> { [key] = MakeValid() }, Array.Empty<string>(), modelFp, officialVer);
+                store.SaveChanges(vsrgScope, new Dictionary<string, ChartRatings> { [key] = MakeValid() }, Array.Empty<string>());
+                Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Contains.Key(key), sql);
+                Assert.That(store.LoadValidForCalculator(GameMode.Vsrg, vsrgScope.CalcId, vsrgScope.CalcVersion, RatingCache.Rates), Has.Count.EqualTo(1), sql);
+
+                db.ExecuteWriteTransaction((conn, tx) =>
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = sql;
+                    cmd.ExecuteNonQuery();
+                });
+
+                Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Is.Empty, sql);
+                Assert.That(store.LoadValidForCalculator(GameMode.Vsrg, vsrgScope.CalcId, vsrgScope.CalcVersion, RatingCache.Rates), Is.Empty, sql);
+            }
+        }
+
+        [Test]
+        public void ForeignOriginReplayIsNotWatchableInPastPlayResultOrProfileHistory()
+        {
+            var now = new DateTimeOffset(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
+            var openRtRecord = new PlayRecord
+            {
+                ReplayPath = "Replays/2026-12/openrt-origin.ortr",
+                ReplaySha256 = new string('a', 64),
+                ChartHash = new string('b', 64),
+                PlayedAtUtc = "2026-12-29T11:55:00Z",
+                Origin = OrtrReplay.OriginOpenRt,
+                Ruleset = (int)OrtrReplay.RulesetOpenRt,
+                RulesVersion = TickJudge.OpenRtRulesVersion,
+                Mode = GameMode.Typing,
+                KeyCount = FormatKeys.KeyCount,
+                Grade = "S",
+                Score = 950_000,
+                Accuracy = 99.0,
+                AccuracyE5 = 9_900_000,
+                OverallDifficulty = 7.0,
+                PlaybackRate = 1.0,
+                RatePermille = 1000,
+                R7Version = R7Evaluator.Version,
+                R7Grade = "S",
+                R7Accuracy = 99.0,
+                R7AccuracyE5 = 9_900_000,
+                R7Score = 950_000
+            };
+            var foreignRecord = openRtRecord with
+            {
+                ReplayPath = "Replays/2026-12/foreign-origin.ortr",
+                ReplaySha256 = new string('c', 64),
+                Origin = 1
+            };
+
+            Assert.That(Game.BuildPastPlayResult(openRtRecord, preferR7: false, canExport: true, now).CanWatchReplay, Is.True);
+            Assert.That(Game.BuildPastPlayResult(foreignRecord, preferR7: false, canExport: true, now).CanWatchReplay, Is.False);
+
+            using var db = OpenRtDatabase.Open(root);
+            var playStore = new PlayStore(db);
+            playStore.UpsertBatchAsync(new[] { openRtRecord, foreignRecord }).GetAwaiter().GetResult();
+
+            var summary = new ProfileSummaryService(playStore);
+            var history = summary.GetHistory(KeymodeKey.Typing);
+            Assert.That(history.Single(p => p.ReplayPath == openRtRecord.ReplayPath).CanWatch, Is.True);
+            Assert.That(history.Single(p => p.ReplayPath == foreignRecord.ReplayPath).CanWatch, Is.False);
         }
 
         private static (BeatmapSet Set, BeatmapDifficulty Diff) BuildTypingChartForRepair(int noteCount)

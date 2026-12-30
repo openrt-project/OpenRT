@@ -9362,7 +9362,7 @@ namespace OpenRT
                 AlternateR7: alternateR7,
                 IsR7Selected: preferR7 && alternateR7 != null,
                 CanExport: canExport,
-                CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, record.RulesVersion),
+                CanWatchReplay: canExport && record.Origin == OrtrReplay.OriginOpenRt && IsTypingPlayable((ulong)record.Ruleset, record.RulesVersion),
                 PrimaryActionLabel: primaryActionLabel,
                 TimingStatusWords: new TextBuilt<string>(canExport ? Texts.Results.ErrorGraphPending : Texts.Results.ErrorGraphMissing),
                 ReplayPath: record.ReplayPath,

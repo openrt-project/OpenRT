@@ -288,6 +288,7 @@ namespace OpenRT.Storage
             long currentTicks = 0;
             bool currentFailed = false;
             bool currentInvalid = false;
+            bool hasNonFailedRow = false;
             var currentAt = new List<RateRating>(expectedRates.Length);
 
             int odOrdinal = isVsrg ? 11 : 9;
@@ -344,18 +345,8 @@ namespace OpenRT.Storage
                     currentTicks = reader.GetInt64(4);
                     currentFailed = false;
                     currentInvalid = false;
+                    hasNonFailedRow = false;
                     currentAt = new List<RateRating>(expectedRates.Length);
-                }
-
-                if (currentOd == null && !reader.IsDBNull(odOrdinal))
-                    currentOd = reader.GetDouble(odOrdinal);
-                if (currentBpm == null && !reader.IsDBNull(bpmOrdinal))
-                    currentBpm = reader.GetDouble(bpmOrdinal);
-                if (string.IsNullOrEmpty(currentTimingHash) && !reader.IsDBNull(timingHashOrdinal))
-                {
-                    string rowTiming = reader.GetString(timingHashOrdinal);
-                    if (!string.IsNullOrEmpty(rowTiming))
-                        currentTimingHash = rowTiming;
                 }
 
                 if (isVsrg && string.IsNullOrEmpty(currentChartHash) && !reader.IsDBNull(9))
@@ -367,9 +358,36 @@ namespace OpenRT.Storage
 
                 if (reader.GetInt64(8) != 0)
                 {
+                    if (!hasNonFailedRow)
+                    {
+                        if (currentOd == null && !reader.IsDBNull(odOrdinal))
+                            currentOd = reader.GetDouble(odOrdinal);
+                        if (currentBpm == null && !reader.IsDBNull(bpmOrdinal))
+                            currentBpm = reader.GetDouble(bpmOrdinal);
+                        if (string.IsNullOrEmpty(currentTimingHash) && !reader.IsDBNull(timingHashOrdinal))
+                        {
+                            string rowTiming = reader.GetString(timingHashOrdinal);
+                            if (!string.IsNullOrEmpty(rowTiming))
+                                currentTimingHash = rowTiming;
+                        }
+                    }
                     currentFailed = true;
                     currentLength = reader.GetInt64(3);
                     currentTicks = reader.GetInt64(4);
+                    continue;
+                }
+
+                if (!MergeNonFailedRowInputs(
+                        reader,
+                        odOrdinal,
+                        bpmOrdinal,
+                        timingHashOrdinal,
+                        ref hasNonFailedRow,
+                        ref currentOd,
+                        ref currentBpm,
+                        ref currentTimingHash))
+                {
+                    currentInvalid = true;
                     continue;
                 }
 
@@ -611,6 +629,7 @@ namespace OpenRT.Storage
             long currentTicks = 0;
             bool currentFailed = false;
             bool currentInvalid = false;
+            bool hasNonFailedRow = false;
             var currentAt = new List<RateRating>(expectedRates.Length);
 
             void FlushGroup()
@@ -660,18 +679,8 @@ namespace OpenRT.Storage
                     currentTicks = reader.GetInt64(ticksOrdinal);
                     currentFailed = false;
                     currentInvalid = false;
+                    hasNonFailedRow = false;
                     currentAt = new List<RateRating>(expectedRates.Length);
-                }
-
-                if (odOrdinal >= 0 && currentOd == null && !reader.IsDBNull(odOrdinal))
-                    currentOd = reader.GetDouble(odOrdinal);
-                if (bpmOrdinal >= 0 && currentBpm == null && !reader.IsDBNull(bpmOrdinal))
-                    currentBpm = reader.GetDouble(bpmOrdinal);
-                if (timingHashOrdinal >= 0 && string.IsNullOrEmpty(currentTimingHash) && !reader.IsDBNull(timingHashOrdinal))
-                {
-                    string rowTiming = reader.GetString(timingHashOrdinal);
-                    if (!string.IsNullOrEmpty(rowTiming))
-                        currentTimingHash = rowTiming;
                 }
 
                 if (chartHashOrdinal >= 0 && string.IsNullOrEmpty(currentChartHash) && !reader.IsDBNull(chartHashOrdinal))
@@ -683,9 +692,36 @@ namespace OpenRT.Storage
 
                 if (reader.GetInt64(failedOrdinal) != 0)
                 {
+                    if (!hasNonFailedRow)
+                    {
+                        if (odOrdinal >= 0 && currentOd == null && !reader.IsDBNull(odOrdinal))
+                            currentOd = reader.GetDouble(odOrdinal);
+                        if (bpmOrdinal >= 0 && currentBpm == null && !reader.IsDBNull(bpmOrdinal))
+                            currentBpm = reader.GetDouble(bpmOrdinal);
+                        if (timingHashOrdinal >= 0 && string.IsNullOrEmpty(currentTimingHash) && !reader.IsDBNull(timingHashOrdinal))
+                        {
+                            string rowTiming = reader.GetString(timingHashOrdinal);
+                            if (!string.IsNullOrEmpty(rowTiming))
+                                currentTimingHash = rowTiming;
+                        }
+                    }
                     currentFailed = true;
                     currentLength = reader.GetInt64(lengthOrdinal);
                     currentTicks = reader.GetInt64(ticksOrdinal);
+                    continue;
+                }
+
+                if (!MergeNonFailedRowInputs(
+                        reader,
+                        odOrdinal,
+                        bpmOrdinal,
+                        timingHashOrdinal,
+                        ref hasNonFailedRow,
+                        ref currentOd,
+                        ref currentBpm,
+                        ref currentTimingHash))
+                {
+                    currentInvalid = true;
                     continue;
                 }
 
@@ -834,6 +870,51 @@ namespace OpenRT.Storage
                 p.Failed.Value = 0;
                 insertCmd.ExecuteNonQuery();
             }
+        }
+
+        private static bool MergeNonFailedRowInputs(
+            SqliteDataReader reader,
+            int odOrdinal,
+            int bpmOrdinal,
+            int timingHashOrdinal,
+            ref bool hasNonFailedRow,
+            ref double? currentOd,
+            ref double? currentBpm,
+            ref string currentTimingHash)
+        {
+            double? rowOd = odOrdinal >= 0 && !reader.IsDBNull(odOrdinal) ? reader.GetDouble(odOrdinal) : null;
+            double? rowBpm = bpmOrdinal >= 0 && !reader.IsDBNull(bpmOrdinal) ? reader.GetDouble(bpmOrdinal) : null;
+            string rowTiming = timingHashOrdinal >= 0 && !reader.IsDBNull(timingHashOrdinal)
+                ? reader.GetString(timingHashOrdinal)
+                : "";
+
+            if ((rowOd is double od && !double.IsFinite(od)) || (rowBpm is double bpm && !double.IsFinite(bpm)))
+                return false;
+
+            bool hasAnyInput = rowOd.HasValue || rowBpm.HasValue || rowTiming.Length > 0;
+            bool hasAllInputs = rowOd.HasValue && rowBpm.HasValue && rowTiming.Length > 0;
+            if (hasAnyInput && !hasAllInputs)
+                return false;
+
+            if (!hasNonFailedRow)
+            {
+                hasNonFailedRow = true;
+                currentOd = rowOd;
+                currentBpm = rowBpm;
+                currentTimingHash = rowTiming;
+                return true;
+            }
+
+            return SameNullableDouble(currentOd, rowOd)
+                && SameNullableDouble(currentBpm, rowBpm)
+                && string.Equals(currentTimingHash, rowTiming, StringComparison.Ordinal);
+        }
+
+        private static bool SameNullableDouble(double? left, double? right)
+        {
+            if (left is null && right is null) return true;
+            if (left is not double l || right is not double r) return false;
+            return l == r;
         }
 
         private static double[] SortedCopy(IReadOnlyList<double> rates)

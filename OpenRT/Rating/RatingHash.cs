@@ -78,8 +78,8 @@ namespace OpenRT.Rating
                 rest = rest[CountBytes..];
                 foreach (SnapTimingPoint point in timing)
                 {
-                    BinaryPrimitives.WriteDoubleBigEndian(rest, point.TimeSeconds);
-                    BinaryPrimitives.WriteDoubleBigEndian(rest[8..], point.Bpm);
+                    BinaryPrimitives.WriteDoubleBigEndian(rest, NormalizeZero(point.TimeSeconds));
+                    BinaryPrimitives.WriteDoubleBigEndian(rest[8..], NormalizeZero(point.Bpm));
                     BinaryPrimitives.WriteInt32BigEndian(rest[16..], point.BeatUnit);
                     rest = rest[PointBytes..];
                 }
@@ -136,8 +136,8 @@ namespace OpenRT.Rating
                 rest = rest[CountBytes..];
                 foreach (SnapTimingPoint point in timing)
                 {
-                    BinaryPrimitives.WriteDoubleBigEndian(rest, point.TimeSeconds);
-                    BinaryPrimitives.WriteDoubleBigEndian(rest[8..], point.Bpm);
+                    BinaryPrimitives.WriteDoubleBigEndian(rest, NormalizeZero(point.TimeSeconds));
+                    BinaryPrimitives.WriteDoubleBigEndian(rest[8..], NormalizeZero(point.Bpm));
                     BinaryPrimitives.WriteInt32BigEndian(rest[16..], point.BeatUnit);
                     rest = rest[PointBytes..];
                 }
@@ -176,6 +176,8 @@ namespace OpenRT.Rating
                 ArrayPool<byte>.Shared.Return(buffer);
             }
         }
+
+        private static double NormalizeZero(double value) => value == 0.0 ? 0.0 : value;
 
         // A chart is rated with its notes by start, and those at one time in the order of its file.
         private static IEnumerable<JudgedNote> ByStart(IReadOnlyList<JudgedNote> notes)

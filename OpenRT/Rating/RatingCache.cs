@@ -344,33 +344,31 @@ namespace OpenRT.Rating
 
         internal static double? InputTempoOf(BeatmapDifficulty difficulty, BeatmapSet? set = null)
         {
+            BeatmapMeta? meta = (set ?? difficulty.ParentSet)?.Meta;
+            if (meta != null)
+            {
+                if (!double.IsFinite(meta.Bpm))
+                    return null;
+                if (meta.TimingPoints is { Count: > 0 } metaPoints)
+                    return FirstFiniteTimingBpm(metaPoints);
+                return meta.Bpm > 0.0 ? meta.Bpm : 120.0;
+            }
+
             IReadOnlyList<TimingPoint>? chartPoints = ChartTimingOf(difficulty);
             if (chartPoints != null)
                 return FirstFiniteTimingBpm(chartPoints);
-
-            BeatmapMeta? meta = (set ?? difficulty.ParentSet)?.Meta;
-            if (meta == null)
-                return 0.0;
-            if (!double.IsFinite(meta.Bpm))
-                return null;
-            if (meta.TimingPoints is { Count: > 0 } metaPoints)
-            {
-                double? firstBpm = FirstFiniteTimingBpm(metaPoints);
-                if (firstBpm is null)
-                    return null;
-                return meta.Bpm != 0.0 ? meta.Bpm : firstBpm.Value;
-            }
-            return meta.Bpm;
+            return 0.0;
         }
 
         internal static string InputTimingHashOf(BeatmapDifficulty difficulty, BeatmapSet? set = null)
         {
-            IReadOnlyList<TimingPoint>? chartPoints = ChartTimingOf(difficulty);
-            if (chartPoints != null)
-                return RatingHash.TimingOf(chartPoints);
             BeatmapMeta? meta = (set ?? difficulty.ParentSet)?.Meta;
             if (meta != null)
                 return RatingHash.TimingOf(meta);
+
+            IReadOnlyList<TimingPoint>? chartPoints = ChartTimingOf(difficulty);
+            if (chartPoints != null)
+                return RatingHash.TimingOf(chartPoints);
             return RatingHash.TimingOf(Array.Empty<TimingPoint>());
         }
 
@@ -722,6 +720,16 @@ namespace OpenRT.Rating
                         result.TempoBpm = InputTempoOf(difficulty);
                     if (string.IsNullOrEmpty(result.TimingHash))
                         result.TimingHash = InputTimingHashOf(difficulty);
+
+                    if (result.OverallDifficulty is not double validOd || !double.IsFinite(validOd)
+                        || result.TempoBpm is not double validBpm || !double.IsFinite(validBpm)
+                        || string.IsNullOrEmpty(result.TimingHash))
+                    {
+                        var (length, ticks) = result.Length != 0 || result.WriteTicks != 0
+                            ? (result.Length, result.WriteTicks)
+                            : difficulty.ParentSet == null ? (0L, 0L) : Stamp(difficulty.ParentSet);
+                        return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
+                    }
                 }
                 return result!;
             }

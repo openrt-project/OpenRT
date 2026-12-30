@@ -119,11 +119,11 @@ namespace OpenRT.Storage
                 overall_difficulty,
                 mode,
                 (r7_version != $version) AS needs_r7,
-                (rhythm_score IS NOT NULL AND (
+                ((rhythm_score IS NOT NULL OR chart_rating_version != '' OR play_rating_version != '') AND (
                     (mode = 0 AND (chart_rating_version != $typing_chart_ver OR play_rating_version != $typing_play_ver))
                     OR (mode = 1 AND (chart_rating_version != $mania_chart_ver OR play_rating_version != $mania_play_ver))
                 )) AS needs_rhythm_rating,
-                (ruleset = $ruleset_openrt AND pp IS NOT NULL AND official_rating_version != $official_ver) AS needs_official_rating
+                (ruleset = $ruleset_openrt AND (pp IS NOT NULL OR official_rating_version != '') AND official_rating_version != $official_ver) AS needs_official_rating
             FROM plays
             WHERE origin = $origin_openrt
               AND (
@@ -136,11 +136,11 @@ namespace OpenRT.Storage
               AND r7_version != $failed_version
               AND (
                   r7_version != $version
-                  OR (rhythm_score IS NOT NULL AND (
+                  OR ((rhythm_score IS NOT NULL OR chart_rating_version != '' OR play_rating_version != '') AND (
                       (mode = 0 AND (chart_rating_version != $typing_chart_ver OR play_rating_version != $typing_play_ver))
                       OR (mode = 1 AND (chart_rating_version != $mania_chart_ver OR play_rating_version != $mania_play_ver))
                   ))
-                  OR (ruleset = $ruleset_openrt AND pp IS NOT NULL AND official_rating_version != $official_ver)
+                  OR (ruleset = $ruleset_openrt AND (pp IS NOT NULL OR official_rating_version != '') AND official_rating_version != $official_ver)
               )
             ORDER BY chart_hash, rate_permille, replay_path;
             """;

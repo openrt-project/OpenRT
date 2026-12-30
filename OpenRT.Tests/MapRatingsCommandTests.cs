@@ -111,7 +111,7 @@ namespace OpenRT.Tests
             string formula = RhythmRating.FormulaOf(File.ReadAllBytes(RhythmRatingModel.DefaultPath));
             Assert.That(line.Properties().Select(p => p.Name), Is.EqualTo(new[] { "chart", "ratingHash", "formula", "rating" }));
             Assert.That((string?)line["chart"], Is.EqualTo(ConvertedIdentities(map).Single()).And.Match("^[0-9a-f]{64}$"));
-            Assert.That((string?)line["formula"], Is.EqualTo(formula).And.Match("^rr-(?:draft|[0-9]{4}-[0-9]{2}-[0-9]{2})-[0-9a-f]{16}$"));
+            Assert.That((string?)line["formula"], Is.EqualTo(formula).And.Match(@"^rr-(?:draft|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\.(?:[2-9]|[1-9][0-9]+))?)-[0-9a-f]{16}$"));
             Assert.That(line["rating"]!.Type, Is.EqualTo(JTokenType.Float).Or.EqualTo(JTokenType.Integer));
             Assert.That(log.Last(), Does.Contain("1 charts with a number, 0 without one, 0 maps or difficulties left out"));
             Assert.That(Directory.GetFiles(maps, "*", SearchOption.AllDirectories), Is.EqualTo(new[] { map }), "the folder is only read");
