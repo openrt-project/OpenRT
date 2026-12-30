@@ -117,6 +117,40 @@ namespace OpenRT.Tests
             Assert.That(MenuRail.ActiveFor(profile, panel, opener, section), Is.EqualTo(expected));
         }
 
+        [Test]
+        public void SettingsGlyphIsASixToothGearJoinedToItsBodyRing()
+        {
+            var glyph = MenuRailGlyphs.Settings;
+            var center = new Vector2(12f, 12f);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(glyph.Lines.Length, Is.EqualTo(6), "six gear teeth");
+                Assert.That(glyph.Arcs.Length, Is.EqualTo(2), "outer gear body ring and inner bore circle");
+                Assert.That(glyph.Dots, Is.Empty);
+
+                var outerRing = glyph.Arcs.OrderByDescending(a => a.Radius).First();
+                var innerBore = glyph.Arcs.OrderBy(a => a.Radius).First();
+                Assert.That((outerRing.X, outerRing.Y, outerRing.Sweep), Is.EqualTo((12f, 12f, 360f)));
+                Assert.That((innerBore.X, innerBore.Y, innerBore.Sweep), Is.EqualTo((12f, 12f, 360f)));
+                // At 2px stroke thickness (1px half-width), leave a clear gap between bore outer edge and body inner edge.
+                Assert.That(outerRing.Radius - innerBore.Radius, Is.GreaterThanOrEqualTo(3.5f));
+
+                foreach (var tooth in glyph.Lines)
+                {
+                    Assert.That(tooth.Length, Is.EqualTo(4), "stub tooth polyline");
+                    // Both root endpoints sit on the outer gear body ring so no tooth floats detached.
+                    Assert.That(Vector2.Distance(tooth[0], center), Is.EqualTo(outerRing.Radius).Within(0.3f));
+                    Assert.That(Vector2.Distance(tooth[^1], center), Is.EqualTo(outerRing.Radius).Within(0.3f));
+                    foreach (var pt in tooth)
+                    {
+                        Assert.That(pt.X, Is.InRange(1.5f, 22.5f));
+                        Assert.That(pt.Y, Is.InRange(1.5f, 22.5f));
+                    }
+                }
+            });
+        }
+
         // ---------------------------------------------------------------- keyboard on song select
 
         private static SongSelectScreen ScreenWithRail(RailDestination active = RailDestination.Play)
