@@ -300,11 +300,33 @@ namespace OpenRT
             public static partial string ScoresLocal();
 
             /// <summary>
+            /// Where: Song Select, right half of the speed switch in the Scores heading
+            /// Means: lists plays from every speed together, ranked by Rhythm Score
+            /// Room: about 14 letters, one line
+            /// </summary>
+            public static partial string ScoresAllSpeeds();
+
+            /// <summary>
             /// Where: Song Select, centre of the results panel
             /// Means: nothing has been saved for this chart
             /// Room: about 60 letters, one line
             /// </summary>
             public static partial string ScoresEmpty();
+
+            /// <summary>
+            /// Where: Song Select, centre of the results panel when no play is saved at the chosen speed
+            /// Means: nothing has been saved for this chart at the speed currently selected
+            /// Room: about 40 letters, one line
+            /// </summary>
+            /// <param name="speed">a playback speed such as 1.00x or 1.25x</param>
+            public static partial string ScoresEmptyAtSpeed(string speed);
+
+            /// <summary>
+            /// Where: Song Select, button under song-select-scores-empty-at-speed in the results panel
+            /// Means: switches the results panel to list plays from every speed together
+            /// Room: about 18 letters, one line
+            /// </summary>
+            public static partial string ShowAllSpeeds();
 
             /// <summary>
             /// Where: Song Select, centre of the results panel, in place of song-select-scores-empty

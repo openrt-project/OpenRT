@@ -42,6 +42,9 @@ namespace OpenRT.UI.Screens
         /// <summary>The difficulty buttons under the song's details; Left and Right move over them and Enter or Space chooses one.</summary>
         Difficulties,
 
+        /// <summary>The chosen-speed | All speeds segmented toggle in the "Scores" panel; Left and Right switch scopes.</summary>
+        ScoreScope,
+
         /// <summary>The Played | R7 segmented toggle in the "Your best" panel; Left and Right switch modes.</summary>
         ScoreMode,
 
@@ -100,7 +103,8 @@ namespace OpenRT.UI.Screens
         RailDestination RailActive = RailDestination.Play,
         double? BackdropDim = null,
         LaneLayouts? Layouts = null,
-        int PlaybackRatePermille = PlaybackSpeed.DefaultPermille);
+        int PlaybackRatePermille = PlaybackSpeed.DefaultPermille,
+        bool AllSpeedsScores = false);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in
@@ -173,6 +177,9 @@ namespace OpenRT.UI.Screens
         private int scoreCount;
         private ScoreListState scoreState = ScoreListState.Ready;
         private bool isR7Scores;
+        private bool allSpeedsScores;
+        private bool showScoreSpeedScope;
+        private int scoreRatePermille = PlaybackSpeed.DefaultPermille;
         private bool hasLibraryForScores = true;
         private string? scoreChartKey;
         // What a held press on the list landed on, resolved when it went down so a click is not moved by a list that eased on.
@@ -341,6 +348,9 @@ namespace OpenRT.UI.Screens
         /// <summary>Raised when the "Your best" mode toggle switches between Played (<c>false</c>) and R7 (<c>true</c>).</summary>
         public event Action<bool>? OnScoreModeChanged;
 
+        /// <summary>Raised when the "Scores" speed switch changes between chosen speed (<c>false</c>) and all speeds (<c>true</c>).</summary>
+        public event Action<bool>? OnScoreSpeedScopeChanged;
+
         /// <summary>Raised when a score row in "Your best" is clicked or activated with Enter/Space.</summary>
         public event Action<int>? OnScoreSelected;
 
@@ -352,6 +362,9 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Whether the "Your best" panel is currently showing R7 rankings.</summary>
         public bool IsR7Scores { get { lock (sync) return isR7Scores; } }
+
+        /// <summary>Whether the "Scores" panel is currently showing plays across all speeds ordered by Rhythm Score.</summary>
+        public bool AllSpeedsScores { get { lock (sync) return allSpeedsScores; } }
 
         /// <summary>The control the keyboard focus is on.</summary>
         public SongSelectFocus FocusedStop
@@ -395,8 +408,8 @@ namespace OpenRT.UI.Screens
 
         private List<SongSelectFocus> BuildFocusOrderLocked()
         {
-            // Tabs, Ruleset, ScoreMode, and Scores join Tab order only when visible so single-mode/empty-DB states keep exact Tab counts.
-            var order = new List<SongSelectFocus>(10);
+            // Tabs, Ruleset, ScoreScope, ScoreMode, and Scores join Tab order only when visible so single-mode/empty-DB states keep exact Tab counts.
+            var order = new List<SongSelectFocus>(11);
             if (hasRail) order.Add(SongSelectFocus.Rail);
             if (tabCount > 1) order.Add(SongSelectFocus.Tabs);
             if (hasRulesetSwitcher) order.Add(SongSelectFocus.Ruleset);
@@ -405,6 +418,7 @@ namespace OpenRT.UI.Screens
             // With the rail, Settings is one of its entries.
             if (!hasRail) order.Add(SongSelectFocus.Settings);
             if (pillCount > 0) order.Add(SongSelectFocus.Difficulties);
+            if (HasScoreScopeLocked()) order.Add(SongSelectFocus.ScoreScope);
             if (HasScoreModeLocked()) order.Add(SongSelectFocus.ScoreMode);
             if (HasScoresLocked()) order.Add(SongSelectFocus.Scores);
             order.Add(SongSelectFocus.Search);
@@ -415,6 +429,8 @@ namespace OpenRT.UI.Screens
         private bool HasScoresLocked() => hasLibraryForScores && scoreState == ScoreListState.Ready && scoreCount > 0;
 
         private bool HasScoreModeLocked() => hasLibraryForScores && ((scoreState == ScoreListState.Ready && scoreCount > 0) || isR7Scores);
+
+        private bool HasScoreScopeLocked() => hasLibraryForScores && (showScoreSpeedScope || allSpeedsScores);
 
         /// <summary>
         /// A click on <paramref name="action"/> (a <see cref="SongSelectHit"/> constant): a row or a difficulty button leaves the
@@ -434,6 +450,11 @@ namespace OpenRT.UI.Screens
                     break;
                 case SongSelectHit.SearchAction:
                     SetFocus(SongSelectFocus.Search);
+                    break;
+                case SongSelectHit.ScoreScopeSpeedAction:
+                case SongSelectHit.ScoreScopeAllAction:
+                case SongSelectHit.ScoreShowAllSpeedsAction:
+                    SetFocus(SongSelectFocus.ScoreScope);
                     break;
                 case SongSelectHit.ScoreModePlayedAction:
                 case SongSelectHit.ScoreModeR7Action:
@@ -625,26 +646,42 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Synchronizes the local score list state, resetting scroll and row selection when the chart or score mode changes.</summary>
+        /// <summary>Synchronizes the local score list state, resetting scroll and row selection when the chart, score mode, or speed scope changes.</summary>
         public void SyncScores(
             IReadOnlyList<ScoreRow>? scores,
             ScoreListState state,
             bool r7Mode,
             string? chartKey,
             float? viewportHeight = null,
-            bool hasLibrary = true)
+            bool hasLibrary = true,
+            bool allSpeeds = false,
+            bool showSpeedScope = false,
+            int ratePermille = PlaybackSpeed.DefaultPermille)
         {
             lock (sync)
             {
                 if (viewportHeight is float vh && float.IsFinite(vh) && vh >= 0f)
                     scoresViewportHeight = vh;
-                SyncScoresLocked(scores?.Count ?? 0, state, r7Mode, chartKey, hasLibrary);
+                SyncScoresLocked(scores?.Count ?? 0, state, r7Mode, chartKey, hasLibrary, allSpeeds, showSpeedScope, ratePermille);
             }
         }
 
-        private void SyncScoresLocked(int count, ScoreListState state, bool r7Mode, string? chartKey, bool hasLibrary)
+        private void SyncScoresLocked(
+            int count,
+            ScoreListState state,
+            bool r7Mode,
+            string? chartKey,
+            bool hasLibrary,
+            bool allSpeeds,
+            bool showSpeedScope,
+            int ratePermille)
         {
-            if (!string.Equals(scoreChartKey, chartKey, StringComparison.Ordinal) || isR7Scores != r7Mode)
+            int normalizedRate = PlaybackSpeed.NormalizePermille(ratePermille);
+            bool speedChanged = !allSpeeds && scoreRatePermille != normalizedRate;
+            if (!string.Equals(scoreChartKey, chartKey, StringComparison.Ordinal)
+                || isR7Scores != r7Mode
+                || allSpeedsScores != allSpeeds
+                || speedChanged)
             {
                 scoreChartKey = chartKey;
                 scoreScrollOffset = 0f;
@@ -652,6 +689,9 @@ namespace OpenRT.UI.Screens
             }
 
             isR7Scores = r7Mode;
+            allSpeedsScores = allSpeeds;
+            showScoreSpeedScope = showSpeedScope;
+            scoreRatePermille = normalizedRate;
             scoreState = state;
             scoreCount = Math.Max(0, count);
             hasLibraryForScores = hasLibrary;
@@ -679,8 +719,10 @@ namespace OpenRT.UI.Screens
             if (focusStop == SongSelectFocus.Ruleset && !hasRulesetSwitcher)
                 focusStop = SongSelectFocus.List;
             if (focusStop == SongSelectFocus.Scores && !HasScoresLocked())
-                focusStop = HasScoreModeLocked() ? SongSelectFocus.ScoreMode : SongSelectFocus.List;
+                focusStop = HasScoreModeLocked() ? SongSelectFocus.ScoreMode : (HasScoreScopeLocked() ? SongSelectFocus.ScoreScope : SongSelectFocus.List);
             if (focusStop == SongSelectFocus.ScoreMode && !HasScoreModeLocked())
+                focusStop = HasScoreScopeLocked() ? SongSelectFocus.ScoreScope : SongSelectFocus.List;
+            if (focusStop == SongSelectFocus.ScoreScope && !HasScoreScopeLocked())
                 focusStop = SongSelectFocus.List;
         }
 
@@ -755,6 +797,62 @@ namespace OpenRT.UI.Screens
                 selectedScoreIndex = 0;
                 modeMenuOpen = false;
             }
+        }
+
+        /// <summary>Sets the score speed scope to chosen speed (<c>false</c>) or all speeds (<c>true</c>), raising <see cref="OnScoreSpeedScopeChanged"/> on change.</summary>
+        public void SelectScoreSpeedScope(bool allSpeeds)
+        {
+            bool changed;
+            lock (sync)
+            {
+                changed = allSpeedsScores != allSpeeds;
+                if (changed)
+                {
+                    allSpeedsScores = allSpeeds;
+                    scoreScrollOffset = 0f;
+                    selectedScoreIndex = 0;
+                }
+                DemoteInvalidScoreFocusLocked();
+            }
+            if (changed) OnScoreSpeedScopeChanged?.Invoke(allSpeeds);
+        }
+
+        /// <summary>Toggles chosen speed | All speeds while <see cref="SongSelectFocus.ScoreScope"/> has focus; returns false otherwise.</summary>
+        public bool ToggleScoreSpeedScope()
+        {
+            bool next;
+            lock (sync)
+            {
+                if (focusStop != SongSelectFocus.ScoreScope || !HasScoreScopeLocked()) return false;
+                next = !allSpeedsScores;
+                allSpeedsScores = next;
+                scoreScrollOffset = 0f;
+                selectedScoreIndex = 0;
+                DemoteInvalidScoreFocusLocked();
+            }
+            OnScoreSpeedScopeChanged?.Invoke(next);
+            return true;
+        }
+
+        /// <summary>Left (-1) chooses current speed and Right (1) chooses All speeds while <see cref="SongSelectFocus.ScoreScope"/> has focus.</summary>
+        public bool MoveScoreSpeedScope(int direction)
+        {
+            bool next = direction > 0;
+            bool changed;
+            lock (sync)
+            {
+                if (focusStop != SongSelectFocus.ScoreScope || !HasScoreScopeLocked()) return false;
+                changed = allSpeedsScores != next;
+                if (changed)
+                {
+                    allSpeedsScores = next;
+                    scoreScrollOffset = 0f;
+                    selectedScoreIndex = 0;
+                    DemoteInvalidScoreFocusLocked();
+                }
+            }
+            if (changed) OnScoreSpeedScopeChanged?.Invoke(next);
+            return true;
         }
 
         /// <summary>Sets the score mode to Played (<c>false</c>) or R7 (<c>true</c>), raising <see cref="OnScoreModeChanged"/> on change.</summary>
@@ -869,11 +967,22 @@ namespace OpenRT.UI.Screens
             return true;
         }
 
-        /// <summary>Handles a click on a score mode segment or score row; returns false for non-score controls.</summary>
+        /// <summary>Handles a click on a score speed scope segment, mode segment, or score row; returns false for non-score controls.</summary>
         public bool HandleScoreClick(SongSelectHit hit)
         {
             switch (hit.Action)
             {
+                case SongSelectHit.ScoreScopeSpeedAction:
+                    lock (sync) { if (!HasScoreScopeLocked()) return true; }
+                    NoteClick(hit.Action);
+                    SelectScoreSpeedScope(false);
+                    return true;
+                case SongSelectHit.ScoreScopeAllAction:
+                case SongSelectHit.ScoreShowAllSpeedsAction:
+                    lock (sync) { if (!HasScoreScopeLocked()) return true; }
+                    NoteClick(hit.Action);
+                    SelectScoreSpeedScope(true);
+                    return true;
                 case SongSelectHit.ScoreModePlayedAction:
                     lock (sync) { if (!HasScoreModeLocked()) return true; }
                     NoteClick(hit.Action);
@@ -902,6 +1011,8 @@ namespace OpenRT.UI.Screens
             {
                 if (hit.Action is SongSelectHit.ScoresAreaAction or SongSelectHit.ScoreAction
                         or SongSelectHit.ScoreModePlayedAction or SongSelectHit.ScoreModeR7Action
+                        or SongSelectHit.ScoreScopeSpeedAction or SongSelectHit.ScoreScopeAllAction
+                        or SongSelectHit.ScoreShowAllSpeedsAction
                     && hit.Rect.Contains(canvasPoint))
                 {
                     return true;
@@ -1203,7 +1314,15 @@ namespace OpenRT.UI.Screens
                     }
                 }
                 hasRulesetSwitcher = input.ScoringPopover != null || !string.IsNullOrWhiteSpace(input.ActiveRulesetLabel);
-                SyncScoresLocked(scores.Count, input.ScoreState, input.IsR7Scores, input.ScoreChartKey, hasLibrary);
+                SyncScoresLocked(
+                    scores.Count,
+                    input.ScoreState,
+                    input.IsR7Scores,
+                    input.ScoreChartKey,
+                    hasLibrary,
+                    input.AllSpeedsScores,
+                    showSpeedScope: hasLibrary && selected != null,
+                    ratePermille: input.PlaybackRatePermille);
                 bool speedChipHovered = !UnderOverlay && drag.Phase is not (DragPhase.Dragging or DragPhase.Gliding)
                     && hover is { } speedPointer
                     && (!BesidePanel || PointsBesidePanel(speedPointer, drawn.Hits))
@@ -1222,7 +1341,8 @@ namespace OpenRT.UI.Screens
                     ModeTabs: input.ModeTabs, ModeMenuOpen: modeMenuOpen, ModeMenuHighlight: modeMenuHighlight,
                     RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip, BackdropDim: input.BackdropDim,
                     ModeMenuLayouts: modeMenuOpen && modeMenuLayouts,
-                    PlaybackRatePermille: input.PlaybackRatePermille, SpeedChipHovered: speedChipHovered);
+                    PlaybackRatePermille: input.PlaybackRatePermille, SpeedChipHovered: speedChipHovered,
+                    AllSpeedsScores: allSpeedsScores);
             }
 
             if (SynchronousArt) Art.Drain();
@@ -1300,6 +1420,7 @@ namespace OpenRT.UI.Screens
                     SongSelectFocus.Settings => FocusTargets.Settings,
                     SongSelectFocus.Search => FocusTargets.Search,
                     SongSelectFocus.Difficulties => FocusTargets.Pill(pillFocus),
+                    SongSelectFocus.ScoreScope => allSpeedsScores ? FocusTargets.ScoreScopeAll : FocusTargets.ScoreScopeSpeed,
                     SongSelectFocus.ScoreMode => isR7Scores ? FocusTargets.ScoreModeR7 : FocusTargets.ScoreModePlayed,
                     SongSelectFocus.Scores => FocusTargets.Scores,
                     _ => FocusTargets.List

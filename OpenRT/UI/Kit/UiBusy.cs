@@ -31,7 +31,10 @@ namespace OpenRT.UI.Kit
         TextRaster = 1 << 6,
 
         /// <summary>A search is due, running, or finished and not yet applied to the list.</summary>
-        Search = 1 << 7
+        Search = 1 << 7,
+
+        /// <summary>Local scores for the selected chart are being read on a background worker.</summary>
+        Scores = 1 << 8
     }
 
     /// <summary>
