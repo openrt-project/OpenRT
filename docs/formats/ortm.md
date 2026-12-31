@@ -545,7 +545,7 @@ In the timing points, the first one has an `offset`, so key 1 holds it in ticks,
 
 The preview time, key 16, is 20 seconds (200,000,000 ticks). The chart has no key 2 or key 3, because it has no online id and no background of its own, and no key 5, because the example has no hitsounds.
 
-The package holds `map.cbor`, `audio.ogg` and `bg.png`. The chart's [identity](#chart-identity) is `60bdbf25c80d209ee7d0070b2a196d362025f6ebc4e668dcf7879dd48e7038fa` in version `draft` of its calculation. Renaming the chart from `Normal` to `Easy` or changing the tempo of the second timing point would keep it. Moving the second note by one tick would change it.
+The package holds `map.cbor`, `audio.ogg` and `bg.png`. The chart's [identity](#chart-identity) is `21ed58bda61f5b5af815644c6f4c4bca3ac7bcd16259e5087f7dd41670d6a147` in version `2026-12-31` of its calculation. Renaming the chart from `Normal` to `Easy` or changing the tempo of the second timing point would keep it. Moving the second note by one tick would change it.
 
 ## Validation
 

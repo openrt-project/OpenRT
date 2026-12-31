@@ -16,7 +16,7 @@ namespace OpenRT.Tests.Formats
     public class OrtmPackageTests
     {
         private const string ExpectedWorkedChartHash =
-            "60bdbf25c80d209ee7d0070b2a196d362025f6ebc4e668dcf7879dd48e7038fa";
+            "21ed58bda61f5b5af815644c6f4c4bca3ac7bcd16259e5087f7dd41670d6a147";
 
         private string root = "";
 

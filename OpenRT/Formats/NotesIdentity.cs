@@ -30,7 +30,7 @@ namespace OpenRT.Formats
         /// The version of the calculation: the UTC date it was settled on, or <c>draft</c> while it can still change. It is
         /// part of the text, so identities of two versions never match.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         /// <summary>How long the hash is in bytes.</summary>
         public const int DigestByteLength = SHA256.HashSizeInBytes;

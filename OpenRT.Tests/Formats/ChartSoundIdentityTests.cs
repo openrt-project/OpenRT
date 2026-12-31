@@ -145,13 +145,13 @@ namespace OpenRT.Tests.Formats
         {
             var pinned = new Dictionary<string, string>
             {
-                ["BMS"] = "beae4c2ed863807f19f94bccda25c2be0a11c223c93d92f330e4c5bf7ace60da",
-                ["BMS at another tempo"] = "0b038414e73549d21ea35972171c71d82381370e1e14dcaebb80682e134459f3",
-                ["PMS"] = "9a8ce353fc82d0cd63d3605e7ac083d1ca253b8f6b28a5887be74b1b70c1dd91",
-                ["osu!mania"] = "1212e3e994d403ac95da34a8b8c7fd0afca270f13f644911e9904d9ff1c47152",
-                ["StepMania"] = "a4d07068498428c4cd0d6dfb8a08cf59c0bdb2fd97c5019fba8f20b0b6ac79f7",
-                ["read from the .rtm"] = "dc3901f7fa1fee07298986637abd9b6ab117426ed4fe7080d42db4810ff6a258",
-                ["read from the .ortm"] = "dc3901f7fa1fee07298986637abd9b6ab117426ed4fe7080d42db4810ff6a258"
+                ["BMS"] = "8d724d102b8ab61e3f4894509b357bfbb121a897e5ad6d661a7e491109c88e52",
+                ["BMS at another tempo"] = "d9089ef1958c2cee6bd58156bc3b094fc9d71c6391158dd8c70beff44a581b0c",
+                ["PMS"] = "0a607c0fb289e4d16d4a00632e683900f0b91e96ee1fbc344351087cb16870e9",
+                ["osu!mania"] = "c38ce6af6b346917bacb9a14b66ea9e5138bfc13a382edea7d7d3e02a0d3a530",
+                ["StepMania"] = "870b5e689a96495081b1b2a538bcc7010eb77e07cfe244ad5e45b5b1e6e7564a",
+                ["read from the .rtm"] = "e8b7dc90a5f2745f5633cbdbd68a4fdf2cc21885776ed5de4db07ea0a0fef5e7",
+                ["read from the .ortm"] = "e8b7dc90a5f2745f5633cbdbd68a4fdf2cc21885776ed5de4db07ea0a0fef5e7"
             };
             var found = actual.ToArray();
 
