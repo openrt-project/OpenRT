@@ -537,8 +537,8 @@ common-percent-value = { $value }%
 # $value: a number
 common-time-milliseconds = { $value } ms
 
-# Where: size sliders of settings and the skin editor; the speed mark in a mod chip
-# Means: how many times the normal size or speed, and the number comes first: a number field takes the value to edit from the start
+# Where: size sliders of settings and the skin editor
+# Means: how many times the normal size, and the number comes first: a number field takes the value to edit from the start
 # Room: about 6 letters with the number
 # $value: a number
 common-factor-times = { $value }×

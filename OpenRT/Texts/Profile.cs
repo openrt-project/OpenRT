@@ -241,7 +241,7 @@ namespace OpenRT
             /// Means: each press moves to the next set of mods found among the plays, then back to no limit
             /// Room: about 18 letters with the value; long mod lists are cut
             /// </summary>
-            /// <param name="mods">short mod codes such as DT HD, or the text of profile-filter-unrestricted or profile-filter-without-mods</param>
+            /// <param name="mods">short mod codes such as MR NL, or the text of profile-filter-unrestricted or profile-filter-without-mods</param>
             public static partial string FilterByMods(string mods);
 
             /// <summary>

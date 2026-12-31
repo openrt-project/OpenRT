@@ -5,6 +5,7 @@ using System.Numerics;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Localization;
@@ -508,7 +509,7 @@ namespace OpenRT.UI.Screens
             string chart = play.Level.Length > 0 ? $"{play.Title} [{play.Level}]" : play.Title;
             if (p.FittedGlyph(chart, titleWidth, 16f, FontFace.Text, FontWeight.SemiBold, UiTextRole.Text) is { } title)
                 p.DrawGlyph(title, titleX, rect.Y + 5f, UiPainter.TextAnchor.Top, c.Text);
-            string speed = Texts.Common.SpeedFactor(play.Rate.ToString("0.00", CultureInfo.InvariantCulture));
+            string speed = PlaybackSpeed.Format(play.Rate);
             string mods = play.Mods.Value.Length > 0 ? $" · {play.Mods.Value}" : "";
             string rules = play.Rules != null ? $" · {play.Rules.Value}" : "";
             string reading = play.IsEarlierReading ? $" · {Texts.Profile.EarlierReading()}" : "";

@@ -23,8 +23,6 @@ namespace OpenRT.Gameplay.Mods
         public string ShortName => ShortNameText();
         public string Description => DescriptionText();
         public ModCategory Category { get; set; }
-        public double PlaybackRate { get; set; } = 1.0;
-        public bool PreservesPitch { get; set; } = true;
         public List<string> IncompatibleWith { get; set; } = new();
 
         /// <summary>Gameplay mode this mod applies to, or null when it applies to all modes.</summary>

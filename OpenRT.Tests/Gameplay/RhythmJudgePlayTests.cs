@@ -254,14 +254,16 @@ namespace OpenRT.Tests.Gameplay
             Get<VsrgSettings>("vsrgSettings").ActiveRulesetId.Value = VsrgRulesetChoice.IdOfRhythmJudge(level);
         }
 
-        private double RateOf(string mod) => mod == "half-time" ? 0.75 : mod == "double-time" ? 1.5 : 1.0;
+        private int PermilleOf(string speed) => speed == "0.75x" ? 750 : speed == "1.50x" ? 1500 : 1000;
 
-        private void Start(BeatmapDifficulty chart, string mod)
+        private double RateOf(string speed) => PlaybackSpeed.ToRate(PermilleOf(speed));
+
+        private void Start(BeatmapDifficulty chart, string speed)
         {
             mods.ActiveMode = chart.Mode;
-            if (mod.Length > 0 && !mods.IsModActive(mod)) mods.ToggleMod(mod);
+            game.SetPlaybackRatePermille(PermilleOf(speed));
             game.StartGameplay(chart.ParentSet!, chart);
-            OnTestClock(RateOf(mod));
+            OnTestClock(RateOf(speed));
         }
 
         // Shows the results and waits for the replay to be saved; returns the saved file.
@@ -313,10 +315,10 @@ namespace OpenRT.Tests.Gameplay
         // are what judging that recording gives. The rules without a Rhythm Judge level are the chart's OD in the typing mode's
         // official ratings, and Etterna J4 in the lane modes. Shown is grade, score, accuracy, max combo, and the counts from
         // Marvelous to Miss.
-        [TestCase(GameMode.Typing, "", "3cf3499207acf6ab6e675be87a14e03cd38439fc6285269ba699a25f18ede96c", "C 2505 77.27273 7: 0 8 0 1 0 2")]
-        [TestCase(GameMode.Typing, "double-time", "0b1a753413dcf2c32ce47514a7c4133b6defa8e614846b39be5c073b981cafc2", "C 2555 79.54545 8: 0 8 0 1 1 1")]
-        [TestCase(GameMode.Vsrg, "", "5008b1477c42c5591d266365611c2a3b57d880d5f578af994c7988443a46178f", "F 779078 22.90397 4: 5 0 0 1 0 1")]
-        [TestCase(GameMode.Vsrg, "double-time", "adbc698b7f75de736b0893bb62bd3826cf89c17c5ae454b7c8dfabd90a7a110b", "F 804096 32.01682 4: 5 0 1 0 0 1")]
+        [TestCase(GameMode.Typing, "", "f59e6a4b63fd0f6b4a254ce7a80714feae31a5304384e24b584c85f5c8038ae0", "C 2505 77.27273 7: 0 8 0 1 0 2")]
+        [TestCase(GameMode.Typing, "1.50x", "314bcb4cd6dd4f44031f634e375a0e845fba0c04b1380df8014906b7773ad196", "C 2555 79.54545 8: 0 8 0 1 1 1")]
+        [TestCase(GameMode.Vsrg, "", "0e705a42e64a633fb2083d959e502e3122db1359e17166af7ced57f213f999a6", "F 779078 22.90397 4: 5 0 0 1 0 1")]
+        [TestCase(GameMode.Vsrg, "1.50x", "0d771873d28903ba39352efc2912347bb6eb5c5e32a7b4b60dd98e1073c63393", "F 804096 32.01682 4: 5 0 1 0 0 1")]
         public void APlayWithoutALevelStoresItsInputsAsBeforeAndItsFileJudgesAsItPlayed(GameMode mode, string mod, string inputs, string results)
         {
             if (mode == GameMode.Typing)
@@ -414,11 +416,11 @@ namespace OpenRT.Tests.Gameplay
         // The press is 5 ms inside the miss window. The frame on screen by the time it is handled is 20 ms past the window.
         // Under these rules a press that late in the window can still count as a miss; either way it is the press that is judged.
         [TestCase(GameMode.Typing, "", "")]
-        [TestCase(GameMode.Typing, "", "double-time")]
+        [TestCase(GameMode.Typing, "", "1.50x")]
         [TestCase(GameMode.Vsrg, "j4", "")]
-        [TestCase(GameMode.Vsrg, "j4", "half-time")]
+        [TestCase(GameMode.Vsrg, "j4", "0.75x")]
         [TestCase(GameMode.Vsrg, "od8", "")]
-        [TestCase(GameMode.Vsrg, "od8", "double-time")]
+        [TestCase(GameMode.Vsrg, "od8", "1.50x")]
         public void APressHandledAfterTheFrameThatPassedItsNoteHits(GameMode mode, string lanes, string mod)
         {
             double rate = RateOf(mod);
@@ -598,12 +600,12 @@ namespace OpenRT.Tests.Gameplay
 
         // The expected results are worked out from docs/formats/ortr.md. They are those of R9, which is not the default level,
         // and of this test's offsets: a level or an offset lost on every way alike would still change them.
-        [TestCase(GameMode.Typing, "half-time", "B 3419 82.20292 8: 8 1 0 0 2 0")]
+        [TestCase(GameMode.Typing, "0.75x", "B 3419 82.20292 8: 8 1 0 0 2 0")]
         [TestCase(GameMode.Typing, "", "B 3444 82.33437 8: 9 0 0 0 2 0")]
-        [TestCase(GameMode.Typing, "double-time", "B 3419 82.22396 8: 8 1 0 0 2 0")]
-        [TestCase(GameMode.Vsrg, "half-time", "B 814616 80.42321 7: 7 1 0 0 2 0")]
+        [TestCase(GameMode.Typing, "1.50x", "B 3419 82.22396 8: 8 1 0 0 2 0")]
+        [TestCase(GameMode.Vsrg, "0.75x", "B 814616 80.42321 7: 7 1 0 0 2 0")]
         [TestCase(GameMode.Vsrg, "", "B 817839 80.56781 7: 8 0 0 0 2 0")]
-        [TestCase(GameMode.Vsrg, "double-time", "B 814732 80.44636 7: 7 1 0 0 2 0")]
+        [TestCase(GameMode.Vsrg, "1.50x", "B 814732 80.44636 7: 7 1 0 0 2 0")]
         public void ARhythmJudgePlayIsTheSameLiveStoredEvaluatedAndWatched(GameMode mode, string mod, string expected)
         {
             double rate = RateOf(mod);
@@ -692,9 +694,9 @@ namespace OpenRT.Tests.Gameplay
         // The release of A happens 5 real ms inside its window. The frame on screen by then is 35 past the window, and the
         // release, stamped 40 before that frame, is handled after it.
         [TestCase(GameMode.Typing, "")]
-        [TestCase(GameMode.Typing, "double-time")]
+        [TestCase(GameMode.Typing, "1.50x")]
         [TestCase(GameMode.Vsrg, "")]
-        [TestCase(GameMode.Vsrg, "double-time")]
+        [TestCase(GameMode.Vsrg, "1.50x")]
         public void AnInputHandledAfterItsFrameIsJudgedAtItsOwnTime(GameMode mode, string mod)
         {
             double rate = RateOf(mod);
@@ -748,10 +750,10 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(past.AlternateR7, Is.Null, "a play at R7 has no other view");
         }
 
-        [TestCase(GameMode.Typing, "half-time")]
-        [TestCase(GameMode.Typing, "double-time")]
-        [TestCase(GameMode.Vsrg, "half-time")]
-        [TestCase(GameMode.Vsrg, "double-time")]
+        [TestCase(GameMode.Typing, "0.75x")]
+        [TestCase(GameMode.Typing, "1.50x")]
+        [TestCase(GameMode.Vsrg, "0.75x")]
+        [TestCase(GameMode.Vsrg, "1.50x")]
         public void AutoplayUnderRhythmJudgeHasNoMiss(GameMode mode, string mod)
         {
             ChooseLevel(13);

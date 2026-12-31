@@ -660,7 +660,6 @@ namespace OpenRT.Tests
             KeyCount = playedIn.KeyCount,
             ScratchMask = playedIn.ScratchMask,
             PlayedAtUtc = "2026-12-21T10:00:00Z",
-            PlaybackRate = 1.0,
             RatePermille = 1000,
             RhythmScore = rhythmScore,
             R7Version = R7Evaluator.Version,

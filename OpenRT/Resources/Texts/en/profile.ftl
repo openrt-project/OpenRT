@@ -184,7 +184,7 @@ profile-filter-by-speed = Speed: { $speed }
 # Where: Profile page, third filter button
 # Means: each press moves to the next set of mods found among the plays, then back to no limit
 # Room: about 18 letters with the value; long mod lists are cut
-# $mods: short mod codes such as DT HD, or the text of profile-filter-unrestricted or profile-filter-without-mods
+# $mods: short mod codes such as MR NL, or the text of profile-filter-unrestricted or profile-filter-without-mods
 profile-filter-by-mods = Mods: { $mods }
 
 # Where: Profile page, value shown inside the three filter buttons

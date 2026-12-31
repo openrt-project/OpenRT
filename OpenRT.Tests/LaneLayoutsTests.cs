@@ -524,7 +524,7 @@ namespace OpenRT.Tests
                 ScratchMask = scratches,
                 Halves = halves,
                 Mods = mods,
-                PlaybackRate = 1.0,
+                RatePermille = 1000,
                 PlayedAtUtc = "2026-12-01T00:00:00.000Z"
             };
 

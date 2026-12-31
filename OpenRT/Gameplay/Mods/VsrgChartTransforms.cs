@@ -249,8 +249,6 @@ namespace OpenRT.Gameplay.Mods
                 Name = source.Name,
                 OverallDifficulty = source.OverallDifficulty,
                 StarRating = source.StarRating,
-                StarRatingNC = source.StarRatingNC,
-                StarRatingHT = source.StarRatingHT,
                 BgFile = source.BgFile,
                 CustomKeysEnabled = source.CustomKeysEnabled,
                 NumberRowEnabled = source.NumberRowEnabled,

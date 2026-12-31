@@ -1,6 +1,7 @@
 using System;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Rating;
 
 namespace OpenRT.Storage
@@ -102,8 +103,7 @@ namespace OpenRT.Storage
         public int? JudgeLevel { get; init; }
         public double OverallDifficulty { get; init; }
         public double? OdOverride { get; init; }
-        public double PlaybackRate { get; init; } = 1.0;
-        public int RatePermille { get; init; } = 1000;
+        public int RatePermille { get; init; } = PlaybackSpeed.DefaultPermille;
         public string Mods { get; init; } = "";
         public long AudioOffsetMs { get; init; }
         public long VisualOffsetMs { get; init; }

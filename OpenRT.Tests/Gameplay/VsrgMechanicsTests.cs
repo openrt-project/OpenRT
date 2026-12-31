@@ -186,7 +186,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(vsrgMods, Does.Contain(VsrgModIds.Random));
             Assert.That(vsrgMods, Does.Contain(VsrgModIds.NoLongNotes));
             Assert.That(vsrgMods, Does.Contain(VsrgModIds.NoMines));
-            Assert.That(vsrgMods, Does.Contain("double-time"));
+            Assert.That(vsrgMods, Does.Not.Contain("double-time"));
             Assert.That(vsrgMods, Does.Contain("autoplay"));
 
             // Typing mode rejects VSRG mod toggles.

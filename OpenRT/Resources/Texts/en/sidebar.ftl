@@ -70,7 +70,7 @@ sidebar-player-empty = Nothing to play
 # Where: header, the button of common-open-modifiers while at least one mod is on
 # Means: shows which mods are on; a click opens the mod menu
 # Room: about 22 letters in all, one line; cut with an ellipsis when longer
-# $mods: short mod names separated by commas, such as HD, DT 1.5×
+# $mods: short mod names separated by commas, such as MR, NL
 sidebar-mods-active = Mods · { $mods }
 
 ## Header: the player's card

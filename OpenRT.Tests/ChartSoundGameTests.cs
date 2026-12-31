@@ -384,7 +384,7 @@ namespace OpenRT.Tests
             Select(bms);
             WaitFor(() => Track != null, "the preview's mix");
 
-            mods.ToggleMod("double-time");
+            game.SetPlaybackRatePermille(1500);
             Start();
             Assert.That(Waiting, Is.True, "the note sounds are made again for the speed");
             WaitFor(() => !Waiting, "the sounds at 1.5x");

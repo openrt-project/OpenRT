@@ -152,12 +152,6 @@ namespace OpenRT.Beatmaps
         [JsonProperty("starRating")]
         public double StarRating { get; set; } = 1.0;
 
-        [JsonProperty("starRatingNC")]
-        public double? StarRatingNC { get; set; }
-
-        [JsonProperty("starRatingHT")]
-        public double? StarRatingHT { get; set; }
-
         [JsonProperty("bgFile")]
         public string? BgFile { get; set; }
 

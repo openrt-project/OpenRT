@@ -24,10 +24,10 @@ namespace OpenRT.UI.Preview
 
         public static readonly ScoreRow[] LocalScores =
         {
-            new("S", 8_412_660, 97.84, 1187, "DT", "just now", JudgeLabel: "J7", PlayerName: "Nova", IsOwnPlay: true),
+            new("S", 8_412_660, 97.84, 1187, "1.50x", "just now", JudgeLabel: "J7", PlayerName: "Nova", IsOwnPlay: true),
             new("A", 7_905_310, 95.12, 842, "", "yesterday", JudgeLabel: "J4", PlayerName: "Mira", IsOwnPlay: false),
             new("A", 7_610_045, 94.37, 655, "", "3 days ago", JudgeLabel: "Official", PlayerName: "Nova", IsOwnPlay: true),
-            new("B", 6_998_120, 91.80, 403, "HT", "last week", JudgeLabel: "J6", PlayerName: "Sora", IsOwnPlay: false),
+            new("B", 6_998_120, 91.80, 403, "0.75x", "last week", JudgeLabel: "J6", PlayerName: "Sora", IsOwnPlay: false),
             new("B", 6_540_900, 90.02, 377, "", "2 weeks ago", JudgeLabel: "J4", PlayerName: "Nova", IsOwnPlay: true),
         };
 
@@ -57,7 +57,7 @@ namespace OpenRT.UI.Preview
             };
             return new SongSelectView(
                 state, chart, hasLibrary ? chart : null, setCharts, charts, FirstRow: 0, RowOffset: 0f, SelectedRow: index, TotalRows: charts.Count,
-                new[] { say("Play"), say("Browse"), say("Editor"), say("Replays") }, new[] { say("AT"), say("DT 1.5×") },
+                new[] { say("Play"), say("Browse"), say("Editor"), say("Replays") }, new[] { say("AT") },
                 SearchText: "", hasLibrary ? say($"Search {charts.Count} charts, artists and mappers") : say("Search"), SortLabel: say("Rating"),
                 state == LibraryState.Empty
                     ? Array.Empty<ScoreRow>()
@@ -78,7 +78,7 @@ namespace OpenRT.UI.Preview
             var say = StandInWords.Say;
             return new PlayResult(
                 "S", 8_412_660, 97.84, 1187, null, 1203, 98, 21, 6, 14, say("Rating"), "31.42",
-                HitErrors(), TimingRangeMs: 60, PerfectWindowMs: 16, GreatWindowMs: 40, say("DT 1.5×"), say("Played just now"),
+                HitErrors(), TimingRangeMs: 60, PerfectWindowMs: 16, GreatWindowMs: 40, say("1.50x"), say("Played just now"),
                 HasReplay: true, JudgeLabelWords: say("J4"), CanWatchReplay: true, PlayerNameWords: "Nova");
         }
 

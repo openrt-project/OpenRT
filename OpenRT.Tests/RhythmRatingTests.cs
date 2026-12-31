@@ -206,7 +206,8 @@ namespace OpenRT.Tests
             var (set, difficulty) = Build(name);
             var expected = Reference[name];
 
-            var (nm, dt, ht) = RhythmRating.RateAll(set, difficulty);
+            var rated = RhythmRating.RateAt(set, difficulty, new[] { 1.0, 1.5, 0.75 });
+            var (nm, dt, ht) = (rated[0], rated[1], rated[2]);
             double tolerance = name == "mixed" ? TickRoundingTolerance : Tolerance;
 
             AssertMode(expected.Nm, nm, $"{name} NM", tolerance);
@@ -238,12 +239,12 @@ namespace OpenRT.Tests
         }
 
         [TestCaseSource(nameof(ChartNames))]
-        public void RateAtAStandardRateEqualsRateAll(string name)
+        public void RateAtAStandardRateEqualsBatchRateAt(string name)
         {
             var (set, difficulty) = Build(name);
-            var (_, dt, _) = RhythmRating.RateAll(set, difficulty);
+            var dt = RhythmRating.RateAt(set, difficulty, new[] { 1.0, 1.5, 0.75 })[1];
 
-            var single = RhythmRating.Rate(set, difficulty, RhythmRating.DoubleTimeRate);
+            var single = RhythmRating.Rate(set, difficulty, 1.5);
 
             Assert.That(single.Status, Is.EqualTo(dt.Status));
             Assert.That(single.Rr, Is.EqualTo(dt.Rr));
@@ -324,7 +325,8 @@ namespace OpenRT.Tests
             var (set, difficulty) = Chart(new BeatmapMeta { Bpm = 120, Offset = Ms(0) }, 5, notes);
 
             long before = GC.GetAllocatedBytesForCurrentThread();
-            var (nm, dt, ht) = RhythmRating.RateAll(set, difficulty);
+            var rated = RhythmRating.RateAt(set, difficulty, new[] { 1.0, 1.5, 0.75 });
+            var (nm, dt, ht) = (rated[0], rated[1], rated[2]);
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
             Assert.That(new[] { nm.Status, dt.Status, ht.Status }, Has.None.EqualTo(RatingStatus.Failed), nm.ErrorMessage);

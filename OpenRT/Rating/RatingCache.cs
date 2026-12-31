@@ -44,10 +44,10 @@ namespace OpenRT.Rating
         public const int MaxUrgent = 64;
 
         /// <summary>
-        /// The playback rates every difficulty is rated at, ascending: half time, normal speed and double time. A later rate
+        /// The playback rates every difficulty is rated at, ascending: 0.75x, 1.00x and 1.50x. A later rate
         /// grid only lengthens this list; <see cref="ChartRatings.RatingAt"/> looks values up by rate.
         /// </summary>
-        public static IReadOnlyList<double> Rates { get; } = new[] { RhythmRating.HalfTimeRate, 1.0, RhythmRating.DoubleTimeRate };
+        public static IReadOnlyList<double> Rates { get; } = new[] { 0.75, 1.0, 1.5 };
 
         private readonly record struct CompactCacheKey(string CalcId, RatingKey Key);
         private readonly record struct EngineRatingKey(string Engine, RatingKey Key);
@@ -962,15 +962,10 @@ namespace OpenRT.Rating
         {
             try
             {
-                OfficialMods? mods = null;
-                if (Math.Abs(rate - 1.0) <= ChartRatings.RateTolerance) mods = OfficialMods.None;
-                else if (Math.Abs(rate - RhythmRating.DoubleTimeRate) <= ChartRatings.RateTolerance) mods = OfficialMods.DoubleTime;
-                else if (Math.Abs(rate - RhythmRating.HalfTimeRate) <= ChartRatings.RateTolerance) mods = OfficialMods.HalfTime;
-
-                if (mods is { } speed)
+                if (OfficialModResolver.TryFromRate(rate, ChartRatings.RateTolerance) is { } speed)
                     return overallDifficulty is double od ? OfficialStarRating.Calculate(full, speed, od) : OfficialStarRating.Calculate(full, speed);
                 if (overallDifficulty != null)
-                    throw new ArgumentOutOfRangeException(nameof(rate), rate, "ERR_RATING_OD_OVERRIDE_RATE: an overall difficulty override is rated at the mod speeds only");
+                    throw new ArgumentOutOfRangeException(nameof(rate), rate, "ERR_RATING_OD_OVERRIDE_RATE: an overall difficulty override is rated at 0.75x, 1.00x or 1.50x only");
                 return OfficialStarRating.Calculate(full, rate);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NullReferenceException or IndexOutOfRangeException or KeyNotFoundException)

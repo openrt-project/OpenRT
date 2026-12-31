@@ -98,7 +98,7 @@ namespace OpenRT.UI.Screens
         string Grade,
         double Accuracy,
         double PerformanceRating,
-        double PlaybackRate,
+        int RatePermille,
         string Mods,
         string PlayedAtUtc,
         long Score,

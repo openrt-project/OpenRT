@@ -7,6 +7,7 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
@@ -244,8 +245,8 @@ namespace OpenRT.Tests
                 MaxCombo = 412,
                 Marvelous = 280, Perfect = 90, Great = 25, Good = 10, Bad = 2, Miss = 3,
                 JudgeLevel = 7,
-                PlaybackRate = 1.5,
-                Mods = "double-time",
+                RatePermille = 1500,
+                Mods = "",
                 RhythmScore = 28.45,
                 MeanErrorMs = -4.25,
                 UnstableRate = 82.6,
@@ -258,7 +259,7 @@ namespace OpenRT.Tests
             var playedRow = Game.ProjectScoreRow(j7Record, isR7: false, now);
             var j4Row = Game.ProjectScoreRow(j7Record, isR7: true, now);
             Assert.That((playedRow.Grade, playedRow.Score, playedRow.Accuracy, playedRow.Mods, playedRow.JudgeLabel, playedRow.When),
-                Is.EqualTo(("A", 7_500_000L, 94.20, Texts.Mods.FasterSpeedBadge(), Texts.Common.JudgeLevel(7), Texts.Common.AgeMinutes(10))));
+                Is.EqualTo(("A", 7_500_000L, 94.20, PlaybackSpeed.Format(1500), Texts.Common.JudgeLevel(7), Texts.Common.AgeMinutes(10))));
             Assert.That((j4Row.Grade, j4Row.Score, j4Row.Accuracy, j4Row.JudgeLabel),
                 Is.EqualTo(("S", 8_420_000L, 98.10, Texts.Common.JudgeLevel(7))));
 
@@ -339,7 +340,7 @@ namespace OpenRT.Tests
         public void TheSentenceAboutAPlayedDateDoesNotDependOnTheWordsOfItsAge()
         {
             var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
-            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", Grade = "A", PlaybackRate = 1.0 };
+            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", Grade = "A", RatePermille = 1000 };
             WithWords("common", "common-age-one-day = just now\ncommon-date-missing = just now\n", () =>
             {
                 (string At, string Text)[] ages =

@@ -44,54 +44,6 @@ namespace OpenRT.Gameplay.Mods
         {
             RegisterMod(new Mod
             {
-                Id = "half-time",
-                NameText = Texts.Mods.SlowerSpeed,
-                ShortNameText = Texts.Mods.SlowerSpeedBadge,
-                DescriptionText = Texts.Mods.SlowerSpeedTip,
-                Category = ModCategory.DifficultyReduction,
-                PlaybackRate = 0.75,
-                PreservesPitch = true,
-                IncompatibleWith = new List<string> { "double-time", "nightcore", "daycore" }
-            });
-
-            RegisterMod(new Mod
-            {
-                Id = "daycore",
-                NameText = Texts.Mods.SlowerLowerPitch,
-                ShortNameText = Texts.Mods.SlowerLowerPitchBadge,
-                DescriptionText = Texts.Mods.SlowerLowerPitchTip,
-                Category = ModCategory.DifficultyReduction,
-                PlaybackRate = 0.75,
-                PreservesPitch = false,
-                IncompatibleWith = new List<string> { "double-time", "nightcore", "half-time" }
-            });
-
-            RegisterMod(new Mod
-            {
-                Id = "double-time",
-                NameText = Texts.Mods.FasterSpeed,
-                ShortNameText = Texts.Mods.FasterSpeedBadge,
-                DescriptionText = Texts.Mods.FasterSpeedTip,
-                Category = ModCategory.DifficultyIncrease,
-                PlaybackRate = 1.5,
-                PreservesPitch = true,
-                IncompatibleWith = new List<string> { "nightcore", "half-time", "daycore" }
-            });
-
-            RegisterMod(new Mod
-            {
-                Id = "nightcore",
-                NameText = Texts.Mods.FasterHigherPitch,
-                ShortNameText = Texts.Mods.FasterHigherPitchBadge,
-                DescriptionText = Texts.Mods.FasterHigherPitchTip,
-                Category = ModCategory.DifficultyIncrease,
-                PlaybackRate = 1.5,
-                PreservesPitch = false,
-                IncompatibleWith = new List<string> { "double-time", "half-time", "daycore" }
-            });
-
-            RegisterMod(new Mod
-            {
                 Id = "autoplay",
                 NameText = Texts.Common.AutomaticPlay,
                 ShortNameText = Texts.Mods.AutomaticPlayBadge,
@@ -231,7 +183,7 @@ namespace OpenRT.Gameplay.Mods
         }
 
         /// <summary>
-        /// Turns the OD override on or off without changing the speed mods, in any <see cref="ActiveMode"/>: an import of the
+        /// Turns the OD override on or off in any <see cref="ActiveMode"/>: an import of the
         /// game's settings and Settings edit the typing mode's override while a lane mode is active.
         /// </summary>
         public void SetOdEnabled(bool enabled)
@@ -329,22 +281,6 @@ namespace OpenRT.Gameplay.Mods
             if (activeModIds.Contains(VsrgModIds.NoLongNotes)) flags |= VsrgModFlags.NoLongNotes;
             if (activeModIds.Contains(VsrgModIds.NoMines)) flags |= VsrgModFlags.NoMines;
             return flags;
-        }
-
-        public double GetPlaybackRate()
-        {
-            if (activeModIds.Contains("double-time") || activeModIds.Contains("nightcore"))
-                return 1.5;
-            if (activeModIds.Contains("half-time") || activeModIds.Contains("daycore"))
-                return 0.75;
-            return 1.0;
-        }
-
-        public bool PreservesPitch()
-        {
-            if (activeModIds.Contains("nightcore") || activeModIds.Contains("daycore"))
-                return false;
-            return true;
         }
     }
 }

@@ -85,12 +85,6 @@ namespace OpenRT.Rating
         internal static string FormulaOf(byte[] model) =>
             $"rr-{Version}-{Convert.ToHexStringLower(SHA256.HashData(model))[..16]}";
 
-        /// <summary>Playback rate of the DoubleTime mod.</summary>
-        public const double DoubleTimeRate = 1.5;
-
-        /// <summary>Playback rate of the HalfTime mod.</summary>
-        public const double HalfTimeRate = 0.75;
-
         /// <summary>
         /// Rates a loaded difficulty at a playback rate with the shipped model. Never throws: a chart or
         /// model that cannot be rated returns <see cref="RatingStatus.Failed"/> with an ERR_RATING_* code.
@@ -100,7 +94,7 @@ namespace OpenRT.Rating
         /// </summary>
         /// <param name="set">The set the difficulty belongs to (its timing points set the rhythm snaps).</param>
         /// <param name="difficulty">A difficulty whose notes are loaded (<see cref="RtmParser.LoadDifficulty"/>).</param>
-        /// <param name="rate">1 for no mod, <see cref="DoubleTimeRate"/>, <see cref="HalfTimeRate"/> or any rate from 0.1 to 2.</param>
+        /// <param name="rate">1.0 for normal speed, or any positive playback rate from 0.1 to 2.0.</param>
         public static RatingResult Rate(BeatmapSet set, BeatmapDifficulty difficulty, double rate) =>
             Rate(set, difficulty, rate, null);
 
@@ -115,24 +109,6 @@ namespace OpenRT.Rating
             catch (RatingException ex)
             {
                 return RatingResult.Failure(ex);
-            }
-        }
-
-        /// <summary>
-        /// Rates a loaded difficulty with no mod, DoubleTime and HalfTime, sharing the work of reading the
-        /// chart. Never throws; see <see cref="Rate(BeatmapSet, BeatmapDifficulty, double)"/>.
-        /// </summary>
-        public static (RatingResult Nm, RatingResult Dt, RatingResult Ht) RateAll(BeatmapSet set, BeatmapDifficulty difficulty, RhythmRatingModel? model = null)
-        {
-            try
-            {
-                var rated = Prepare(set, difficulty, model);
-                return (rated.At(1.0), rated.At(DoubleTimeRate), rated.At(HalfTimeRate));
-            }
-            catch (RatingException ex)
-            {
-                var failure = RatingResult.Failure(ex);
-                return (failure, failure, failure);
             }
         }
 

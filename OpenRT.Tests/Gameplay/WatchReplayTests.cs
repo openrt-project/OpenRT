@@ -106,8 +106,8 @@ namespace OpenRT.Tests.Gameplay
                 MaxCombo = 420,
                 Marvelous = 350, Perfect = 60, Great = 8, Good = 2, Bad = 0, Miss = 0,
                 JudgeLevel = 7,
-                PlaybackRate = 1.5,
-                Mods = "double-time"
+                RatePermille = 1500,
+                Mods = ""
             };
 
             var watchable = Game.BuildPastPlayResult(openRtRecord, preferR7: false, canExport: true, now);
@@ -137,7 +137,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(loaded.NormalizedRelativePath, Is.EqualTo(written.RelativePath));
             Assert.That(loaded.Player, Is.Not.Null);
             Assert.That(loaded.Player!.PlaybackRate, Is.EqualTo(1.5));
-            Assert.That(loaded.Player.PreservesPitch, Is.False);
+            Assert.That(loaded.Player.PreservesPitch, Is.True, "replays use default keep-pitch behavior regardless of legacy speed mod strings");
             Assert.That(loaded.Player.HasHiddenMod, Is.True);
             Assert.That(loaded.Player.BadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Sora")));
 

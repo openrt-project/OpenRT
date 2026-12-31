@@ -28,7 +28,6 @@ namespace OpenRT.Storage
     /// </summary>
     public static class PlayEvaluator
     {
-        private const double SpeedMatchTolerance = 0.001;
         private const double AccuracyE5Divisor = 100_000.0;
         private static readonly Lazy<string> DefaultTypingModelFingerprint = new(() =>
         {
@@ -115,9 +114,14 @@ namespace OpenRT.Storage
             return null;
         }
 
-        /// <summary>Serializes a replay's mod list into the <c>plays.mods</c> column format.</summary>
-        public static string FormatMods(IReadOnlyList<string>? mods) =>
-            mods is { Count: > 0 } ? string.Join(",", mods) : "";
+        /// <summary>Serializes a replay's mod list into the <c>plays.mods</c> column format, omitting any retired speed mod names.</summary>
+        public static string FormatMods(IReadOnlyList<string>? mods)
+        {
+            if (mods is not { Count: > 0 })
+                return "";
+            var filtered = PlaybackSpeed.StripSpeedMods(mods);
+            return filtered.Count > 0 ? string.Join(",", filtered) : "";
+        }
 
         /// <summary>Formats a replay's start timestamp as fixed-width ISO-8601 UTC (<c>yyyy-MM-ddTHH:mm:ssZ</c>).</summary>
         public static string FormatPlayedAtUtc(ulong? playedAtUnixSeconds, DateTimeOffset? fallbackUtc = null) =>
@@ -355,7 +359,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 judgeLevel,
                 chartOd,
                 effectiveOdOverride);
@@ -441,7 +444,7 @@ namespace OpenRT.Storage
                 difficulty,
                 accuracy,
                 new JudgmentCounts(marvelous, perfect, great, good, bad, miss),
-                OfficialModResolver.FromNames(replay.Mods),
+                ratePermille,
                 playbackRate,
                 odOverride);
 
@@ -455,7 +458,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 judgeLevel,
                 chartOd,
                 odOverride,
@@ -548,7 +550,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 judgeLevel: null,
                 chartOd,
                 odOverride: null,
@@ -618,7 +619,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 recordJudgeLevel,
                 chartOd,
                 odOverride,
@@ -650,7 +650,6 @@ namespace OpenRT.Storage
             string playedAtUtc,
             string modsText,
             int ratePermille,
-            double playbackRate,
             int? judgeLevel,
             double chartOd,
             double? odOverride)
@@ -710,7 +709,6 @@ namespace OpenRT.Storage
                 playedAtUtc,
                 modsText,
                 ratePermille,
-                playbackRate,
                 judgeLevel,
                 chartOd,
                 odOverride,
@@ -742,7 +740,6 @@ namespace OpenRT.Storage
             string playedAtUtc,
             string modsText,
             int ratePermille,
-            double playbackRate,
             int? judgeLevel,
             double chartOd,
             double? odOverride,
@@ -796,7 +793,6 @@ namespace OpenRT.Storage
                 JudgeLevel = judgeLevel,
                 OverallDifficulty = chartOd,
                 OdOverride = odOverride,
-                PlaybackRate = playbackRate,
                 RatePermille = ratePermille,
                 Mods = modsText,
                 AudioOffsetMs = replay.AudioOffsetMs,
@@ -835,9 +831,10 @@ namespace OpenRT.Storage
             int? chartRating = null;
             byte[]? chartSkillsets = null;
 
+            double playRate = PlaybackSpeed.ToRate(record.RatePermille);
             if (replay.IsVsrgRuleset)
             {
-                VsrgDifficultyBreakdown? breakdown = ComputeVsrgBreakdown(difficulty, record.PlaybackRate, precomputedLaneRating);
+                VsrgDifficultyBreakdown? breakdown = ComputeVsrgBreakdown(difficulty, playRate, precomputedLaneRating);
                 if (breakdown is { } b && double.IsFinite(b.Overall) && b.Overall > 0.0)
                 {
                     if (double.IsFinite(accuracy))
@@ -853,7 +850,7 @@ namespace OpenRT.Storage
             }
             else
             {
-                RatingResult? rating = precomputedRhythmRating ?? (set != null ? RhythmRating.Rate(set, difficulty, record.PlaybackRate) : null);
+                RatingResult? rating = precomputedRhythmRating ?? (set != null ? RhythmRating.Rate(set, difficulty, playRate) : null);
                 if (rating?.Rr is double rr && double.IsFinite(rr))
                 {
                     double value = RhythmScore.Calculate(rr, accuracy);
@@ -1106,20 +1103,19 @@ namespace OpenRT.Storage
             BeatmapDifficulty difficulty,
             double accuracy,
             JudgmentCounts counts,
-            OfficialMods officialMods,
+            int ratePermille,
             double playbackRate,
             double? odOverride)
         {
             try
             {
                 var officialJudgments = PlayRating.ToOfficial(counts);
-                double modSpeed = OfficialModTransforms.SpeedMultiplier(officialMods);
                 double value;
-                if (Math.Abs(playbackRate - modSpeed) <= SpeedMatchTolerance)
+                if (OfficialModResolver.TryFromRatePermille(ratePermille) is { } officialSpeed)
                 {
                     value = odOverride is double od
-                        ? OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialMods, od)
-                        : OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialMods);
+                        ? OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialSpeed, od)
+                        : OfficialPerformance.Calculate(difficulty, accuracy, officialJudgments, officialSpeed);
                 }
                 else if (odOverride is double customOd)
                 {

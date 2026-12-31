@@ -139,8 +139,8 @@ namespace OpenRT.Tests
                         continue;
                     }
 
-                    var (nm, dt, ht) = RhythmRating.RateAll(set, difficulty);
-                    results.Add(new Computed(id, archive, difficulty.Name, nm, dt, ht));
+                    var rated = RhythmRating.RateAt(set, difficulty, new[] { 1.0, 1.5, 0.75 });
+                    results.Add(new Computed(id, archive, difficulty.Name, rated[0], rated[1], rated[2]));
                 }
             });
             return (results.ToList(), unloadable.ToList());

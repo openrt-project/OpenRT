@@ -356,6 +356,14 @@ namespace OpenRT.Storage
                 ALTER TABLE plays ADD COLUMN rating_calc_key INTEGER REFERENCES rating_calculators(calc_key);
                 ALTER TABLE plays ADD COLUMN chart_rating INTEGER;
                 ALTER TABLE plays ADD COLUMN chart_skillsets BLOB;
+                """),
+            new UpgradeStep(2026123108, """
+                UPDATE plays
+                SET rate_permille = CAST(ROUND(playback_rate * 1000.0) AS INTEGER)
+                WHERE rate_permille = 1000 AND playback_rate > 0 AND ABS(playback_rate - 1.0) > 0.0005;
+                ALTER TABLE plays DROP COLUMN playback_rate;
+                CREATE INDEX idx_plays_chart_rate_score ON plays(chart_hash, rate_permille, score DESC);
+                CREATE INDEX idx_plays_chart_rhythm_score ON plays(chart_hash, rhythm_score DESC, played_at_utc DESC);
                 """)
         ]);
 
@@ -543,7 +551,6 @@ namespace OpenRT.Storage
                 judge_level INTEGER,
                 overall_difficulty REAL NOT NULL,
                 od_override REAL,
-                playback_rate REAL NOT NULL DEFAULT 1.0,
                 rate_permille INTEGER NOT NULL DEFAULT 1000,
                 mods TEXT NOT NULL DEFAULT '',
                 audio_offset_ms INTEGER NOT NULL DEFAULT 0,
@@ -585,6 +592,8 @@ namespace OpenRT.Storage
                 chart_skillsets BLOB
             );
             CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
+            CREATE INDEX idx_plays_chart_rate_score ON plays(chart_hash, rate_permille, score DESC);
+            CREATE INDEX idx_plays_chart_rhythm_score ON plays(chart_hash, rhythm_score DESC, played_at_utc DESC);
             CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);
             CREATE INDEX idx_plays_chart_r7 ON plays(chart_hash, r7_score DESC, r7_accuracy_e5 DESC);
             CREATE INDEX idx_plays_chart_r7_acc ON plays(chart_hash, r7_accuracy_e5 DESC, r7_miss ASC, r7_score DESC);

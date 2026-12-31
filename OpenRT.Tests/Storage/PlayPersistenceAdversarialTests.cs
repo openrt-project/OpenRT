@@ -86,8 +86,6 @@ namespace OpenRT.Tests.Storage
                 set.HasStoryboard = rng.Next(2) == 1;
 
                 var activeMods = new List<string>();
-                if (Math.Abs(playbackRate - 1.5) < 0.001) activeMods.Add(rng.Next(2) == 0 ? "double-time" : "nightcore");
-                else if (Math.Abs(playbackRate - 0.75) < 0.001) activeMods.Add(rng.Next(2) == 0 ? "half-time" : "daycore");
                 if (odOverride.HasValue) activeMods.Add(OdOverrideMod.Id);
                 if (rng.Next(3) == 0) activeMods.Add("no-fail");
 
@@ -1191,7 +1189,6 @@ namespace OpenRT.Tests.Storage
             Assert.That(actual.JudgeLevel, Is.EqualTo(expected.JudgeLevel), $"{ctx}: JudgeLevel");
             AssertDoubleBitExact(actual.OverallDifficulty, expected.OverallDifficulty, $"{ctx}: OverallDifficulty");
             AssertNullableDoubleBitExact(actual.OdOverride, expected.OdOverride, $"{ctx}: OdOverride");
-            AssertDoubleBitExact(actual.PlaybackRate, expected.PlaybackRate, $"{ctx}: PlaybackRate");
             Assert.That(actual.RatePermille, Is.EqualTo(expected.RatePermille), $"{ctx}: RatePermille");
             Assert.That(actual.Mods, Is.EqualTo(expected.Mods), $"{ctx}: Mods");
             Assert.That(actual.AudioOffsetMs, Is.EqualTo(expected.AudioOffsetMs), $"{ctx}: AudioOffsetMs");
