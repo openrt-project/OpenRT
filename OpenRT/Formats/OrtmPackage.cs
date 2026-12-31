@@ -51,6 +51,7 @@ namespace OpenRT.Formats
         public const int MaxTextBytes = 65_536;
         public const int MaxEntryNameBytes = PackageArchive.MaxEntryNameBytes;
         public const int MaxCborDepth = DeterministicCbor.DefaultMaxDepth;
+        private const int ChartSongKey = 12;
         public const long MaxTimeMagnitudeTicks = ChartTime.MaxMagnitudeTicks;
 
         private sealed class OrtmChartInvalidException : Exception
@@ -231,9 +232,6 @@ namespace OpenRT.Formats
                 throw new InvalidDataException("ERR_ORTM_FIELD_INVALID: map.cbor is missing key 17 (timingPoints).");
             map.TimingPoints = ParseTimingPoints(timingPointsRaw);
 
-            if (!contains(map.Audio))
-                throw new InvalidDataException($"ERR_ORTM_ENTRY_MISSING: audio entry '{map.Audio}' is missing from package.");
-
             var warnings = new List<OrtmDiagnostic>();
             var missingAssets = new HashSet<string>(StringComparer.Ordinal);
             foreach (string bg in map.Backgrounds)
@@ -256,6 +254,15 @@ namespace OpenRT.Formats
 
             if (map.Charts.Count == 0)
                 throw new InvalidDataException("ERR_ORTM_CHART_INVALID: map contains no valid charts.");
+
+            // A chart with a song of its own plays without the map's, so the map's alone being lost refuses nothing then.
+            if (!contains(map.Audio))
+            {
+                if (!map.Charts.Any(chart => chart.Song?.AudioName is { Length: > 0 } own && contains(own)))
+                    throw new InvalidDataException($"ERR_ORTM_ENTRY_MISSING: audio entry '{map.Audio}' is missing from package.");
+                missingAssets.Add(map.Audio);
+                warnings.Add(new OrtmDiagnostic("ERR_ORTM_ASSET_MISSING", $"Audio entry '{map.Audio}' is missing from package."));
+            }
 
             bool hasStoryboard = contains(StoryboardEntryName);
             return new OrtmReadResult(map, warnings, unknownMapKeys, hasStoryboard) { MissingAssetNames = missingAssets };
@@ -423,6 +430,16 @@ namespace OpenRT.Formats
                         missingAssets.Add(chart.Background);
                         warnings.Add(new OrtmDiagnostic("ERR_ORTM_ASSET_MISSING", $"Chart background '{chart.Background}' is missing from package.", chart.Name));
                     }
+                    if (chart.Song?.AudioName is { Length: > 0 } audio && !contains(audio))
+                    {
+                        missingAssets.Add(audio);
+                        warnings.Add(new OrtmDiagnostic("ERR_ORTM_ASSET_MISSING", $"Chart audio '{audio}' is missing from package.", chart.Name));
+                    }
+                    if (chart.Song?.VideoName is { Length: > 0 } video && !contains(video))
+                    {
+                        missingAssets.Add(video);
+                        warnings.Add(new OrtmDiagnostic("ERR_ORTM_ASSET_MISSING", $"Chart video '{video}' is missing from package.", chart.Name));
+                    }
                     map.Charts.Add(chart);
                 }
                 catch (OrtmChartInvalidException ex)
@@ -536,6 +553,9 @@ namespace OpenRT.Formats
                             throw new OrtmChartInvalidException($"chart[{chartIndex}].bmsMd5 must be 32 lowercase hex characters.");
                         chart.BmsMd5 = bmsMd5;
                         break;
+                    case ChartSongKey:
+                        ReadSong(reader, chart, chartIndex);
+                        break;
                     default:
                     {
                         ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
@@ -564,6 +584,54 @@ namespace OpenRT.Formats
 
             NotesIdentity.Give(chart);
             return chart;
+        }
+
+        private static void ReadSong(CborReader reader, OrtmChart chart, int chartIndex)
+        {
+            string name = $"chart[{chartIndex}].song";
+            if (reader.PeekState() != CborReaderState.StartMap)
+                throw new OrtmChartInvalidException($"{name} must be a CBOR map.");
+
+            var song = new DifficultySong();
+            int count = DeterministicCbor.ReadDefiniteMapLength(reader, MaxCborDepth);
+            for (int i = 0; i < count; i++)
+            {
+                if (reader.PeekState() != CborReaderState.UnsignedInteger)
+                {
+                    reader.SkipValue();
+                    reader.SkipValue();
+                    continue;
+                }
+                ulong key = reader.ReadUInt64();
+                switch (key)
+                {
+                    case 1: song.AudioName = ReadSongEntryName(reader, $"{name}.audio"); break;
+                    case 2: song.PreviewTime = TimeSpan.FromTicks(ReadTickInt(reader, $"{name}.previewTime", chartLevel: true)); break;
+                    case 3: song.Title = ReadTextField(reader, $"{name}.title", MaxTextBytes, chartLevel: true); break;
+                    case 4: song.TitleRomanized = ReadTextField(reader, $"{name}.titleRomanized", MaxTextBytes, chartLevel: true); break;
+                    case 5: song.Artist = ReadTextField(reader, $"{name}.artist", MaxTextBytes, chartLevel: true); break;
+                    case 6: song.ArtistRomanized = ReadTextField(reader, $"{name}.artistRomanized", MaxTextBytes, chartLevel: true); break;
+                    case 7: song.VideoName = ReadSongEntryName(reader, $"{name}.video"); break;
+                    case 8: song.VideoStartTime = TimeSpan.FromTicks(ReadTickInt(reader, $"{name}.videoStart", chartLevel: true)); break;
+                    default:
+                    {
+                        ReadOnlyMemory<byte> value = reader.ReadEncodedValue();
+                        if (key <= int.MaxValue) chart.UnknownSongKeys[(int)key] = value.ToArray();
+                        break;
+                    }
+                }
+            }
+            reader.ReadEndMap();
+            chart.Song = song;
+        }
+
+        private static string ReadSongEntryName(CborReader reader, string fieldName)
+        {
+            string raw = ReadTextField(reader, fieldName, MaxEntryNameBytes, chartLevel: true);
+            string? clean = ChartImportUtilities.SanitizeRelativeEntryName(raw);
+            if (clean == null || !string.Equals(clean, raw, StringComparison.Ordinal) || raw.Any(char.IsControl))
+                throw new OrtmChartInvalidException($"{fieldName} must be a valid relative entry name.");
+            return clean;
         }
 
         private static void ParsePlayMap(ReadOnlyMemory<byte> playRaw, OrtmChart chart, int chartIndex, int formatMajorVersion)
@@ -1293,6 +1361,7 @@ namespace OpenRT.Formats
                 };
                 AddOptionalText(fields, 2, chart.OnlineId, $"chart[{i}].onlineId", MaxTextBytes);
                 AddOptionalText(fields, 3, chart.Background, $"chart[{i}].background", MaxEntryNameBytes);
+                AddSong(fields, chart, i);
 
                 if (chart.TwoHalves)
                 {
@@ -1340,6 +1409,35 @@ namespace OpenRT.Formats
                 DeterministicCbor.WriteSortedUIntMap(writer, fields, ToUIntUnknowns(chart.UnknownChartKeys), chart.ExtraUnknownChartEntries);
             }
             writer.WriteEndArray();
+        }
+
+        // Left out when the chart has nothing of its own, so a map of one song is written as it always was.
+        private static void AddSong(List<(ulong Key, Action<CborWriter> WriteValue)> fields, OrtmChart chart, int chartIndex)
+        {
+            if (chart.Song is not { } song) return;
+            var own = new List<(ulong Key, Action<CborWriter> WriteValue)>(8);
+            string name = $"chart[{chartIndex}].song";
+            AddOptionalText(own, 1, song.AudioName, $"{name}.audio", MaxEntryNameBytes);
+            // A preview point without a music file of its own has no song to be a place in.
+            if (!string.IsNullOrEmpty(song.AudioName))
+                AddOptionalTick(own, 2, song.PreviewTime > TimeSpan.Zero ? song.PreviewTime : null, $"{name}.previewTime");
+            AddOptionalText(own, 3, song.Title, $"{name}.title", MaxTextBytes);
+            AddOptionalText(own, 4, song.TitleRomanized, $"{name}.titleRomanized", MaxTextBytes);
+            AddOptionalText(own, 5, song.Artist, $"{name}.artist", MaxTextBytes);
+            AddOptionalText(own, 6, song.ArtistRomanized, $"{name}.artistRomanized", MaxTextBytes);
+            AddOptionalText(own, 7, song.VideoName, $"{name}.video", MaxEntryNameBytes);
+            if (!string.IsNullOrEmpty(song.VideoName))
+                AddOptionalTick(own, 8, song.VideoStartTime, $"{name}.videoStart");
+            if (own.Count == 0 && chart.UnknownSongKeys.Count == 0) return;
+
+            fields.Add((ChartSongKey, cw => DeterministicCbor.WriteSortedUIntMap(cw, own, ToUIntUnknowns(chart.UnknownSongKeys), null)));
+        }
+
+        private static void AddOptionalTick(List<(ulong Key, Action<CborWriter> WriteValue)> fields, ulong key, TimeSpan? value, string name)
+        {
+            if (value is not TimeSpan time) return;
+            ValidateTickRange(time.Ticks, name);
+            fields.Add((key, w => w.WriteInt64(time.Ticks)));
         }
 
         // Scratches beside the play map stand only for a lane chart whose play map names none.
@@ -1646,7 +1744,7 @@ namespace OpenRT.Formats
                 HasStoryboard = result.HasStoryboard,
                 Meta = meta,
                 SetKey = string.IsNullOrEmpty(map.OnlineId) ? Path.GetFileNameWithoutExtension(fullPath) : map.OnlineId,
-                AudioEntryName = map.Audio,
+                AudioEntryName = !string.IsNullOrEmpty(map.Audio) && !missing.Contains(map.Audio) ? map.Audio : null,
                 BackgroundEntryName = resolvedMapBg,
                 TimingPoints = new List<TimingPoint>(timingPoints)
             };
@@ -1724,9 +1822,12 @@ namespace OpenRT.Formats
         /// </summary>
         internal static bool TryExtractAsset(ISongFiles files, string entryName, string destinationPath)
         {
-            string fullDest = Path.GetFullPath(destinationPath);
+            if (string.IsNullOrEmpty(entryName) || string.IsNullOrWhiteSpace(destinationPath))
+                return false;
+
             try
             {
+                string fullDest = Path.GetFullPath(destinationPath);
                 if (files.Find(entryName) is not { } file || file.Name != entryName)
                     return false;
 
@@ -1737,7 +1838,7 @@ namespace OpenRT.Formats
                 SongFiles.Extract(file, fullDest, PackageArchive.MaxUnpackedBytes, flushToDisk: true);
                 return true;
             }
-            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
                 Console.WriteLine($"[WARN] ERR_ORTM_EXTRACT_ASSET_FAILED: failed to extract '{entryName}' from {files.Name}: {ex.Message}");
                 return false;
@@ -1777,8 +1878,22 @@ namespace OpenRT.Formats
                 ? chart.Background
                 : fallbackBg;
 
+            var effectiveTiming = chart.TimingPoints != null ? BuildBeatmapTimingPoints(chart.TimingPoints) : timingPoints;
+            // The paths belong to the set the difficulty goes into, so it gets a copy.
+            var song = chart.Song?.Copy();
+            // Naming the map's own file is not a song of the chart's own.
+            string? setAudio = parentSet?.AudioEntryName ?? parentSet?.Meta.AudioFile;
+            if (song != null && song.AudioName is { Length: > 0 } && song.AudioName == setAudio)
+                song.AudioName = null;
+            if (song != null && song.AudioName is { Length: > 0 } ownAudio && missingAssets.Contains(ownAudio))
+                song.AudioMissing = true;
+            if (song != null && song.Id.Length > 0 && timingPoints.Count > 0 && effectiveTiming.Count > 0
+                && effectiveTiming[0].Bpm != timingPoints[0].Bpm)
+                song.Bpm = effectiveTiming[0].Bpm;
+
             var diff = new BeatmapDifficulty
             {
+                Song = song,
                 DiffId = chart.OnlineId ?? "",
                 ChartHash = chart.ChartHash,
                 FirstTicks = chart.FirstTicks,

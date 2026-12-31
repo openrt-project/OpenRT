@@ -31,13 +31,16 @@ namespace OpenRT.Rating
         // Stands for the end of a hold whose file gives its length instead. No chart time is this early.
         private const long NoStatedEnd = long.MinValue;
 
-        /// <summary>The value for a loaded chart, whose timing is that of <paramref name="meta"/>; empty for a chart without an identity.</summary>
+        /// <summary>The value for a loaded chart, whose timing is its own override when present else <paramref name="meta"/>; empty for a chart without an identity.</summary>
         public static string Of(BeatmapDifficulty difficulty, BeatmapMeta meta)
         {
             ArgumentNullException.ThrowIfNull(difficulty);
-            return NotesIdentity.IsValidHex(difficulty.ChartHash)
-                ? Of(AsRated(difficulty), difficulty.OverallDifficulty, meta, difficulty.ScratchMask, difficulty.TwoHalves)
-                : "";
+            ArgumentNullException.ThrowIfNull(meta);
+            if (!NotesIdentity.IsValidHex(difficulty.ChartHash)) return "";
+            List<SnapTimingPoint> timing = difficulty.ChartTimingPoints is { Count: > 0 } own
+                ? Snaps.TimingFromPoints(own)
+                : Snaps.TimingFromMeta(meta);
+            return Of(AsRated(difficulty), difficulty.OverallDifficulty, timing, difficulty.ScratchMask, difficulty.TwoHalves);
         }
 
         /// <summary>
@@ -103,20 +106,22 @@ namespace OpenRT.Rating
             return chart with { Notes = chart.Notes.Select((note, i) => difficulty.Notes[i].EndTime == null ? note with { EndTicks = NoStatedEnd } : note).ToList() };
         }
 
-        /// <summary>The value for a chart of a package or an importer, whose map has the timing of <paramref name="meta"/>.</summary>
+        /// <summary>The value for a chart of a package or an importer, whose timing is its own override when present else <paramref name="meta"/>.</summary>
         public static string Of(OrtmChart chart, BeatmapMeta meta)
         {
             ArgumentNullException.ThrowIfNull(chart);
+            ArgumentNullException.ThrowIfNull(meta);
+            if (!NotesIdentity.IsValidHex(chart.ChartHash)) return "";
             bool isLanes = chart.Mode == GameMode.Vsrg;
-            return NotesIdentity.IsValidHex(chart.ChartHash)
-                ? Of(JudgedChart.From(chart.Play), chart.OverallDifficulty, meta, isLanes ? chart.ScratchMask | chart.LayoutScratchMask : 0UL, isLanes && chart.TwoHalves)
-                : "";
+            List<SnapTimingPoint> timing = chart.TimingPoints is { Count: > 0 } own
+                ? Snaps.TimingFromPoints(OrtmPackage.BuildBeatmapTimingPoints(own))
+                : Snaps.TimingFromMeta(meta);
+            return Of(JudgedChart.From(chart.Play), chart.OverallDifficulty, timing, isLanes ? chart.ScratchMask | chart.LayoutScratchMask : 0UL, isLanes && chart.TwoHalves);
         }
 
-        private static string Of(JudgedChart chart, double overallDifficulty, BeatmapMeta meta, ulong scratchMask, bool twoHalves)
+        private static string Of(JudgedChart chart, double overallDifficulty, List<SnapTimingPoint> timing, ulong scratchMask, bool twoHalves)
         {
-            ArgumentNullException.ThrowIfNull(meta);
-            List<SnapTimingPoint> timing = Snaps.TimingFromMeta(meta);
+            ArgumentNullException.ThrowIfNull(timing);
             int length = ChartBytes + (3 * CountBytes) + (timing.Count * PointBytes) + (chart.Notes.Count * NoteBytes);
             foreach (TickJudgeTypingSection section in chart.TypingSections)
                 length = checked(length + SectionBytes + Encoding.UTF8.GetByteCount(section.Text ?? ""));

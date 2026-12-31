@@ -80,12 +80,12 @@ namespace OpenRT
                     var rating = ratingCache?.RatingAt(chart.Difficulty, rate);
                     double? difficulty = rating is { RrStatus: RatingStatus.Rated, Rr: double value } ? value : null;
                     bool otherSpeed = !RatingCache.Rates.Any(rated => Math.Abs(rated - rate) < ChartRatings.RateTolerance);
-                    return new ProfileChartInfo(chart.Set.Meta.SongName, chart.Difficulty.Name, difficulty, chart.Difficulty.Length.TotalSeconds, otherSpeed, IsEarlierReading: false);
+                    return new ProfileChartInfo(chart.Set.TitleOf(chart.Difficulty), chart.Difficulty.Name, difficulty, chart.Difficulty.Length.TotalSeconds, otherSpeed, IsEarlierReading: false);
                 }
                 if (!string.IsNullOrEmpty(sourceFileSha256)
                     && NamedFirst(bySource[(sourceFileSha256, sourceChart ?? "")], name).FirstOrDefault() is { } earlierChart)
                 {
-                    return new ProfileChartInfo(earlierChart.Set.Meta.SongName, earlierChart.Difficulty.Name, Difficulty: null, earlierChart.Difficulty.Length.TotalSeconds, OtherSpeed: false, IsEarlierReading: true);
+                    return new ProfileChartInfo(earlierChart.Set.TitleOf(earlierChart.Difficulty), earlierChart.Difficulty.Name, Difficulty: null, earlierChart.Difficulty.Length.TotalSeconds, OtherSpeed: false, IsEarlierReading: true);
                 }
                 return null;
             };

@@ -467,8 +467,8 @@ namespace OpenRT.Tests
 
         private void Played(params BeatmapSet[] songs)
         {
-            var history = (OpenRT.Audio.ShuffleHistory<BeatmapSet>)typeof(Game).GetField("shuffle", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
-            foreach (var song in songs) history.Note(song);
+            var history = (OpenRT.Audio.ShuffleHistory<BeatmapDifficulty>)typeof(Game).GetField("shuffle", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
+            foreach (var song in songs) history.Note(song.Difficulties[0]);
             SetField("currentBeatmapSet", songs[^1]);
         }
 

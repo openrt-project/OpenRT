@@ -35,12 +35,18 @@ namespace OpenRT.Beatmaps
         DateAdded
     }
 
-    /// <summary>One row of the music list: one set, however many charts it has.</summary>
+    /// <summary>
+    /// One row of the music list: one song of a set, however many charts are played to it. A set has one song, unless some of
+    /// its difficulties have songs of their own.
+    /// </summary>
     public sealed class MusicSong
     {
         public required BeatmapSet Set { get; init; }
 
-        /// <summary>The set key, which names the song in likes and in the queue.</summary>
+        /// <summary>One of the set's difficulties played to this song, whose song, art and names the row shows.</summary>
+        public required BeatmapDifficulty Difficulty { get; init; }
+
+        /// <summary>Names the song in likes and in the queue (<see cref="BeatmapSet.SongKeyOf"/>).</summary>
         public required string Key { get; init; }
 
         public required string Title { get; init; }
@@ -48,10 +54,10 @@ namespace OpenRT.Beatmaps
         public required string Mapper { get; init; }
         public double Bpm { get; init; }
 
-        /// <summary>The end of the last note of the set's longest chart; the music itself can be longer or shorter.</summary>
+        /// <summary>The end of the last note of the song's longest chart; the music itself can be longer or shorter.</summary>
         public TimeSpan Length { get; init; }
 
-        /// <summary>The modes and key counts the set has charts for.</summary>
+        /// <summary>The modes and key counts the song has charts for.</summary>
         public required IReadOnlyList<KeymodeKey> Modes { get; init; }
 
         /// <summary>When the set arrived in the library (UTC); <see cref="DateTime.MinValue"/> when unknown.</summary>
@@ -87,7 +93,7 @@ namespace OpenRT.Beatmaps
             LeftOutSongs = leftOutSongs;
         }
 
-        /// <summary>Whether a set with charts is not listed because it has no music of its own (<see cref="HasMusic"/>).</summary>
+        /// <summary>Whether a song with charts is not listed because it has no music of its own (<see cref="HasMusic"/>).</summary>
         public bool LeftOutSongs { get; }
 
         /// <summary>Every song, by title.</summary>
@@ -104,6 +110,12 @@ namespace OpenRT.Beatmaps
         public static bool HasMusic(BeatmapSet set) =>
             !set.AudioIsKeySound && (!string.IsNullOrEmpty(set.AudioFilePath) || !string.IsNullOrEmpty(set.AudioEntryName));
 
+        /// <summary><see cref="HasMusic(BeatmapSet)"/> for the song of one difficulty.</summary>
+        public static bool HasMusic(BeatmapSet set, BeatmapDifficulty difficulty) =>
+            BeatmapSet.SongIdOf(difficulty).Length == 0 ? HasMusic(set)
+            : difficulty.Song is { AudioName.Length: > 0, AudioMissing: false } own
+                && (set.ArchivePath != null || own.AudioPath != null);
+
         /// <summary>Makes the list from the loaded sets, leaving out those without music (<see cref="HasMusic"/>).</summary>
         /// <param name="dateAddedOf">When a set was added, asked once per listed set (<see cref="DateAddedProvider.Get"/>).</param>
         public static MusicSongList Build(
@@ -115,42 +127,53 @@ namespace OpenRT.Beatmaps
             var rows = new List<MusicSong>(sets.Count);
             var byKey = new Dictionary<string, MusicSong>(sets.Count, StringComparer.Ordinal);
             var modes = new List<KeymodeKey>();
+            var songs = new List<BeatmapDifficulty>();
             bool leftOutSongs = false;
             foreach (var set in sets)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // Likes and the queue name a song by its key, so a set without one cannot be listed.
-                if (string.IsNullOrEmpty(set.SetKey) || set.Difficulties.Count == 0 || byKey.ContainsKey(set.SetKey)) continue;
-                if (!HasMusic(set))
-                {
-                    leftOutSongs = true;
-                    continue;
-                }
+                if (string.IsNullOrEmpty(set.SetKey) || set.Difficulties.Count == 0) continue;
 
-                var length = TimeSpan.Zero;
-                modes.Clear();
-                foreach (var difficulty in set.Difficulties)
+                DateTime? added = null;
+                SongsOf(set, songs);
+                foreach (var first in songs)
                 {
-                    if (difficulty.Length > length) length = difficulty.Length;
-                    var mode = difficulty.Keymode;
-                    if (!modes.Contains(mode)) modes.Add(mode);
-                }
-                modes.Sort(static (left, right) => left.CompareTo(right));
+                    string key = set.SongKeyOf(first);
+                    if (byKey.ContainsKey(key)) continue;
+                    if (!HasMusic(set, first))
+                    {
+                        leftOutSongs = true;
+                        continue;
+                    }
 
-                var song = new MusicSong
-                {
-                    Set = set,
-                    Key = set.SetKey,
-                    Title = set.Meta.SongName ?? "",
-                    Artist = set.Meta.ArtistName ?? "",
-                    Mapper = set.Meta.Mapper ?? "",
-                    Bpm = set.Meta.Bpm,
-                    Length = length,
-                    Modes = modes.ToArray(),
-                    DateAdded = dateAddedOf?.Invoke(set) ?? DateTime.MinValue
-                };
-                rows.Add(song);
-                byKey.Add(song.Key, song);
+                    var length = TimeSpan.Zero;
+                    modes.Clear();
+                    foreach (var difficulty in set.Difficulties)
+                    {
+                        if (!BeatmapSet.SameSong(difficulty, first)) continue;
+                        if (difficulty.Length > length) length = difficulty.Length;
+                        var mode = difficulty.Keymode;
+                        if (!modes.Contains(mode)) modes.Add(mode);
+                    }
+                    modes.Sort(static (left, right) => left.CompareTo(right));
+
+                    var song = new MusicSong
+                    {
+                        Set = set,
+                        Difficulty = first,
+                        Key = key,
+                        Title = set.TitleOf(first) ?? "",
+                        Artist = set.ArtistOf(first) ?? "",
+                        Mapper = set.Meta.Mapper ?? "",
+                        Bpm = set.BpmOf(first),
+                        Length = length,
+                        Modes = modes.ToArray(),
+                        DateAdded = added ??= dateAddedOf?.Invoke(set) ?? DateTime.MinValue
+                    };
+                    rows.Add(song);
+                    byKey.Add(key, song);
+                }
             }
 
             rows.Sort(CompareTitles);
@@ -193,7 +216,7 @@ namespace OpenRT.Beatmaps
 
                     case MusicSet.RecentlyPlayed:
                     case MusicSet.MostPlayed:
-                        var (plays, lastPlayed) = PlaysOf(song.Set, activity.Plays, counted);
+                        var (plays, lastPlayed) = PlaysOf(song, activity.Plays, counted);
                         if (set == MusicSet.MostPlayed)
                         {
                             long total = (long)plays + (state?.ListenCount ?? 0);
@@ -213,9 +236,13 @@ namespace OpenRT.Beatmaps
 
             if (searching && members.Count > 0)
             {
-                var found = ChartSearch.Run(query, SortMode.Title, members.Select(m => m.Song.Set), search);
-                var matched = new HashSet<BeatmapSet>(found.Select(f => f.Set), ReferenceEqualityComparer.Instance);
-                members.RemoveAll(m => !matched.Contains(m.Song.Set));
+                var sets = members.Select(m => m.Song.Set).Distinct(ReferenceEqualityComparer.Instance).Cast<BeatmapSet>();
+                var matched = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var found in ChartSearch.Run(query, SortMode.Title, sets, search))
+                {
+                    foreach (var difficulty in found.Difficulties) matched.Add(found.Set.SongKeyOf(difficulty));
+                }
+                members.RemoveAll(m => !matched.Contains(m.Song.Key));
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
@@ -225,9 +252,21 @@ namespace OpenRT.Beatmaps
             return shown;
         }
 
-        // Charts with the same notes share their plays, so one hash is counted once per set.
+        // The first difficulty of each song of the set, in the set's order.
+        private static void SongsOf(BeatmapSet set, List<BeatmapDifficulty> songs)
+        {
+            songs.Clear();
+            foreach (var difficulty in set.Difficulties)
+            {
+                bool listed = false;
+                for (int i = 0; i < songs.Count && !listed; i++) listed = BeatmapSet.SameSong(songs[i], difficulty);
+                if (!listed) songs.Add(difficulty);
+            }
+        }
+
+        // Charts with the same notes share their plays, so one hash is counted once per song.
         private static (int Count, DateTime? Last) PlaysOf(
-            BeatmapSet set,
+            MusicSong song,
             IReadOnlyDictionary<string, ChartPlays> plays,
             HashSet<string> counted)
         {
@@ -236,8 +275,9 @@ namespace OpenRT.Beatmaps
             if (plays.Count == 0) return (count, last);
 
             counted.Clear();
-            foreach (var difficulty in set.Difficulties)
+            foreach (var difficulty in song.Set.Difficulties)
             {
+                if (!BeatmapSet.SameSong(difficulty, song.Difficulty)) continue;
                 Add(difficulty.ChartHash);
             }
             return (count, last);

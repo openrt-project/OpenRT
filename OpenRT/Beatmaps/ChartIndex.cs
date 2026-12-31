@@ -49,6 +49,8 @@ namespace OpenRT.Beatmaps
         public string SourceChart { get; set; } = "";
         /// <summary>See <see cref="BeatmapDifficulty.BmsMd5"/>.</summary>
         public string BmsMd5 { get; set; } = "";
+        /// <summary>See <see cref="BeatmapDifficulty.Song"/>; a song folder's files are named relative to it.</summary>
+        public DifficultySong? Song { get; set; }
     }
 
     /// <summary>Whether a song the library remembers can be listed.</summary>
@@ -121,7 +123,15 @@ namespace OpenRT.Beatmaps
             entry.BackgroundEntryName = InFolder(set.BackgroundFilePath);
             entry.VideoEntryName = InFolder(set.VideoFilePath);
             for (int i = 0; i < entry.Difficulties.Count; i++)
+            {
                 entry.Difficulties[i].BackgroundEntryName = InFolder(set.Difficulties[i].BackgroundFilePath);
+                if (set.Difficulties[i].Song is { AudioName.Length: > 0, AudioPath: null } song && !song.AudioMissing)
+                {
+                    var copy = song.Copy();
+                    copy.AudioMissing = true;
+                    entry.Difficulties[i].Song = copy;
+                }
+            }
             return entry;
         }
 
@@ -165,7 +175,8 @@ namespace OpenRT.Beatmaps
                 KeyCount = d.KeyCount,
                 ScratchMask = d.ScratchMask,
                 TwoHalves = d.TwoHalves,
-                Length = d.Length
+                Length = d.Length,
+                Song = d.Song
             }).ToList()
         };
 
@@ -237,10 +248,21 @@ namespace OpenRT.Beatmaps
                     ScratchMask = s.ScratchMask,
                     TwoHalves = s.TwoHalves,
                     Length = s.Length,
+                    Song = SongAt(s.Song, InFolder),
                     IsLoaded = false
                 });
             }
             return set;
+        }
+
+        // A copy, since the paths belong to the set and not to what is remembered of it.
+        private static DifficultySong? SongAt(DifficultySong? stored, Func<string?, string?> inFolder)
+        {
+            if (stored == null) return null;
+            var song = stored.Copy();
+            song.AudioPath = song.AudioMissing ? null : inFolder(song.AudioName);
+            song.ClipPath = inFolder(song.ClipName);
+            return song;
         }
     }
 }

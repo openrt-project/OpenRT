@@ -202,6 +202,20 @@ namespace OpenRT.Formats.Importers
 
                 foreach (var chart in map.Charts)
                 {
+                    // A damaged song of one chart leaves the others to be imported.
+                    if (chart.Song?.AudioName is { } own && !assets.Contains(own)
+                        && assetMap.TryGetValue(own, out string? ownName) && files.Find(ownName) is { } ownFile)
+                    {
+                        try
+                        {
+                            AddAsset(assets, own, ownFile, maxUnpackedBytes);
+                        }
+                        catch (Exception ex) when (ex is InvalidDataException || ex is IOException)
+                        {
+                            warnings = warnings.Append(new OrtmDiagnostic("ERR_IMPORT_AUDIO_MISSING", $"Audio entry '{own}' could not be read: {ex.Message}", chart.Name)).ToList();
+                        }
+                    }
+
                     if (!string.IsNullOrEmpty(chart.Background)
                         && !assets.Contains(chart.Background)
                         && assetMap.TryGetValue(chart.Background, out string? chartBgName)
@@ -362,36 +376,48 @@ namespace OpenRT.Formats.Importers
             var primary = parsedCharts[0];
             var assetPaths = new Dictionary<string, string>(StringComparer.Ordinal);
 
+            // The map's song is that of the first chart that names a file that is there.
+            var shared = primary;
             string? resolvedAudio = resolveAsset(primary.AudioFilename);
             if (resolvedAudio == null)
             {
                 foreach (var c in parsedCharts)
                 {
                     resolvedAudio = resolveAsset(c.AudioFilename);
-                    if (resolvedAudio != null) break;
+                    if (resolvedAudio != null)
+                    {
+                        shared = c;
+                        break;
+                    }
                 }
             }
+            bool named = resolvedAudio != null;
             resolvedAudio ??= findFallbackAudio();
 
-            string audioEntryName = ChartImportUtilities.SanitizeRelativeEntryName(primary.AudioFilename)
+            string audioEntryName = ChartImportUtilities.SanitizeRelativeEntryName(shared.AudioFilename)
                 ?? (resolvedAudio != null ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(resolvedAudio)) : null)
                 ?? "audio.mp3";
             if (resolvedAudio != null)
                 assetPaths[audioEntryName] = resolvedAudio;
 
+            var title = ChartImportUtilities.Names(primary.TitleUnicode, primary.Title);
+            var artist = ChartImportUtilities.Names(primary.ArtistUnicode, primary.Artist);
             var map = new OrtmMap
             {
-                Title = !string.IsNullOrWhiteSpace(primary.TitleUnicode) ? primary.TitleUnicode : (!string.IsNullOrWhiteSpace(primary.Title) ? primary.Title : fallbackTitle),
-                TitleRomanized = !string.IsNullOrWhiteSpace(primary.TitleUnicode) && !string.IsNullOrWhiteSpace(primary.Title) && !string.Equals(primary.TitleUnicode, primary.Title, StringComparison.Ordinal) ? primary.Title : null,
-                Artist = !string.IsNullOrWhiteSpace(primary.ArtistUnicode) ? primary.ArtistUnicode : (!string.IsNullOrWhiteSpace(primary.Artist) ? primary.Artist : "Unknown Artist"),
-                ArtistRomanized = !string.IsNullOrWhiteSpace(primary.ArtistUnicode) && !string.IsNullOrWhiteSpace(primary.Artist) && !string.Equals(primary.ArtistUnicode, primary.Artist, StringComparison.Ordinal) ? primary.Artist : null,
+                Title = title.Name ?? fallbackTitle,
+                TitleRomanized = title.Romanized,
+                Artist = artist.Name ?? "Unknown Artist",
+                ArtistRomanized = artist.Romanized,
                 Mapper = !string.IsNullOrWhiteSpace(primary.Creator) ? primary.Creator : "Unknown Mapper",
                 Source = string.IsNullOrWhiteSpace(primary.Source) ? null : primary.Source,
                 Tags = primary.Tags.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList(),
                 OnlineId = primary.BeatmapSetId,
                 Audio = audioEntryName,
-                PreviewTimeTicks = primary.PreviewTimeTicks
+                PreviewTimeTicks = shared.PreviewTimeTicks
             };
+            // Two spellings of one file are one song.
+            var songNames = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (resolvedAudio != null) songNames[resolvedAudio] = audioEntryName;
 
             var perChartTimings = new List<List<OrtmTimingPoint>>(parsedCharts.Count);
             var addedBackgrounds = new HashSet<string>(StringComparer.Ordinal);
@@ -433,8 +459,30 @@ namespace OpenRT.Formats.Importers
                 chart.BackgroundSounds = parsed.BackgroundSounds;
                 // With no song file found, any other file would be one of the chart's sounds or another chart's song. A
                 // chart without sounds that names a file still takes what is there.
-                chart.PlaysNoMusic = resolveAsset(parsed.AudioFilename) == null
-                    && (parsed.Sounds.Count > 0 || parsed.AudioFilename.Equals(NoAudioFilename, StringComparison.OrdinalIgnoreCase));
+                string? ownAudio = resolveAsset(parsed.AudioFilename);
+                bool virtualSong = parsed.AudioFilename.Equals(NoAudioFilename, StringComparison.OrdinalIgnoreCase);
+                chart.PlaysNoMusic = ownAudio == null && (parsed.Sounds.Count > 0 || virtualSong);
+
+                // Another song than the map's: another file, or a named file that is not there while the map's is.
+                string? ownName = ChartImportUtilities.SanitizeRelativeEntryName(parsed.AudioFilename);
+                if (!chart.PlaysNoMusic && !virtualSong && named && ownName != null
+                    && (ownAudio != null ? ownAudio != resolvedAudio
+                        : !string.Equals(ownName, audioEntryName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (ownAudio != null)
+                    {
+                        if (songNames.TryGetValue(ownAudio, out string? already)) ownName = already;
+                        else songNames[ownAudio] = ownName;
+                        assetPaths[ownName] = ownAudio;
+                    }
+                    chart.Song = new DifficultySong
+                    {
+                        AudioName = ownName,
+                        PreviewTime = TimeSpan.FromTicks(parsed.PreviewTimeTicks ?? 0)
+                    }.Named(map,
+                        ChartImportUtilities.Names(parsed.TitleUnicode, parsed.Title),
+                        ChartImportUtilities.Names(parsed.ArtistUnicode, parsed.Artist));
+                }
 
                 map.Charts.Add(chart);
                 perChartTimings.Add(parsed.TimingPoints);

@@ -297,6 +297,17 @@ namespace OpenRT.Library
                 // Another program can have taken the memory, so nothing is remembered, as for a file another one holds.
                 if (outOfMemory) return new Taken(null, now.Written, There: true, Held: true);
                 bool readable = set != null && set.Difficulties.Count > 0;
+                bool unchanged = entry != null && !now.IsFolder && entry.State != StoredSongState.Unreadable
+                    && entry.Length == now.Length && entry.WriteTicks == now.WriteTicks;
+                // An unchanged archive that cannot be made out this time stays as it is remembered, and the next scan tries
+                // again.
+                if (unchanged && !readable)
+                {
+                    StoredSongState? state = entry!.State == StoredSongState.Missing ? StoredSongState.Here : null;
+                    Kept keptEntry = KeptOf(path, now, () => entry.ToSet(path));
+                    return new Taken(keptEntry.Set.Difficulties.Count > 0 ? keptEntry.Set : null, now.Written, There: true, NewState: state, Keep: keptEntry);
+                }
+                if (unchanged) KeepIdentities(set!, entry!);
                 // A file another program holds, or one the player may not open, is no property of the song: nothing is
                 // remembered about this read, and the next scan tries again. The check runs on both sides of the read.
                 ChartIndexEntry? upsert = null;
@@ -428,6 +439,18 @@ namespace OpenRT.Library
             }
             bool readAgainByAnotherBuild = entry.IsFolder || entry.State == StoredSongState.Unreadable || RtmParser.IsOszArchive(path);
             return !readAgainByAnotherBuild || string.Equals(entry.ReadBy, ReadBy, StringComparison.Ordinal);
+        }
+
+        // An unchanged archive read again keeps the identities already known of its charts, which its summaries alone may
+        // not name.
+        private static void KeepIdentities(BeatmapSet set, ChartIndexEntry known)
+        {
+            foreach (var difficulty in set.Difficulties)
+            {
+                if (difficulty.ChartHash.Length > 0 || difficulty.HasNoIdentity) continue;
+                var before = known.Difficulties.FirstOrDefault(d => d.EntryName == (difficulty.EntryName ?? "") && d.Name == difficulty.Name);
+                if (before != null) difficulty.ChartHash = before.ChartHash;
+            }
         }
 
         private static bool CanOpen(SongSource source, string path)

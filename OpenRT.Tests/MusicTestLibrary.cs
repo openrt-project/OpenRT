@@ -53,7 +53,7 @@ namespace OpenRT.Tests
         {
             var player = new MusicPlayer(new MusicPlayerEnvironment
             {
-                Load = set =>
+                Load = (set, _) =>
                 {
                     Loads++;
                     return LastLoaded = !HasOutput || Broken.Contains(set.SetKey) ? null : Audio.LoadTrack(set.AudioFilePath!);

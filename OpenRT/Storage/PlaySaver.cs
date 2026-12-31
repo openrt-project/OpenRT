@@ -53,7 +53,7 @@ namespace OpenRT.Storage
         /// <param name="replayWritten">Called with the file's path in the data folder as soon as it is there.</param>
         public static async Task<FinishedPlay> SaveAsync(string dataRoot, PlayStore plays, FinishedPlay play, Action<string> replayWritten)
         {
-            string? title = string.IsNullOrWhiteSpace(play.Set.Meta.SongName) ? play.Difficulty.Name : play.Set.Meta.SongName;
+            string? title = string.IsNullOrWhiteSpace(play.Set.TitleOf(play.Difficulty)) ? play.Difficulty.Name : play.Set.TitleOf(play.Difficulty);
             // A file written earlier may have gone with its drive since.
             if (play.Written is { } earlier && !File.Exists(earlier.FullPath)) play = play with { Written = null };
             try

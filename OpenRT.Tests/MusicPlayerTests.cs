@@ -129,7 +129,7 @@ namespace OpenRT.Tests
             int loads = 0;
             using var player = new MusicPlayer(new MusicPlayerEnvironment
             {
-                Load = set => loads++ == 0 ? null : library.Audio.LoadTrack(set.AudioFilePath!),
+                Load = (set, _) => loads++ == 0 ? null : library.Audio.LoadTrack(set.AudioFilePath!),
                 HasOutput = () => output,
                 Background = work.Enqueue
             });
@@ -164,7 +164,7 @@ namespace OpenRT.Tests
             set.AudioFilePath = Path.Combine(library.Root, packed ? "media" : "Alpha", "song.mp3");
             using var player = new MusicPlayer(new MusicPlayerEnvironment
             {
-                Load = song => throw new InvalidOperationException($"no decoder for '{song.AudioFilePath}'"),
+                Load = (song, _) => throw new InvalidOperationException($"no decoder for '{song.AudioFilePath}'"),
                 Background = work => work()
             });
             player.LibraryLoaded(new[] { set }, everyFolderPresent: true);
@@ -579,7 +579,7 @@ namespace OpenRT.Tests
             int reads = 0;
             var player = new MusicPlayer(new MusicPlayerEnvironment
             {
-                Load = _ => null,
+                Load = (_, _) => null,
                 LoadPlays = () =>
                 {
                     Interlocked.Increment(ref reads);
@@ -610,7 +610,7 @@ namespace OpenRT.Tests
             int reads = 0;
             var player = new MusicPlayer(new MusicPlayerEnvironment
             {
-                Load = _ => null,
+                Load = (_, _) => null,
                 LoadPlays = () =>
                 {
                     reads++;

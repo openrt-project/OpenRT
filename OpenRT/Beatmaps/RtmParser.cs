@@ -4,7 +4,10 @@ using System.Formats.Cbor;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using OpenRT.Formats;
 using OpenRT.Library;
 using OpenRT.Rating;
@@ -98,7 +101,10 @@ namespace OpenRT.Beatmaps
                 diff.SourceFileSha256 = sourceFileSha256;
                 diff.ReadingVersion = ChartReading.Version;
                 diff.SourceChart = "";
-                diff.TimingPoints = new List<TimingPoint>(timingPoints);
+                ApplyOwnSong(set, diff, files, set.AudioFilePath == null ? null : Path.GetRelativePath(root, set.AudioFilePath).Replace(Path.DirectorySeparatorChar, '/'));
+                if (diff.Song is { } own)
+                    own.AudioPath = Path.Combine(root, own.AudioName!.Replace('/', Path.DirectorySeparatorChar));
+                diff.TimingPoints = new List<TimingPoint>(diff.ChartTimingPoints ?? timingPoints);
                 diff.BackgroundFilePath = OnDisk(FirstExistingFile(files, new[] { diff.BgFile })) ?? set.BackgroundFilePath;
                 // A stable sort: notes at one time keep their file order, which the rating depends on.
                 diff.Notes = diff.Notes.OrderBy(n => n.StartTime).ToList();
@@ -109,6 +115,73 @@ namespace OpenRT.Beatmaps
             }
 
             return set;
+        }
+
+        // Reads what a difficulty file says of a song of its own, as Rhythm Typer does: its music file where that is not
+        // the set's, with its own timing points (or one made of its offset and bpm), preview point and video. A difficulty
+        // whose own song file is not there has none: it is played to the set's song and timing.
+        private static void ApplyOwnSong(BeatmapSet set, BeatmapDifficulty difficulty, ISongFiles files, string? setAudio)
+        {
+            var keys = difficulty.RtmSong;
+            difficulty.RtmSong = null;
+            if (keys == null || Text(keys.AudioFile) is not { } audio || audio == set.Meta.AudioFile) return;
+            if (FindEntry(files, audio)?.Name is not { } found || found == setAudio) return;
+
+            var song = new DifficultySong { AudioName = found };
+            if (Milliseconds(keys.PreviewTime) is { } preview && preview > TimeSpan.Zero) song.PreviewTime = preview;
+            string? video = Text(keys.VideoFile);
+            if (video != null && video != set.Meta.VideoFile && FindEntry(files, video) is { } videoEntry)
+            {
+                song.VideoName = videoEntry.Name;
+                song.VideoStartTime = Milliseconds(keys.VideoStartTime);
+            }
+
+            double bpm = Number(keys.Bpm) is { } named && named > 0 ? named : 0;
+            var points = Points(keys.TimingPoints);
+            if (points.Count == 0)
+            {
+                var offset = Milliseconds(keys.Offset) ?? TimeSpan.Zero;
+                points.Add(new TimingPoint { Time = offset, Offset = offset, Bpm = bpm > 0 ? bpm : 120.0 });
+            }
+            if (bpm <= 0) bpm = points[0].Bpm;
+            if (bpm != set.Meta.Bpm) song.Bpm = bpm;
+            difficulty.Song = song;
+            difficulty.ChartTimingPoints = points;
+
+            static string? Text(JToken? value) => value?.Type == JTokenType.String && value.Value<string>() is { Length: > 0 } text ? text : null;
+
+            static double? Number(JToken? value) =>
+                value is { Type: JTokenType.Integer or JTokenType.Float } && value.Value<double>() is var number && double.IsFinite(number)
+                    ? number
+                    : null;
+
+            static TimeSpan? Milliseconds(JToken? value)
+            {
+                try
+                {
+                    return Number(value) is { } ms ? ChartTime.FromMilliseconds(ms) : null;
+                }
+                catch (OverflowException)
+                {
+                    return null;
+                }
+            }
+
+            static List<TimingPoint> Points(JToken? value)
+            {
+                try
+                {
+                    if (value is not JArray list) return new List<TimingPoint>();
+                    using var reader = new StringReader(list.ToString(Formatting.None));
+                    var read = RtmJson.Read<List<TimingPoint?>>(reader);
+                    return read?.OfType<TimingPoint>().OrderBy(p => p.Time).ToList() ?? new List<TimingPoint>();
+                }
+                catch (Exception ex) when (ex is JsonException || ex is OverflowException)
+                {
+                    Console.WriteLine($"[WARN] ERR_RTM_DIFFICULTY_TIMING_INVALID: {ex.Message}");
+                    return new List<TimingPoint>();
+                }
+            }
         }
 
         /// <summary>The set's timing points sorted by time, or one point from meta.bpm and meta.offset when it has none.</summary>
@@ -199,12 +272,15 @@ namespace OpenRT.Beatmaps
                     diff.ReadingVersion = ChartReading.Version;
                     diff.SourceChart = "";
                     diff.BackgroundEntryName = FindEntry(files, diff.BgFile)?.Name ?? set.BackgroundEntryName;
+                    ApplyOwnSong(set, diff, files, set.AudioEntryName);
                     diff.Summarize();
                     NotesIdentity.Give(diff);
                     diff.RatingHash = RatingHash.Of(diff, set.Meta);
                     // New lists, since a cleared one keeps room for every note.
                     diff.Notes = new List<HitNote>();
                     diff.TypingSections = new List<TypingSection>();
+                    diff.ChartTimingPoints = null;
+                    diff.TimingPoints.Clear();
                     diff.IsLoaded = false;
                     set.Difficulties.Add(diff);
                 }
@@ -347,7 +423,8 @@ namespace OpenRT.Beatmaps
                 full.SourceFileSha256 = sourceFileSha256;
                 full.ReadingVersion = ChartReading.Version;
                 full.SourceChart = "";
-                full.TimingPoints = new List<TimingPoint>(set.TimingPoints);
+                ApplyOwnSong(set, full, files, set.AudioEntryName);
+                full.TimingPoints = new List<TimingPoint>(full.ChartTimingPoints ?? set.TimingPoints);
                 full.Summarize();
                 NotesIdentity.Give(full);
                 full.RatingHash = RatingHash.Of(full, set.Meta);
@@ -470,6 +547,53 @@ namespace OpenRT.Beatmaps
         {
             if (set.SourceKind == ExternalFolderSourceKind || set.ArchivePath == null) return;
             lock (set.MediaLock) ExtractMediaLocked(set, set.ArchivePath, mediaRoot);
+        }
+
+        /// <summary>
+        /// Unpacks the song of a difficulty that has its own (<see cref="DifficultySong"/>) and points the difficulty at it.
+        /// Only the song asked for is unpacked, since a set can hold dozens. A file that is missing or damaged leaves this
+        /// difficulty alone without music.
+        /// </summary>
+        public static void ExtractSong(BeatmapSet set, BeatmapDifficulty? difficulty, string mediaRoot)
+        {
+            if (difficulty?.Song is not { AudioName: { Length: > 0 } name, AudioMissing: false } song
+                || set?.ArchivePath is not { } archivePath
+                || set.SourceKind == ExternalFolderSourceKind)
+                return;
+
+            lock (set.MediaLock)
+            {
+                // As with the set's song, one whose archive has gone keeps what was unpacked.
+                if (ChartLibrary.ResolveArchiveFile(archivePath) is not { } archive) return;
+
+                // The name on disk holds the archive's size and write time, so a replaced archive never writes over a file a
+                // track has open, and two entries of one file name stay two files.
+                byte[] identity = SHA256.HashData(Encoding.UTF8.GetBytes($"{name}|{archive.Length}|{archive.LastWriteTimeUtc.Ticks}"));
+                string folder = Path.Combine(mediaRoot, SafeFolderName(set.SetKey));
+                string rawExt = name.IndexOf('\0') < 0 ? Path.GetExtension(name) : "";
+                string ext = rawExt.Length is > 1 and <= 16
+                    && rawExt.Skip(1).All(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-')
+                    ? rawExt
+                    : "";
+                string target = Path.Combine(folder, $"song-{Convert.ToHexStringLower(identity, 0, 6)}{ext}");
+                try
+                {
+                    if (!File.Exists(target))
+                    {
+                        Directory.CreateDirectory(folder);
+                        using var files = SongFiles.OpenArchive(archivePath);
+                        if (IsOrtmArchive(archivePath))
+                            OrtmPackage.TryExtractAsset(files, name, target);
+                        else if (FindEntry(files, name) is { } entry)
+                            SongFiles.Extract(entry, target, PackageArchive.MaxUnpackedBytes);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is ArgumentException)
+                {
+                    Console.WriteLine($"[WARN] ERR_RTM_SONG_UNREADABLE: failed to unpack {name} of {archivePath}: {ex.Message}");
+                }
+                song.AudioPath = File.Exists(target) ? target : null;
+            }
         }
 
         /// <summary>

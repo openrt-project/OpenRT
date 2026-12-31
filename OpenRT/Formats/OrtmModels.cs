@@ -530,6 +530,16 @@ namespace OpenRT.Formats
         /// </summary>
         public string BmsMd5 { get; set; } = "";
 
+        /// <summary>
+        /// What the chart has of its own song (<c>chart[12]</c>), or null when it is played to the map's. It is kept beside the
+        /// play map, so it is no part of the identity. A package stores neither <see cref="DifficultySong.SoundGroup"/>
+        /// nor <see cref="DifficultySong.ClipName"/>, which tell apart charts made of sounds, and it holds no sounds.
+        /// </summary>
+        public DifficultySong? Song { get; set; }
+
+        /// <summary>Keys of the song map (<c>chart[12]</c>) this version does not know, kept as they are.</summary>
+        public Dictionary<int, byte[]> UnknownSongKeys { get; set; } = new();
+
         public Dictionary<int, byte[]> UnknownChartKeys { get; set; } = new();
 
         public Dictionary<int, byte[]> UnknownPlayKeys

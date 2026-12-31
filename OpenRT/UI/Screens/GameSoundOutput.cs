@@ -118,10 +118,11 @@ namespace OpenRT
             // The mix of a chart made of sounds is still being made; the next pause takes it up.
             if (diff.PlaysNoMusic && !ChartSounds.IsReady) return;
             musicOwed = false;
-            if ((diff.PlaysNoMusic ? OpenSoundMix() : audioManager.LoadMusic(set)) is not { } track) return;
+            if ((diff.PlaysNoMusic ? OpenSoundMix() : audioManager.LoadMusic(set, diff)) is not { } track) return;
             track.SetRate(clock.Rate, activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch());
             currentTrack = track;
             currentTrackSetKey = set.SetKey;
+            currentTrackSongKey = set.SongKeyOf(diff);
             clock.Attach(track);
         }
     }

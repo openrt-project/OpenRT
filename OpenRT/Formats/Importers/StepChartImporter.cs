@@ -113,7 +113,8 @@ namespace OpenRT.Formats.Importers
         {
             var warnings = new List<OrtmDiagnostic>();
             ParsedStepSong? primarySong = null;
-            var allCharts = new List<(OrtmChart Chart, List<OrtmTimingPoint> TimingPoints)>();
+            // Each chart with the simfile it came from and the music it names itself, if any.
+            var allCharts = new List<(OrtmChart Chart, List<OrtmTimingPoint> TimingPoints, ParsedStepSong Song, string? Music)>();
 
             foreach (string file in charts)
             {
@@ -127,7 +128,7 @@ namespace OpenRT.Formats.Importers
                     bool isSsc = string.Equals(Path.GetExtension(file), SscExtension, StringComparison.OrdinalIgnoreCase);
                     var song = ParseStepText(content, isSsc, Path.GetFileNameWithoutExtension(file), sourceFileSha256, warnings);
                     primarySong ??= song;
-                    allCharts.AddRange(song.Charts);
+                    allCharts.AddRange(song.Charts.Select(c => (c.Chart, c.TimingPoints, song, c.Music)));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is OverflowException)
                 {
@@ -139,9 +140,25 @@ namespace OpenRT.Formats.Importers
                 return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", "No supported charts found in .sm/.ssc file.", FormatId, warnings);
 
             var assetPaths = new Dictionary<string, string>(StringComparer.Ordinal);
-            string? resolvedAudio = files.Find(primarySong.Music)?.Name
-                ?? files.FirstWithExtensions(ChartImportUtilities.AudioExtensions);
-            string audioEntryName = ChartImportUtilities.SanitizeRelativeEntryName(primarySong.Music)
+            // The map's song is the first simfile's, else the first one a chart names that is there.
+            string sharedMusic = primarySong.Music;
+            string? resolvedAudio = files.Find(sharedMusic)?.Name;
+            if (resolvedAudio == null)
+            {
+                foreach (var chart in allCharts)
+                {
+                    string music = chart.Music ?? chart.Song.Music;
+                    resolvedAudio = files.Find(music)?.Name;
+                    if (resolvedAudio != null)
+                    {
+                        sharedMusic = music;
+                        break;
+                    }
+                }
+            }
+            bool named = resolvedAudio != null;
+            resolvedAudio ??= files.FirstWithExtensions(ChartImportUtilities.AudioExtensions);
+            string audioEntryName = ChartImportUtilities.SanitizeRelativeEntryName(sharedMusic)
                 ?? (resolvedAudio != null ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(resolvedAudio)) : null)
                 ?? "audio.ogg";
             if (resolvedAudio != null)
@@ -162,12 +179,14 @@ namespace OpenRT.Formats.Importers
             try
             {
                 var songTimeline = primarySong.Timing.Timeline;
+                var title = ChartImportUtilities.Names(primarySong.Title, primarySong.TitleTranslit);
+                var artist = ChartImportUtilities.Names(primarySong.Artist, primarySong.ArtistTranslit);
                 var map = new OrtmMap
                 {
-                    Title = !string.IsNullOrWhiteSpace(primarySong.Title) ? primarySong.Title : primarySong.FallbackTitle,
-                    TitleRomanized = !string.IsNullOrWhiteSpace(primarySong.TitleTranslit) && !string.Equals(primarySong.TitleTranslit, primarySong.Title, StringComparison.Ordinal) ? primarySong.TitleTranslit : null,
-                    Artist = !string.IsNullOrWhiteSpace(primarySong.Artist) ? primarySong.Artist : "Unknown Artist",
-                    ArtistRomanized = !string.IsNullOrWhiteSpace(primarySong.ArtistTranslit) && !string.Equals(primarySong.ArtistTranslit, primarySong.Artist, StringComparison.Ordinal) ? primarySong.ArtistTranslit : null,
+                    Title = title.Name ?? primarySong.FallbackTitle,
+                    TitleRomanized = title.Romanized,
+                    Artist = artist.Name ?? "Unknown Artist",
+                    ArtistRomanized = artist.Romanized,
                     Mapper = !string.IsNullOrWhiteSpace(primarySong.Credit) ? primarySong.Credit : "Unknown Mapper",
                     Audio = audioEntryName,
                     AudioReader = AudioReader.StepMania,
@@ -177,10 +196,35 @@ namespace OpenRT.Formats.Importers
                 };
 
                 var perChartTimings = new List<List<OrtmTimingPoint>>(allCharts.Count);
-                foreach (var (chart, timing) in allCharts)
+                // Two spellings of one file are one song.
+                var songNames = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (resolvedAudio != null) songNames[resolvedAudio] = audioEntryName;
+                foreach (var (chart, timing, song, chartMusic) in allCharts)
                 {
                     map.Charts.Add(chart);
                     perChartTimings.Add(timing);
+
+                    // Another song than the map's: another file, or a named file that is not there while the map's is.
+                    string music = chartMusic ?? song.Music;
+                    string? ownName = ChartImportUtilities.SanitizeRelativeEntryName(music);
+                    if (!named || ownName == null) continue;
+                    string? ownAudio = files.Find(music)?.Name;
+                    if (ownAudio != null ? ownAudio == resolvedAudio
+                        : string.Equals(ownName, audioEntryName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (ownAudio != null)
+                    {
+                        if (songNames.TryGetValue(ownAudio, out string? already)) ownName = already;
+                        else songNames[ownAudio] = ownName;
+                        assetPaths[ownName] = ownAudio;
+                    }
+                    chart.Song = new DifficultySong
+                    {
+                        AudioName = ownName,
+                        PreviewTime = TimeSpan.FromTicks(song.SampleStartTicks ?? 0)
+                    }.Named(map,
+                        ChartImportUtilities.Names(song.Title, song.TitleTranslit),
+                        ChartImportUtilities.Names(song.Artist, song.ArtistTranslit));
                 }
 
                 ChartImportUtilities.FinalizeMapIdentities(map, perChartTimings);
@@ -204,7 +248,7 @@ namespace OpenRT.Formats.Importers
             public string Background { get; set; } = "";
             public long? SampleStartTicks { get; set; }
             public required StepTiming Timing { get; init; }
-            public List<(OrtmChart Chart, List<OrtmTimingPoint> TimingPoints)> Charts { get; } = new();
+            public List<(OrtmChart Chart, List<OrtmTimingPoint> TimingPoints, string? Music)> Charts { get; } = new();
         }
 
         private sealed class PendingSscChart
@@ -214,6 +258,7 @@ namespace OpenRT.Formats.Importers
             public string ChartName { get; set; } = "";
             public string Difficulty { get; set; } = "";
             public string Meter { get; set; } = "";
+            public string? Music { get; set; }
             public required StepTiming Timing { get; init; }
         }
 
@@ -225,7 +270,7 @@ namespace OpenRT.Formats.Importers
                 Timing = new StepTiming()
             };
             // The charts are built at the end, because the timing of the song may stand behind them.
-            var found = new List<(string StepsType, string Name, StepTiming? Timing, string Notes)>();
+            var found = new List<(string StepsType, string Name, StepTiming? Timing, string Notes, string? Music)>();
             // The chart whose tags are read: in a .ssc file those from #NOTEDATA to its #NOTES.
             PendingSscChart? chart = null;
             // From version 0.7 of .ssc on, charts have a timing of their own and a warp states its length instead of its end. A
@@ -249,9 +294,13 @@ namespace OpenRT.Formats.Importers
                         case "CHARTNAME": chart.ChartName = StepText.Words(value); break;
                         case "DIFFICULTY": chart.Difficulty = StepText.Words(value); break;
                         case "METER": chart.Meter = StepText.Words(value); break;
+                        case "MUSIC":
+                            string chartMusic = StepText.Words(string.Join(':', tag.Skip(1)));
+                            if (!string.IsNullOrWhiteSpace(chartMusic)) chart.Music = chartMusic;
+                            break;
                         case "NOTES" or "NOTES2" or "STEPFILENAME":
                             string name = ResolveChartName(chart.ChartName, chart.Difficulty, chart.Meter, chart.Description);
-                            if (key != "STEPFILENAME") found.Add((chart.StepsType, name, chart.Timing, value));
+                            if (key != "STEPFILENAME") found.Add((chart.StepsType, name, chart.Timing, value, chart.Music));
                             chart = null;
                             break;
                         default:
@@ -283,7 +332,7 @@ namespace OpenRT.Formats.Importers
                         case "NOTES" or "NOTES2" when !isSsc:
                             if (tag.Count < 7) break;
                             string[] about = tag.GetRange(1, 4).Select(StepText.Words).ToArray();
-                            found.Add((about[0], ResolveChartName("", about[2], about[3], about[1]), null, tag[6]));
+                            found.Add((about[0], ResolveChartName("", about[2], about[3], about[1]), null, tag[6], null));
                             break;
                         default:
                             if (isSsc) song.Timing.ReadSsc(key, value, isOld);
@@ -295,7 +344,7 @@ namespace OpenRT.Formats.Importers
 
             for (int foundIdx = 0; foundIdx < found.Count; foundIdx++)
             {
-                var (stepsType, name, timing, notes) = found[foundIdx];
+                var (stepsType, name, timing, notes, chartMusic) = found[foundIdx];
                 if (string.IsNullOrWhiteSpace(notes)) continue;
                 var built = BuildChart(stepsType, name, timing == null ? song.Timing : song.Timing.Of(timing), notes, warnings);
                 if (built != null)
@@ -303,7 +352,7 @@ namespace OpenRT.Formats.Importers
                     built.Value.Chart.SourceFileSha256 = sourceFileSha256;
                     built.Value.Chart.ReadingVersion = ChartReading.Version;
                     built.Value.Chart.SourceChart = foundIdx.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    song.Charts.Add(built.Value);
+                    song.Charts.Add((built.Value.Chart, built.Value.TimingPoints, chartMusic));
                 }
             }
             return song;

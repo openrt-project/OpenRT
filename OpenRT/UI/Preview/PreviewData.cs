@@ -88,7 +88,7 @@ namespace OpenRT.UI.Preview
                     var rating = ratingOf?.Invoke(diff) ?? ShownRating.Rated(RatingKind.Official, diff.StarRating);
                     var fallback = UiSkin.RatingColour(rating);
                     charts.Add(new PreviewChart(
-                        set.Meta.SongName, set.Meta.ArtistName, set.Meta.Mapper, diff.Name, rating, set.Meta.Bpm,
+                        set.TitleOf(diff), set.ArtistOf(diff), set.Meta.Mapper, diff.Name, rating, set.BpmOf(diff),
                         ChartTime.ToWholeSeconds(diff.Length), diff.NoteCount, diff.OverallDifficulty, set.Meta.Language,
                         set.Difficulties.Count, background,
                         images?.AverageColour(background) ?? fallback,

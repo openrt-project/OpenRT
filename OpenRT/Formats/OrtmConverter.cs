@@ -258,7 +258,8 @@ namespace OpenRT.Formats
                     refused.Add((diffEntry.Name, chartFailures[^1]));
                     break;
                 }
-                if (TryImportDifficulty(diffEntry, files, assetsToCopy, warnings, chartFailures, out var chart))
+                if (TryImportDifficulty(diffEntry, files, assetsToCopy, warnings, chartFailures, out var chart)
+                    && TryImportOwnSong(diffEntry, files, assetsToCopy, metaRoot, map, audioEntry, warnings, chartFailures, chart!))
                 {
                     map.Charts.Add(chart!);
                     chartEntries.Add(diffEntry.Name);
@@ -542,6 +543,56 @@ namespace OpenRT.Formats
                 "ERR_ORTM_IMPORT_TIME_SIGNATURE_INVALID",
                 $"meta.json timingPoints[{index}] has missing or invalid timeSignature; defaulted to [4, 4]."));
             return (4, 4);
+        }
+
+        // A difficulty that names another music file than the map's has its own song, with that song's timing points,
+        // preview point and video. A named file that is not in the archive leaves the difficulty with the map's song and
+        // timing, matching RtmParser.
+        private static bool TryImportOwnSong(
+            SongFile diffEntry,
+            ISongFiles files,
+            Dictionary<string, SongFile> assetsToCopy,
+            JsonElement? metaRoot,
+            OrtmMap map,
+            SongFile mapAudio,
+            List<OrtmDiagnostic> warnings,
+            List<OrtmDiagnostic> chartFailures,
+            OrtmChart chart)
+        {
+            // The entry has been parsed once already, so it parses.
+            if (!TryParseZipJson(diffEntry, out JsonDocument? doc, out _) || doc == null) return true;
+            using (doc)
+            {
+                var root = doc.RootElement;
+                string? raw = NullIfEmpty(GetString(root, "audioFile"));
+                if (raw == null || raw == GetString(metaRoot, "audioFile")) return true;
+                var entry = FindEntry(files, raw);
+                if (entry == null || entry.Name == mapAudio.Name) return true;
+
+                var errors = new List<OrtmDiagnostic>();
+                var timing = ParseMetaTimingPoints(root, warnings, errors);
+                if (errors.Count > 0)
+                {
+                    chartFailures.Add(errors[0] with { ChartName = chart.Name });
+                    return false;
+                }
+
+                var song = new DifficultySong { AudioName = RegisterAsset(assetsToCopy, entry) };
+                if (TryGetProperty(root, "previewTime", out var previewEl) && TryReadMsTicks(previewEl, out long previewTicks) && previewTicks > 0)
+                    song.PreviewTime = TimeSpan.FromTicks(previewTicks);
+                // A video of its own only: the map's is timed to the map's song.
+                string? video = NullIfEmpty(GetString(root, "videoFile"));
+                if (video != null && video != GetString(metaRoot, "videoFile") && FindEntry(files, video) is { } videoEntry)
+                {
+                    song.VideoName = RegisterAsset(assetsToCopy, videoEntry);
+                    if (TryGetProperty(root, "videoStartTime", out var startEl) && TryReadMsTicks(startEl, out long startTicks))
+                        song.VideoStartTime = TimeSpan.FromTicks(startTicks);
+                }
+                chart.Song = song;
+                if (!ChartImportUtilities.TimingPointsEqual(map.TimingPoints, timing))
+                    chart.TimingPoints = timing;
+                return true;
+            }
         }
 
         private static bool TryImportDifficulty(
@@ -1140,23 +1191,7 @@ namespace OpenRT.Formats
 
             w.WriteBoolean("hasCustomHitsounds", hasHitSounds);
 
-            w.WriteStartArray("timingPoints");
-            for (int i = 0; i < map.TimingPoints.Count; i++)
-            {
-                var tp = map.TimingPoints[i];
-                w.WriteStartObject();
-                w.WriteNumber("id", i + 1);
-                w.WriteNumber("time", tp.ExactSeconds ?? (tp.TimeTicks / (double)TimeSpan.TicksPerSecond));
-                if (!tp.SecondsOnly)
-                    WriteRawMillisecondsProperty(w, "offset", tp.TimeTicks);
-                w.WriteNumber("bpm", tp.Bpm);
-                w.WriteStartArray("timeSignature");
-                w.WriteNumberValue(tp.MeterNumerator);
-                w.WriteNumberValue(tp.MeterDenominator);
-                w.WriteEndArray();
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
+            WriteTimingPoints(w, map.TimingPoints);
 
             w.WriteStartArray("difficulties");
             for (int i = 0; i < map.Charts.Count; i++)
@@ -1170,6 +1205,47 @@ namespace OpenRT.Formats
             }
             w.WriteEndArray();
             w.WriteEndObject();
+        }
+
+        private static void WriteTimingPoints(Utf8JsonWriter w, IReadOnlyList<OrtmTimingPoint> points)
+        {
+            w.WriteStartArray("timingPoints");
+            for (int i = 0; i < points.Count; i++)
+            {
+                var tp = points[i];
+                w.WriteStartObject();
+                w.WriteNumber("id", i + 1);
+                w.WriteNumber("time", tp.ExactSeconds ?? (tp.TimeTicks / (double)TimeSpan.TicksPerSecond));
+                if (!tp.SecondsOnly)
+                    WriteRawMillisecondsProperty(w, "offset", tp.TimeTicks);
+                w.WriteNumber("bpm", tp.Bpm);
+                w.WriteStartArray("timeSignature");
+                w.WriteNumberValue(tp.MeterNumerator);
+                w.WriteNumberValue(tp.MeterDenominator);
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+
+        // Rhythm Typer keeps a difficulty's own song, with its timing and preview point, in the difficulty's file.
+        private static void WriteOwnSong(Utf8JsonWriter w, OrtmMap map, OrtmChart chart)
+        {
+            if (chart.Song is not { AudioName: { } audio } song) return;
+            var timing = chart.TimingPoints ?? map.TimingPoints;
+            w.WriteString("audioFile", audio);
+            w.WriteNumber("bpm", timing[0].Bpm);
+            WriteRawMillisecondsProperty(w, "offset", timing[0].TimeTicks);
+            if (song.PreviewTime > TimeSpan.Zero)
+                WriteRawMillisecondsProperty(w, "previewTime", song.PreviewTime.Ticks);
+            else
+                w.WriteNumber("previewTime", -1);
+            WriteTimingPoints(w, timing);
+            if (song.VideoName != null)
+            {
+                w.WriteString("videoFile", song.VideoName);
+                WriteRawMillisecondsProperty(w, "videoStartTime", song.VideoStartTime?.Ticks ?? 0L);
+            }
         }
 
         private static void WriteDifficultyJson(
@@ -1196,6 +1272,7 @@ namespace OpenRT.Formats
             w.WriteBoolean("customKeysEnabled", false);
             w.WriteBoolean("numberRowEnabled", numberRow);
             w.WriteBoolean("spacebarEnabled", spacebar);
+            WriteOwnSong(w, map, chart);
             w.WriteBoolean("layersEnabled", false);
             w.WriteStartArray("layers"); w.WriteEndArray();
             w.WriteStartArray("bookmarks"); w.WriteEndArray();
@@ -1276,7 +1353,8 @@ namespace OpenRT.Formats
         }
 
         private static string[] MediaNames(OrtmMap map) =>
-            map.Backgrounds.Append(map.Audio).Append(map.Video).Concat(map.Charts.Select(chart => chart.Background))
+            map.Backgrounds.Append(map.Audio).Append(map.Video)
+                .Concat(map.Charts.SelectMany(chart => new[] { chart.Background, chart.Song?.AudioName, chart.Song?.VideoName }))
                 .OfType<string>().Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
 
         // Copies the song, the pictures and the video. One that cannot be unpacked beside the files the export writes itself is

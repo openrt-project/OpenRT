@@ -411,7 +411,7 @@ namespace OpenRT.UI.Screens
         private static void Cover(UiPainter p, RectangleF r, MusicSong song, float radius, int distance, SongArtLoader? art)
         {
             var set = song.Set;
-            string? path = set.BackgroundFilePath;
+            string? path = song.Difficulty.BackgroundFilePath ?? set.BackgroundFilePath;
             bool pending = false;
             if (path == null && set.ArchivePath != null && art != null)
             {

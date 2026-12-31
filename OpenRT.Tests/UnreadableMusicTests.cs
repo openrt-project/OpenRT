@@ -1130,14 +1130,14 @@ namespace OpenRT.Tests
             var set = NewGame();
             Rig.Call("SwitchBeatmap", set, set.Difficulties[0], false, OpenRT.Gameplay.PlayStart.First);
             TickUntilTheMusicPlays();
-            Assert.That(Rig.Call("KeepsMusic", set), Is.True);
+            Assert.That(Rig.Call("KeepsMusic", set, set.Difficulties[0]), Is.True);
 
             TakeTheDriveAway();
             TickUntil(() => Rig.Track is { ReadFailed: true, IsStopped: true }, "the music to stop");
             for (int i = 0; i < 5; i++) Rig.Tick();
 
             Assert.That((Rig.Screen, Paused, game!.Notices().Count), Is.EqualTo((ScreenState.SongSelect, false, 0)));
-            Assert.That(Rig.Call("KeepsMusic", set), Is.False, "the next selection of the song opens it afresh");
+            Assert.That(Rig.Call("KeepsMusic", set, set.Difficulties[0]), Is.False, "the next selection of the song opens it afresh");
         }
 
         // Going on from where the music stopped would meet the same unreadable place of a damaged file again.

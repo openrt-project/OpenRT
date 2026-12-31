@@ -1456,7 +1456,7 @@ namespace OpenRT.UI.Screens
         }
 
         private PreviewChart ChartOf(BeatmapSet set, BeatmapDifficulty difficulty, string? background, Colour4 art, Colour4 vibrant, bool artPending) => new(
-            set.Meta.SongName, set.Meta.ArtistName, set.Meta.Mapper, difficulty.Name, ratingOf(difficulty), set.Meta.Bpm,
+            set.TitleOf(difficulty), set.ArtistOf(difficulty), set.Meta.Mapper, difficulty.Name, ratingOf(difficulty), set.BpmOf(difficulty),
             ChartTime.ToWholeSeconds(difficulty.Length), difficulty.NoteCount, odOf(difficulty), set.Meta.Language,
             set.Difficulties.Count, background, art, vibrant, artPending, Keymode: difficulty.Keymode, Skillsets: skillsetsOf?.Invoke(difficulty));
 

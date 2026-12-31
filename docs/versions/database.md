@@ -4,6 +4,15 @@ The tables of `playdata.db` in the data folder: songs, ratings, plays, likes, li
 
 In code: `OpenRT/Storage/OpenRtDatabase.cs`, `CurrentSchemaVersion`
 
+## 2026-12-31.7
+
+- Changed: `charts` adds `song`.
+- Why: a difficulty can have a song of its own with its audio, preview point, title, artist, tempo and video, stored as JSON only on charts that differ from their set.
+- Features: none
+- Old data: databases of 2026-12-31.6 are upgraded in place after a backup copy; existing charts keep their rows with `NULL` in `song`.
+- Examples: OpenRT.Tests/Fixtures/Versions/database/2026-12-31.7/
+- Change: #23
+
 ## 2026-12-31.6
 
 - Changed: `map_sets` adds `stored_files`.

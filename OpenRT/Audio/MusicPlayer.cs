@@ -45,8 +45,11 @@ namespace OpenRT.Audio
     /// <summary>What a music player needs from the game around it.</summary>
     public sealed class MusicPlayerEnvironment
     {
-        /// <summary>Unpacks and opens a set's music; null when there is none to open. Runs on <see cref="Background"/>.</summary>
-        public required Func<BeatmapSet, AudioTrack?> Load { get; init; }
+        /// <summary>
+        /// Unpacks and opens the music of a difficulty of a set; null when there is none to open. Runs on
+        /// <see cref="Background"/>.
+        /// </summary>
+        public required Func<BeatmapSet, BeatmapDifficulty, AudioTrack?> Load { get; init; }
 
         /// <summary>Where likes, listens and the queue are kept; null keeps nothing (visual snapshots).</summary>
         public MusicStore? Store { get; init; }
@@ -662,16 +665,16 @@ namespace OpenRT.Audio
             loadMissedOutput = OutputMissing;
             int generation = Interlocked.Increment(ref loadGeneration);
             Touch(save: true);
-            environment.Background(() => Load(generation, key, song.Set));
+            environment.Background(() => Load(generation, key, song.Set, song.Difficulty));
         }
 
-        private void Load(int generation, string key, BeatmapSet set)
+        private void Load(int generation, string key, BeatmapSet set, BeatmapDifficulty difficulty)
         {
             if (generation != Volatile.Read(ref loadGeneration)) return;
             AudioTrack? opened = null;
             try
             {
-                opened = environment.Load(set);
+                opened = environment.Load(set, difficulty);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -894,7 +897,8 @@ namespace OpenRT.Audio
             : new SongState(song.Key, song.Title, song.Artist, null, 0, null);
 
         // A song the library does not list is saved without names, which keeps the ones stored before.
-        private SongRef RefOf(string key) => Library?.Find(key) is { } song ? SongRef.Of(song.Set) : new SongRef(key, "", "");
+        private SongRef RefOf(string key) =>
+            Library?.Find(key) is { } song ? SongRef.Of(song.Set, song.Difficulty) : new SongRef(key, "", "");
 
         /// <summary>Saves the queue and the position now, as when the game closes.</summary>
         public void SaveNow()

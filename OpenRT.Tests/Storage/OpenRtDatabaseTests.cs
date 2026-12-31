@@ -96,7 +96,7 @@ namespace OpenRT.Tests.Storage
                 "number_row_enabled", "spacebar_enabled", "note_count", "tap_count",
                 "hold_count", "catch_count", "mine_count", "roll_count", "typing_section_count", "length_ticks",
                 "mode", "key_count", "scratch_mask", "two_halves", "first_ticks", "rating_hash",
-                "source_file_sha256", "reading_version", "source_chart", "bms_md5"
+                "source_file_sha256", "reading_version", "source_chart", "bms_md5", "song"
             }));
             Assert.That(ReadColumns(conn, "chart_notes"), Is.EquivalentTo(new[]
             {
