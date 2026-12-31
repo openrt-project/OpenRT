@@ -48,6 +48,7 @@ namespace OpenRT.Tests.Storage
         private static OrtrReplay Under(OrtrReplay play, ulong ruleset, TickJudgeWindows press, int? level = null)
         {
             play.Ruleset = ruleset;
+            play.RulesVersion = OrtrPackage.CurrentRulesVersionFor(ruleset)!;
             play.WindowsTicks = R7RatingFixtures.Ticks(press);
             play.RhythmJudgeLevel = level;
             play.ReleaseWindowsTicks = level is int l
@@ -142,7 +143,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(R7Evaluator.CanJudge(replay, chart), Is.False);
             PlayRecord record = Evaluate(replay, set, chart);
 
-            Assert.That((record.R7Version, record.R7Grade, record.RhythmScore), Is.EqualTo((R7Evaluator.Version, "", (double?)null)));
+            Assert.That((record.R7Version, record.R7Grade, record.RhythmScore), Is.EqualTo(("", "", (double?)null)));
 
             var rejectedSession = new ResultsLiveRescoreSession();
             rejectedSession.Configure(replay, notes, rulesets, RulesetLibrary.IdTypingStandardJ4, "J4", chart);
@@ -206,7 +207,7 @@ namespace OpenRT.Tests.Storage
             {
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
-                command.CommandText = "UPDATE plays SET r7_version = 3, rhythm_score = 99.0;";
+                command.CommandText = "UPDATE plays SET r7_version = '2026-01-01', rhythm_score = 99.0;";
                 command.ExecuteNonQuery();
             });
 
@@ -241,7 +242,7 @@ namespace OpenRT.Tests.Storage
             {
                 PlayRecord kept = store.GetByReplayPath(waiting.Path)!;
                 // The one whose judging failed is marked, so that it is not tried again.
-                int mark = waiting == failing ? -R7Evaluator.Version : 0;
+                string mark = waiting == failing ? R7Evaluator.FailedVersion : "";
                 Assert.That((kept.R7Version, kept.R7Grade, kept.RhythmScore), Is.EqualTo((mark, "", (double?)99.0)));
             }
 
@@ -251,14 +252,14 @@ namespace OpenRT.Tests.Storage
 
             Assert.That((report.ScoredAtR7, report.WaitingForR7), Is.EqualTo((1, 0)));
             PlayRecord untried = store.GetByReplayPath(failing.Path)!;
-            Assert.That((untried.R7Version, untried.R7Grade, untried.RhythmScore), Is.EqualTo((-R7Evaluator.Version, "", (double?)99.0)));
+            Assert.That((untried.R7Version, untried.R7Grade, untried.RhythmScore), Is.EqualTo((R7Evaluator.FailedVersion, "", (double?)99.0)));
 
             // The mark of another version of the evaluator does not hold this one back.
             database!.ExecuteWriteTransaction((connection, transaction) =>
             {
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
-                command.CommandText = $"UPDATE plays SET r7_version = {-(R7Evaluator.Version + 1)} WHERE r7_version < 0;";
+                command.CommandText = "UPDATE plays SET r7_version = 'failed:2026-01-01' WHERE r7_version LIKE 'failed:%';";
                 command.ExecuteNonQuery();
             });
             report = Scan(store, Charts(fine, missing, failing));

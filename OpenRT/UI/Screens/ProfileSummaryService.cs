@@ -33,7 +33,7 @@ namespace OpenRT.UI.Screens
                 CASE WHEN r7_grade != '' THEN r7_accuracy_e5 END,
                 CASE WHEN r7_grade != '' THEN r7_miss END,
                 rhythm_judge_level, judge_level, od_override, overall_difficulty,
-                source_file_sha256, source_chart
+                source_file_sha256, source_chart, origin
             FROM plays
             WHERE {PlayStore.PlayedIn()}{(filterProfile ? " AND profile_id = $profile_id" : "")};
             """;
@@ -441,8 +441,9 @@ namespace OpenRT.UI.Screens
                     Mods = reader.GetString(9),
                     Miss = reader.GetInt32(12),
                     MeanErrorMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
+                    Origin = reader.GetInt32(25),
                     Ruleset = reader.GetInt32(14),
-                    RulesVersion = reader.GetInt32(15),
+                    RulesVersion = reader.IsDBNull(15) ? "" : reader.GetString(15),
                     R7Grade = reader.GetString(16),
                     R7Accuracy = reader.IsDBNull(6) ? 0.0 : reader.GetDouble(6),
                     R7Score = reader.GetInt64(7),
@@ -481,7 +482,8 @@ namespace OpenRT.UI.Screens
                     Rules = TextBuilt.IfAny(() => Game.StoredLabel(record)),
                     PlayedUtc = played.UtcDateTime,
                     Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null,
-                    CanWatch = Game.IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
+                    CanWatch = record.Origin == OrtrReplay.OriginOpenRt
+                        && Game.IsTypingPlayable((ulong)record.Ruleset, record.RulesVersion),
                     IsEarlierReading = chart?.IsEarlierReading ?? false,
                     Seconds = chart?.LengthSeconds is double length && length > 0.0 ? length / rate : null
                 });

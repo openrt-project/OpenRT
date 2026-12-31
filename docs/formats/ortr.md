@@ -27,13 +27,13 @@ A reader ignores other entries, and a program that re-saves a replay keeps them.
 
 ## `replay.cbor`
 
-The file holds one CBOR map. The encoding rules of the [overview](README.md#data-is-cbor) apply: deterministic encoding, integer keys, and no floating-point numbers anywhere in the file. Key `0` is a dated format version string (see [docs/versions/replay.md](../versions/replay.md)); the current version is `"2026-12-31"`. Readers refuse older numbered versions (`[major, minor]`) and any unknown dated version without modifying or deleting the file on disk.
+The file holds one CBOR map. The encoding rules of the [overview](README.md#data-is-cbor) apply: deterministic encoding, integer keys, and no floating-point numbers anywhere in the file. Key `0` is a dated format version string (see [docs/versions/replay.md](../versions/replay.md)); the current version is `"2026-12-31.2"`. Readers refuse older numbered versions (`[major, minor]`) and any unknown dated version without modifying or deleting the file on disk.
 
 ### Top-level keys
 
 | Key | Name | CBOR type | Required | Meaning |
 |---|---|---|---|---|
-| 0 | `version` | text | Yes | Dated format version string (`"2026-12-31"`; see [docs/versions/replay.md](../versions/replay.md)). |
+| 0 | `version` | text | Yes | Dated format version string (`"2026-12-31.2"`; see [docs/versions/replay.md](../versions/replay.md)). |
 | 1 | `origin` | unsigned integer | Yes | `0`: recorded by OpenRT. |
 | 2 | `chartHash` | byte string, 32 bytes | Yes | Identity of the chart that was played: the [notes identity](notes-identity.md). |
 | 3 | `mapId` | text | No | The map's online id (`map.cbor` key 11), if the map has one. A hint for finding the chart. It never replaces `chartHash`. |
@@ -43,7 +43,7 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 | 7 | `playedAt` | CBOR tag 1 (epoch date/time) holding an unsigned integer | No | When the play started: whole seconds since 1970-01-01T00:00:00 UTC. Floating-point values are not allowed. |
 | 8 | `gameVersion` | text | Yes | The version of OpenRT that recorded the replay. |
 | 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `2`: VSRG continuous rules. `3`: VSRG timed-OD rules. `4`: Rhythm Judge, Typing. `5`: Rhythm Judge, VSRG. Other values are reserved (`1` is retired). |
-| 10 | `rulesVersion` | unsigned integer | Yes | The revision of the rules inside the ruleset, starting at `1`. It changes whenever a change to the rules could change a judgment, a score or an accuracy. |
+| 10 | `rulesVersion` | text | Yes | Dated version string of the judging rules inside the ruleset (such as `"2026-12-31"` or `"2027-02-03"`; see `docs/versions/`). It changes whenever a change to the rules (including Random lane ordering for Mania rulesets) could change a judgment, a score or an accuracy. |
 | 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"double-time"`. Empty when none were. For display only, except the [chart mods](#re-judging-a-vsrg-replay) of a VSRG replay, which change its notes: the effect of every other mod on judging is carried by keys 12 to 16 and 25. |
 | 12 | `ratePermille` | unsigned integer | Yes | Playback rate in thousandths: `1000` is normal speed, `1500` is 1.5 times, `750` is 0.75 times. Greater than 0. |
 | 13 | `audioOffset` | integer | Yes | The audio offset that was applied, in milliseconds. |
@@ -73,8 +73,8 @@ Notes on the header:
 
 - **Offsets are the offsets that were applied.** While the autoplay mod is on, no offsets apply, so an autoplay replay stores `0` for keys 13, 14 and 15.
 - **Offsets and rate are stored as integers.** Offsets are whole milliseconds, and the rate is a whole number of thousandths, so judging needs no floating-point arithmetic.
-- **Press and release windows are stored, not recomputed.** A recorder derives both `windows` (key `16`) and `releaseWindows` (key `25`) from the active ruleset and playback rate, rounded down to a whole tick. Errors are whole ticks, so rounding down judges every press and release as the exact window does. A reader that re-judges uses both stored arrays directly and needs no judge table or difficulty formula, even if the chart's overall difficulty changes later. A reader that can derive the windows itself (such as Rhythm Judge rules version 1) checks them against the stored values; a difference means the replay was made with other rules.
-- **The scoring version is `ruleset` plus `rulesVersion`.** A reader that does not know a ruleset, or a rules version it cannot reproduce, shows the stored results but does not re-judge.
+- **Press and release windows are stored, not recomputed.** A recorder derives both `windows` (key `16`) and `releaseWindows` (key `25`) from the active ruleset and playback rate, rounded down to a whole tick. Errors are whole ticks, so rounding down judges every press and release as the exact window does. A reader that re-judges uses both stored arrays directly and needs no judge table or difficulty formula, even if the chart's overall difficulty changes later. A reader that can derive the windows itself (such as Rhythm Judge version `"2026-12-31"`) checks them against the stored values; a difference means the replay was made with other rules.
+- **The scoring version is `ruleset` plus `rulesVersion`.** A reader that does not know a ruleset, or a dated `rulesVersion` it cannot reproduce, keeps and shows the stored results and does not re-judge or offer R7 or live rescoring.
 - **Mods reach judging only through keys 12 to 16 and 25,** except the chart mods of a VSRG replay, which change its notes. A mod that would change judging in some other way gets a new rules version.
 - **No player name in replays.** Replays never store a player name. Instead, each installation generates a random 128-bit `profileId` (key `33`) so the game distinguishes its own plays from imported replays without embedding a username.
 - **Map layout versus played layout.** For VSRG replays, keys `23`, `24` and `27` record the layout the play was played in, while key `34` (`mapLayout`) records what the chart file itself specified. A writer never fabricates `mapLayout` or sets `twoHalves` unless the chart file stated it.
@@ -159,7 +159,7 @@ The hash detects damage, such as a truncated download or a flipped bit. It does 
 
 ## Re-judging
 
-Re-judging turns the header, events, typing inputs and pauses of a replay with `ruleset` `0` into the judgments of the play, given the chart. Rules version 1 of ruleset `0` is this procedure.
+Re-judging turns the header, events, typing inputs and pauses of a replay with `ruleset` `0` into the judgments of the play, given the chart. Rules version `"2026-12-31"` of ruleset `0` is this procedure.
 
 This section is the whole procedure. OpenRT's live gameplay and replay re-judging share the exact same state machine in [`TickJudge.cs`](../../OpenRT/Gameplay/Scoring/TickJudge.cs), [`TimingAccuracy.cs`](../../OpenRT/Gameplay/Scoring/TimingAccuracy.cs), [`ScoreProcessor.cs`](../../OpenRT/Gameplay/Scoring/ScoreProcessor.cs), [`PlayfieldDrawable.cs`](../../OpenRT/Gameplay/Drawables/PlayfieldDrawable.cs), [`TypingPlay.cs`](../../OpenRT/Gameplay/Typing/TypingPlay.cs), [`TypingText.cs`](../../OpenRT/Gameplay/Typing/TypingText.cs) and [`InputTiming.cs`](../../OpenRT/Timing/InputTiming.cs).
 
@@ -173,7 +173,7 @@ This section is the whole procedure. OpenRT's live gameplay and replay re-judgin
    One millisecond is 10,000 ticks and the rate is in thousandths, so `ms × 10,000 × ratePermille / 1000` is `ms × ratePermille × 10`. The result is always whole. Offsets and the 500 ms free-typing quiet window scale with the rate because the player and the game measure them in real milliseconds while the chart clock counts chart time.
 2. **Judged times.** A press, typing input (`char`, `backspace` or `freeToggle`) or pause at raw tick `t` is judged at `t − pressOffset`. A release at raw tick `t` is judged at `t − releaseOffsetTotal`.
 3. **Notes, typing sections and initial state.**
-   - **Notes.** The chart's notes are taken in the [judging order](#the-judging-order). Tap, catch and typing notes (kinds 0, 2, 3) are judged as taps. A hold is judged by its press, and by its release as below. Rules version 1 ignores the hold flags.
+   - **Notes.** The chart's notes are taken in the [judging order](#the-judging-order). Tap, catch and typing notes (kinds 0, 2, 3) are judged as taps. A hold is judged by its press, and by its release as below. Rules version `"2026-12-31"` ignores the hold flags.
    - **Typing sections.** Take the chart's typing sections in chart order (keeping chart order on equal starts), strip every character outside printable ASCII (`U+0020` to `U+007E`) from each text, and drop any section whose prepared text is empty. For each remaining section `i`, set `deadline = min(section[i].end, section[i + 1].start)` if a next remaining section exists, else `section[i].end`; keep the section only if `deadline > section[i].start` (a zero-length section still shortens the one before it). Each kept section starts unjudged with `correct = 0` and `hasWrong = false`.
    - **Initial state.** Every key starts up, `freeTypingOpen = false`, and `suspendedHolds` starts empty.
 4. **Merge and process inputs in raw-tick order.** Tag each event `k` in `events` that lies in `[startEvents[p], endEvents[p])` of a pause `p` in `pauses` with `pausedAt = pauses.times[p] − pressOffset`. Merge `typing` (key 20, if present) and `events` (key 17) in non-decreasing raw tick `T` order; on an equal raw tick `T`, process `typing` entries before `events`, keeping stored order within each list. For each merged item at raw tick `T`, let `s = T − pressOffset`:
@@ -206,7 +206,7 @@ A hold gets one judgment, at its press, plus a Miss if it is released early. Hol
 
 ## Rolls
 
-A roll (kind `5` of the [map format](ortm.md#notes)) is a long note of a Mania chart that is kept alive by pressing its key again and again. The VSRG rulesets, `2`, `3` and `5`, judge it by the rules below, which are part of their rules version 1: a roll gives its chart another [identity](ortm.md#chart-identity), so no replay made before rolls were judged names a chart with one. A Typing chart holds none.
+A roll (kind `5` of the [map format](ortm.md#notes)) is a long note of a Mania chart that is kept alive by pressing its key again and again. The VSRG rulesets, `2`, `3` and `5`, judge it by the rules below, which are part of their `"2026-12-31"` rules versions: a roll gives its chart another [identity](ortm.md#chart-identity), so no replay made before rolls were judged names a chart with one. A Typing chart holds none.
 
 The times below are ticks on the press clock: a press or a pause at raw tick `t` is judged at `s = t - pressOffset`. `L = 5000 × ratePermille` ticks is 0.5 s of real time, and `G = 1350 × ratePermille` ticks is 135 ms of real time.
 
@@ -249,7 +249,7 @@ Without `firstTime`, nothing moves. A replay with a moved time beyond the range 
 
 ## Rhythm Judge
 
-Rhythm Judge (rulesets `4` and `5`, rules version 1) is OpenRT's set of timing levels, `R1` (easiest) to `R13` (strictest), with `R7` the default. This section defines its levels, its windows, what one hit is worth, and how a [Typing replay](#re-judging-a-typing-replay) (ruleset `4`) and a [VSRG replay](#re-judging-a-vsrg-replay) (ruleset `5`) are re-judged.
+Rhythm Judge (rulesets `4` and `5`, rules version `"2026-12-31"`) is OpenRT's set of timing levels, `R1` (easiest) to `R13` (strictest), with `R7` the default. This section defines its levels, its windows, what one hit is worth, and how a [Typing replay](#re-judging-a-typing-replay) (ruleset `4`) and a [VSRG replay](#re-judging-a-vsrg-replay) (ruleset `5`) are re-judged.
 
 Everything in this section is whole-number arithmetic, so it gives the same result on every system. The game holds the tables in [`RhythmJudgeRules.cs`](../../OpenRT/Gameplay/Scoring/RhythmJudgeRules.cs).
 
@@ -285,7 +285,7 @@ Miss is the same as Bad: anything outside Bad misses. In ticks at normal speed, 
 | 12 | 86990, 210461, 395667, 564037, 1245000 | 164160, 416714, 694523, 947077, 2047500 |
 | 13 | 77500, 187500, 352500, 502500, 1245000 | 146250, 371250, 618750, 843750, 2047500 |
 
-At a playback speed of `ratePermille`, each value is `value × ratePermille / 1000`, rounded down. These are the values of keys `16` (presses) and `25` (releases), with the Bad value repeated as Miss. A reader of rules version 1 refuses a replay whose keys `16` or `25` differ from the ones its level and speed give.
+At a playback speed of `ratePermille`, each value is `value × ratePermille / 1000`, rounded down. These are the values of keys `16` (presses) and `25` (releases), with the Bad value repeated as Miss. A reader of rules version `"2026-12-31"` refuses a replay whose keys `16` or `25` differ from the ones its level and speed give.
 
 ### What one hit is worth
 
@@ -337,7 +337,7 @@ A hold that was let go and pressed again, or whose press missed, can still have 
 
 ### Re-judging a Typing replay
 
-A replay of ruleset `4`, rules version 1, is re-judged from its header, events, typing inputs, pauses and the chart. All arithmetic is on whole numbers. OpenRT judges a Typing play by these steps in [`TickJudge.cs`](../../OpenRT/Gameplay/Scoring/TickJudge.cs).
+A replay of ruleset `4`, rules version `"2026-12-31"`, is re-judged from its header, events, typing inputs, pauses and the chart. All arithmetic is on whole numbers. OpenRT judges a Typing play by these steps in [`TickJudge.cs`](../../OpenRT/Gameplay/Scoring/TickJudge.cs).
 
 **Chart, times and state.** As in steps 1 to 3 of [Re-judging](#re-judging): the offsets, the free-typing quiet window, the judged times, the notes, the typing sections and the initial state. A note of any kind but a hold is judged as a tap. `W` is `windows`, the press windows, `R` is `releaseWindows`, and `shift` is `releaseOffsetTotal - pressOffset`. No hold is marked at the start, and none is waiting to be pressed.
 
@@ -376,7 +376,7 @@ On equal ticks the order is the order of this list. Among notes it is the earlie
 
 ### Re-judging a VSRG replay
 
-A replay of ruleset `5`, rules version 1, re-judged against its chart gives the stored counts, score, accuracy and maximum combo exactly. All arithmetic is on whole numbers.
+A replay of ruleset `5`, rules version `"2026-12-31"`, re-judged against its chart gives the stored counts, score, accuracy and maximum combo exactly. All arithmetic is on whole numbers.
 
 **Chart and times.** The notes are the chart's, after the replay's chart mods (`mirror`, `random=`, `no-ln`, `no-mines`). A hold that ends before it starts ends at its start. Kinds `0`, `2` and `3` are taps, kind `1` holds, kind `4` mines, kind `5` [rolls](#rolls); a note on a column outside `keyCount` is left out. With `pressOffset` and `releaseOffsetTotal` as in [Re-judging](#re-judging), a press or pause at raw tick `t` is judged at `t - pressOffset`, and a release at `t - releaseOffsetTotal`. `W` is `windows`, the press windows, and `R` is `releaseWindows`.
 
@@ -443,14 +443,14 @@ A play of a chart with a hold on `D` and a tap on `K`, shown in CBOR diagnostic 
 
 ```text
 {
-  0: "2026-12-31",
+  0: "2026-12-31.2",
   1: 0,
   2: h'2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881',
   5: "Expert",
   7: 1(1792434600),
   8: "0.9.0",
   9: 0,
-  10: 1,
+  10: "2026-12-31",
   11: [],
   12: 1000,
   13: 12,
@@ -490,14 +490,14 @@ A reader checks a file in this order and stops at the first failure, saying whic
 
 1. **Package.** The zip rules of the [overview](README.md#every-file-is-a-zip-package) hold, and both `replay.cbor` and `replay.sha256` are present. `replay.cbor` unpacks to at most 64 MiB.
 2. **Hash.** The hash matches `replay.cbor`. See [Integrity](#integrity).
-3. **Version.** Key 0 is the dated version string (`"2026-12-31"`; see [docs/versions/replay.md](../versions/replay.md)). Any numbered `[major, minor]` version or unknown dated version is refused without modifying or deleting the file on disk.
+3. **Version.** Key 0 is the dated version string (`"2026-12-31.2"`; see [docs/versions/replay.md](../versions/replay.md)). Any numbered `[major, minor]` version or unknown dated version is refused without modifying or deleting the file on disk.
 4. **Encoding.** `replay.cbor` is one well-formed CBOR map with integer keys and no floating-point numbers anywhere. Writers use deterministic encoding, but a reader accepts any valid encoding of the same data.
 5. **Required keys.** Keys 0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 and 25 are present with the stated types. `typing` (20), when present, is a map with keys `0`, `1` and `2`. `pauses` (21), when present, is a map with keys `0`, `1`, `2` and `3`. `storyboardVisuals` (22), when present, is a boolean. `keyCount` (23) is required when `ruleset` is `2`, `3` or `5` (`1` to `18`), and `scratchMask` (24), when present, has no bits outside `0..keyCount-1`; `halves` (27), when present in a VSRG replay, is `1` or `2`, and `2` only where the lanes can form two mirrored halves; `mapLayout` (34), when present in a VSRG replay, is a map with `keyCount` (key `0`, `1..18`), optional `scratchMask` (key `1`), and optional `twoHalves` (key `2`, boolean). Typing rulesets (`0` or `4`) forbid keys `23`, `24`, `27` and `34`. Rulesets `4` and `5` require `level` (26). `firstTime` (28), when present, is an integer. `sourceFileSha256` (29), when present, is 64 lowercase hex characters; `bmsMd5` (32) and `profileId` (33), when present, are 32 lowercase hex characters. A key whose type is wrong is an error. A key the reader does not know is skipped.
 6. **Values.**
-   - `origin` is `0`. `ratePermille` is greater than 0.
+   - `origin` is `0`. `ratePermille` is greater than 0. `rulesVersion` is a non-empty text string.
    - `chartHash` is 32 bytes.
    - `windows` and `releaseWindows` have 6 entries that never decrease.
-   - For ruleset `4` or `5` with rules version 1: `level` is `1` to `13`, `ratePermille` is at most `2147483647`, and `windows` and `releaseWindows` are exactly those of [Rhythm Judge](#rhythm-judge) at that level and speed.
+   - For ruleset `4` or `5` with its supported dated `rulesVersion`: `level` is `1` to `13`, `ratePermille` is at most `2147483647`, and `windows` and `releaseWindows` are exactly those of [Rhythm Judge](#rhythm-judge) at that level and speed.
    - Each offset multiplied by `ratePermille × 10`, and `500 × ratePermille × 10`, fits in a signed 64-bit integer, and so does every decoded event time, typing time and pause time.
    - `firstTime`, event times, typing times and pause times lie within plus or minus `(2^61 − 1)` ticks, as the [overview](README.md#time) states.
 7. **Events.**
@@ -518,10 +518,10 @@ A reader checks a file in this order and stops at the first failure, saying whic
    - Every difference in `times` after the first is at least 0.
    - Every `durationsMs[i]` is an unsigned integer.
    - Indices satisfy `0 <= startEvents[i] <= endEvents[i] <= events.length` and `endEvents[i] <= startEvents[i + 1]`.
-10. **Results.** If `results` is present, `counts` has 6 entries and every number is an unsigned integer. For ruleset `5` with rules version 1, `mineHits` is at most the number of presses in `events`. The results are not checked against the events in any other way at this step; see [Results](#results).
+10. **Results.** If `results` is present, `counts` has 6 entries and every number is an unsigned integer. For ruleset `5` with its supported dated `rulesVersion`, `mineHits` is at most the number of presses in `events`. The results are not checked against the events in any other way at this step; see [Results](#results).
 
 After the checks:
 
 - **Chart.** The reader finds the chart whose identity equals `chartHash`. Where its notes start at another time than `firstTime`, the inputs [move with them](#when-the-notes-lie-elsewhere). If it has none, it shows the replay's header and stored results but cannot re-judge, and says the chart is missing. A chart with a different hash is not the chart that was played, even if its name matches.
-- **Rules.** If the reader does not know `ruleset`, or cannot reproduce `rulesVersion`, it shows the stored results and does not re-judge. If it can, it re-judges and compares with the stored results, as described in [Results](#results).
+- **Rules.** If the reader does not know `ruleset`, or cannot reproduce `rulesVersion`, it keeps and shows the stored results and does not re-judge or offer R7 or live rescoring. If it can, it re-judges and compares with the stored results, as described in [Results](#results).
 - **Unknown keys.** A reader skips them, and a program that re-saves the replay writes them back unchanged.

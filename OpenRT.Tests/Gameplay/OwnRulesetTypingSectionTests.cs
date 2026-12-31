@@ -31,7 +31,7 @@ namespace OpenRT.Tests.Gameplay
 
             public readonly OrtrReplay Replay = new()
             {
-                Ruleset = OrtrReplay.RulesetOpenRt, RulesVersion = 1, RatePermille = 1000,
+                Ruleset = OrtrReplay.RulesetOpenRt, RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion, RatePermille = 1000,
                 Events = new List<OrtrEvent>(), Typing = new List<OrtrTypingInput>(), Pauses = new List<OrtrPause>()
             };
 

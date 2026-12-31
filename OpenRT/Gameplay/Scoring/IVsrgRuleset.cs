@@ -228,7 +228,7 @@ namespace OpenRT.Gameplay.Scoring
     public interface IVsrgRuleset
     {
         ulong RulesetId { get; }
-        uint RulesVersion { get; }
+        string RulesVersion { get; }
         string Name { get; }
 
         /// <summary>The press windows this ruleset judges with under <paramref name="config"/>.</summary>

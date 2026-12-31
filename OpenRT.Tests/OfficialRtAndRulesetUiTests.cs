@@ -295,7 +295,7 @@ namespace OpenRT.Tests
             var replay = new OrtrReplay
             {
                 Ruleset = OrtrReplay.RulesetVsrgTimedOd,
-                RulesVersion = 1UL,
+                RulesVersion = VsrgTimedOdRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 Events = new List<OrtrEvent>

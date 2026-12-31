@@ -1,0 +1,45 @@
+{
+  "version": "2026-12-31",
+  "model": {
+    "intercept": 0,
+    "weights": {
+      "stream": 1,
+      "jack": 1,
+      "chord": 1,
+      "prec": 1,
+      "ergo": 1,
+      "disp": 1,
+      "stam": 1,
+      "type": 1
+    },
+    "unrated": {
+      "maxNotesPerSecond": 90,
+      "minSameKeyGapMs": 10,
+      "maxChordNotes": 10,
+      "maxTypingCps": 25
+    }
+  },
+  "examples": [
+    {
+      "name": "stream-and-typing-at-1x",
+      "bpm": 150.0,
+      "overallDifficulty": 7.0,
+      "rate": 1.0,
+      "notes": [
+        { "key": "a", "kind": "tap", "startMs": 1000 },
+        { "key": "s", "kind": "tap", "startMs": 1200 },
+        { "key": "d", "kind": "tap", "startMs": 1400 },
+        { "key": "f", "kind": "tap", "startMs": 1600 },
+        { "key": "j", "kind": "tap", "startMs": 1800 },
+        { "key": "k", "kind": "tap", "startMs": 2000 },
+        { "key": "l", "kind": "hold", "startMs": 2200, "endMs": 2800 },
+        { "key": "a", "kind": "tap", "startMs": 3000 },
+        { "key": "j", "kind": "tap", "startMs": 3000 }
+      ],
+      "typingSections": [
+        { "startMs": 3500, "endMs": 5500, "text": "hello world" }
+      ],
+      "expectedRr": 3.0105667492939765
+    }
+  ]
+}

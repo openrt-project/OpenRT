@@ -425,7 +425,7 @@ namespace OpenRT.Tests.Gameplay
             var vsrgReplay = new OrtrReplay
             {
                 Ruleset = OrtrReplay.RulesetVsrgContinuous,
-                RulesVersion = 1,
+                RulesVersion = VsrgContinuousRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1200,
                 AudioOffsetMs = 10,
@@ -482,7 +482,7 @@ namespace OpenRT.Tests.Gameplay
             var typingReplay = new OrtrReplay
             {
                 Ruleset = OrtrReplay.RulesetOpenRt,
-                RulesVersion = 1,
+                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 KeyCount = null, // Typing replays have null KeyCount -> 41 keys
                 RatePermille = 1000,
                 Events = new List<OrtrEvent>

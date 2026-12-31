@@ -124,7 +124,7 @@ namespace OpenRT.Judge.CaseMaking
                 // A fixed text, not the game's version: the same seed gives the same bytes under every version of the game.
                 GameVersion = "cases",
                 Ruleset = Lanes ? OrtrReplay.RulesetRhythmJudgeLanes : OrtrReplay.RulesetRhythmJudgeTyping,
-                RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
+                RulesVersion = Lanes ? VsrgRhythmJudgeRuleset.Version : RhythmJudgeRules.RhythmTyperVersion,
                 Mods = Mods.ToList(),
                 RatePermille = (ulong)rate,
                 AudioOffsetMs = AudioOffsetMs,

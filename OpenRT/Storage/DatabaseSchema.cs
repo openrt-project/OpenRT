@@ -64,6 +64,125 @@ namespace OpenRT.Storage
                 ALTER TABLE charts ADD COLUMN bms_md5 TEXT NOT NULL DEFAULT '';
                 ALTER TABLE plays ADD COLUMN bms_md5 TEXT NOT NULL DEFAULT '';
                 ALTER TABLE plays ADD COLUMN profile_id TEXT NOT NULL DEFAULT '';
+                """),
+            new UpgradeStep(2026123104, """
+                ALTER TABLE chart_ratings ADD COLUMN overall_difficulty REAL;
+                ALTER TABLE chart_ratings ADD COLUMN tempo_bpm REAL;
+                ALTER TABLE chart_ratings ADD COLUMN timing_hash TEXT NOT NULL DEFAULT '';
+                CREATE TABLE plays_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    replay_path TEXT NOT NULL UNIQUE,
+                    replay_sha256 TEXT NOT NULL DEFAULT '',
+                    file_length INTEGER NOT NULL DEFAULT 0,
+                    write_ticks INTEGER NOT NULL DEFAULT 0,
+                    chart_hash TEXT NOT NULL,
+                    online_map_id TEXT,
+                    online_chart_id TEXT,
+                    chart_name TEXT,
+                    player TEXT,
+                    played_at_utc TEXT NOT NULL,
+                    game_version TEXT NOT NULL DEFAULT '',
+                    origin INTEGER NOT NULL DEFAULT 0,
+                    ruleset INTEGER NOT NULL DEFAULT 0,
+                    rules_version TEXT NOT NULL DEFAULT '',
+                    score INTEGER NOT NULL,
+                    accuracy REAL NOT NULL,
+                    accuracy_e5 INTEGER NOT NULL DEFAULT 0,
+                    max_combo INTEGER NOT NULL,
+                    grade TEXT NOT NULL,
+                    marvelous INTEGER NOT NULL,
+                    perfect INTEGER NOT NULL,
+                    great INTEGER NOT NULL,
+                    good INTEGER NOT NULL,
+                    bad INTEGER NOT NULL,
+                    miss INTEGER NOT NULL,
+                    judge_level INTEGER,
+                    overall_difficulty REAL NOT NULL,
+                    od_override REAL,
+                    playback_rate REAL NOT NULL DEFAULT 1.0,
+                    rate_permille INTEGER NOT NULL DEFAULT 1000,
+                    mods TEXT NOT NULL DEFAULT '',
+                    audio_offset_ms INTEGER NOT NULL DEFAULT 0,
+                    visual_offset_ms INTEGER NOT NULL DEFAULT 0,
+                    release_offset_ms INTEGER NOT NULL DEFAULT 0,
+                    storyboard_visuals INTEGER,
+                    rhythm_score REAL,
+                    pp REAL,
+                    mean_error_ms REAL,
+                    unstable_rate REAL,
+                    r7_score INTEGER NOT NULL DEFAULT 0,
+                    r7_accuracy REAL NOT NULL,
+                    r7_accuracy_e5 INTEGER NOT NULL DEFAULT 0,
+                    r7_grade TEXT NOT NULL DEFAULT '',
+                    r7_marvelous INTEGER NOT NULL,
+                    r7_perfect INTEGER NOT NULL,
+                    r7_great INTEGER NOT NULL,
+                    r7_good INTEGER NOT NULL,
+                    r7_bad INTEGER NOT NULL,
+                    r7_miss INTEGER NOT NULL,
+                    mode INTEGER NOT NULL DEFAULT 0,
+                    key_count INTEGER NOT NULL DEFAULT 41,
+                    scratch_mask INTEGER NOT NULL DEFAULT 0,
+                    r7_version TEXT NOT NULL DEFAULT '',
+                    rhythm_judge_level INTEGER,
+                    halves INTEGER NOT NULL DEFAULT 0,
+                    first_ticks INTEGER,
+                    rating_hash TEXT NOT NULL DEFAULT '',
+                    source_file_sha256 TEXT NOT NULL DEFAULT '',
+                    reading_version TEXT NOT NULL DEFAULT '',
+                    source_chart TEXT NOT NULL DEFAULT '',
+                    bms_md5 TEXT NOT NULL DEFAULT '',
+                    profile_id TEXT NOT NULL DEFAULT '',
+                    chart_rating_version TEXT NOT NULL DEFAULT '',
+                    play_rating_version TEXT NOT NULL DEFAULT '',
+                    official_rating_version TEXT NOT NULL DEFAULT ''
+                );
+                INSERT INTO plays_new (
+                    id, replay_path, replay_sha256, file_length, write_ticks,
+                    chart_hash, online_map_id, online_chart_id, chart_name, player,
+                    played_at_utc, game_version, origin, ruleset, rules_version,
+                    score, accuracy, accuracy_e5, max_combo, grade,
+                    marvelous, perfect, great, good, bad, miss,
+                    judge_level, overall_difficulty, od_override, playback_rate, rate_permille,
+                    mods, audio_offset_ms, visual_offset_ms, release_offset_ms, storyboard_visuals,
+                    rhythm_score, pp, mean_error_ms, unstable_rate,
+                    r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
+                    r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
+                    mode, key_count, scratch_mask, r7_version, rhythm_judge_level, halves,
+                    first_ticks, rating_hash, source_file_sha256, reading_version, source_chart, bms_md5, profile_id
+                )
+                SELECT
+                    id, replay_path, replay_sha256, file_length, write_ticks,
+                    chart_hash, online_map_id, online_chart_id, chart_name, player,
+                    played_at_utc, game_version, origin, ruleset,
+                    CASE WHEN typeof(rules_version) = 'text' THEN rules_version ELSE '' END,
+                    score, accuracy, accuracy_e5, max_combo, grade,
+                    marvelous, perfect, great, good, bad, miss,
+                    judge_level, overall_difficulty, od_override, playback_rate, rate_permille,
+                    mods, audio_offset_ms, visual_offset_ms, release_offset_ms, storyboard_visuals,
+                    rhythm_score, pp, mean_error_ms, unstable_rate,
+                    r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
+                    r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
+                    mode, key_count, scratch_mask,
+                    CASE WHEN typeof(r7_version) = 'text' THEN r7_version ELSE '' END,
+                    rhythm_judge_level, halves,
+                    first_ticks, rating_hash, source_file_sha256, reading_version, source_chart, bms_md5, profile_id
+                FROM plays;
+                DROP TABLE plays;
+                ALTER TABLE plays_new RENAME TO plays;
+                CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
+                CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);
+                CREATE INDEX idx_plays_chart_r7 ON plays(chart_hash, r7_score DESC, r7_accuracy_e5 DESC);
+                CREATE INDEX idx_plays_chart_r7_acc ON plays(chart_hash, r7_accuracy_e5 DESC, r7_miss ASC, r7_score DESC);
+                CREATE INDEX idx_plays_source_file ON plays(source_file_sha256, source_chart);
+                CREATE INDEX idx_plays_chart_std_rank ON plays(
+                    chart_hash,
+                    (CASE WHEN r7_grade != '' THEN r7_accuracy_e5 ELSE accuracy_e5 END) DESC,
+                    (CASE WHEN r7_grade != '' THEN r7_miss ELSE miss END) ASC,
+                    (CASE WHEN r7_grade != '' THEN r7_score ELSE score END) DESC,
+                    score DESC,
+                    played_at_utc DESC
+                );
                 """)
         ]);
 
@@ -84,7 +203,7 @@ namespace OpenRT.Storage
         // chart_ratings keys rows by (rating_key, rate, mode, key_count, calc_id) and omits a foreign key to charts so
         // cached ratings survive map_sets/charts rebuilds and keep Typing and VSRG calculators partitioned.
         //
-        // The r7_ columns of plays hold the result at R7. An empty r7_grade says that there is none yet, and r7_version 0
+        // The r7_ columns of plays hold the result at R7. An empty r7_grade says that there is none yet, and an empty r7_version
         // puts the play in line for it. halves is 1 or 2, the halves of the layout a play was played in, or 0 where a play does not
         // say.
         //
@@ -196,6 +315,9 @@ namespace OpenRT.Storage
                 write_ticks INTEGER NOT NULL DEFAULT 0,
                 model_fingerprint TEXT NOT NULL,
                 official_version TEXT NOT NULL,
+                overall_difficulty REAL,
+                tempo_bpm REAL,
+                timing_hash TEXT NOT NULL DEFAULT '',
                 rr REAL,
                 rr_status INTEGER NOT NULL,
                 sr REAL,
@@ -220,7 +342,7 @@ namespace OpenRT.Storage
                 game_version TEXT NOT NULL DEFAULT '',
                 origin INTEGER NOT NULL DEFAULT 0,
                 ruleset INTEGER NOT NULL DEFAULT 0,
-                rules_version INTEGER NOT NULL DEFAULT 1,
+                rules_version TEXT NOT NULL DEFAULT '',
                 score INTEGER NOT NULL,
                 accuracy REAL NOT NULL,
                 accuracy_e5 INTEGER NOT NULL DEFAULT 0,
@@ -259,7 +381,7 @@ namespace OpenRT.Storage
                 mode INTEGER NOT NULL DEFAULT 0,
                 key_count INTEGER NOT NULL DEFAULT 41,
                 scratch_mask INTEGER NOT NULL DEFAULT 0,
-                r7_version INTEGER NOT NULL DEFAULT 0,
+                r7_version TEXT NOT NULL DEFAULT '',
                 rhythm_judge_level INTEGER,
                 halves INTEGER NOT NULL DEFAULT 0,
                 first_ticks INTEGER,
@@ -268,7 +390,10 @@ namespace OpenRT.Storage
                 reading_version TEXT NOT NULL DEFAULT '',
                 source_chart TEXT NOT NULL DEFAULT '',
                 bms_md5 TEXT NOT NULL DEFAULT '',
-                profile_id TEXT NOT NULL DEFAULT ''
+                profile_id TEXT NOT NULL DEFAULT '',
+                chart_rating_version TEXT NOT NULL DEFAULT '',
+                play_rating_version TEXT NOT NULL DEFAULT '',
+                official_rating_version TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
             CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);

@@ -263,7 +263,7 @@ namespace OpenRT.Tests
             var replay = new OrtrReplay
             {
                 Ruleset = OrtrReplay.RulesetVsrgContinuous,
-                RulesVersion = 1,
+                RulesVersion = VsrgContinuousRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 Events = Enumerable.Range(0, 4).SelectMany(column => new[]

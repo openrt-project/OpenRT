@@ -1,0 +1,45 @@
+{
+  "version": "2026-12-31",
+  "examples": [
+    {
+      "name": "4k-seed-42",
+      "keyCount": 4,
+      "scratchMask": 0,
+      "mirror": false,
+      "random": true,
+      "seed": 42,
+      "shuffleScratch": false,
+      "expected": [1, 2, 0, 3]
+    },
+    {
+      "name": "4k-mirror-and-seed-42",
+      "keyCount": 4,
+      "scratchMask": 0,
+      "mirror": true,
+      "random": true,
+      "seed": 42,
+      "shuffleScratch": false,
+      "expected": [2, 1, 3, 0]
+    },
+    {
+      "name": "7k1-scratch-isolated-seed-neg-1337",
+      "keyCount": 8,
+      "scratchMask": 1,
+      "mirror": false,
+      "random": true,
+      "seed": -1337,
+      "shuffleScratch": false,
+      "expected": [0, 4, 7, 1, 2, 3, 6, 5]
+    },
+    {
+      "name": "10k2-double-scratch-isolated-seed-0",
+      "keyCount": 12,
+      "scratchMask": 2049,
+      "mirror": true,
+      "random": true,
+      "seed": 0,
+      "shuffleScratch": false,
+      "expected": [0, 2, 3, 4, 5, 7, 1, 8, 6, 9, 10, 11]
+    }
+  ]
+}

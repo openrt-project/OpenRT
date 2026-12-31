@@ -168,7 +168,7 @@ namespace OpenRT.Tests
                     KeyCount = 4,
                     PlayedAtUtc = $"2026-12-01T{hour:00}:00:00Z",
                     Ruleset = (int)OrtrReplay.RulesetRhythmJudgeLanes,
-                    RulesVersion = (int)OrtrPackage.RhythmJudgeRulesVersion,
+                    RulesVersion = OpenRT.Gameplay.Scoring.VsrgRhythmJudgeRuleset.Version,
                     RhythmScore = 9.0,
                     MeanErrorMs = -2.0,
                     R7Version = R7Evaluator.Version,
@@ -181,7 +181,7 @@ namespace OpenRT.Tests
                     // Played at R9: three misses there, none at R7.
                     Record("strict", 1) with { RhythmJudgeLevel = 9, Grade = "A", Accuracy = 92.0, AccuracyE5 = 9_200_000, Miss = 3 },
                     // Not judged yet, or its chart is missing: what an earlier build worked out does not show.
-                    Record("waiting", 2) with { RhythmJudgeLevel = 7, Grade = "SS", Accuracy = 99.9, AccuracyE5 = 9_990_000, R7Version = 0, R7Grade = "", RhythmScore = 30.0 },
+                    Record("waiting", 2) with { RhythmJudgeLevel = 7, Grade = "SS", Accuracy = 99.9, AccuracyE5 = 9_990_000, R7Version = "", R7Grade = "", RhythmScore = 30.0 },
                     // Another game's play has only its result at R7.
                     Record("converted", 3) with { Grade = "", Accuracy = 0.0, R7Miss = 2 }
                 });
@@ -397,7 +397,7 @@ namespace OpenRT.Tests
                     Accuracy = 90.0 + i % 10,
                     AccuracyE5 = 9_000_000 + i % 10 * 100_000,
                     // Some plays are not judged at R7, though an earlier build rated them.
-                    R7Version = i % 7 == 3 ? 0 : R7Evaluator.Version,
+                    R7Version = i % 7 == 3 ? "" : R7Evaluator.Version,
                     R7Grade = i % 7 == 3 ? "" : "A",
                     R7Accuracy = 89.0 + i % 10,
                     R7AccuracyE5 = 8_900_000 + i % 10 * 100_000,

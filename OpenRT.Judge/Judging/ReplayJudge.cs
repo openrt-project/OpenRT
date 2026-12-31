@@ -31,10 +31,10 @@ namespace OpenRT.Judge.Judging
             OrtrReplay replay = ReadReplay(Resolve(folder, job.Replay));
 
             if (replay.Ruleset is not (OrtrReplay.RulesetRhythmJudgeTyping or OrtrReplay.RulesetRhythmJudgeLanes)
-                || replay.RulesVersion != OrtrPackage.RhythmJudgeRulesVersion)
+                || !OrtrPackage.IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion))
             {
                 throw new JudgeException("ERR_JUDGE_RULESET_UNSUPPORTED",
-                    $"ruleset {replay.Ruleset} version {replay.RulesVersion} is not offered; only Rhythm Judge, rulesets 4 and 5, version {OrtrPackage.RhythmJudgeRulesVersion}");
+                    $"ruleset {replay.Ruleset} version '{replay.RulesVersion}' is not offered; only Rhythm Judge, ruleset 4 version '{RhythmJudgeRules.RhythmTyperVersion}' and ruleset 5 version '{VsrgRhythmJudgeRuleset.Version}'");
             }
 
             try

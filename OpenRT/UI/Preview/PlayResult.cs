@@ -739,7 +739,7 @@ namespace OpenRT.UI.Preview
         private static IReadOnlyList<RulesetEntry>? OfferedFor(
             OrtrReplay source, BeatmapDifficulty? chart, IReadOnlyList<RulesetEntry>? candidates)
         {
-            if (candidates == null || (chart != null && !R7Evaluator.CanJudge(source, chart))) return null;
+            if (candidates == null || !R7Evaluator.CanJudgeRules(source) || (chart != null && !R7Evaluator.CanJudge(source, chart))) return null;
             bool rhythmJudgeJudgeable = chart is { IsLoaded: true };
             int level = source.IsRhythmJudgeRuleset && source.RhythmJudgeLevel is int played && RhythmJudgeRules.IsValidLevel(played)
                 ? played
@@ -768,6 +768,11 @@ namespace OpenRT.UI.Preview
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(entry);
+            if (!R7Evaluator.CanJudgeRules(replay))
+            {
+                throw new InvalidDataException(
+                    $"ERR_RESULTS_RESCORE_UNAVAILABLE: replay ruleset {replay.Ruleset} (version '{replay.RulesVersion}') cannot be rescored.");
+            }
 
             CustomRulesetDefinition def = entry.Definition;
             if (def.RhythmJudgeLevel is int level) return RescoreAtRhythmJudge(replay, difficulty, entry, level);

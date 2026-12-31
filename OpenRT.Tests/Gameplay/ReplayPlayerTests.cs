@@ -512,7 +512,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(() => new ReplayPlayer(badRuleset), Throws.TypeOf<NotSupportedException>());
 
             var badRulesVer = ValidBase();
-            badRulesVer.RulesVersion = 2;
+            badRulesVer.RulesVersion = "2099-01-01";
             Assert.That(() => new ReplayPlayer(badRulesVer), Throws.TypeOf<NotSupportedException>());
 
             var badWinLen = ValidBase();

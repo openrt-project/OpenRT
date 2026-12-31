@@ -220,8 +220,8 @@ namespace OpenRT.Tests
             "{\"intercept\":0,\"weights\":{\"stream\":1,\"jack\":1,\"chord\":1,\"prec\":1,\"ergo\":1,\"disp\":1,\"stam\":1,\"type\":1}," +
             "\"unrated\":{\"maxNotesPerSecond\":90,\"minSameKeyGapMs\":10,\"maxChordNotes\":10,\"maxTypingCps\":25}}";
 
-        // Ratings written to a file or kept by the game are told apart by RhythmRating.FormulaVersion, so new numbers from the
-        // same model need a new version: raise it and record the new version and numbers here.
+        // Ratings written to a file or kept by the game are told apart by RhythmRating.Version, so new numbers from the
+        // same model need a new version: update it and record the new version and numbers here.
         [Test]
         public void ChangedRatingsOfOneModelNeedANewFormulaVersion()
         {
@@ -233,7 +233,7 @@ namespace OpenRT.Tests
                 return FormattableString.Invariant($"{name}={RhythmRating.Rate(set, difficulty, 1.0, model).Rr:F5}");
             }));
 
-            Assert.That((RhythmRating.FormulaVersion, ratings), Is.EqualTo((1,
+            Assert.That((RhythmRating.Version, ratings), Is.EqualTo(("2026-12-31",
                 "chords=10.79813;empty=0.00000;mixed=7.81211;offlayout=0.96940;stream=7.82740;typing=3.28224;unrated=")));
         }
 

@@ -7,6 +7,8 @@ using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Storage;
 
 namespace OpenRT.Tests.Storage
@@ -73,7 +75,13 @@ namespace OpenRT.Tests.Storage
             var songs = new LibraryStore(database).LoadEntries();
             var states = new MusicStore(database).LoadSongs();
             var plays = new PlayStore(database);
-            var ratings = new RatingStore(database).LoadValid("made-up", "made-up", new[] { 1.0 });
+            var ratingStore = new RatingStore(database);
+            var ratingScope = version < 2026123105
+                ? new RatingScope(GameMode.Typing, FormatKeys.KeyCount, RatingStore.TypingCalcId, "")
+                : RatingScope.Typing;
+            var ratings = ratingStore.LoadValid(ratingScope, new[] { 1.0 }, "made-up", "made-up");
+            if (version < 2026123105)
+                Assert.That(ratingStore.LoadValid("made-up", "made-up", new[] { 1.0 }), Is.Empty);
             var music = new MusicStore(database).LoadQueue();
             return JToken.FromObject(new
             {

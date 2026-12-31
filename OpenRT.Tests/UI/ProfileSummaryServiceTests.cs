@@ -314,7 +314,7 @@ namespace OpenRT.Tests
             // A play whose chart is missing: it has its values as played and none at R7.
             await playStore.UpsertAsync(MakePlay("waiting.ortr", "h-waiting", fourK, "Waiting", 99.0, null, null, "SS") with
             {
-                R7Version = 0, R7Grade = "", R7Accuracy = 99.9, R7AccuracyE5 = 9_990_000, Accuracy = 99.8, Grade = "SS"
+                R7Version = "", R7Grade = "", R7Accuracy = 99.9, R7AccuracyE5 = 9_990_000, Accuracy = 99.8, Grade = "SS"
             });
 
             var summary = new ProfileSummaryService(playStore, clock: () => FixedNow).GetModeSummary(fourK);
@@ -329,7 +329,7 @@ namespace OpenRT.Tests
         private static PlayRecord Unjudged(string replayPath, string chartHash) =>
             MakePlay(replayPath, chartHash, KeymodeKey.Vsrg(4), "Waiting", 99.0, null, null, "SS") with
             {
-                R7Version = 0, R7Grade = "", R7Accuracy = 0.0, R7AccuracyE5 = 0,
+                R7Version = "", R7Grade = "", R7Accuracy = 0.0, R7AccuracyE5 = 0,
                 Accuracy = 99.9, AccuracyE5 = 9_990_000, Grade = "SS", MaxCombo = 512
             };
 

@@ -48,7 +48,7 @@ namespace OpenRT.Tests.Storage
                     {
                         using var command = connection.CreateCommand();
                         command.Transaction = transaction;
-                        command.CommandText = "UPDATE plays SET r7_grade = '', r7_version = 0;";
+                        command.CommandText = "UPDATE plays SET r7_grade = '', r7_version = '';";
                         command.ExecuteNonQuery();
                     });
                 }

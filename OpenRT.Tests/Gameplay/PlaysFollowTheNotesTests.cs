@@ -101,7 +101,7 @@ namespace OpenRT.Tests.Gameplay
             PlayRecord made = plays.GetTopPlaysForChart(sets.Single().Difficulties[0].ChartHash).Single();
             Assert.That(made.R7Grade, Is.Not.Empty);
 
-            plays.UpsertBatchAsync(new[] { made with { R7Version = 0, R7Grade = "", R7Score = 0 } }).GetAwaiter().GetResult();
+            plays.UpsertBatchAsync(new[] { made with { R7Version = "", R7Grade = "", R7Score = 0 } }).GetAwaiter().GetResult();
             using var next = new Game(new StorageLocation(game.Data, StorageKind.Temporary));
             const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Instance;
             typeof(Game).GetField("loadedBeatmaps", Hidden)!.SetValue(next, sets);

@@ -129,7 +129,7 @@ namespace OpenRT.Tests.Storage
                 ChartHash = Convert.FromHexString(chart.ChartHash!),
                 GameVersion = "0.1.0",
                 Ruleset = lanes ? OrtrReplay.RulesetVsrgContinuous : OrtrReplay.RulesetOpenRt,
-                RulesVersion = 1,
+                RulesVersion = lanes ? VsrgContinuousRuleset.Version : OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = (ulong)ratePermille,
                 AudioOffsetMs = audio,
                 ReleaseOffsetMs = release,

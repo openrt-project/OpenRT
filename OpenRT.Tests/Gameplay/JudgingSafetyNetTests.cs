@@ -32,14 +32,14 @@ namespace OpenRT.Tests.Gameplay
         private static readonly Dictionary<ulong, (string Results, string Bytes)> Expected = new()
         {
             [OrtrReplay.RulesetOpenRt] = (
-                "dc6eefad559d572010e4307df64521e2b9328e75c5a4163ca102b745999d826e",
-                "99788e621249ca90b6c09906c25753f32cf615745bbdb350225d09ec170b6aad"),
+                "43bf613f144d5cf1ec6c87e2080ee8e10de9cfd2c18dc677fd68edac1f69f2c9",
+                "1ad51f7cacbb723399a9769c65ab1bb5018cc4a02107de01d9731336e6b5d0fe"),
             [OrtrReplay.RulesetVsrgContinuous] = (
-                "e695c8d34a95718c4afa67adfa8124cff1fa61b8dd37be80f12e6f7409080485",
-                "f044d5fac77e2446844c640eb2bbbaa7236b112e7e58aadaf0fa193be74a094a"),
+                "0776bde0d08b7e74f1031832a31a44a2f21a9bd004696a711cf250ccb9473146",
+                "6132bed81e167bf9612740bfe9caf4c20cff7280fa0d87e800f623c32b7fadb1"),
             [OrtrReplay.RulesetVsrgTimedOd] = (
-                "204f082d87232774afd14a6ff787f7ec92ddd37c194775b195c333ecc20ec9d2",
-                "c050e86cae1ca89d9304f817a52445863ab3adc2aee4f47cdf2d0c9dc531f4b4")
+                "a1b09beb389643f81f2586f617ab4435a37b32e131b6c6a212005c33413da45a",
+                "4934fe3bc854bd748a9a66f0ec79fd2d523ee5f794f4c2b6e2b180fe6c0d13a9")
         };
 
         // SplitMix64: its sequence is fixed by its definition, on every system and runtime.
@@ -140,7 +140,7 @@ namespace OpenRT.Tests.Gameplay
                 ChartHash = ChartHash.ToArray(),
                 GameVersion = "0.1.0",
                 Ruleset = ruleset,
-                RulesVersion = 1,
+                RulesVersion = OrtrPackage.CurrentRulesVersionFor(ruleset)!,
                 RatePermille = (ulong)Rates[rng.Int(0, Rates.Length - 1)],
                 AudioOffsetMs = rng.Int(-120, 120),
                 VisualOffsetMs = rng.Int(-50, 50),
@@ -468,7 +468,7 @@ namespace OpenRT.Tests.Gameplay
             // A play without its chart has no R7 result. The line keeps the place of three columns that repeated the stored
             // results of a play made at Judge 4, so that the hash stays what it was.
             bool j4 = r.JudgeLevel == JudgeLevels.Standard && replay.Results != null;
-            Assert.That(r.R7Version, Is.Zero);
+            Assert.That(r.R7Version, Is.Empty);
             line.Append(CultureInfo.InvariantCulture,
                 $"{r.Marvelous},{r.Perfect},{r.Great},{r.Good},{r.Bad},{r.Miss},{r.JudgeLevel},{r.OdOverride},{(j4 ? r.Score : 0)},{(j4 ? r.AccuracyE5 : 0)},{(j4 ? r.Grade : "")}\n");
         }

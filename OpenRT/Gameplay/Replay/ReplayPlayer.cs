@@ -13,7 +13,7 @@ using OpenRT.Timing;
 namespace OpenRT.Gameplay.Replay
 {
     /// <summary>
-    /// Compiles an <see cref="OrtrReplay"/> (Typing rulesets 0 and 4 v1, or VSRG rulesets 2/3/5 v1) into a deterministic
+    /// Compiles an <see cref="OrtrReplay"/> (supported Typing rulesets 0 and 4, or VSRG rulesets 2/3/5) into a deterministic
     /// chronological tick stream and drives <see cref="PlayfieldDrawable"/> or VSRG column callbacks frame-by-frame
     /// with zero floating-point drift.
     /// </summary>
@@ -59,10 +59,12 @@ namespace OpenRT.Gameplay.Replay
                     $"ERR_ORTR_FIELD_INVALID: origin must be 0, found {replay.Origin}.");
             }
 
-            bool isTyping = (replay.Ruleset == OrtrReplay.RulesetOpenRt && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion)
-                || (replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping && replay.RulesVersion == OrtrPackage.RhythmJudgeRulesVersion);
+            bool isTyping = (replay.Ruleset == OrtrReplay.RulesetOpenRt
+                    && OrtrPackage.IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion))
+                || (replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping
+                    && OrtrPackage.IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion));
             IVsrgRuleset? vsrgRuleset = VsrgRulesetRegistry.TryGet(replay.Ruleset, out var registered)
-                && replay.RulesVersion == registered.RulesVersion
+                && string.Equals(replay.RulesVersion, registered.RulesVersion, StringComparison.Ordinal)
                     ? registered
                     : null;
             bool isVsrg = vsrgRuleset != null;
@@ -70,7 +72,7 @@ namespace OpenRT.Gameplay.Replay
             if (!isTyping && !isVsrg)
             {
                 throw new NotSupportedException(
-                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot play ruleset {replay.Ruleset} version {replay.RulesVersion}; only Typing rulesets 0 v{OrtrPackage.SupportedOpenRtRulesVersion} and 4 v{OrtrPackage.RhythmJudgeRulesVersion} and VSRG rulesets 2/3/5 v1 are supported.");
+                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot play ruleset {replay.Ruleset} version '{replay.RulesVersion}'; only supported dated versions of rulesets 0, 2, 3, 4 and 5 are playable.");
             }
 
             int keyCount = FormatKeys.KeyCount;

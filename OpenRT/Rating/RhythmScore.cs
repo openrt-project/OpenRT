@@ -5,6 +5,11 @@ namespace OpenRT.Rating
     /// <summary>Rhythm Score (RS): performance points from a difficulty's Rhythm Rating and the player's accuracy.</summary>
     public static class RhythmScore
     {
+        /// <summary>
+        /// The dated version of Rhythm Score (<c>docs/versions/rhythm-score.md</c>), or <c>draft</c> while it can still change.
+        /// </summary>
+        public const string Version = "2026-12-31";
+
         /// <summary>Accuracy that earns exactly the Rhythm Rating.</summary>
         public const double AccuracyPar = 95.0;
 

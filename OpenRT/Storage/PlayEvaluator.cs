@@ -249,7 +249,7 @@ namespace OpenRT.Storage
             bool canRejudgeRhythmJudgeTyping = difficulty != null
                 && difficulty.IsLoaded
                 && replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping
-                && replay.RulesVersion == OrtrPackage.RhythmJudgeRulesVersion
+                && R7Evaluator.CanJudgeRules(replay)
                 && replay.RhythmJudgeLevel is int storedLevel && RhythmJudgeRules.IsValidLevel(storedLevel)
                 && replay.WindowsTicks is { Length: 6 }
                 && replay.ReleaseWindowsTicks is { Length: 6 }
@@ -278,7 +278,7 @@ namespace OpenRT.Storage
             bool canRejudgeTyping = difficulty != null
                 && difficulty.IsLoaded
                 && replay.Ruleset == OrtrReplay.RulesetOpenRt
-                && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion
+                && R7Evaluator.CanJudgeRules(replay)
                 && replay.WindowsTicks is { Length: 6 }
                 && replay.RatePermille > 0
                 && replay.RatePermille <= int.MaxValue
@@ -307,8 +307,8 @@ namespace OpenRT.Storage
             bool canRejudgeVsrg = difficulty != null
                 && difficulty.IsLoaded
                 && replay.IsVsrgRuleset
-                && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
-                && replay.RulesVersion == vsrgRuleset.RulesVersion
+                && R7Evaluator.CanJudgeRules(replay)
+                && VsrgRulesetRegistry.TryGet(replay.Ruleset, out _)
                 && replay.KeyCount is int rk && FormatKeys.IsValidVsrgKeyCount(rk)
                 && replay.RatePermille > 0
                 && replay.RatePermille <= int.MaxValue
@@ -461,7 +461,8 @@ namespace OpenRT.Storage
                 miss,
                 pp,
                 meanErrorMs,
-                unstableRate);
+                unstableRate,
+                OfficialFormulas.Version);
 
             var (matches, detail) = CompareWithStoredResults(playedSummary, replay.Results);
             return new PlayEvaluation(record, hitErrorsMs, Rejudged: true, matches, detail);
@@ -747,7 +748,8 @@ namespace OpenRT.Storage
             int miss,
             double? pp,
             double? meanErrorMs,
-            double? unstableRate) => new()
+            double? unstableRate,
+            string officialRatingVersion = "") => new()
             {
                 ReplayPath = replayRelativePath,
                 ReplaySha256 = replaySha256,
@@ -768,7 +770,7 @@ namespace OpenRT.Storage
                 GameVersion = replay.GameVersion ?? "",
                 Origin = replay.Origin,
                 Ruleset = ClampUlongToInt(replay.Ruleset),
-                RulesVersion = ClampUlongToInt(replay.RulesVersion),
+                RulesVersion = replay.RulesVersion ?? "",
                 Score = score,
                 Accuracy = accuracy,
                 AccuracyE5 = accuracyE5,
@@ -791,13 +793,14 @@ namespace OpenRT.Storage
                 ReleaseOffsetMs = replay.ReleaseOffsetMs,
                 StoryboardVisuals = replay.StoryboardVisuals,
                 Pp = pp,
+                OfficialRatingVersion = officialRatingVersion,
                 MeanErrorMs = meanErrorMs,
                 UnstableRate = unstableRate,
                 RhythmJudgeLevel = replay.IsRhythmJudgeRuleset ? replay.RhythmJudgeLevel : null
             };
 
-        // Adds the R7 result and the rating it gives. A record stays at R7Version 0 when its chart is missing or the judging
-        // failed.
+        // Adds the R7 result and the rating it gives. A record stays with empty R7Version when its chart is missing or the
+        // judging failed.
         private static PlayRecord WithR7(
             PlayRecord record,
             OrtrReplay replay,
@@ -807,23 +810,30 @@ namespace OpenRT.Storage
             VsrgDifficultyBreakdown? precomputedLaneRating,
             R7Judgement? judged)
         {
-            if (difficulty == null || !difficulty.IsLoaded)
+            if (difficulty == null || !difficulty.IsLoaded || !R7Evaluator.CanJudgeRules(replay))
                 return record;
 
             R7Judgement judgement = judged ?? R7Evaluator.TryJudge(replay, difficulty, record.ReplayPath);
-            if (judgement.Failed)
+            if (judgement.Failed || judgement.Result is not { } r7)
                 return record;
-            if (judgement.Result is not { } r7)
-                return record with { R7Version = R7Evaluator.Version };
 
             double accuracy = r7.AccuracyE5 / AccuracyE5Divisor;
+            bool attemptedRating = replay.IsVsrgRuleset || set != null || precomputedRhythmRating != null;
             double? rhythmScore = replay.IsVsrgRuleset
                 ? ComputeVsrgRhythmScore(difficulty, record.PlaybackRate, accuracy, precomputedLaneRating)
                 : ComputeRhythmScore(set, difficulty, record.PlaybackRate, accuracy, precomputedRhythmRating);
+            string chartRatingVersion = attemptedRating
+                ? (replay.IsVsrgRuleset ? MultiKeyRatingCalculator.DefaultCalcVersion : RhythmRating.Version)
+                : "";
+            string playRatingVersion = attemptedRating
+                ? (replay.IsVsrgRuleset ? VsrgPerformanceCalculator.Version : RhythmScore.Version)
+                : "";
 
             return record with
             {
                 RhythmScore = rhythmScore,
+                ChartRatingVersion = chartRatingVersion,
+                PlayRatingVersion = playRatingVersion,
                 R7Version = R7Evaluator.Version,
                 R7Score = r7.Score,
                 R7Accuracy = accuracy,

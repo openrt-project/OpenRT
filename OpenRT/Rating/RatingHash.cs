@@ -40,6 +40,60 @@ namespace OpenRT.Rating
                 : "";
         }
 
+        /// <summary>
+        /// Compact 32-character lowercase hex hash of the chart's timing points (<see cref="Snaps.TimingFromMeta"/>),
+        /// used to detect tempo or timing-point changes on cached chart ratings. Returns empty when <paramref name="meta"/>
+        /// is null or any timing value is non-finite.
+        /// </summary>
+        public static string TimingOf(BeatmapMeta? meta)
+        {
+            if (meta == null || !double.IsFinite(meta.Bpm)) return "";
+            return TimingOf(Snaps.TimingFromMeta(meta));
+        }
+
+        /// <summary>
+        /// Compact 32-character lowercase hex hash of an explicit timing-point list (<see cref="Snaps.TimingFromPoints"/>).
+        /// Returns empty when <paramref name="points"/> is null or any timing value is non-finite.
+        /// </summary>
+        public static string TimingOf(IReadOnlyList<TimingPoint>? points)
+        {
+            if (points == null) return "";
+            return TimingOf(Snaps.TimingFromPoints(points));
+        }
+
+        private static string TimingOf(List<SnapTimingPoint> timing)
+        {
+            for (int i = 0; i < timing.Count; i++)
+            {
+                if (!double.IsFinite(timing[i].TimeSeconds) || !double.IsFinite(timing[i].Bpm))
+                    return "";
+            }
+
+            int length = CountBytes + (timing.Count * PointBytes);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+            try
+            {
+                Span<byte> rest = buffer;
+                BinaryPrimitives.WriteInt32BigEndian(rest, timing.Count);
+                rest = rest[CountBytes..];
+                foreach (SnapTimingPoint point in timing)
+                {
+                    BinaryPrimitives.WriteDoubleBigEndian(rest, NormalizeZero(point.TimeSeconds));
+                    BinaryPrimitives.WriteDoubleBigEndian(rest[8..], NormalizeZero(point.Bpm));
+                    BinaryPrimitives.WriteInt32BigEndian(rest[16..], point.BeatUnit);
+                    rest = rest[PointBytes..];
+                }
+
+                Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+                SHA256.HashData(buffer.AsSpan(0, length), digest);
+                return Convert.ToHexStringLower(digest[..(HexLength / 2)]);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
         // RhythmTyper's formulas read the end that a file states and work none out from a length, so the same hold written the
         // other way can have another rating.
         private static JudgedChart AsRated(BeatmapDifficulty difficulty)
@@ -82,8 +136,8 @@ namespace OpenRT.Rating
                 rest = rest[CountBytes..];
                 foreach (SnapTimingPoint point in timing)
                 {
-                    BinaryPrimitives.WriteDoubleBigEndian(rest, point.TimeSeconds);
-                    BinaryPrimitives.WriteDoubleBigEndian(rest[8..], point.Bpm);
+                    BinaryPrimitives.WriteDoubleBigEndian(rest, NormalizeZero(point.TimeSeconds));
+                    BinaryPrimitives.WriteDoubleBigEndian(rest[8..], NormalizeZero(point.Bpm));
                     BinaryPrimitives.WriteInt32BigEndian(rest[16..], point.BeatUnit);
                     rest = rest[PointBytes..];
                 }
@@ -122,6 +176,8 @@ namespace OpenRT.Rating
                 ArrayPool<byte>.Shared.Return(buffer);
             }
         }
+
+        private static double NormalizeZero(double value) => value == 0.0 ? 0.0 : value;
 
         // A chart is rated with its notes by start, and those at one time in the order of its file.
         private static IEnumerable<JudgedNote> ByStart(IReadOnlyList<JudgedNote> notes)

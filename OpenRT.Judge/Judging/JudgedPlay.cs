@@ -37,7 +37,7 @@ namespace OpenRT.Judge.Judging
         string ChartHash,
         bool? ChartMatches,
         ulong Ruleset,
-        ulong RulesVersion,
+        string RulesVersion,
         int Level,
         JudgedPlay Own,
         JudgedPlay? AtR7);

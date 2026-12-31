@@ -466,7 +466,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(indexed!.Score, Is.EqualTo((long)replay3.Results!.Score));
             Assert.That(indexed.AccuracyE5, Is.EqualTo((long)replay3.Results.Accuracy));
             Assert.That(indexed.MaxCombo, Is.EqualTo((int)replay3.Results.MaxCombo));
-            Assert.That((indexed.R7Version, indexed.R7Score, indexed.R7Grade), Is.EqualTo((0, 0L, "")), "no chart, so no R7 result yet");
+            Assert.That((indexed.R7Version, indexed.R7Score, indexed.R7Grade), Is.EqualTo(("", 0L, "")), "no chart, so no R7 result yet");
             Assert.That(indexed.RhythmScore, Is.Null);
             Assert.That(indexed.Pp, Is.Null);
             Assert.That(indexed.MeanErrorMs, Is.Null);
@@ -839,7 +839,7 @@ namespace OpenRT.Tests.Storage
                         r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss
                     ) VALUES (
                         $path, $sha, 2048, $wt, $hash,
-                        $played, '0.9.0', 0, 0, 1,
+                        $played, '0.9.0', 0, 0, 'draft',
                         $score, $acc, $acce5, $combo, 'S',
                         200, 50, 10, 2, 1, 0,
                         4, 6.0, 1.0, 1000, '',

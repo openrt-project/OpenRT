@@ -413,7 +413,7 @@ namespace OpenRT.Tests.Rating
             string modelPath = Path.Combine(tempRoot, "typing-model.json");
             File.WriteAllText(modelPath, "{\"intercept\":1.0,\"weights\":{\"stream\":2.0}}");
             string modelFp = RhythmRating.FormulaOf(File.ReadAllBytes(modelPath));
-            string officialVer = OfficialFormulas.FormulaVersion;
+            string officialVer = OfficialFormulas.CacheVersion;
 
             string typingArchive = Path.Combine(tempRoot, "typing-song.rtm");
             File.WriteAllText(typingArchive, "synthetic-typing-archive-v1");
@@ -435,6 +435,9 @@ namespace OpenRT.Tests.Rating
             {
                 Length = typingInfo.Length,
                 WriteTicks = typingInfo.LastWriteTimeUtc.Ticks,
+                OverallDifficulty = RatingCache.InputOdOf(typingDiff),
+                TempoBpm = RatingCache.InputTempoOf(typingDiff),
+                TimingHash = RatingCache.InputTimingHashOf(typingDiff),
                 At =
                 {
                     new RateRating { Rate = 0.75, Rr = 12.25, RrStatus = RatingStatus.Rated, Sr = 4.10 },

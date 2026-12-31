@@ -12,7 +12,12 @@ namespace OpenRT.Rating
     public sealed class VsrgBaselineRatingCalculator : IRatingCalculator
     {
         public const string DefaultCalcId = "vsrg-baseline";
-        public const string DefaultCalcVersion = "3";
+
+        /// <summary>
+        /// The dated version of Mania baseline difficulty rating (<c>docs/versions/mania-baseline-difficulty.md</c>), or
+        /// <c>draft</c> while it can still change.
+        /// </summary>
+        public const string DefaultCalcVersion = "2026-12-31";
 
         private const double MinSpanSeconds = 1.0;
         private const double PeakWindowSeconds = 1.0;

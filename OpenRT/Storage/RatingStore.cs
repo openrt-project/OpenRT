@@ -12,7 +12,7 @@ namespace OpenRT.Storage
     public readonly record struct RatingScope(GameMode Mode, int KeyCount, string CalcId, string CalcVersion)
     {
         /// <summary>Default partition for Typing charts rated by Rhythm Rating and the official star formula.</summary>
-        public static RatingScope Typing => new(GameMode.Typing, FormatKeys.KeyCount, RatingStore.TypingCalcId, "");
+        public static RatingScope Typing => new(GameMode.Typing, FormatKeys.KeyCount, RatingStore.TypingCalcId, RhythmRating.Version);
     }
 
     /// <summary>One cached rating entry together with the <see cref="RatingScope"/> partition it belongs to.</summary>
@@ -37,7 +37,10 @@ namespace OpenRT.Storage
                 rr,
                 rr_status,
                 sr,
-                failed
+                failed,
+                overall_difficulty,
+                tempo_bpm,
+                timing_hash
             FROM chart_ratings
             WHERE mode = $mode
               AND key_count = $key_count
@@ -59,7 +62,10 @@ namespace OpenRT.Storage
                 sr,
                 failed,
                 chart_hash,
-                official_version
+                official_version,
+                overall_difficulty,
+                tempo_bpm,
+                timing_hash
             FROM chart_ratings
             WHERE mode = $mode
               AND key_count = $key_count
@@ -80,7 +86,10 @@ namespace OpenRT.Storage
                 rr,
                 rr_status,
                 sr,
-                failed
+                failed,
+                overall_difficulty,
+                tempo_bpm,
+                timing_hash
             FROM chart_ratings
             WHERE mode = $mode
               AND calc_id = $calc_id
@@ -102,7 +111,10 @@ namespace OpenRT.Storage
                 sr,
                 failed,
                 chart_hash,
-                official_version
+                official_version,
+                overall_difficulty,
+                tempo_bpm,
+                timing_hash
             FROM chart_ratings
             WHERE mode = $mode
               AND calc_id = $calc_id
@@ -150,10 +162,12 @@ namespace OpenRT.Storage
             INSERT INTO chart_ratings (
                 rating_key, chart_hash, rate, mode, key_count, calc_id, calc_version,
                 file_length, write_ticks, model_fingerprint, official_version,
+                overall_difficulty, tempo_bpm, timing_hash,
                 rr, rr_status, sr, failed, updated_utc
             ) VALUES (
                 $rating_key, $chart_hash, $rate, $mode, $key_count, $calc_id, $calc_version,
                 $file_length, $write_ticks, $model_fingerprint, $official_version,
+                $overall_difficulty, $tempo_bpm, $timing_hash,
                 $rr, $rr_status, $sr, $failed, $updated_utc
             );
             """;
@@ -227,6 +241,9 @@ namespace OpenRT.Storage
                     failedOrdinal: 7,
                     chartHashOrdinal: isVsrg ? 8 : -1,
                     skillsetsOrdinal: isVsrg ? 9 : -1,
+                    odOrdinal: isVsrg ? 10 : 8,
+                    bpmOrdinal: isVsrg ? 11 : 9,
+                    timingHashOrdinal: isVsrg ? 12 : 10,
                     (key, rating) => results[key] = rating);
             }
 
@@ -264,11 +281,19 @@ namespace OpenRT.Storage
             int currentKeyCount = -1;
             string? currentKey = null;
             string currentChartHash = "";
+            double? currentOd = null;
+            double? currentBpm = null;
+            string currentTimingHash = "";
             long currentLength = 0;
             long currentTicks = 0;
             bool currentFailed = false;
             bool currentInvalid = false;
+            bool hasNonFailedRow = false;
             var currentAt = new List<RateRating>(expectedRates.Length);
+
+            int odOrdinal = isVsrg ? 11 : 9;
+            int bpmOrdinal = isVsrg ? 12 : 10;
+            int timingHashOrdinal = isVsrg ? 13 : 11;
 
             void FlushGroup()
             {
@@ -281,6 +306,9 @@ namespace OpenRT.Storage
                         Length = currentLength,
                         WriteTicks = currentTicks,
                         ChartHash = currentChartHash,
+                        OverallDifficulty = currentOd,
+                        TempoBpm = currentBpm,
+                        TimingHash = currentTimingHash,
                         Failed = true
                     }));
                 }
@@ -291,6 +319,9 @@ namespace OpenRT.Storage
                         Length = currentLength,
                         WriteTicks = currentTicks,
                         ChartHash = currentChartHash,
+                        OverallDifficulty = currentOd,
+                        TempoBpm = currentBpm,
+                        TimingHash = currentTimingHash,
                         Failed = false,
                         At = currentAt
                     }));
@@ -307,10 +338,14 @@ namespace OpenRT.Storage
                     currentKeyCount = keyCount;
                     currentKey = ratingKey;
                     currentChartHash = "";
+                    currentOd = null;
+                    currentBpm = null;
+                    currentTimingHash = "";
                     currentLength = reader.GetInt64(3);
                     currentTicks = reader.GetInt64(4);
                     currentFailed = false;
                     currentInvalid = false;
+                    hasNonFailedRow = false;
                     currentAt = new List<RateRating>(expectedRates.Length);
                 }
 
@@ -323,9 +358,36 @@ namespace OpenRT.Storage
 
                 if (reader.GetInt64(8) != 0)
                 {
+                    if (!hasNonFailedRow)
+                    {
+                        if (currentOd == null && !reader.IsDBNull(odOrdinal))
+                            currentOd = reader.GetDouble(odOrdinal);
+                        if (currentBpm == null && !reader.IsDBNull(bpmOrdinal))
+                            currentBpm = reader.GetDouble(bpmOrdinal);
+                        if (string.IsNullOrEmpty(currentTimingHash) && !reader.IsDBNull(timingHashOrdinal))
+                        {
+                            string rowTiming = reader.GetString(timingHashOrdinal);
+                            if (!string.IsNullOrEmpty(rowTiming))
+                                currentTimingHash = rowTiming;
+                        }
+                    }
                     currentFailed = true;
                     currentLength = reader.GetInt64(3);
                     currentTicks = reader.GetInt64(4);
+                    continue;
+                }
+
+                if (!MergeNonFailedRowInputs(
+                        reader,
+                        odOrdinal,
+                        bpmOrdinal,
+                        timingHashOrdinal,
+                        ref hasNonFailedRow,
+                        ref currentOd,
+                        ref currentBpm,
+                        ref currentTimingHash))
+                {
+                    currentInvalid = true;
                     continue;
                 }
 
@@ -553,14 +615,21 @@ namespace OpenRT.Storage
             int failedOrdinal,
             int chartHashOrdinal,
             int skillsetsOrdinal,
+            int odOrdinal,
+            int bpmOrdinal,
+            int timingHashOrdinal,
             Action<string, ChartRatings> onGroup)
         {
             string? currentKey = null;
             string currentChartHash = "";
+            double? currentOd = null;
+            double? currentBpm = null;
+            string currentTimingHash = "";
             long currentLength = 0;
             long currentTicks = 0;
             bool currentFailed = false;
             bool currentInvalid = false;
+            bool hasNonFailedRow = false;
             var currentAt = new List<RateRating>(expectedRates.Length);
 
             void FlushGroup()
@@ -573,6 +642,9 @@ namespace OpenRT.Storage
                         Length = currentLength,
                         WriteTicks = currentTicks,
                         ChartHash = currentChartHash,
+                        OverallDifficulty = currentOd,
+                        TempoBpm = currentBpm,
+                        TimingHash = currentTimingHash,
                         Failed = true
                     });
                 }
@@ -583,6 +655,9 @@ namespace OpenRT.Storage
                         Length = currentLength,
                         WriteTicks = currentTicks,
                         ChartHash = currentChartHash,
+                        OverallDifficulty = currentOd,
+                        TempoBpm = currentBpm,
+                        TimingHash = currentTimingHash,
                         Failed = false,
                         At = currentAt
                     });
@@ -597,10 +672,14 @@ namespace OpenRT.Storage
                     FlushGroup();
                     currentKey = ratingKey;
                     currentChartHash = "";
+                    currentOd = null;
+                    currentBpm = null;
+                    currentTimingHash = "";
                     currentLength = reader.GetInt64(lengthOrdinal);
                     currentTicks = reader.GetInt64(ticksOrdinal);
                     currentFailed = false;
                     currentInvalid = false;
+                    hasNonFailedRow = false;
                     currentAt = new List<RateRating>(expectedRates.Length);
                 }
 
@@ -613,9 +692,36 @@ namespace OpenRT.Storage
 
                 if (reader.GetInt64(failedOrdinal) != 0)
                 {
+                    if (!hasNonFailedRow)
+                    {
+                        if (odOrdinal >= 0 && currentOd == null && !reader.IsDBNull(odOrdinal))
+                            currentOd = reader.GetDouble(odOrdinal);
+                        if (bpmOrdinal >= 0 && currentBpm == null && !reader.IsDBNull(bpmOrdinal))
+                            currentBpm = reader.GetDouble(bpmOrdinal);
+                        if (timingHashOrdinal >= 0 && string.IsNullOrEmpty(currentTimingHash) && !reader.IsDBNull(timingHashOrdinal))
+                        {
+                            string rowTiming = reader.GetString(timingHashOrdinal);
+                            if (!string.IsNullOrEmpty(rowTiming))
+                                currentTimingHash = rowTiming;
+                        }
+                    }
                     currentFailed = true;
                     currentLength = reader.GetInt64(lengthOrdinal);
                     currentTicks = reader.GetInt64(ticksOrdinal);
+                    continue;
+                }
+
+                if (!MergeNonFailedRowInputs(
+                        reader,
+                        odOrdinal,
+                        bpmOrdinal,
+                        timingHashOrdinal,
+                        ref hasNonFailedRow,
+                        ref currentOd,
+                        ref currentBpm,
+                        ref currentTimingHash))
+                {
+                    currentInvalid = true;
                     continue;
                 }
 
@@ -680,6 +786,9 @@ namespace OpenRT.Storage
             SqliteParameter WriteTicks,
             SqliteParameter ModelFingerprint,
             SqliteParameter OfficialVersion,
+            SqliteParameter OverallDifficulty,
+            SqliteParameter TempoBpm,
+            SqliteParameter TimingHash,
             SqliteParameter Rr,
             SqliteParameter RrStatus,
             SqliteParameter Sr,
@@ -708,6 +817,9 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$write_ticks", SqliteType.Integer),
                 cmd.Parameters.Add("$model_fingerprint", SqliteType.Text),
                 cmd.Parameters.Add("$official_version", SqliteType.Text),
+                cmd.Parameters.Add("$overall_difficulty", SqliteType.Real),
+                cmd.Parameters.Add("$tempo_bpm", SqliteType.Real),
+                cmd.Parameters.Add("$timing_hash", SqliteType.Text),
                 cmd.Parameters.Add("$rr", SqliteType.Real),
                 cmd.Parameters.Add("$rr_status", SqliteType.Integer),
                 cmd.Parameters.Add("$sr", SqliteType.Real),
@@ -727,6 +839,9 @@ namespace OpenRT.Storage
             p.ChartHash.Value = isTyping ? "" : (ratings.ChartHash ?? "");
             p.FileLength.Value = ratings.Length;
             p.WriteTicks.Value = ratings.WriteTicks;
+            p.OverallDifficulty.Value = ratings.OverallDifficulty is double od && double.IsFinite(od) ? od : DBNull.Value;
+            p.TempoBpm.Value = ratings.TempoBpm is double bpm && double.IsFinite(bpm) ? bpm : DBNull.Value;
+            p.TimingHash.Value = ratings.TimingHash ?? "";
 
             if (ratings.Failed)
             {
@@ -755,6 +870,51 @@ namespace OpenRT.Storage
                 p.Failed.Value = 0;
                 insertCmd.ExecuteNonQuery();
             }
+        }
+
+        private static bool MergeNonFailedRowInputs(
+            SqliteDataReader reader,
+            int odOrdinal,
+            int bpmOrdinal,
+            int timingHashOrdinal,
+            ref bool hasNonFailedRow,
+            ref double? currentOd,
+            ref double? currentBpm,
+            ref string currentTimingHash)
+        {
+            double? rowOd = odOrdinal >= 0 && !reader.IsDBNull(odOrdinal) ? reader.GetDouble(odOrdinal) : null;
+            double? rowBpm = bpmOrdinal >= 0 && !reader.IsDBNull(bpmOrdinal) ? reader.GetDouble(bpmOrdinal) : null;
+            string rowTiming = timingHashOrdinal >= 0 && !reader.IsDBNull(timingHashOrdinal)
+                ? reader.GetString(timingHashOrdinal)
+                : "";
+
+            if ((rowOd is double od && !double.IsFinite(od)) || (rowBpm is double bpm && !double.IsFinite(bpm)))
+                return false;
+
+            bool hasAnyInput = rowOd.HasValue || rowBpm.HasValue || rowTiming.Length > 0;
+            bool hasAllInputs = rowOd.HasValue && rowBpm.HasValue && rowTiming.Length > 0;
+            if (hasAnyInput && !hasAllInputs)
+                return false;
+
+            if (!hasNonFailedRow)
+            {
+                hasNonFailedRow = true;
+                currentOd = rowOd;
+                currentBpm = rowBpm;
+                currentTimingHash = rowTiming;
+                return true;
+            }
+
+            return SameNullableDouble(currentOd, rowOd)
+                && SameNullableDouble(currentBpm, rowBpm)
+                && string.Equals(currentTimingHash, rowTiming, StringComparison.Ordinal);
+        }
+
+        private static bool SameNullableDouble(double? left, double? right)
+        {
+            if (left is null && right is null) return true;
+            if (left is not double l || right is not double r) return false;
+            return l == r;
         }
 
         private static double[] SortedCopy(IReadOnlyList<double> rates)

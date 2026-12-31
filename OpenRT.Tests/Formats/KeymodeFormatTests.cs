@@ -579,7 +579,7 @@ namespace OpenRT.Tests.Formats
                 w.WriteUInt64(2); w.WriteByteString(chartHash);
                 w.WriteUInt64(8); w.WriteTextString("0.2.0");
                 w.WriteUInt64(9); w.WriteUInt64(ruleset);
-                w.WriteUInt64(10); w.WriteUInt64(1);
+                w.WriteUInt64(10); w.WriteTextString(OrtrPackage.CurrentRulesVersionFor(ruleset) ?? OrtrPackage.SupportedOpenRtRulesVersion);
                 w.WriteUInt64(11); w.WriteStartArray(0); w.WriteEndArray();
                 w.WriteUInt64(12); w.WriteUInt64(1000);
                 w.WriteUInt64(13); w.WriteInt64(0);

@@ -400,11 +400,11 @@ namespace OpenRT.Tests.Storage
             var sample = new Dictionary<string, ChartRatings>(StringComparer.Ordinal) { [RatingCache.KeyOf(difficulty)] = RatingsFor(difficulty) };
             string modelAlone = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(defaultModelPath)))[..16];
 
-            store.SaveChanges(sample, Array.Empty<string>(), modelAlone, OfficialFormulas.FormulaVersion);
+            store.SaveChanges(sample, Array.Empty<string>(), modelAlone, OfficialFormulas.CacheVersion);
             using (var cache = new RatingCache(store, modelPath: defaultModelPath, persist: false))
                 Assert.That(cache.TryGet(difficulty, out _), Is.False);
 
-            store.SaveChanges(sample, Array.Empty<string>(), FingerprintOf(defaultModelPath), OfficialFormulas.FormulaVersion);
+            store.SaveChanges(sample, Array.Empty<string>(), FingerprintOf(defaultModelPath), OfficialFormulas.CacheVersion);
             using (var cache = new RatingCache(store, modelPath: defaultModelPath, persist: false))
                 Assert.That(cache.TryGet(difficulty, out _), Is.True);
         }
@@ -616,7 +616,14 @@ namespace OpenRT.Tests.Storage
             }
 
             double seed = difficulty.Name.Length + difficulty.Name[^1] / 10.0;
-            var ratings = new ChartRatings { Length = length, WriteTicks = ticks };
+            var ratings = new ChartRatings
+            {
+                Length = length,
+                WriteTicks = ticks,
+                OverallDifficulty = RatingCache.InputOdOf(difficulty),
+                TempoBpm = RatingCache.InputTempoOf(difficulty),
+                TimingHash = RatingCache.InputTimingHashOf(difficulty)
+            };
             foreach (double rate in RatingCache.Rates)
                 ratings.At.Add(new RateRating { Rate = rate, Rr = seed * rate, RrStatus = RatingStatus.Rated, Sr = seed * 0.5 * rate });
             return ratings;

@@ -1,0 +1,31 @@
+{
+  "version": "2026-12-31",
+  "examples": [
+    {
+      "name": "od8-taps-hold-section",
+      "overallDifficulty": 8.0,
+      "ratePermille": 1000,
+      "audioOffsetMs": 12,
+      "releaseOffsetMs": 0,
+      "notes": [
+        { "key": "d", "kind": "hold", "startTicks": 11900000, "endTicks": 12780000 },
+        { "key": "k", "kind": "tap", "startTicks": 18520000, "endTicks": 18520000 }
+      ],
+      "typingSections": [],
+      "events": [
+        { "ticks": 12000000, "key": "d", "kind": "press" },
+        { "ticks": 12800000, "key": "d", "kind": "release" },
+        { "ticks": 18500000, "key": "k", "kind": "press" },
+        { "ticks": 19010000, "key": "k", "kind": "release" }
+      ],
+      "typing": [],
+      "expected": {
+        "counts": [2, 0, 0, 0, 0, 0],
+        "score": 656,
+        "accuracyE5": 9990504,
+        "maxCombo": 2,
+        "grade": "S"
+      }
+    }
+  ]
+}

@@ -47,6 +47,15 @@ namespace OpenRT.Rating
         /// <summary>Optional content hash of the rated difficulty for hash-indexed VSRG skillset lookups.</summary>
         [JsonProperty("chartHash", DefaultValueHandling = DefaultValueHandling.Ignore)] public string ChartHash { get; set; } = "";
 
+        /// <summary>Overall difficulty the stored rating was calculated from, or null when unrecorded.</summary>
+        [JsonProperty("od", DefaultValueHandling = DefaultValueHandling.Ignore)] public double? OverallDifficulty { get; set; }
+
+        /// <summary>Primary chart tempo (BPM) the stored rating was calculated from, or null when unrecorded.</summary>
+        [JsonProperty("bpm", DefaultValueHandling = DefaultValueHandling.Ignore)] public double? TempoBpm { get; set; }
+
+        /// <summary>Compact hash of the chart timing points the stored rating was calculated from, or empty.</summary>
+        [JsonProperty("timingHash", DefaultValueHandling = DefaultValueHandling.Ignore)] public string TimingHash { get; set; } = "";
+
         /// <summary>
         /// The <see cref="Rating.RatingHash"/> of the chart as it was read for the rating. It is part of the key the ratings are
         /// kept under and is not stored with them.

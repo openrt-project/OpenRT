@@ -27,15 +27,39 @@ namespace OpenRT.Formats
         /// <summary>
         /// The dated version of the replay format (<c>docs/versions/replay.md</c>).
         /// </summary>
-        public const string Version = "2026-12-31";
+        public const string Version = "2026-12-31.2";
 
-        public const ulong SupportedOpenRtRulesVersion = 1;
+        /// <summary>The dated version of OpenRT OD judging for RhythmTyper (<c>docs/versions/od-judging-rhythmtyper.md</c>).</summary>
+        public static string SupportedOpenRtRulesVersion => TickJudge.OpenRtRulesVersion;
 
         // The key of results.mineHits inside the results map (key 18).
         private const ulong MineHitsResultKey = 4;
 
-        /// <summary>The rules version of Rhythm Judge whose windows this reader can derive, and so checks.</summary>
-        public const ulong RhythmJudgeRulesVersion = 1;
+        /// <summary>The dated version of Rhythm Judge for RhythmTyper (<c>docs/versions/rhythm-judge-rhythmtyper.md</c>).</summary>
+        public static string RhythmJudgeTypingRulesVersion => RhythmJudgeRules.RhythmTyperVersion;
+
+        /// <summary>The dated version of Rhythm Judge for Mania (<c>docs/versions/rhythm-judge-mania.md</c>).</summary>
+        public static string RhythmJudgeLanesRulesVersion => VsrgRhythmJudgeRuleset.Version;
+
+        /// <summary>
+        /// The dated rules version of <paramref name="ruleset"/> that this build writes and re-judges, or null when
+        /// <paramref name="ruleset"/> is unknown.
+        /// </summary>
+        public static string? CurrentRulesVersionFor(ulong ruleset) => ruleset switch
+        {
+            OrtrReplay.RulesetOpenRt => TickJudge.OpenRtRulesVersion,
+            OrtrReplay.RulesetVsrgContinuous => VsrgContinuousRuleset.Version,
+            OrtrReplay.RulesetVsrgTimedOd => VsrgTimedOdRuleset.Version,
+            OrtrReplay.RulesetRhythmJudgeTyping => RhythmJudgeRules.RhythmTyperVersion,
+            OrtrReplay.RulesetRhythmJudgeLanes => VsrgRhythmJudgeRuleset.Version,
+            _ => null
+        };
+
+        /// <summary>Whether this build knows and can reproduce <paramref name="rulesVersion"/> of <paramref name="ruleset"/>.</summary>
+        public static bool IsSupportedRulesVersion(ulong ruleset, string? rulesVersion) =>
+            !string.IsNullOrEmpty(rulesVersion)
+            && CurrentRulesVersionFor(ruleset) is string current
+            && string.Equals(rulesVersion, current, StringComparison.Ordinal);
 
         public const int MaxReplayCborBytes = 64 * 1024 * 1024;
         public const int MaxEvents = 5_000_000;
@@ -302,9 +326,9 @@ namespace OpenRT.Formats
             ulong? playedAt = ReadOptionalPlayedAt(known, 7);
             string gameVersion = ReadRequiredText(known, 8, "gameVersion");
             ulong ruleset = ReadRequiredUInt(known, 9, "ruleset");
-            ulong rulesVersion = ReadRequiredUInt(known, 10, "rulesVersion");
-            if (rulesVersion == 0)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: rulesVersion must be at least 1.");
+            string rulesVersion = ReadRequiredText(known, 10, "rulesVersion");
+            if (string.IsNullOrWhiteSpace(rulesVersion))
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: rulesVersion (key 10) cannot be empty.");
 
             var mods = ReadRequiredTextArray(known, 11, "mods");
             ulong ratePermille = ReadRequiredUInt(known, 12, "ratePermille");
@@ -771,7 +795,7 @@ namespace OpenRT.Formats
         // may set other levels and windows, so only the presence of the three fields is asked of it.
         private static void ValidateRhythmJudge(
             ulong ruleset,
-            ulong rulesVersion,
+            string rulesVersion,
             ulong ratePermille,
             long[]? windows,
             long[]? releaseWindows,
@@ -785,7 +809,7 @@ namespace OpenRT.Formats
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) is required when ruleset is {ruleset}.");
             if (rhythmJudgeLevel < 0)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) cannot be negative, found {rhythmJudgeLevel}.");
-            if (rulesVersion != RhythmJudgeRulesVersion)
+            if (!IsSupportedRulesVersion(ruleset, rulesVersion))
                 return;
 
             if (!RhythmJudgeRules.IsValidLevel(rhythmJudgeLevel))
@@ -799,10 +823,10 @@ namespace OpenRT.Formats
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) are not those of level {rhythmJudgeLevel} at this speed.");
         }
 
-        // Under rules version 1 a mine is hit by a press, so no replay holds more mine hits than presses.
-        private static void ValidateMineHits(ulong rulesVersion, ulong mineHits, List<OrtrEvent>? events)
+        // Under known lane Rhythm Judge rules a mine is hit by a press, so no replay holds more mine hits than presses.
+        private static void ValidateMineHits(string rulesVersion, ulong mineHits, List<OrtrEvent>? events)
         {
-            if (rulesVersion != RhythmJudgeRulesVersion)
+            if (!IsSupportedRulesVersion(OrtrReplay.RulesetRhythmJudgeLanes, rulesVersion))
                 return;
 
             ulong presses = 0;
@@ -1191,7 +1215,7 @@ namespace OpenRT.Formats
                 (2, w => w.WriteByteString(replay.ChartHash!)),
                 (8, w => w.WriteTextString(replay.GameVersion)),
                 (9, w => w.WriteUInt64(replay.Ruleset)),
-                (10, w => w.WriteUInt64(replay.RulesVersion)),
+                (10, w => w.WriteTextString(replay.RulesVersion)),
                 (11, w => WriteStringArray(w, replay.Mods)),
                 (12, w => w.WriteUInt64(replay.RatePermille)),
                 (13, w => w.WriteInt64(replay.AudioOffsetMs)),
@@ -1318,8 +1342,9 @@ namespace OpenRT.Formats
             if (replay.GameVersion is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: gameVersion cannot be null.");
             ValidateTextForWrite(replay.GameVersion, "gameVersion");
-            if (replay.RulesVersion == 0)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: rulesVersion must be at least 1.");
+            if (string.IsNullOrWhiteSpace(replay.RulesVersion))
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: rulesVersion cannot be empty.");
+            ValidateTextForWrite(replay.RulesVersion, "rulesVersion");
             if (replay.RatePermille == 0)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: ratePermille must be greater than 0.");
             ValidateOffsetProducts(replay.RatePermille, replay.AudioOffsetMs, replay.VisualOffsetMs, replay.ReleaseOffsetMs);
@@ -1769,11 +1794,13 @@ namespace OpenRT.Formats
             TickJudgeTypingSection[] typingSections,
             Action<TickJudgeJudgment>? onJudgment = null)
         {
-            bool isRhythmJudge = replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping && replay.RulesVersion == RhythmJudgeRulesVersion;
-            if (!isRhythmJudge && (replay.Ruleset != OrtrReplay.RulesetOpenRt || replay.RulesVersion != SupportedOpenRtRulesVersion))
+            bool isRhythmJudge = replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping
+                && IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion);
+            if (!isRhythmJudge && !(replay.Ruleset == OrtrReplay.RulesetOpenRt
+                && IsSupportedRulesVersion(replay.Ruleset, replay.RulesVersion)))
             {
                 throw new NotSupportedException(
-                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot re-judge ruleset {replay.Ruleset} version {replay.RulesVersion}; only rulesets 0 version {SupportedOpenRtRulesVersion} and 4 version {RhythmJudgeRulesVersion} are supported.");
+                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot re-judge ruleset {replay.Ruleset} version '{replay.RulesVersion}'; only ruleset 0 version '{SupportedOpenRtRulesVersion}' and ruleset 4 version '{RhythmJudgeTypingRulesVersion}' are supported.");
             }
             if (replay.WindowsTicks is not { Length: 6 } w)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {replay.Ruleset} replay requires 6 hit windows.");
@@ -1833,10 +1860,11 @@ namespace OpenRT.Formats
             int? judgeLevelOverride = null,
             Action<VsrgJudgeEvent, long>? onResult = null)
         {
-            if (!VsrgRulesetRegistry.TryGet(replay.Ruleset, out var ruleset) || replay.RulesVersion != ruleset.RulesVersion)
+            if (!VsrgRulesetRegistry.TryGet(replay.Ruleset, out var ruleset)
+                || !string.Equals(replay.RulesVersion, ruleset.RulesVersion, StringComparison.Ordinal))
             {
                 throw new NotSupportedException(
-                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot re-judge ruleset {replay.Ruleset} version {replay.RulesVersion}.");
+                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot re-judge ruleset {replay.Ruleset} version '{replay.RulesVersion}'.");
             }
             if (replay.KeyCount is not int keyCount || !FormatKeys.IsValidVsrgKeyCount(keyCount))
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: VSRG replay requires keyCount in {KeymodeKey.MinVsrgKeyCount}..{KeymodeKey.MaxVsrgKeyCount}.");

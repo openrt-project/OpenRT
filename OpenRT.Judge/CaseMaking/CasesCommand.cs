@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Scoring;
 using OpenRT.Judge.Judging;
 using OpenRT.Storage;
 
@@ -36,8 +37,10 @@ namespace OpenRT.Judge.CaseMaking
                     .Concat(Enumerable.Range(0, count).Select(index => SeededCases.Make(seed, index)));
                 int failed = Write(folder, cases, log);
                 WriteText(folder, AboutFile,
-                    $"{{\"program\":{ReplayJudge.ProgramVersion},\"rulesVersion\":{OrtrPackage.RhythmJudgeRulesVersion}," +
-                    $"\"r7Version\":{R7Evaluator.Version},\"seed\":{seed},\"count\":{count}}}\n");
+                    $"{{\"program\":{ReplayJudge.ProgramVersion}," +
+                    $"\"rhythmTyperRulesVersion\":\"{RhythmJudgeRules.RhythmTyperVersion}\"," +
+                    $"\"maniaRulesVersion\":\"{VsrgRhythmJudgeRuleset.Version}\"," +
+                    $"\"r7Version\":\"{R7Evaluator.Version}\",\"seed\":{seed},\"count\":{count}}}\n");
                 WriteText(folder, RulesFile, RuleTable(rules));
 
                 log($"[INFO] {folder}: {rules.Count} cases made by hand and {count} from seed {seed}");

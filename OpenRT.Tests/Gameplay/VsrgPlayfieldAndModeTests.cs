@@ -628,7 +628,7 @@ namespace OpenRT.Tests.Gameplay
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(diff.ChartHash!),
                 Ruleset = OrtrReplay.RulesetVsrgContinuous,
-                RulesVersion = 1,
+                RulesVersion = VsrgContinuousRuleset.Version,
                 KeyCount = 4,
                 RatePermille = 1000,
                 Events = new List<OrtrEvent>
