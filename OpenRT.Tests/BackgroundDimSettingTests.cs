@@ -127,9 +127,9 @@ namespace OpenRT.Tests
             var appearance = page.Settings.Where(s => s.Section == Texts.Settings.SectionMenuLook()).ToList();
 
             Assert.That(appearance.Select(s => s.Label), Is.EqualTo(new[] { Texts.Settings.MenuTheme(), Texts.Settings.MenuSkin(), Texts.Settings.PlayBackgroundDarkening(), Texts.Settings.SelectBackgroundDarkening(), Texts.Settings.BackdropColour(), Texts.Settings.SideMenu(), Texts.Settings.NewVersionNotice() }));
-            Assert.That(appearance[2].Description, Is.EqualTo("Darkens the map background during play."));
+            Assert.That(appearance[2].Description, Is.EqualTo(Texts.Settings.PlayBackgroundDarkeningDescription()));
             var songSelect = appearance[3];
-            Assert.That(songSelect.Description, Is.EqualTo("Darkens the map background on song select."));
+            Assert.That(songSelect.Description, Is.EqualTo(Texts.Settings.SelectBackgroundDarkeningDescription()));
             Assert.That(songSelect.Keywords, Is.EqualTo(new[] { "dim", "darken", "wallpaper", "menu", "select", "brightness" }));
         }
 

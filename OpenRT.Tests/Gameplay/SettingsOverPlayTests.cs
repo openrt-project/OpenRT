@@ -1128,7 +1128,7 @@ namespace OpenRT.Tests.Gameplay
             Start(ChartOf(GameMode.Vsrg));
             RunTo(800);
             CtrlO();
-            sidebar.SelectSection("VSRG");
+            sidebar.SelectSection(Texts.Settings.SectionLaneModes());
             var lanes = Lanes.VsrgPlayfield;
             Draw();
 
@@ -1291,7 +1291,7 @@ namespace OpenRT.Tests.Gameplay
             Start(ChartOf(GameMode.Vsrg));
             RunTo(800);
             CtrlO();
-            sidebar.SelectSection("VSRG");
+            sidebar.SelectSection(Texts.Settings.SectionLaneModes());
             Draw();
             Call("RefreshSongSelectRulesetSnapshot");
             int before = Installed();

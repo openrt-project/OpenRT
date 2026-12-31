@@ -98,7 +98,7 @@ namespace OpenRT.Tests
 
             Assert.That(caps, Is.GreaterThanOrEqualTo(0));
             Assert.That(rows[caps + 1].Label, Is.EqualTo(Row));
-            Assert.That(rows[caps + 1].Description, Is.EqualTo("Opens an unscored text box during a play."));
+            Assert.That(rows[caps + 1].Description, Is.EqualTo(Texts.Settings.FreeTypingKeyDescription()));
             Assert.That(rows[caps + 1].Keywords, Is.Not.Empty);
             Assert.That(rows[caps + 1].Keywords.Count, Is.LessThanOrEqualTo(SettingsSearch.MaxKeywords));
         }

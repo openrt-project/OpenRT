@@ -711,9 +711,10 @@ namespace OpenRT
                 foreach (var set in sets) RtmParser.ExtractMedia(set, ChartLibrary.MediaDirectory(dataRoot));
                 return sets.Count > 0 ? PreviewData.FromSets(sets, images, shownRatings.Of, SkillsetsOfDifficulty) : PreviewData.Samples();
             }, skinManager, () => skinManager.FolderSkins.Count > 0 ? (skinManager.FolderSkins[0].Skin, skinManager.FolderSkins[0].Folder) : (null, null));
-            // The menu theme is a player setting; the gallery shows it and its M key changes it (see InputHost.HandleGalleryKey).
+            // The menu theme and UI skin are player settings; the gallery shows them and its M key changes the theme (see InputHost.HandleGalleryKey).
             skinGallery.Mode = skinManager.InterfaceMode.Value;
             skinManager.InterfaceMode.ValueChanged += e => { if (skinGallery != null) skinGallery.Mode = e.NewValue; };
+            RestoreUiSkin(skinGallery, skinManager);
 
             var gallery = skinGallery;
             // The accent setting colours every menu and, as the dark theme shows it, the built-in OpenRT gameplay skins.
@@ -760,7 +761,7 @@ namespace OpenRT
                 skinManager, audioManager,
                 () => gallery.SkinNames, () => gallery.SkinName, name =>
                 {
-                    gallery.SkinName = name;
+                    SelectUiSkin(gallery, skinManager, name);
                     ApplyAccent();
                 },
                 () => FilePicker.IsAvailable, ImportSettingsWithPicker, ImportSkinWithPicker, OpenSkinEditor, modManager, notificationOverlay,
@@ -9801,6 +9802,7 @@ namespace OpenRT
             };
             settings.Bind("debug.checks", s.ShowDebugChecks);
             settings.Bind("ui.mode", s.InterfaceMode);
+            settings.Bind("ui.skin", s.UiSkin);
             settings.Bind("ui.menuRail", s.MenuRail);
             settings.Bind("maps.showExplicit", s.ShowExplicitMaps);
             settings.Bind("ui.colourPickerMode", s.ColourPickerMode);
@@ -9811,6 +9813,33 @@ namespace OpenRT
             settings.Bind("audio.music", audioManager.MusicVolume, SettingsStore.QuickSaveDelayMs);
             settings.Bind("audio.hitsounds", audioManager.HitsoundVolume, SettingsStore.QuickSaveDelayMs);
             settings.Bind("audio.buttons", audioManager.ButtonVolume, SettingsStore.QuickSaveDelayMs);
+        }
+
+        /// <summary>Resolves a saved UI skin name against the loaded skins, falling back to <see cref="UiSkinLoader.DefaultName"/>.</summary>
+        internal static string ResolveUiSkinName(string? saved, IReadOnlyList<string> available)
+        {
+            if (!string.IsNullOrWhiteSpace(saved))
+            {
+                for (int i = 0; i < available.Count; i++)
+                    if (string.Equals(available[i], saved, StringComparison.Ordinal)) return available[i];
+                for (int i = 0; i < available.Count; i++)
+                    if (string.Equals(available[i], saved, StringComparison.OrdinalIgnoreCase)) return available[i];
+            }
+            return UiSkinLoader.DefaultName;
+        }
+
+        /// <summary>Applies the saved UI skin to <paramref name="gallery"/>, falling back to the default skin when missing.</summary>
+        internal static void RestoreUiSkin(SkinGallery gallery, SkinManager skins)
+        {
+            gallery.SkinName = ResolveUiSkinName(skins.UiSkin.Value, gallery.SkinNames);
+        }
+
+        /// <summary>Selects a UI skin and records the resolved name on <paramref name="skins"/> so it persists across restarts.</summary>
+        internal static void SelectUiSkin(SkinGallery gallery, SkinManager skins, string name)
+        {
+            string resolved = ResolveUiSkinName(name, gallery.SkinNames);
+            gallery.SkinName = resolved;
+            skins.UiSkin.Value = resolved;
         }
 
         /// <summary>Result of resolving and loading a chart's storyboard for gameplay.</summary>

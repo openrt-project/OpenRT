@@ -15,7 +15,7 @@ profile-local-profile-tag = Local profile: { $name }
 # Where: Profile page, button beside the player's picture; a click on the picture does the same
 # Means: opens the settings panel at the rows where the picture and the name are chosen
 # Room: about 24 letters, one line
-profile-choose-picture = Change picture
+profile-choose-picture = Change avatar
 
 # Where: Profile page, left card, small label above the large number; the chosen mode stands at the right of the same row
 # Means: the player's one rating number for the chosen mode
@@ -88,7 +88,7 @@ profile-pattern-ratings = Skillsets
 # Where: Profile page, under profile-pattern-ratings, in place of the bars
 # Means: a mode with lanes has no bars yet; one completed chart brings them
 # Room: about 48 letters, one line
-profile-pattern-ratings-empty = Finish a chart to see your skillsets.
+profile-pattern-ratings-empty = Finish a chart to calculate skillsets.
 
 # Where: Profile page, under profile-pattern-ratings, in place of the bars, first of two lines
 # Means: the chosen mode is common-typing-mode, which has no such bars; only the modes with falling notes do
@@ -126,7 +126,7 @@ profile-mode-empty = No plays in { $mode } yet
 # Where: Profile page, line under profile-mode-empty
 # Means: one completed chart gives the player a rating
 # Room: about 130 letters, one line
-profile-mode-empty-hint = Finish a chart to build your rating.
+profile-mode-empty-hint = Finish a chart to calculate a rating.
 
 # Where: Profile page, button under profile-mode-empty-hint
 # Means: goes to Song Select with the chosen mode's tab open
@@ -227,22 +227,22 @@ profile-show-plays-graph = Plays
 # Where: Profile page, heading of the large graph
 # Means: the player's rating as it stood at the end of each day
 # Room: about 60 letters, one line
-profile-graph-rating-title = Your rating after each day
+profile-graph-rating-title = Rating over time
 
 # Where: Profile page, heading of the large graph while a grade, speed or mods filter is set
 # Means: the graph counts the filtered plays alone, so it does not show the player's real rating
 # Room: about 60 letters, one line
-profile-graph-filtered-rating-title = Rating from these plays only
+profile-graph-filtered-rating-title = Filtered rating
 
 # Where: Profile page, heading of the large graph
 # Means: one point for the mean accuracy of each seven days; over very long histories one point stands for several such spans
 # Room: about 60 letters, one line
-profile-graph-accuracy-title = Average accuracy, week by week
+profile-graph-accuracy-title = Weekly average accuracy
 
 # Where: Profile page, heading of the large graph
 # Means: one point for the mean hit timing of each seven days
 # Room: about 60 letters, one line
-profile-graph-timing-title = Average hit timing, week by week
+profile-graph-timing-title = Weekly average hit timing
 
 # Where: Profile page, heading of the large graph
 # Means: one bar for the number of plays in each seven days
@@ -289,12 +289,12 @@ profile-graph-week-tip = Week of { $date }
 # Where: Profile page, middle of the large graph's panel, in place of the graph
 # Means: the chosen time span has too little data for a graph; choosing a wider span helps
 # Room: about 140 letters, one line
-profile-graph-data-short = Not enough plays here to draw a line. Pick a longer time.
+profile-graph-data-short = Not enough plays to plot. Select a longer range.
 
 # Where: the same place as profile-graph-data-short, while a filter is set
 # Means: too few filtered plays for a graph in the chosen time span; widening the span or removing a filter helps
 # Room: about 140 letters, one line
-profile-graph-filtered-data-short = Not enough plays here to draw a line. Pick a longer time or clear a filter.
+profile-graph-filtered-data-short = Not enough plays to plot. Select a longer range or clear filters.
 
 ## Calendar
 
@@ -371,7 +371,7 @@ profile-scatter-hidden-plays = { $plays ->
 # Where: Profile page, colour key above the dot graph, beside a filled dot
 # Means: these plays are among the ones the player's rating is made from
 # Room: about 35 letters, one line
-profile-scatter-legend-rating-plays = Counts toward your rating
+profile-scatter-legend-rating-plays = Counts toward rating
 
 # Where: Profile page, colour key above the dot graph, beside a hollow ring
 # Means: plays that the rating is not made from
@@ -427,7 +427,7 @@ profile-chart-nameless = Untitled Chart
 # Where: Profile page, grey text inside the empty search box above the table
 # Means: typing narrows the table to plays whose song title or chart name holds every typed word
 # Room: about 60 letters, one line
-profile-search-box-hint = Search your plays...
+profile-search-box-hint = Search plays...
 
 # Where: Profile page, checkbox right of the search box, ticked at first
 # Means: when ticked, each chart appears once, with its highest rated play
@@ -508,7 +508,7 @@ profile-date-days-back = { $days ->
 # Where: warning notice in a corner of the screen, under the title common-profile-screen
 # Means: a press on a saved play led nowhere because its chart is not installed any more
 # Room: free, wraps
-profile-chart-missing = This chart is no longer in your library.
+profile-chart-missing = This chart is no longer installed.
 
 # Where: warning notice in a corner of the screen, under the title common-profile-screen
 # Means: the saved play is not readable at the moment
@@ -520,4 +520,4 @@ profile-play-unreadable = This play can't be opened right now.
 # Where: the search box of the settings panel, filled in by the button profile-choose-picture
 # Means: the words put into the search box so that the panel lists the rows for the picture and the name; they must find the settings of those names
 # Room: about 30 letters; it is a search, not a sentence
-profile-picture-search-query = profile picture
+profile-picture-search-query = avatar

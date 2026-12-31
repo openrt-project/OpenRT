@@ -136,9 +136,9 @@ namespace OpenRT.Tests
         [Test]
         public void ASectionNameListsItsSettings()
         {
-            settings.SetQuery("developer");
+            settings.SetQuery("ratings");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.ContrastChecks()));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.RhythmTyperNumbers()));
         }
 
         [Test]
@@ -160,9 +160,9 @@ namespace OpenRT.Tests
         [Test]
         public void TheWordsOfAQueryMayBeFoundInDifferentPlacesOfARow()
         {
-            settings.SetQuery("hit windows");
+            settings.SetQuery("strict windows");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.JudgingStrictness()), "\"hit\" is in its description, \"windows\" in its keywords");
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.JudgingStrictness()), "\"strict\" is in its description, \"windows\" in its keywords");
         }
 
         // ---------------------------------------------------------------- the renamed row
@@ -310,7 +310,7 @@ namespace OpenRT.Tests
             Assert.That(rows[Texts.Skins.TogetherNoteOpacity()], Is.EqualTo(Texts.Skins.TogetherColourOverridden()));
             Assert.That(rows[Texts.Skins.BeatColouringSwitch()], Is.EqualTo(Texts.Skins.SettingOverridden("Snap coloring")));
             Assert.That(rows[Texts.Skins.BeatRounding()], Is.EqualTo(Texts.Skins.SettingOverridden("Snap mode")));
-            Assert.That(rows[Texts.Skins.BeatColourList()], Is.EqualTo(Texts.Skins.SettingOverridden("Snap colors")));
+            Assert.That(rows[Texts.Skins.BeatColourList()], Is.EqualTo(""));
             Assert.That(rows[Texts.Skins.HoldBeatColouring()], Is.EqualTo(Texts.Skins.SettingOverridden("Hold note snap coloring")));
         }
 
@@ -435,7 +435,7 @@ namespace OpenRT.Tests
         {
             Assert.That(SettingsLabels.ModeFilterLabel(OpenRT.Beatmaps.GameMode.Typing), Is.EqualTo("Mode: RhythmTyper"));
             Assert.That(SettingsLabels.ModeShortName(OpenRT.Beatmaps.GameMode.Typing), Is.EqualTo("RhythmTyper"));
-            Assert.That(SettingsLabels.ModeFilterLabel(OpenRT.Beatmaps.GameMode.Vsrg), Is.EqualTo("Mode: VSRG"));
+            Assert.That(SettingsLabels.ModeFilterLabel(OpenRT.Beatmaps.GameMode.Vsrg), Is.EqualTo("Mode: Mania"));
 
             var vsrg = new VsrgSettings();
             var fullEnv = new SettingsEnvironment(
@@ -456,6 +456,29 @@ namespace OpenRT.Tests
             fullSidebar.SetQuery("approach time");
             Assert.That(fullSidebar.OtherModeMatchCount, Is.GreaterThan(0));
             Assert.That(fullSidebar.ResultSummary, Does.Contain("RhythmTyper"));
+        }
+
+        [Test]
+        public void ProfileChangeAvatarQueryFindsAvatarAndPlayerNameAndPictureKeywordStillWorks()
+        {
+            var env = new SettingsEnvironment(
+                skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
+                AvatarFileNames: () => Array.Empty<string>(),
+                ImportAvatar: () => { },
+                OpenAvatarsFolder: () => { });
+            var screenWithAvatar = new SettingsScreen(env, () => { });
+            string query = Texts.Profile.PictureSearchQuery();
+
+            screenWithAvatar.SetQuery(query);
+            Assert.That(screenWithAvatar.FocusedRow, Is.EqualTo(Texts.Settings.ProfilePicture()));
+            Assert.That(
+                screenWithAvatar.Settings.Where(s => SettingsSearch.Matches(s.Label, s.Description, s.Section, s.Keywords, query)).Select(s => s.Label),
+                Is.SupersetOf(new[] { Texts.Settings.ProfilePicture(), Texts.Settings.PictureFile(), Texts.Settings.PictureFolder(), Texts.Settings.PlayerName() }));
+
+            screenWithAvatar.SetQuery("picture");
+            Assert.That(
+                screenWithAvatar.Settings.Where(s => SettingsSearch.Matches(s.Label, s.Description, s.Section, s.Keywords, "picture")).Select(s => s.Label),
+                Is.SupersetOf(new[] { Texts.Settings.ProfilePicture(), Texts.Settings.PictureFile(), Texts.Settings.PictureFolder() }));
         }
     }
 }

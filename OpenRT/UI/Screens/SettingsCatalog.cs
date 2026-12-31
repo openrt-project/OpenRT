@@ -85,8 +85,7 @@ namespace OpenRT.UI.Screens
         Timing,
         Screen,
         DifficultyNumbers,
-        BringOver,
-        CreatorTools
+        BringOver
     }
 
     /// <summary>A named group of settings, one tab of the screen's rail.</summary>
@@ -854,7 +853,11 @@ namespace OpenRT.UI.Screens
                     {
                         SliderPart.Of(s.JudgmentOffsetX, SettingsLabels.Pixels, NumberEntry.Pixels),
                         SliderPart.Of(s.JudgmentOffsetY, SettingsLabels.Pixels, NumberEntry.Pixels)
-                    }, () => s.JudgmentPosition.Value == JudgmentPosition.TopOfPlayfield)
+                    },
+                    () => s.JudgmentPosition.Value == JudgmentPosition.TopOfPlayfield,
+                    () => s.JudgmentPosition.Value == JudgmentPosition.TopOfPlayfield
+                        ? Texts.Settings.JudgmentNudgeDescription()
+                        : Texts.Settings.JudgmentNudgeUnavailable())
                     {
                         SearchWords = Texts.Settings.JudgmentNudgeSearch
                     },
@@ -863,7 +866,8 @@ namespace OpenRT.UI.Screens
                         SearchWords = Texts.Settings.BestJudgmentsOffSearch
                     },
                     new ToggleRow(Texts.Settings.TopJudgmentShown, Texts.Settings.TopJudgmentShownDescription, s.ShowMarvelousJudgments,
-                        () => !s.HidePerfectJudgments.Value)
+                        () => !s.HidePerfectJudgments.Value,
+                        () => s.HidePerfectJudgments.Value ? Texts.Settings.TopJudgmentShownUnavailable() : Texts.Settings.TopJudgmentShownDescription())
                     {
                         SearchWords = Texts.Settings.TopJudgmentShownSearch
                     },
@@ -903,10 +907,6 @@ namespace OpenRT.UI.Screens
                     new ToggleRow(Texts.Settings.HoldBeatColouring, Texts.Settings.HoldBeatColouringDescription, s.HoldSnapColoring)
                     {
                         SearchWords = Texts.Settings.HoldBeatColouringSearch
-                    },
-                    new SwatchRow(Texts.Settings.BeatColourList, Texts.Settings.BeatColourListDescription, () => SettingsLabels.SnapSwatches(s.SnapColours.Value))
-                    {
-                        SearchWords = Texts.Settings.BeatColourListSearch
                     },
                     new ToggleSwatchRow(Texts.Settings.TogetherNoteColour, Texts.Settings.TogetherNoteColourDescription, s.SimultaneousNotes, s.SimultaneousNoteColour)
                     {
@@ -1005,14 +1005,7 @@ namespace OpenRT.UI.Screens
                         ShortText = Texts.Settings.ChooseFile,
                         SearchWords = Texts.Settings.OtherGameFileSearch
                     }
-                }.Concat(ExternalFolderRows(env)).ToArray()),
-                new SettingsSection(SettingsSectionId.CreatorTools, Texts.Settings.SectionCreatorTools, Texts.Settings.SectionCreatorToolsDescription, new CatalogEntry[]
-                {
-                    new ToggleRow(Texts.Settings.ContrastChecks, Texts.Settings.ContrastChecksDescription, s.ShowDebugChecks)
-                    {
-                        SearchWords = Texts.Settings.ContrastChecksSearch
-                    }
-                })
+                }.Concat(ExternalFolderRows(env)).ToArray())
             };
 
             if (env.Vsrg != null)

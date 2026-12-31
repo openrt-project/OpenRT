@@ -128,7 +128,7 @@ namespace OpenRT.Tests
             var row = appearance[dim + 1];
 
             Assert.That(row.Label, Is.EqualTo(RowLabel));
-            Assert.That(row.Description, Is.EqualTo("The color behind the map background."));
+            Assert.That(row.Description, Is.EqualTo(Texts.Settings.BackdropColourDescription()));
             Assert.That(row.Keywords, Is.EqualTo(new[] { "colour", "black", "backdrop", "wallpaper", "solid", "fill" }));
             Assert.That(row.Number, Is.Null);
         }

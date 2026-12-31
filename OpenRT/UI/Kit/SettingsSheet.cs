@@ -114,10 +114,6 @@ namespace OpenRT.UI.Kit
         private static readonly MenuRailGlyph Star = Lines(MenuRailGlyphs.Points(
             12, 3.5f, 14.6f, 8.9f, 20.5f, 9.7f, 16.2f, 13.8f, 17.2f, 19.7f, 12, 16.9f, 6.8f, 19.7f, 7.8f, 13.8f, 3.5f, 9.7f, 9.4f, 8.9f, 12, 3.5f));
 
-        private static readonly MenuRailGlyph Wrench = Lines(MenuRailGlyphs.Points(
-            14.5f, 6.5f, 16.5f, 5, 19.5f, 5.5f, 16.5f, 8.5f, 17.5f, 10.5f, 20.5f, 9.5f, 19.7f, 12.5f, 17, 14, 14, 14,
-            8, 21, 5, 18, 12, 11, 12, 8.5f, 14.5f, 6.5f));
-
         private static MenuRailGlyph Lines(params Vector2[][] lines) => new(lines, Array.Empty<MenuRailArc>(), Array.Empty<Vector2>());
 
         private static MenuRailGlyph GlyphOf(SettingsSectionId section) => section switch
@@ -134,7 +130,6 @@ namespace OpenRT.UI.Kit
             SettingsSectionId.Screen => Monitor,
             SettingsSectionId.DifficultyNumbers => Star,
             SettingsSectionId.BringOver => MenuRailGlyphs.Import,
-            SettingsSectionId.CreatorTools => Wrench,
             _ => MenuRailGlyphs.Settings
         };
 

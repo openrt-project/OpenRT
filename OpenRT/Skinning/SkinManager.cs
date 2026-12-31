@@ -185,7 +185,7 @@ namespace OpenRT.Skinning
         /// <summary>How long an indicator takes to fade out after its note is hit or passes.</summary>
         public BindableInt NoteFadeOutMs { get; } = new(150, 0, 1000, 10);
 
-        /// <summary>Rhythm Typer's typing section fade (0 to 2 s), kept so an imported setup carries it; nothing draws with it yet.</summary>
+        /// <summary>How long typing sections fade in and out (0 to 2 s; 0 turns fading off); used by <c>TypingBoxView</c>.</summary>
         public BindableInt TypingFadeMs { get; } = new(200, 0, 2000, 10);
 
         /// <summary>A "Caps Lock is on" pill shows above a typing box while Caps Lock is on.</summary>
@@ -270,6 +270,9 @@ namespace OpenRT.Skinning
 
         /// <summary>Light or dark menus: the screens drawn with the UI kit (results, and song select and settings as they move to it).</summary>
         public Bindable<OpenRT.UI.Kit.ThemeMode> InterfaceMode { get; } = new(OpenRT.UI.Kit.ThemeMode.Light);
+
+        /// <summary>Selected UI skin name; falls back to <see cref="OpenRT.UI.Kit.UiSkinLoader.DefaultName"/> when missing.</summary>
+        public Bindable<string> UiSkin { get; } = new(OpenRT.UI.Kit.UiSkinLoader.DefaultName);
 
         /// <summary>Whether the menu rail of song select names its buttons or shows their icons alone.</summary>
         public Bindable<OpenRT.Configuration.MenuRailStyle> MenuRail { get; } = new(OpenRT.Configuration.MenuRailStyle.IconsAndLabels);

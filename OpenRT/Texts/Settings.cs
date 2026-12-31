@@ -189,21 +189,6 @@ namespace OpenRT
             [TextPart(nameof(SectionBringOver), "description")]
             public static partial string SectionBringOverDescription();
 
-            /// <summary>
-            /// Where: Settings (side panel and full page): the section list at the left and the title over the rows
-            /// Means: the section for people who make skins or work on the interface
-            /// Room: name about 13 letters, one line, cut off beyond; description about 110 letters, one line (full page only)
-            /// </summary>
-            public static partial string SectionCreatorTools();
-
-            /// <summary>
-            /// Where: Settings full page, the line under the title settings-section-creator-tools
-            /// Means: says what the section is for
-            /// Room: about 110 letters, one line
-            /// </summary>
-            [TextPart(nameof(SectionCreatorTools), "description")]
-            public static partial string SectionCreatorToolsDescription();
-
             // ---------------------------------------------------------------- group headings inside a section
 
             /// <summary>
@@ -287,7 +272,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-during-play, a small heading over a group of rows
-            /// Means: heads the player name, profile picture and score display settings
+            /// Means: heads the player name, avatar and score display settings
             /// Room: about 50 letters, one line; some looks show it in capitals
             /// </summary>
             public static partial string GroupPlayer();
@@ -789,7 +774,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-skin, the button on the row settings-skin-file
-            /// Means: opens a file window to add a skin; .rts is the file ending
+            /// Means: opens a file window to import a skin
             /// Room: the button grows with the text; about 20 letters keeps the row readable
             /// </summary>
             public static partial string AddSkinFile();
@@ -798,7 +783,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-typing-keyboard, one setting row
-            /// Means: which letter belongs to each key position (keyboard layout). The other choices are layouts the player made, shown by their names. .search holds words that find this setting in the search box.
+            /// Means: which character labels appear on the virtual keyboard (keyboard layout). The other choices are layouts the player made, shown by their names. .search holds words that find this setting in the search box.
             /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
             /// </summary>
             public static partial string KeyboardLayout();
@@ -1363,7 +1348,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-during-play, one setting row
-            /// Means: where on its way the timing shape starts to disappear; greyed out unless settings-ring-vanishing-early is on, and the description names that setting .search holds words that find this setting in the search box.
+            /// Means: how early on its way the timing shape finishes fading out; greyed out unless settings-ring-vanishing-early is on, and the description names that setting .search holds words that find this setting in the search box.
             /// Room: name about 34 letters, one line; description about 42 letters a line, 3 lines at most
             /// </summary>
             public static partial string RingVanishPoint();
@@ -1503,7 +1488,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-during-play, a choice in the list of settings-judgment-position
-            /// Means: one place above the whole keyboard
+            /// Means: one fixed place on the playfield (above the keyboard in RhythmTyper, centered in the lanes in Mania)
             /// Room: about 20 letters, one line (dropdown list and closed box)
             /// </summary>
             public static partial string JudgmentPositionPlayfield();
@@ -1540,18 +1525,26 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-during-play, one setting row
-            /// Means: two sliders, marked X and Y; greyed out unless settings-judgment-position-playfield is chosen, and the description names that choice .search holds words that find this setting in the search box.
+            /// Means: two sliders, marked X and Y; greyed out unless settings-judgment-position-playfield is chosen. .description-unavailable shows while greyed out and names that choice. .search holds words that find this setting in the search box.
             /// Room: name about 32 letters, one line; description about 40 letters a line, 3 lines at most
             /// </summary>
             public static partial string JudgmentNudge();
 
             /// <summary>
             /// Where: Settings, under the name settings-judgment-nudge
-            /// Means: says what the setting does and which choice it needs
+            /// Means: says what the setting does
             /// Room: about 40 letters a line, 3 lines at most
             /// </summary>
             [TextPart(nameof(JudgmentNudge), "description")]
             public static partial string JudgmentNudgeDescription();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-judgment-nudge while the row is greyed out
+            /// Means: says what the setting does and which choice it needs
+            /// Room: about 40 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(JudgmentNudge), "description-unavailable")]
+            public static partial string JudgmentNudgeUnavailable();
 
             /// <summary>
             /// Where: not shown; typed into the search box of Settings
@@ -1586,7 +1579,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-during-play, one setting row
-            /// Means: whether the word for the very best hit rating is shown; its name must match play.ftl .search holds words that find this setting in the search box.
+            /// Means: whether the word for the very best hit rating is shown; its name must match play.ftl. .description-unavailable shows while greyed out and names settings-best-judgments-off. .search holds words that find this setting in the search box.
             /// Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
             /// </summary>
             public static partial string TopJudgmentShown();
@@ -1598,6 +1591,14 @@ namespace OpenRT
             /// </summary>
             [TextPart(nameof(TopJudgmentShown), "description")]
             public static partial string TopJudgmentShownDescription();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-top-judgment-shown while the row is greyed out
+            /// Means: says what the setting does and which other setting it needs
+            /// Room: about 65 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(TopJudgmentShown), "description-unavailable")]
+            public static partial string TopJudgmentShownUnavailable();
 
             /// <summary>
             /// Where: not shown; typed into the search box of Settings
@@ -1910,29 +1911,6 @@ namespace OpenRT
             /// </summary>
             [TextPart(nameof(HoldBeatColouring), "search")]
             public static partial string HoldBeatColouringSearch();
-
-            /// <summary>
-            /// Where: Settings, section settings-section-note-colours, one setting row
-            /// Means: a row of colour samples, each labelled with a fraction such as 1/4; they are changed in the skin editor .search holds words that find this setting in the search box.
-            /// Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
-            /// </summary>
-            public static partial string BeatColourList();
-
-            /// <summary>
-            /// Where: Settings, under the name settings-beat-colour-list
-            /// Means: says what the setting does
-            /// Room: about 65 letters a line, 3 lines at most
-            /// </summary>
-            [TextPart(nameof(BeatColourList), "description")]
-            public static partial string BeatColourListDescription();
-
-            /// <summary>
-            /// Where: not shown; typed into the search box of Settings
-            /// Means: words that find settings-beat-colour-list, single words separated by commas
-            /// Room: 6 words at most
-            /// </summary>
-            [TextPart(nameof(BeatColourList), "search")]
-            public static partial string BeatColourListSearch();
 
             /// <summary>
             /// Where: Settings, section settings-section-note-colours, one setting row
@@ -2642,31 +2620,6 @@ namespace OpenRT
             /// Room: about 20 letters
             /// </summary>
             public static partial string SongFolderUnnamed();
-
-            // ---------------------------------------------------------------- tools for skin makers
-
-            /// <summary>
-            /// Where: Settings, section settings-section-creator-tools, one setting row
-            /// Means: turns on a list of hard-to-read colours and too small text in the screen that previews skins .search holds words that find this setting in the search box.
-            /// Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
-            /// </summary>
-            public static partial string ContrastChecks();
-
-            /// <summary>
-            /// Where: Settings, under the name settings-contrast-checks
-            /// Means: says what the setting does
-            /// Room: about 65 letters a line, 3 lines at most
-            /// </summary>
-            [TextPart(nameof(ContrastChecks), "description")]
-            public static partial string ContrastChecksDescription();
-
-            /// <summary>
-            /// Where: not shown; typed into the search box of Settings
-            /// Means: words that find settings-contrast-checks, single words separated by commas
-            /// Room: 6 words at most
-            /// </summary>
-            [TextPart(nameof(ContrastChecks), "search")]
-            public static partial string ContrastChecksSearch();
 
             // ---------------------------------------------------------------- lane modes: general settings
 
