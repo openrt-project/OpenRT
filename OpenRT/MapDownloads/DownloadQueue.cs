@@ -113,6 +113,15 @@ namespace OpenRT.MapDownloads
         /// <summary>How many downloads wait for a play to end.</summary>
         internal int AwaitingPlayEnd => Volatile.Read(ref awaitingPlayEnd);
 
+        /// <summary>How many download worker tasks are currently active, including cancelling ones.</summary>
+        internal int Running
+        {
+            get
+            {
+                lock (gate) return jobs.Count(j => j.Run != null) + retiring.Count;
+            }
+        }
+
         internal bool IsBusy
         {
             get
@@ -130,6 +139,7 @@ namespace OpenRT.MapDownloads
             lock (gate)
             {
                 if (disposed) return;
+                bool wasForeign = false;
                 if (Find(map.Number) is { } earlier)
                 {
                     if (earlier.State is not (DownloadState.Done or DownloadState.Failed)) return;
@@ -140,6 +150,7 @@ namespace OpenRT.MapDownloads
                         Retry(map.Number);
                         return;
                     }
+                    wasForeign = earlier.Foreign;
                     jobs.Remove(earlier);
                 }
                 var record = new JobRecord
@@ -154,9 +165,9 @@ namespace OpenRT.MapDownloads
                     TotalBytes = Math.Clamp(map.TotalBytes, 0, PackageArchive.MaxUnpackedBytes),
                     Order = NextOrder()
                 };
-                var job = new Job(record, new DownloadState.Queued());
+                var job = new Job(record, new DownloadState.Queued()) { Foreign = wasForeign };
                 jobs.Add(job);
-                Save(record);
+                if (!job.Foreign) Save(record);
                 Changed();
                 Pump();
             }
@@ -172,7 +183,7 @@ namespace OpenRT.MapDownloads
                 job.Record.Paused = true;
                 job.Record.Failure = null;
                 Stop(job);
-                Save(job.Record);
+                if (!job.Foreign) Save(job.Record);
                 Changed();
             }
         }
@@ -184,7 +195,7 @@ namespace OpenRT.MapDownloads
                 if (Find(number) is not { State: DownloadState.Paused } job) return;
                 job.State = new DownloadState.Queued();
                 job.Record.Paused = false;
-                Save(job.Record);
+                if (!job.Foreign) Save(job.Record);
                 Changed();
                 Pump();
             }
@@ -202,7 +213,7 @@ namespace OpenRT.MapDownloads
                     retiring.Add(job);
                     Stop(job);
                 }
-                else if (job.Record.Failure != DownloadFailure.UsedByAnotherWindow && !job.IsOver)
+                else if (!job.Foreign && job.Record.Failure != DownloadFailure.UsedByAnotherWindow && !job.IsOver)
                     worker.Post(() => store.Delete(number));
                 Changed();
                 Pump();
@@ -230,7 +241,7 @@ namespace OpenRT.MapDownloads
                 {
                     job.State = new DownloadState.Queued();
                     job.Record.Failure = null;
-                    Save(job.Record);
+                    if (!job.Foreign) Save(job.Record);
                     Changed();
                     Pump();
                 }
@@ -419,7 +430,7 @@ namespace OpenRT.MapDownloads
         // The record of one that is over is gone or on its way out, and a new one would bring the download back. That of one being
         // put into the library is written by that work alone, which takes the number from here. After a failure that another try
         // cannot mend nothing is kept, or the files are those of another window.
-        private static bool KeepsRecord(Job job) => !job.IsOver && job.State is not DownloadState.Installing
+        private static bool KeepsRecord(Job job) => !job.IsOver && !job.Foreign && job.State is not DownloadState.Installing
             && (job.Record.Failure is not { } failure || CanMend(failure));
 
         private void ForAll(Action<long> action, Func<Job, bool>? which = null)
@@ -451,8 +462,6 @@ namespace OpenRT.MapDownloads
 
         private async Task RunAsync(Job job, long signIns, CancellationToken cancel)
         {
-            // Remembered across a cancel race without marking a paused download as failed.
-            bool foreign = false;
             try
             {
                 var outcome = AlreadyThere(job.Record) ?? await BringAsync(job, cancel).ConfigureAwait(false);
@@ -461,7 +470,8 @@ namespace OpenRT.MapDownloads
                 {
                     // A download of the same map added after this one was cancelled keeps the folder.
                     long number = job.Record.Number;
-                    if (Find(number) is var current && (current == null || current == job)) removed = worker.Run(() => store.Delete(number));
+                    if (!job.Foreign && Find(number) is var current && (current == null || current == job))
+                        removed = worker.Run(() => store.Delete(number));
                     job.IsOver = true;
                 }
                 await removed.ConfigureAwait(false);
@@ -487,7 +497,7 @@ namespace OpenRT.MapDownloads
             }
             catch (AnotherWindowException ex)
             {
-                foreign = true;
+                lock (gate) job.Foreign = true;
                 await FailAsync(job, cancel, DownloadFailure.UsedByAnotherWindow, ex.Message).ConfigureAwait(false);
             }
             catch (IOException ex)
@@ -513,7 +523,7 @@ namespace OpenRT.MapDownloads
                     job.Cancel = null;
                     long number = job.Record.Number;
                     if (retiring.Remove(job) && Find(number) == null
-                        && !foreign && job.Record.Failure != DownloadFailure.UsedByAnotherWindow && !job.IsOver)
+                        && !job.Foreign && job.Record.Failure != DownloadFailure.UsedByAnotherWindow && !job.IsOver)
                         worker.Post(() => store.Delete(number));
                     Pump();
                 }
@@ -604,12 +614,18 @@ namespace OpenRT.MapDownloads
         private async Task<DownloadOutcome> BringAsync(Job job, CancellationToken cancel)
         {
             var record = job.Record;
+            cancel.ThrowIfCancellationRequested();
             // After whatever the worker was given before, such as the removal of a cancelled download of this map.
             await worker.Run(() =>
             {
+                cancel.ThrowIfCancellationRequested();
                 store.Prepare(record.Number);
                 store.ClearOtherVersions(record.Number, record.Version);
             }).ConfigureAwait(false);
+            lock (gate)
+            {
+                if (!cancel.IsCancellationRequested) job.Foreign = false;
+            }
             // Asked again: a window that got the lock only now has read the list anew, with what the other one installed.
             if (AlreadyThere(record) is { } there) return there;
             if (!installer.IsAssembled(record))
@@ -723,6 +739,9 @@ namespace OpenRT.MapDownloads
             public long Received { get; set; }
             /// <summary>Set once the map is in the library, a little before <see cref="State"/> says so.</summary>
             public bool IsOver { get; set; }
+
+            /// <summary>Set once another window refused the lock for this download; cleared once this window prepares its folder.</summary>
+            public bool Foreign { get; set; }
 
             public Task? Run { get; set; }
             public CancellationTokenSource? Cancel { get; set; }
