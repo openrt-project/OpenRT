@@ -112,5 +112,28 @@ namespace OpenRT.Tests
 
             Assert.That(text, Is.Null);
         }
+
+        [Test]
+        public void OfficialPerformanceScalesTypingSectionsAndSupportsOdOverrideAtArbitraryRates()
+        {
+            var chart = Chart(120, 100);
+            chart.TypingSections.Add(new TypingSection
+            {
+                StartTime = ChartTime.FromMilliseconds(20000),
+                EndTime = ChartTime.FromMilliseconds(25000),
+                Text = "typing section across rates"
+            });
+            var judgments = new JudgmentCounts(100, 10, 5, 3, 1, 1);
+
+            double pp145 = double.Parse(PlayRating.NumberFor(true, chart.ParentSet!, chart, 1.45, 96.5, judgments)!, CultureInfo.InvariantCulture);
+            double pp150 = double.Parse(PlayRating.NumberFor(true, chart.ParentSet!, chart, 1.50, 96.5, judgments)!, CultureInfo.InvariantCulture);
+            double pp155 = double.Parse(PlayRating.NumberFor(true, chart.ParentSet!, chart, 1.55, 96.5, judgments)!, CultureInfo.InvariantCulture);
+            Assert.That(pp145, Is.LessThan(pp150));
+            Assert.That(pp150, Is.LessThan(pp155));
+
+            string? withOdOverride = PlayRating.NumberFor(true, chart.ParentSet!, chart, 1.25, 96.5, judgments, overallDifficulty: 9.0);
+            double expectedOverride = OfficialPerformance.Calculate(chart, 96.5, PlayRating.ToOfficial(judgments), 1.25, 9.0);
+            Assert.That(withOdOverride, Is.EqualTo(Fixed(expectedOverride)));
+        }
     }
 }

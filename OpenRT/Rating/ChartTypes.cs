@@ -44,7 +44,7 @@ namespace OpenRT.Rating
     /// <summary>Notes pressed together, at the time of the first of them.</summary>
     internal sealed class Row
     {
-        public double Time { get; }
+        public double Time { get; internal set; }
         public List<RowNote> Notes { get; } = new();
 
         public Row(double time)

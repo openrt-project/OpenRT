@@ -562,8 +562,8 @@ namespace OpenRT.Tests.Versions
                     Assert.That(raterCalls, Is.EqualTo(4));
                 }
 
-                // Different playback rate list -> store returns no match.
-                var otherRates = store.LoadValid(RhythmRating.FormulaOf(File.ReadAllBytes(modelPath)), OfficialFormulas.CacheVersion, new[] { 0.5, 1.0, 2.0 });
+                // Different playback rate list (including an off-grid rate) -> store returns no match.
+                var otherRates = store.LoadValid(RhythmRating.FormulaOf(File.ReadAllBytes(modelPath)), OfficialFormulas.CacheVersion, new[] { 0.5, 1.0, 2.05 });
                 Assert.That(otherRates, Is.Empty);
 
                 // Different calculator dated version -> recalculates!

@@ -495,7 +495,7 @@ namespace OpenRT.Tests
             ratings.RateNow(sets[0].Difficulties[0]);
             var lookup = (Func<string, string?, double, ProfileChartInfo?>)Call("ProfileChartLookup")!;
 
-            var other = lookup(Hash(0), null, 1.1)!;
+            var other = lookup(Hash(0), null, 1.13)!;
             var rated = lookup(Hash(0), null, 1.5)!;
 
             Assert.That((other.Difficulty, other.OtherSpeed), Is.EqualTo(((double?)null, true)));

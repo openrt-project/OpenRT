@@ -47,7 +47,13 @@ namespace OpenRT.Tests.Storage
         [Test]
         public void RatingCacheRatesAreThoseOfThisBuild()
         {
-            Assert.That(RatingCache.Rates, Is.EqualTo(new[] { 0.75, 1.0, 1.5 }));
+            var expectedRates = Enumerable.Range(0, RatingBlobCodec.GridSpeedCount)
+                .Select(RatingBlobCodec.SpeedAtIndex)
+                .ToArray();
+            Assert.That(RatingCache.Rates, Is.EqualTo(expectedRates));
+            Assert.That(RatingCache.Rates, Has.Count.EqualTo(31));
+            Assert.That(RatingCache.Rates[0], Is.EqualTo(0.50));
+            Assert.That(RatingCache.Rates[^1], Is.EqualTo(2.00));
 
             using var db = OpenRtDatabase.Open(root);
             using var conn = db.CreateConnection();
@@ -582,12 +588,18 @@ namespace OpenRT.Tests.Storage
             Length = 1024,
             WriteTicks = 638_700_000_000_000_000L,
             ChartHash = chartHash,
-            At =
+            At = RatingCache.Rates.Select(rate =>
             {
-                new RateRating { Rate = 0.75, Rr = rr1x * 0.75, RrStatus = RatingStatus.Rated, Sr = sr1x * 0.75, Skillsets = skillsets1x?.Scale(0.75) },
-                new RateRating { Rate = 1.0, Rr = rr1x, RrStatus = RatingStatus.Rated, Sr = sr1x, Skillsets = skillsets1x },
-                new RateRating { Rate = 1.5, Rr = rr1x * 1.25, RrStatus = RatingStatus.Rated, Sr = sr1x * 1.25, Skillsets = skillsets1x?.Scale(1.25) }
-            }
+                double factor = Math.Abs(rate - 1.5) <= ChartRatings.RateTolerance ? 1.25 : rate;
+                return new RateRating
+                {
+                    Rate = rate,
+                    Rr = rr1x * factor,
+                    RrStatus = RatingStatus.Rated,
+                    Sr = sr1x * factor,
+                    Skillsets = skillsets1x?.Scale(factor)
+                };
+            }).ToList()
         };
 
         private static PlayRecord MakePlay(

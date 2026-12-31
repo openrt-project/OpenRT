@@ -282,6 +282,64 @@ namespace OpenRT.Tests.Rating
             }
         }
 
+        [TestCase(4, 0UL, false)]
+        [TestCase(7, 0UL, false)]
+        [TestCase(8, 1UL, false)]
+        [TestCase(10, 0UL, false)]
+        [TestCase(4, 0UL, true)]
+        [TestCase(8, 1UL, true)]
+        public void ThirtyOneSpeedSweepMatchesDirectPerSpeedCalculationBitIdentically(int keyCount, ulong scratchMask, bool withRolls)
+        {
+            var calc = MultiKeyRatingCalculator.Instance;
+            BeatmapDifficulty diff = BuildMixedChart(keyCount, scratchMask, rows: 360);
+            if (withRolls)
+            {
+                diff.Notes.Add(new HitNote
+                {
+                    Column = 0,
+                    TypeString = "roll",
+                    RawStartTime = TimeSpan.FromMilliseconds(2000.0),
+                    EndTime = TimeSpan.FromMilliseconds(4500.0)
+                });
+                diff.Notes.Add(new HitNote
+                {
+                    Column = (byte)(keyCount - 1),
+                    TypeString = "roll",
+                    RawStartTime = TimeSpan.FromMilliseconds(8000.0),
+                    EndTime = TimeSpan.FromMilliseconds(11250.0)
+                });
+            }
+
+            var allRates = new double[RatingBlobCodec.GridSpeedCount];
+            for (int i = 0; i < allRates.Length; i++)
+                allRates[i] = RatingBlobCodec.SpeedAtIndex(i);
+
+            VsrgRateSweepResult sweep = calc.CalculateRateSweep(diff, allRates);
+            Assert.That(sweep.Entries.Count, Is.EqualTo(RatingBlobCodec.GridSpeedCount));
+
+            for (int i = 0; i < allRates.Length; i++)
+            {
+                double rate = allRates[i];
+                VsrgDifficultyBreakdown direct = calc.CalculateBreakdown(diff, rate);
+                VsrgDifficultyBreakdown fast = sweep.Entries[i].Breakdown;
+
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Overall), Is.EqualTo(BitConverter.DoubleToInt64Bits(direct.Overall)),
+                    $"Overall bits differed at {rate:0.00}x ({keyCount}K, rolls={withRolls})");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.AverageNps), Is.EqualTo(BitConverter.DoubleToInt64Bits(direct.AverageNps)),
+                    $"AverageNps bits differed at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.PeakNps), Is.EqualTo(BitConverter.DoubleToInt64Bits(direct.PeakNps)),
+                    $"PeakNps bits differed at {rate:0.00}x");
+                for (int s = 0; s < SkillsetRatings.Count; s++)
+                {
+                    var id = (SkillsetId)s;
+                    Assert.That(
+                        BitConverter.DoubleToInt64Bits(fast.Skillsets[id]),
+                        Is.EqualTo(BitConverter.DoubleToInt64Bits(direct.Skillsets[id])),
+                        $"{id} bits differed at {rate:0.00}x ({keyCount}K, rolls={withRolls})");
+                }
+            }
+        }
+
         [Test]
         public void DenseTenThousandNoteChartRatesFinitelyAtEveryRate() => RateADenseChart(holdToBudgets: false);
 

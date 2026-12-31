@@ -438,12 +438,13 @@ namespace OpenRT.Tests.Rating
                 OverallDifficulty = RatingCache.InputOdOf(typingDiff),
                 TempoBpm = RatingCache.InputTempoOf(typingDiff),
                 TimingHash = RatingCache.InputTimingHashOf(typingDiff),
-                At =
+                At = RatingCache.Rates.Select(r => new RateRating
                 {
-                    new RateRating { Rate = 0.75, Rr = 12.25, RrStatus = RatingStatus.Rated, Sr = 4.10 },
-                    new RateRating { Rate = 1.0, Rr = 16.50, RrStatus = RatingStatus.Rated, Sr = 5.45 },
-                    new RateRating { Rate = 1.5, Rr = 23.75, RrStatus = RatingStatus.Rated, Sr = 7.80 }
-                }
+                    Rate = r,
+                    Rr = Math.Round(16.50 * r, 3),
+                    RrStatus = RatingStatus.Rated,
+                    Sr = Math.Round(5.45 * r, 3)
+                }).ToList()
             };
 
             string vsrgArchive = Path.Combine(tempRoot, "vsrg-song.ortm");
@@ -479,12 +480,13 @@ namespace OpenRT.Tests.Rating
                 {
                     Length = 512L,
                     WriteTicks = 638_700_000_000_000_000L,
-                    At =
+                    At = RatingCache.Rates.Select(r => new RateRating
                     {
-                        new RateRating { Rate = 0.75, Rr = 11.0, RrStatus = RatingStatus.Rated, Sr = 11.0 },
-                        new RateRating { Rate = 1.0, Rr = 15.0, RrStatus = RatingStatus.Rated, Sr = 15.0 },
-                        new RateRating { Rate = 1.5, Rr = 21.0, RrStatus = RatingStatus.Rated, Sr = 21.0 }
-                    }
+                        Rate = r,
+                        Rr = Math.Round(15.0 * r, 3),
+                        RrStatus = RatingStatus.Rated,
+                        Sr = Math.Round(15.0 * r, 3)
+                    }).ToList()
                 };
                 RatingKey sharedRk = RatingKey.FromString(sharedKey);
                 store.SaveChanges(scope4k, new Dictionary<string, ChartRatings>(StringComparer.Ordinal) { [sharedKey] = syntheticVsrg }, Array.Empty<string>());

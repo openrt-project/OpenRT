@@ -251,6 +251,52 @@ namespace OpenRT.Tests
             Assert.That(single.Skills, Is.EqualTo(dt.Skills));
         }
 
+        [TestCaseSource(nameof(ChartNames))]
+        public void ThirtyOneSpeedBatchMatchesDirectPerSpeedAndReferenceStrainBitIdentically(string name)
+        {
+            var (set, difficulty) = Build(name);
+            var allRates = new double[RatingBlobCodec.GridSpeedCount];
+            for (int i = 0; i < allRates.Length; i++)
+                allRates[i] = RatingBlobCodec.SpeedAtIndex(i);
+
+            IReadOnlyList<RatingResult> batch = RhythmRating.RateAt(set, difficulty, allRates);
+            Assert.That(batch.Count, Is.EqualTo(RatingBlobCodec.GridSpeedCount));
+
+            var ratingChart = RatingChart.From(set, difficulty);
+            for (int i = 0; i < allRates.Length; i++)
+            {
+                double rate = allRates[i];
+                RatingResult fast = batch[i];
+                RatingResult single = RhythmRating.Rate(set, difficulty, rate);
+
+                Assert.That(fast.Status, Is.EqualTo(single.Status), $"{name} status at {rate:0.00}x");
+                Assert.That(fast.Rr.HasValue, Is.EqualTo(single.Rr.HasValue), $"{name} rr presence at {rate:0.00}x");
+                if (fast.Rr.HasValue)
+                {
+                    Assert.That(
+                        BitConverter.DoubleToInt64Bits(fast.Rr.Value),
+                        Is.EqualTo(BitConverter.DoubleToInt64Bits(single.Rr!.Value)),
+                        $"{name} rr bits at {rate:0.00}x");
+                }
+
+                // Also compare bit-for-bit against the standalone uncached StrainCalculator.Calculate path.
+                var scaledNotes = ModUtils.ScaleNotes(ratingChart.Notes, rate);
+                var scaledSections = ModUtils.ScaleSections(ratingChart.Sections, rate);
+                double scaledOd = ModUtils.ScaleOd(ratingChart.OverallDifficulty, rate);
+                StrainResult directStrain = StrainCalculator.Calculate(scaledNotes, scaledOd, scaledSections);
+
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Total), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Total)), $"{name} total bits at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Stream), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Stream)), $"{name} stream bits at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Jack), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Jack)), $"{name} jack bits at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Chord), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Chord)), $"{name} chord bits at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Prec), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Prec)), $"{name} prec bits at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Ergo), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Ergo)), $"{name} ergo bits at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Disp), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Disp)), $"{name} disp bits at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Stam), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Stam)), $"{name} stam bits at {rate:0.00}x");
+                Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Type), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Type)), $"{name} type bits at {rate:0.00}x");
+            }
+        }
+
         [Test]
         public void ChartBeyondHumanPlayIsUnratedButKeepsItsSkillValues()
         {

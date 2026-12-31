@@ -9,10 +9,10 @@ namespace OpenRT.Rating
     internal static class Normalization
     {
         // Holds shorter than this are rated as taps.
-        private const double MinHoldMs = 40.0;
+        internal const double MinHoldMs = 40.0;
 
         // Notes within this distance of a row's first note join the row.
-        private const double ChordToleranceMs = 10.0;
+        internal const double ChordToleranceMs = 10.0;
 
         private const double MinPeakWeight = 0.001;
 

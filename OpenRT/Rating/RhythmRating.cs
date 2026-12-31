@@ -3,6 +3,7 @@
 // for every chart; keep the two in step when either side's formulas change.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using OpenRT.Beatmaps;
 
@@ -142,27 +143,25 @@ namespace OpenRT.Rating
             // minus 2^31 ms, spans about 5.7 * 10^9 ms at half time.
             private const double MaxRatedSpanMs = 10_000_000_000;
 
-            private static double SpanMs(System.Collections.Generic.List<RatingNote> notes)
-            {
-                if (notes.Count == 0) return 0;
-                double first = notes[0].Start, last = notes[0].Start;
-                foreach (var note in notes)
-                {
-                    if (note.Start < first) first = note.Start;
-                    if (note.Start > last) last = note.Start;
-                }
-                return last - first;
-            }
-
             private readonly RatingChart chart;
+            private readonly RatingNote[] sortedNotes;
+            private readonly int holdCount;
             private readonly ChartLimits limits;
             private readonly RhythmRatingModel model;
+            private readonly StrainCalculator.StrainWorkspace workspace = new();
 
             public PreparedChart(RatingChart chart, RhythmRatingModel model)
             {
                 this.chart = chart;
                 this.model = model;
                 limits = chart.Limits();
+                sortedNotes = chart.Notes.OrderBy(n => n.Start).ToArray();
+                int holds = 0;
+                for (int i = 0; i < sortedNotes.Length; i++)
+                {
+                    if (sortedNotes[i].IsHold) holds++;
+                }
+                holdCount = holds;
             }
 
             public RatingResult At(double rate)
@@ -170,12 +169,18 @@ namespace OpenRT.Rating
                 if (double.IsNaN(rate) || double.IsInfinity(rate) || rate <= 0)
                     return RatingResult.Failure(new RatingException(RatingException.RateInvalid, $"rate {rate} is not a positive number"));
 
-                var notes = ModUtils.ScaleNotes(chart.Notes, rate);
-                if (SpanMs(notes) > MaxRatedSpanMs)
-                    return RatingResult.Failure(new RatingException(RatingException.ChartTooLong, $"the notes span more than {MaxRatedSpanMs} ms at rate {rate}"));
-                var sections = ModUtils.ScaleSections(chart.Sections, rate);
+                if (sortedNotes.Length > 0)
+                {
+                    double safeRate = ModUtils.SafeRate(rate);
+                    bool neutral = ModUtils.IsNeutral(safeRate);
+                    double first = neutral ? sortedNotes[0].Start : sortedNotes[0].Start / safeRate;
+                    double last = neutral ? sortedNotes[^1].Start : sortedNotes[^1].Start / safeRate;
+                    if (last - first > MaxRatedSpanMs)
+                        return RatingResult.Failure(new RatingException(RatingException.ChartTooLong, $"the notes span more than {MaxRatedSpanMs} ms at rate {rate}"));
+                }
+
                 double od = ModUtils.ScaleOd(chart.OverallDifficulty, rate);
-                var strain = StrainCalculator.Calculate(notes, od, sections);
+                var strain = StrainCalculator.CalculateAtRate(sortedNotes, holdCount, rate, od, chart.Sections, workspace);
 
                 if (model.IsUnrated(limits, rate)) return RatingResult.Computed(RatingStatus.Unrated, null, strain, limits);
 

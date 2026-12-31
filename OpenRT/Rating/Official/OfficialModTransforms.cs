@@ -74,6 +74,8 @@ namespace OpenRT.Rating.Official
         private static double EffectiveOverallDifficultyAtRate(double overallDifficulty, double rate)
         {
             if (rate == 1) return overallDifficulty;
+            if (rate == FastSpeed) return Math.Min(FastOverallDifficultyCap, FastLine(overallDifficulty));
+            if (rate == SlowSpeed) return Math.Max(0, SlowLine(overallDifficulty));
             if (rate > 1)
                 return overallDifficulty + (rate - 1) / 0.5 * (FastLine(overallDifficulty) - overallDifficulty);
             return overallDifficulty + (1 - rate) / 0.25 * (SlowLine(overallDifficulty) - overallDifficulty);

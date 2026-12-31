@@ -676,9 +676,12 @@ namespace OpenRT.Tests.Storage
             string activeModel,
             string activeOfficial)
         {
-            uint mask3 = (1u << 5) | (1u << 10) | (1u << 20);
-            uint mask2 = (1u << 5) | (1u << 10);
-            uint mask4 = mask3 | (1u << 30);
+            uint maskFull = RatingBlobCodec.AllGridSpeedsMask;
+            uint maskPartial = maskFull & ~(1u << 20);
+            uint[] fullRr = Enumerable.Range(0, RatingBlobCodec.GridSpeedCount).Select(i => (uint)(10_000 + i * 350)).ToArray();
+            uint[] fullSr = Enumerable.Range(0, RatingBlobCodec.GridSpeedCount).Select(i => (uint)(3_000 + i * 120)).ToArray();
+            uint[] partialRr = fullRr.Where((_, idx) => idx != 20).ToArray();
+            uint[] partialSr = fullSr.Where((_, idx) => idx != 20).ToArray();
 
             long activeRrCalcKey = 0;
             long activeSrCalcKey = 0;
@@ -717,29 +720,26 @@ namespace OpenRT.Tests.Storage
 
                     switch (row.Kind)
                     {
-                        case 0: // Complete valid 3-speed active
+                        case 0: // Complete valid 31-speed active
+                        case 2: // Complete valid 31-speed active with unrated highest speed
                         case 3: // Complete valid other model/official version
+                        {
+                            uint unratedMask = row.Kind == 2 ? (1u << 30) : 0u;
+                            uint[] rrVals = row.Kind == 2 ? fullRr[..30] : fullRr;
                             pck.Value = rrKey;
-                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask3, 0u, 0u, new[] { 10_000u, 13_500u, 18_000u }));
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, maskFull, unratedMask, 0u, rrVals));
                             ins.ExecuteNonQuery();
                             pck.Value = srKey;
-                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask3, 0u, 0u, new[] { 3_000u, 4_200u, 6_000u }));
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, maskFull, 0u, 0u, fullSr));
                             ins.ExecuteNonQuery();
                             break;
-                        case 1: // Missing one speed in main_blob
+                        }
+                        case 1: // Partial blob missing one speed (rejected by LoadValid, kept by LoadPartial)
                             pck.Value = rrKey;
-                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask2, 0u, 0u, new[] { 10_000u, 13_500u }));
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, maskPartial, 0u, 0u, partialRr));
                             ins.ExecuteNonQuery();
                             pck.Value = srKey;
-                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask2, 0u, 0u, new[] { 3_000u, 4_200u }));
-                            ins.ExecuteNonQuery();
-                            break;
-                        case 2: // Superset (4 speeds covering all 3 expected)
-                            pck.Value = rrKey;
-                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask4, 0u, 0u, new[] { 10_000u, 13_500u, 18_000u, 22_000u }));
-                            ins.ExecuteNonQuery();
-                            pck.Value = srKey;
-                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask4, 0u, 0u, new[] { 3_000u, 4_200u, 6_000u, 7_500u }));
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, maskPartial, 0u, 0u, partialSr));
                             ins.ExecuteNonQuery();
                             break;
                         case 4: // Failed sentinel
@@ -752,7 +752,7 @@ namespace OpenRT.Tests.Storage
                             pmb.Value = new byte[] { 1, 0x00, 0xFF, 0xFF };
                             ins.ExecuteNonQuery();
                             pck.Value = srKey;
-                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask3, 0u, 0u, new[] { 3_000u, 4_200u, 6_000u }));
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, maskFull, 0u, 0u, fullSr));
                             ins.ExecuteNonQuery();
                             break;
                     }

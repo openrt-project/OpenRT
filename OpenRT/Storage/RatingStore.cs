@@ -374,7 +374,26 @@ namespace OpenRT.Storage
             string modelFingerprint,
             string officialVersion,
             IReadOnlyList<double> rates,
-            CancellationToken cancel = default)
+            CancellationToken cancel = default) =>
+            LoadTypingCore(modelFingerprint, officialVersion, rates, requireAllRates: true, cancel);
+
+        /// <summary>
+        /// Loads RhythmTyper ratings that contain any non-empty subset of <paramref name="rates"/> (or a failed
+        /// sentinel), so staged background passes resume from saved speeds such as 1.00x without discarding them.
+        /// </summary>
+        public Dictionary<RatingKey, ChartRatings> LoadPartial(
+            string modelFingerprint,
+            string officialVersion,
+            IReadOnlyList<double> rates,
+            CancellationToken cancel = default) =>
+            LoadTypingCore(modelFingerprint, officialVersion, rates, requireAllRates: false, cancel);
+
+        private Dictionary<RatingKey, ChartRatings> LoadTypingCore(
+            string modelFingerprint,
+            string officialVersion,
+            IReadOnlyList<double> rates,
+            bool requireAllRates,
+            CancellationToken cancel)
         {
             ArgumentNullException.ThrowIfNull(modelFingerprint);
             ArgumentNullException.ThrowIfNull(officialVersion);
@@ -412,7 +431,7 @@ namespace OpenRT.Storage
                     return results;
                 PackedChartRatingRow rrRow = rrRows[i];
                 PackedChartRatingRow? srRow = srMap != null && srMap.TryGetValue(rrRow.Key, out var foundSr) ? foundSr : null;
-                ChartRatings? decoded = DecodeTypingPair(rrRow, srRow, expectedMask);
+                ChartRatings? decoded = DecodeTypingPair(rrRow, srRow, expectedMask, requireAllRates);
                 if (decoded != null)
                     results[rrRow.Key] = decoded;
             }
@@ -438,7 +457,7 @@ namespace OpenRT.Storage
             var rows = LoadPacked(connection, calcKey);
             for (int i = 0; i < rows.Count; i++)
             {
-                ChartRatings? decoded = DecodeSingleCalculator(calc, rows[i], expectedMask, mirrorSrFromRr: !isTyping);
+                ChartRatings? decoded = DecodeSingleCalculator(calc, rows[i], expectedMask, mirrorSrFromRr: !isTyping, requireAllRates: true);
                 if (decoded != null)
                     results[rows[i].Key] = decoded;
             }
@@ -474,7 +493,27 @@ namespace OpenRT.Storage
             string calcVersion,
             IReadOnlyList<double> rates,
             Func<CalcInfo, bool>? calculatorFilter = null,
-            CancellationToken cancel = default)
+            CancellationToken cancel = default) =>
+            LoadForEngineCore(engine, calcVersion, rates, calculatorFilter, requireAllRates: true, cancel);
+
+        /// <summary>
+        /// Like <see cref="LoadValidForEngine"/>, also returning rows that hold a non-empty subset of <paramref name="rates"/>.
+        /// </summary>
+        public List<ScopedChartRating> LoadPartialForEngine(
+            string engine,
+            string calcVersion,
+            IReadOnlyList<double> rates,
+            Func<CalcInfo, bool>? calculatorFilter = null,
+            CancellationToken cancel = default) =>
+            LoadForEngineCore(engine, calcVersion, rates, calculatorFilter, requireAllRates: false, cancel);
+
+        private List<ScopedChartRating> LoadForEngineCore(
+            string engine,
+            string calcVersion,
+            IReadOnlyList<double> rates,
+            Func<CalcInfo, bool>? calculatorFilter,
+            bool requireAllRates,
+            CancellationToken cancel)
         {
             ArgumentNullException.ThrowIfNull(engine);
             ArgumentNullException.ThrowIfNull(calcVersion);
@@ -518,7 +557,7 @@ namespace OpenRT.Storage
                 {
                     if (cancel.IsCancellationRequested)
                         return results;
-                    ChartRatings? decoded = DecodeSingleCalculator(reg.Info, rows[i], expectedMask, mirrorSrFromRr: !isTyping);
+                    ChartRatings? decoded = DecodeSingleCalculator(reg.Info, rows[i], expectedMask, mirrorSrFromRr: !isTyping, requireAllRates);
                     if (decoded != null)
                         results.Add(new ScopedChartRating(rows[i].Key, reg.Info, decoded));
                 }
@@ -1025,18 +1064,26 @@ namespace OpenRT.Storage
             return new PackedChartRatingRow(key, mainBlob, skillBlob, ratings.Length, ratings.WriteTicks);
         }
 
-        private static ChartRatings? DecodeTypingPair(PackedChartRatingRow rrRow, PackedChartRatingRow? srRow, uint expectedMask)
+        private static ChartRatings? DecodeTypingPair(PackedChartRatingRow rrRow, PackedChartRatingRow? srRow, uint expectedMask, bool requireAllRates)
         {
             if (!RatingBlobCodec.TryDecodeMainBlob(rrRow.MainBlob, out var rrMain))
                 return null;
 
             if (rrMain.State == MainBlobState.Failed)
                 return new ChartRatings { Length = rrRow.FileLength, WriteTicks = rrRow.WriteTicks, Failed = true };
-            if (rrMain.State != MainBlobState.Rated || (rrMain.PresentMask & expectedMask) != expectedMask)
+            if (rrMain.State != MainBlobState.Rated)
+                return null;
+            if (requireAllRates ? (rrMain.PresentMask & expectedMask) != expectedMask : (rrMain.PresentMask & expectedMask) == 0u)
                 return null;
 
             if (srRow is not { } stars || !RatingBlobCodec.TryDecodeMainBlob(stars.MainBlob, out var srMain)
-                || srMain.State != MainBlobState.Rated || (srMain.PresentMask & expectedMask) != expectedMask)
+                || srMain.State != MainBlobState.Rated)
+            {
+                return null;
+            }
+            if (requireAllRates
+                ? (srMain.PresentMask & expectedMask) != expectedMask
+                : (srMain.PresentMask & rrMain.PresentMask) != rrMain.PresentMask)
             {
                 return null;
             }
@@ -1088,17 +1135,20 @@ namespace OpenRT.Storage
                 }
             }
 
+            chart.WarmGrid();
             return chart;
         }
 
-        private static ChartRatings? DecodeSingleCalculator(CalcInfo calc, PackedChartRatingRow row, uint expectedMask, bool mirrorSrFromRr)
+        private static ChartRatings? DecodeSingleCalculator(CalcInfo calc, PackedChartRatingRow row, uint expectedMask, bool mirrorSrFromRr, bool requireAllRates)
         {
             if (!RatingBlobCodec.TryDecodeMainBlob(row.MainBlob, out var main))
                 return null;
 
             if (main.State == MainBlobState.Failed)
                 return new ChartRatings { Length = row.FileLength, WriteTicks = row.WriteTicks, Failed = true };
-            if (main.State != MainBlobState.Rated || (main.PresentMask & expectedMask) != expectedMask)
+            if (main.State != MainBlobState.Rated)
+                return null;
+            if (requireAllRates ? (main.PresentMask & expectedMask) != expectedMask : (main.PresentMask & expectedMask) == 0u)
                 return null;
 
             SkillBlobData? skills = null;
@@ -1157,6 +1207,7 @@ namespace OpenRT.Storage
                 });
             }
 
+            chart.WarmGrid();
             return chart;
         }
 

@@ -47,12 +47,14 @@ namespace OpenRT.Tests.Storage
             {
                 Length = 12_345L,
                 WriteTicks = 638_700_000_000_000_123L,
-                At =
+                At = RatingCache.Rates.Select(rate =>
                 {
-                    new RateRating { Rate = 0.75, Rr = 14.125, RrStatus = RatingStatus.Rated, Sr = 3.75 },
-                    new RateRating { Rate = 1.0, Rr = null, RrStatus = RatingStatus.Unrated, Sr = 5.25 },
-                    new RateRating { Rate = 1.5, Rr = null, RrStatus = RatingStatus.Failed, Sr = null }
-                }
+                    if (Math.Abs(rate - 1.0) <= ChartRatings.RateTolerance)
+                        return new RateRating { Rate = rate, Rr = null, RrStatus = RatingStatus.Unrated, Sr = 5.25 };
+                    if (Math.Abs(rate - 1.5) <= ChartRatings.RateTolerance)
+                        return new RateRating { Rate = rate, Rr = null, RrStatus = RatingStatus.Failed, Sr = null };
+                    return new RateRating { Rate = rate, Rr = Math.Round(18.0 * rate, 3), RrStatus = RatingStatus.Rated, Sr = Math.Round(5.0 * rate, 3) };
+                }).ToList()
             };
             var failed = new ChartRatings
             {
@@ -433,7 +435,7 @@ namespace OpenRT.Tests.Storage
                 Assert.That(store.LoadValid(modelV1Fp, officialCurrent, RatingCache.Rates).Keys, Is.EqualTo(new[] { RatingKey.FromString("key-v1-cur") }));
                 Assert.That(store.LoadValid(modelV2Fp, officialCurrent, RatingCache.Rates).Keys, Is.EqualTo(new[] { RatingKey.FromString("key-v2-cur") }));
                 Assert.That(store.LoadValid(modelV1Fp, officialStale, RatingCache.Rates).Keys, Is.EqualTo(new[] { RatingKey.FromString("key-v1-old") }));
-                Assert.That(store.LoadValid(modelV1Fp, officialCurrent, new[] { 0.75, 1.0, 1.5, 2.0 }), Is.Empty);
+                Assert.That(store.LoadValid(modelV1Fp, officialCurrent, new[] { 0.75, 1.0, 1.5, 2.05 }), Is.Empty);
 
                 using var conn = db.CreateConnection();
                 Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings;"), Is.EqualTo(6L));
@@ -597,12 +599,13 @@ namespace OpenRT.Tests.Storage
                 OverallDifficulty = 8.0,
                 TempoBpm = 175.0,
                 TimingHash = "0123456789abcdef0123456789abcdef",
-                At =
+                At = RatingCache.Rates.Select(r => new RateRating
                 {
-                    new RateRating { Rate = 0.75, Rr = 11.5, RrStatus = RatingStatus.Rated, Sr = 3.5 },
-                    new RateRating { Rate = 1.0, Rr = 15.5, RrStatus = RatingStatus.Rated, Sr = 5.0 },
-                    new RateRating { Rate = 1.5, Rr = 22.0, RrStatus = RatingStatus.Rated, Sr = 7.5 }
-                }
+                    Rate = r,
+                    Rr = Math.Round(15.5 * r, 3),
+                    RrStatus = RatingStatus.Rated,
+                    Sr = Math.Round(5.0 * r, 3)
+                }).ToList()
             };
 
             // Raw 32-char and 64-char RatingKey.ToHex() round-trip through FromString without double-hashing.
