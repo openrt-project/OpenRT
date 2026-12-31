@@ -253,7 +253,7 @@ namespace OpenRT.UI.Kit
 
             if (model.Cover is { } cover)
             {
-                p.SongArt(CoverRect(box), cover.Path, cover.Pending, cover.Seed, Math.Min(7f, skin.Shape.Radius));
+                p.SongArt(CoverRect(box), cover.Path, cover.Pending, cover.Seed, Math.Min(7f, skin.Shape.Radius), slot: "player-cover");
             }
             DrawButtons(p, layout, model, hover, under);
             if (model.Liked is bool liked && model.State != MusicPlayerState.NothingToPlay)

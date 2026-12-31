@@ -403,13 +403,18 @@ namespace OpenRT.UI.Preview
         /// A <paramref name="letterSize"/> above zero (the letter list style) shows the title's initial on the art colour for a song
         /// without art instead of the tint.
         /// </summary>
-        private static void Art(UiPainter p, RectangleF r, PreviewChart chart, float radius, float letterSize = 0f)
+        private static void Art(UiPainter p, RectangleF r, PreviewChart chart, float radius, float letterSize = 0f, string? slot = null)
         {
-            var state = p.SongArt(r, chart.BackgroundPath, chart.ArtPending, chart.ArtSeed, radius, tintWhenMissing: letterSize <= 0f);
+            var state = p.SongArt(r, chart.BackgroundPath, chart.ArtPending, chart.ArtSeed, radius, tintWhenMissing: letterSize <= 0f, slot: slot);
             if (state != ArtState.Missing || letterSize <= 0f) return;
             p.Fill(r, chart.ArtColour, radius);
             p.TextMiddle(Initial(chart.Title), r.X + r.Width / 2f, r.Y + r.Height / 2f, letterSize, new Colour4(1f, 1f, 1f, 0.92f), FontFace.Display, FontWeight.Bold, TextAlign.Centre);
         }
+
+        private const float SegmentedFontSize = 14f;
+        private const float SegmentedPadX = 12f;
+        private const float SegmentedHeight = 28f;
+        private const float SegmentedGap = 2f;
 
         /// <summary>
         /// Draws a compact two-option segmented control (<paramref name="playedLabel"/> | <c>R7</c>) right-aligned at
@@ -418,6 +423,23 @@ namespace OpenRT.UI.Preview
         private static (RectangleF Group, RectangleF Played, RectangleF R7) DrawModeToggle(
             UiPainter p, float rightEdge, float centreY, string playedLabel, bool r7Selected) =>
             DrawSegmentedToggle(p, rightEdge, centreY, playedLabel, PlayResult.R7ModeLabel, r7Selected, minRightWidth: 44f);
+
+        private static float MeasureModeToggleWidth(UiPainter p, string playedLabel) =>
+            MeasureSegmentedToggleWidth(p, playedLabel, PlayResult.R7ModeLabel, minRightWidth: 44f);
+
+        private static float MeasureSegmentedToggleWidth(
+            UiPainter p,
+            string leftLabel,
+            string rightLabel,
+            FontFace leftFace = FontFace.Text,
+            bool leftTabular = false,
+            float minLeftWidth = 0f,
+            float minRightWidth = 0f)
+        {
+            float leftWidth = Math.Max(minLeftWidth, p.Measure(leftLabel, SegmentedFontSize, leftFace, FontWeight.SemiBold, leftTabular) + SegmentedPadX * 2f);
+            float rightWidth = Math.Max(minRightWidth, p.Measure(rightLabel, SegmentedFontSize, FontFace.Text, FontWeight.SemiBold) + SegmentedPadX * 2f);
+            return leftWidth + SegmentedGap + rightWidth + 4f;
+        }
 
         private static (RectangleF Group, RectangleF Left, RectangleF Right) DrawSegmentedToggle(
             UiPainter p,
@@ -433,15 +455,11 @@ namespace OpenRT.UI.Preview
         {
             var skin = p.Skin;
             var c = skin.Colours;
-            const float fontSize = 14f;
-            const float padX = 12f;
-            const float segHeight = 28f;
-            const float segGap = 2f;
 
-            float leftWidth = Math.Max(minLeftWidth, p.Measure(leftLabel, fontSize, leftFace, FontWeight.SemiBold, leftTabular) + padX * 2f);
-            float rightWidth = Math.Max(minRightWidth, p.Measure(rightLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f);
-            float groupWidth = leftWidth + segGap + rightWidth + 4f;
-            float groupHeight = segHeight + 4f;
+            float leftWidth = Math.Max(minLeftWidth, p.Measure(leftLabel, SegmentedFontSize, leftFace, FontWeight.SemiBold, leftTabular) + SegmentedPadX * 2f);
+            float rightWidth = Math.Max(minRightWidth, p.Measure(rightLabel, SegmentedFontSize, FontFace.Text, FontWeight.SemiBold) + SegmentedPadX * 2f);
+            float groupWidth = leftWidth + SegmentedGap + rightWidth + 4f;
+            float groupHeight = SegmentedHeight + 4f;
             var group = new RectangleF(rightEdge - groupWidth, centreY - groupHeight / 2f, groupWidth, groupHeight);
 
             float outerRadius = skin.Shape.Style == SurfaceStyle.Hairline ? Math.Min(4f, skin.Shape.Radius) : 9f;
@@ -449,12 +467,12 @@ namespace OpenRT.UI.Preview
             p.Fill(group, UiPainter.Over(c.Edge, c.Raised), outerRadius);
             p.Fill(UiPainter.Inset(group, 1f), c.Raised, Math.Max(0f, outerRadius - 1f));
 
-            var leftRect = new RectangleF(group.X + 2f, group.Y + 2f, leftWidth, segHeight);
-            var rightRect = new RectangleF(leftRect.Right + segGap, group.Y + 2f, rightWidth, segHeight);
+            var leftRect = new RectangleF(group.X + 2f, group.Y + 2f, leftWidth, SegmentedHeight);
+            var rightRect = new RectangleF(leftRect.Right + SegmentedGap, group.Y + 2f, rightWidth, SegmentedHeight);
             p.Fill(leftRect, !rightSelected ? c.Accent : c.Raised, innerRadius);
             p.Fill(rightRect, rightSelected ? c.Accent : c.Raised, innerRadius);
-            p.TextMiddle(leftLabel, leftRect.X + leftWidth / 2f, centreY, fontSize, !rightSelected ? c.OnAccent : c.Muted, leftFace, FontWeight.SemiBold, TextAlign.Centre, leftTabular);
-            p.TextMiddle(rightLabel, rightRect.X + rightWidth / 2f, centreY, fontSize, rightSelected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            p.TextMiddle(leftLabel, leftRect.X + leftWidth / 2f, centreY, SegmentedFontSize, !rightSelected ? c.OnAccent : c.Muted, leftFace, FontWeight.SemiBold, TextAlign.Centre, leftTabular);
+            p.TextMiddle(rightLabel, rightRect.X + rightWidth / 2f, centreY, SegmentedFontSize, rightSelected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
             return (group, leftRect, rightRect);
         }
 
@@ -483,7 +501,7 @@ namespace OpenRT.UI.Preview
             RectangleF? speedChipRect = null;
 
             p.FillScreen(c.Background);
-            if (hasLibrary) p.Backdrop(chart.BackgroundPath, view.BackdropDim);
+            if (hasLibrary) p.Backdrop(chart.BackgroundPath, view.BackdropDim, chart.ArtPending);
 
             var sections = new Dictionary<string, Section>
             {
@@ -603,16 +621,19 @@ namespace OpenRT.UI.Preview
                         return;
                     }
 
-                    Art(p, artRect, chart, Math.Max(0f, skin.Shape.Radius - 4f));
+                    Art(p, artRect, chart, Math.Max(0f, skin.Shape.Radius - 4f), slot: "songselect-hero");
                     int heroSpeed = PlaybackSpeed.NormalizePermille(view.PlaybackRatePermille);
                     if (!PlaybackSpeed.IsNormal(heroSpeed))
                     {
-                        string rateBadge = PlaybackSpeed.Format(heroSpeed);
-                        float badgeW = p.Measure(rateBadge, 14f, FontFace.Mono, FontWeight.Bold, tabular: true) + 16f;
-                        var badgeRect = new RectangleF(artRect.Right - badgeW - 8f, artRect.Bottom - 26f - 8f, badgeW, 26f);
-                        p.Fill(badgeRect, new Colour4(0.07f, 0.07f, 0.08f, 0.92f), 6f);
-                        p.Outline(badgeRect, 6f, 1f, c.Accent);
-                        p.TextMiddle(rateBadge, badgeRect.X + badgeW / 2f, badgeRect.Y + 13f, 14f, Colour4.White, FontFace.Mono, FontWeight.Bold, TextAlign.Centre, tabular: true);
+                        using (p.WithTextPriority(TextPriority.Immediate))
+                        {
+                            string rateBadge = PlaybackSpeed.Format(heroSpeed);
+                            float badgeW = p.Measure(rateBadge, 14f, FontFace.Mono, FontWeight.Bold, tabular: true) + 16f;
+                            var badgeRect = new RectangleF(artRect.Right - badgeW - 8f, artRect.Bottom - 26f - 8f, badgeW, 26f);
+                            p.Fill(badgeRect, new Colour4(0.07f, 0.07f, 0.08f, 0.92f), 6f);
+                            p.Outline(badgeRect, 6f, 1f, c.Accent);
+                            p.TextMiddle(rateBadge, badgeRect.X + badgeW / 2f, badgeRect.Y + 13f, 14f, Colour4.White, FontFace.Mono, FontWeight.Bold, TextAlign.Centre, tabular: true);
+                        }
                     }
                     float tx = artRect.Right + 32f;
                     float tw = inner.Right - tx;
@@ -631,8 +652,23 @@ namespace OpenRT.UI.Preview
                     DrawHeroChipRow(p, chart, tx, chipY, inner.Right);
                 }),
 
-                ["difficulties"] = new(_ => hasLibrary ? 52f : 0f, r =>
+                ["difficulties"] = new(_ => 52f, r =>
                 {
+                    if (!hasLibrary)
+                    {
+                        if (state == LibraryState.Loading)
+                        {
+                            float sx = r.X;
+                            float pillHeight = r.Height - p.PanelDepth(true);
+                            foreach (float sw in new[] { 128f, 108f, 118f })
+                            {
+                                if (sx + sw > r.Right) break;
+                                p.Skeleton(new RectangleF(sx, r.Y, sw, pillHeight), skin.Shape.Radius);
+                                sx += sw + 12f;
+                            }
+                        }
+                        return;
+                    }
                     using var scope = p.WithTextPriority(TextPriority.Budgeted, DetailsRank);
                     float x = r.X;
                     for (int position = 0; position < view.SetCharts.Count; position++)
@@ -787,23 +823,9 @@ namespace OpenRT.UI.Preview
                     hits.Add(new SongSelectHit(SongSelectHit.SearchAction, -1, box));
                 }),
 
-                ["status"] = new(_ => view.Status == null ? 0f : state switch { LibraryState.Loading => 72f, LibraryState.Error => 76f, _ => 0f }, r =>
-                {
-                    if (view.Status is not var (title, detail, progress)) return;
-                    p.Panel(r);
-                    var inner = UiPainter.Inset(r, pad, 0f);
-                    if (state == LibraryState.Loading)
-                    {
-                        p.Text(title, inner.X, r.Y + 16f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
-                        p.Text(detail, inner.Right, r.Y + 16f, 16f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, true);
-                        p.Bar(new RectangleF(inner.X, r.Y + 48f, inner.Width, 6f), progress, c.Accent);
-                        return;
-                    }
-                    p.Fill(new RectangleF(r.X, r.Y, 4f, r.Height), c.Danger, Math.Min(2f, skin.Shape.Radius));
-                    p.Text(title, inner.X, r.Y + 15f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
-                    p.Text(detail, inner.X, r.Y + 42f, 15f, c.Muted);
-                    p.Button(new RectangleF(inner.Right - 110f, r.Y + (r.Height - 40f) / 2f, 110f, 40f), Texts.SongSelect.ShowLoadFault());
-                }),
+                // Status banners are anchored cleanly inside the list viewport instead of taking vertical stack height so
+                // transient loading/error strips never shift the song list or cards vertically.
+                ["status"] = new(_ => 0f, _ => { }),
 
                 ["list"] = new(_ => 400f, r =>
                 {
@@ -832,14 +854,24 @@ namespace OpenRT.UI.Preview
                     }
 
                     hits.Add(new SongSelectHit(SongSelectHit.ListAction, -1, r));
+                    bool hasStatusBanner = view.Status.HasValue && state is LibraryState.Loading or LibraryState.Error;
+                    float statusBannerHeight = !hasStatusBanner ? 0f : state == LibraryState.Loading ? 72f : 76f;
+                    bool showStatusBanner = hasStatusBanner && r.Height > statusBannerHeight + skin.Shape.Gap;
+                    var bannerRect = showStatusBanner
+                        ? new RectangleF(r.X, r.Bottom - statusBannerHeight, r.Width, statusBannerHeight)
+                        : default;
+                    var rowsClip = showStatusBanner
+                        ? new RectangleF(r.X, r.Y, r.Width, Math.Max(0f, bannerRect.Y - skin.Shape.Gap - r.Y))
+                        : r;
+
                     if (view.Rows.Count == 0 && view.ListMessage != null && state == LibraryState.Loaded)
                     {
-                        p.Text(view.ListMessage, r.X + r.Width / 2f, r.Y + r.Height * 0.3f, 19f, p.OnBackdropMuted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                        p.Text(view.ListMessage, rowsClip.X + rowsClip.Width / 2f, rowsClip.Y + rowsClip.Height * 0.3f, 19f, p.OnBackdropMuted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
                         return;
                     }
-                    renderer.PushScissor(new RectangleF(r.X - 20f, r.Y - 4f, r.Width + 40f, r.Height + 8f));
+                    renderer.PushScissor(new RectangleF(rowsClip.X - 20f, rowsClip.Y - 4f, rowsClip.Width + 40f, rowsClip.Height + 8f));
                     float y = r.Y - view.RowOffset;
-                    for (int i = 0; y < r.Bottom; i++)
+                    for (int i = 0; y < rowsClip.Bottom; i++)
                     {
                         var row = new RectangleF(r.X, y, r.Width, rowHeight);
                         float cy = row.Y + row.Height / 2f;
@@ -863,12 +895,16 @@ namespace OpenRT.UI.Preview
                         // stays within the frame's synchronous budget.
                         using (p.WithTextPriority(active ? TextPriority.Budgeted : TextPriority.Deferred, active ? RowRankSelected : -i))
                             DrawListRow(p, rowRect, view.Rows[i], active, view.PlaybackRatePermille);
-                        // Only the visible part is clickable: a row scrolled half out lies under the search box or the hints.
-                        var clickable = rowRect.Intersect(r);
+                        // Only the visible part is clickable: a row scrolled half out lies under the search box or status banner.
+                        var clickable = rowRect.Intersect(rowsClip);
                         if (clickable.Height > 0f) hits.Add(new SongSelectHit(SongSelectHit.RowAction, rowIndex, clickable));
                         y += height + rowGap;
                     }
                     renderer.PopScissor();
+                    if (showStatusBanner && view.Status is var (statusTitle, statusDetail, statusProgress))
+                    {
+                        DrawStatusBanner(p, state, statusTitle, statusDetail, statusProgress, pad, bannerRect);
+                    }
                 }),
 
                 ["hints"] = new(_ => 30f, r =>
@@ -1611,6 +1647,27 @@ namespace OpenRT.UI.Preview
                 x + w, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
         }
 
+        private static void DrawStatusBanner(
+            UiPainter p, LibraryState state, string title, string detail, float progress, float pad, RectangleF r)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            p.Panel(r, raised: true);
+            var inner = UiPainter.Inset(r, pad, 0f);
+            if (state == LibraryState.Loading)
+            {
+                p.Text(title, inner.X, r.Y + 16f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.Text(detail, inner.Right, r.Y + 16f, 16f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, true);
+                p.Bar(new RectangleF(inner.X, r.Y + 48f, inner.Width, 6f), progress, c.Accent);
+                return;
+            }
+            p.Fill(new RectangleF(r.X, r.Y, 4f, r.Height), c.Danger, Math.Min(2f, skin.Shape.Radius));
+            float textMaxWidth = Math.Max(60f, inner.Width - 126f);
+            p.Text(p.Fit(title, textMaxWidth, 17f, FontFace.Text, FontWeight.SemiBold), inner.X, r.Y + 15f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            p.Text(p.Fit(detail, textMaxWidth, 15f, FontFace.Text, FontWeight.Regular), inner.X, r.Y + 42f, 15f, c.Muted);
+            p.Button(new RectangleF(inner.Right - 110f, r.Y + (r.Height - 40f) / 2f, 110f, 40f), Texts.SongSelect.ShowLoadFault());
+        }
+
         private static void DrawScoresSection(
             UiPainter p, SongSelectView view, bool hasLibrary, float pad, RectangleF r, List<SongSelectHit> hits)
         {
@@ -1634,18 +1691,21 @@ namespace OpenRT.UI.Preview
             string activeSpeedLabel = PlaybackSpeed.Format(PlaybackSpeed.NormalizePermille(view.PlaybackRatePermille));
             if (showModeToggle || showSpeedToggle)
             {
-                float rightEdge = inner.Right;
+                string playedLabel = Texts.Common.ShowRecordedResult();
+                float modeRightEdge = inner.Right;
+                // Reserve the Played | R7 toggle slot width so the speed-scope toggle stays fixed across Loading/Empty/Loaded.
+                float modeSlotWidth = MeasureModeToggleWidth(p, playedLabel);
                 if (showModeToggle)
                 {
-                    var (modeGroup, playedRect, r7Rect) = DrawModeToggle(p, rightEdge, inner.Y + 9f, Texts.Common.ShowRecordedResult(), view.IsR7Scores);
+                    var (_, playedRect, r7Rect) = DrawModeToggle(p, modeRightEdge, inner.Y + 9f, playedLabel, view.IsR7Scores);
                     hits.Add(new SongSelectHit(SongSelectHit.ScoreModePlayedAction, -1, playedRect));
                     hits.Add(new SongSelectHit(SongSelectHit.ScoreModeR7Action, -1, r7Rect));
-                    rightEdge = modeGroup.X - 10f;
                 }
                 if (showSpeedToggle)
                 {
+                    float speedRightEdge = modeRightEdge - modeSlotWidth - 10f;
                     var (_, speedRect, allRect) = DrawSegmentedToggle(
-                        p, rightEdge, inner.Y + 9f, activeSpeedLabel, Texts.SongSelect.ScoresAllSpeeds(), view.AllSpeedsScores,
+                        p, speedRightEdge, inner.Y + 9f, activeSpeedLabel, Texts.SongSelect.ScoresAllSpeeds(), view.AllSpeedsScores,
                         leftFace: FontFace.Mono, leftTabular: true, minLeftWidth: 66f);
                     hits.Add(new SongSelectHit(SongSelectHit.ScoreScopeSpeedAction, -1, speedRect));
                     hits.Add(new SongSelectHit(SongSelectHit.ScoreScopeAllAction, -1, allRect));
@@ -1737,9 +1797,12 @@ namespace OpenRT.UI.Preview
 
                 DrawScoreCard(p, view, view.Scores[i], i, cardRect, cardRadius);
 
-                var clickable = new RectangleF(cardRect.X, rowTop, cardRect.Width, ScoreRowHeight).Intersect(viewportRect);
-                if (clickable.Height > 0f)
-                    hits.Add(new SongSelectHit(SongSelectHit.ScoreAction, i, clickable));
+                if (!view.ScoresStale)
+                {
+                    var clickable = new RectangleF(cardRect.X, rowTop, cardRect.Width, ScoreRowHeight).Intersect(viewportRect);
+                    if (clickable.Height > 0f)
+                        hits.Add(new SongSelectHit(SongSelectHit.ScoreAction, i, clickable));
+                }
             }
             p.Renderer.PopScissor();
 

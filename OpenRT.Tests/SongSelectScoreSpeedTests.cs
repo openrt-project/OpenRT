@@ -98,7 +98,7 @@ namespace OpenRT.Tests
             HangGuard.Until(() =>
             {
                 input = (SongSelectInput)rig.Call("SongSelectInputNow")!;
-                return input.ScoreState != ScoreListState.Loading;
+                return input.ScoreState != ScoreListState.Loading && !input.ScoresStale;
             }, "Song Select scores to finish loading off-thread");
             return input;
         }

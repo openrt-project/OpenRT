@@ -175,8 +175,11 @@ namespace OpenRT.Tests
             rig!.Set("currentBeatmapSet", set);
             rig.Set("currentDifficulty", set.Difficulties[0]);
             rig.Set("wallpaperPath", set.Difficulties[0].BackgroundFilePath);
-            HangGuard.Until(() => ((SongSelectInput)rig.Call("SongSelectInputNow")!).ScoreState != ScoreListState.Loading,
-                "Song Select scores to settle");
+            HangGuard.Until(() =>
+            {
+                var input = (SongSelectInput)rig.Call("SongSelectInputNow")!;
+                return input.ScoreState != ScoreListState.Loading && !input.ScoresStale;
+            }, "Song Select scores to settle");
         }
 
         [Test]
@@ -207,6 +210,11 @@ namespace OpenRT.Tests
         {
             NewRig();
             Show(Library(2, Art())[0]);
+            HangGuard.Until(() =>
+            {
+                var input = (SongSelectInput)rig!.Call("SongSelectInputNow")!;
+                return input.ScoreState != ScoreListState.Loading && !input.ScoresStale;
+            }, "initial song select scores to settle");
 
             RgbaPixel[] Drawn(double? percent)
             {

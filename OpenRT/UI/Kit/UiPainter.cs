@@ -521,35 +521,53 @@ namespace OpenRT.UI.Kit
         }
 
         /// <summary>
-        /// A song's art cropped to fill <paramref name="r"/>, with the song tint (<see cref="ArtPlaceholder"/>) standing in until the
-        /// art is ready and fading off it when it arrives. Returns how the art stood in this frame.
+        /// A song's art cropped to fill <paramref name="r"/>, keeping the previous ready cover during a brief grace window when
+        /// an explicit <paramref name="slot"/> is given and crossfading smoothly when the next art arrives, or drawing the song
+        /// tint (<see cref="ArtPlaceholder"/>) when the song has no art or loading exceeds the grace window. Returns how the art
+        /// stood in this frame.
         /// </summary>
         /// <param name="path">The art file; null or empty when the song has none (yet).</param>
         /// <param name="pending">With no <paramref name="path"/>: whether the art is still being unpacked, so it may yet appear.</param>
         /// <param name="seed">Picks the tint (<see cref="ArtPlaceholder.SeedOf"/>).</param>
         /// <param name="tintWhenMissing">False draws nothing for a song without art, leaving the caller its own stand-in.</param>
-        public ArtState SongArt(RectangleF r, string? path, bool pending, uint seed, float radius, bool tintWhenMissing = true)
+        /// <param name="slot">Optional explicit slot key (such as hero cover or player cover) so single-cover slots keep the previous cover without flashing a placeholder; leave null for multi-card grids and list rows.</param>
+        public ArtState SongArt(RectangleF r, string? path, bool pending, uint seed, float radius, bool tintWhenMissing = true, string? slot = null)
         {
             bool hasPath = !string.IsNullOrEmpty(path);
             if (!hasPath && pending) UiBusy.Report(BusySource.ArtLoad);
-            var view = hasPath && Images != null
-                ? Images.CoverArt(path, (int)MathF.Ceiling(r.Width), (int)MathF.Ceiling(r.Height))
+            var view = Images != null
+                ? Images.CoverArt(path, (int)MathF.Ceiling(r.Width), (int)MathF.Ceiling(r.Height), pending, slot)
                 : new ArtView(null, !hasPath && pending ? ArtState.Loading : ArtState.Missing, 1f);
 
             if (view.Texture != null || view.PlaceholderOpacity > 0f) Audit?.NoteImage(r);
             if (view.Texture != null)
             {
                 var quad = Quad.FromRectangle(r.X, r.Y, r.Width, r.Height);
-                if (radius >= 1f)
-                    Renderer.DrawTexturedRoundedQuad(view.Texture, quad, Colour4.White, radius);
+                if (view.PreviousTexture != null && view.PreviousOpacity > 0f)
+                {
+                    DrawTexturedRect(view.PreviousTexture, quad, Colour4.White, radius);
+                    float incoming = Math.Clamp(1f - view.PreviousOpacity, 0f, 1f);
+                    if (incoming > 0f)
+                        DrawTexturedRect(view.Texture, quad, Colour4.White.MultiplyAlpha(incoming), radius);
+                }
                 else
-                    Renderer.DrawTexturedQuad(view.Texture, quad, Colour4.White);
+                {
+                    DrawTexturedRect(view.Texture, quad, Colour4.White, radius);
+                }
             }
 
             if (view.State == ArtState.Missing && !tintWhenMissing) return view.State;
             if (view.PlaceholderOpacity > 0f)
                 ArtPlaceholder.Draw(this, r, radius, seed, view.State != ArtState.Missing, Images?.ClockSeconds ?? 0.0, view.PlaceholderOpacity);
             return view.State;
+        }
+
+        private void DrawTexturedRect(OpenRT.Graphics.Textures.Texture2D texture, Quad quad, Colour4 colour, float radius)
+        {
+            if (radius >= 1f)
+                Renderer.DrawTexturedRoundedQuad(texture, quad, colour, radius);
+            else
+                Renderer.DrawTexturedQuad(texture, quad, colour);
         }
 
         /// <summary>
@@ -682,12 +700,12 @@ namespace OpenRT.UI.Kit
         /// <param name="dimPercent">
         /// The opacity of the dimming layer in percent, where the player set one for the screen; null is the skin's.
         /// </param>
-        public void Backdrop(string? path, double? dimPercent = null)
+        public void Backdrop(string? path, double? dimPercent = null, bool pending = false)
         {
             var backdrop = Skin.Backdrop;
             if (!backdrop.Show) return;
             const int width = 480, height = 270;
-            var texture = Images?.Cover(path, width, height, backdrop.Blur);
+            var texture = Images?.Cover(path, width, height, backdrop.Blur, pending);
             if (texture == null) return;
             // The picture keeps its shape and covers the window; what hangs over an edge is not shown.
             var screen = Renderer.VisibleArea;

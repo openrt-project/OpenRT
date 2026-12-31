@@ -535,11 +535,18 @@ namespace OpenRT
             string? StatusText,
             IReadOnlyList<PlayRecord> Records,
             IReadOnlyList<ScoreRow> Rows);
+        /// <summary>
+        /// How long a newly started Song Select score query may stay in flight while the panel keeps showing the previous
+        /// score rows (stale-while-revalidate) before switching to the loading skeleton state.
+        /// </summary>
+        public const double ScoreLoadGraceMs = 120.0;
+
         private volatile CachedChartScores? cachedSongSelectScores;
         private readonly object scoreReadsLock = new();
         private readonly List<Task> scoreReads = new();
         private volatile bool scoreReadsEnded;
-        private ScoreQueryKey? pendingScoreQueryKey;
+        private volatile ScoreQueryKey? pendingScoreQueryKey;
+        private double pendingScoreQuerySinceMs;
         private int scoreReadGeneration;
         private volatile bool isRunning = true;
 
@@ -9388,6 +9395,8 @@ namespace OpenRT
                 return;
             if (!ScoreCacheMatchesChart(cached.Key.ChartHash, cached.Key.SourceFileSha256, cached.Key.SourceChart, diff))
                 return;
+            if (cached.Key.Layout != diff.Keymode || cached.Key.IsR7 != isR7Scores)
+                return;
             bool allSpeeds = allSpeedsScores;
             int ratePermille = PlaybackSpeed.NormalizePermille(playbackRatePermille);
             if (cached.Key.AllSpeeds != allSpeeds || (!allSpeeds && cached.Key.RatePermille != ratePermille))
@@ -9627,7 +9636,7 @@ namespace OpenRT
                 ? Texts.SongSelect.SearchCount(items.Count, listed)
                 : (state == LibraryState.Loaded ? ReadingLine() : null) ?? Texts.SongSelect.LibraryCount(listed);
 
-            var (scores, scoreState, scoreStatusText, r7Scores, allSpeeds, scoreChartKey) = ResolveSongSelectScores(state, diff);
+            var (scores, scoreState, scoreStatusText, r7Scores, allSpeeds, scoreChartKey, scoresStale) = ResolveSongSelectScores(state, diff);
             // A layout or RhythmTyper keymode filter that lists none of its mode's charts says where they are.
             string emptyHelp = difficulties > 0 && listed == 0
                 ? (activeKm is { Mode: GameMode.Typing } ? Texts.SongSelect.TypingVariationEmptyHelp() : Texts.SongSelect.LayoutEmptyHelp())
@@ -9657,7 +9666,8 @@ namespace OpenRT
                 BackdropDim: skinManager.SongSelectDim.Value, Layouts: tabSnap.Layouts,
                 PlaybackRatePermille: playbackRatePermille, AllSpeedsScores: allSpeeds,
                 LocalOffsetMs: HasAdjustableChartIdentity(diff) ? GetLocalBeatmapOffsetMs(diff) : null,
-                ShowOverallDifficulty: rulesetSnap.UsesOverallDifficulty);
+                ShowOverallDifficulty: rulesetSnap.UsesOverallDifficulty,
+                ScoresStale: scoresStale);
         }
 
         // The name of the order the list is in, as the search box shows it.
@@ -9672,8 +9682,12 @@ namespace OpenRT
             _ => Texts.Common.SongTitle()
         };
 
-        private (IReadOnlyList<ScoreRow> Scores, ScoreListState State, string? StatusText, bool IsR7, bool AllSpeeds, string? ChartKey) ResolveSongSelectScores(
-            LibraryState state, BeatmapDifficulty? diff)
+        private (IReadOnlyList<ScoreRow> Scores, ScoreListState State, string? StatusText, bool IsR7, bool AllSpeeds, string? ChartKey, bool ScoresStale) ResolveSongSelectScores(
+            LibraryState state, BeatmapDifficulty? diff) =>
+            ResolveSongSelectScoresAt(state, diff, NowMs());
+
+        private (IReadOnlyList<ScoreRow> Scores, ScoreListState State, string? StatusText, bool IsR7, bool AllSpeeds, string? ChartKey, bool ScoresStale) ResolveSongSelectScoresAt(
+            LibraryState state, BeatmapDifficulty? diff, double nowMs)
         {
             bool r7 = isR7Scores;
             bool allSpeeds = allSpeedsScores;
@@ -9682,16 +9696,16 @@ namespace OpenRT
                 ? null
                 : (!string.IsNullOrEmpty(diff.ChartHash) ? $"{RuntimeHelpers.GetHashCode(diff):X8}:{diff.ChartHash}" : $"{RuntimeHelpers.GetHashCode(diff):X8}");
             if (state == LibraryState.Loading)
-                return (Array.Empty<ScoreRow>(), ScoreListState.Loading, null, r7, allSpeeds, chartKey);
+                return (Array.Empty<ScoreRow>(), ScoreListState.Loading, null, r7, allSpeeds, chartKey, false);
             if (state == LibraryState.Empty || diff == null)
-                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, null, r7, allSpeeds, chartKey);
+                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, null, r7, allSpeeds, chartKey, false);
 
             string chartHash = diff.ChartHash ?? "";
             string sourceFileSha256 = diff.SourceFileSha256 ?? "";
             string sourceChart = diff.SourceChart ?? "";
             if (string.IsNullOrEmpty(chartHash) && string.IsNullOrEmpty(sourceFileSha256))
             {
-                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, diff.HasNoIdentity ? Texts.SongSelect.PlaysUnsavable() : null, r7, allSpeeds, chartKey);
+                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, diff.HasNoIdentity ? Texts.SongSelect.PlaysUnsavable() : null, r7, allSpeeds, chartKey, false);
             }
 
             int saveGen = Volatile.Read(ref playSaveGeneration);
@@ -9713,32 +9727,57 @@ namespace OpenRT
 
             var cached = cachedSongSelectScores;
             if (cached != null && cached.Key == key)
-                return (cached.Rows, cached.State, cached.StatusText, r7, allSpeeds, chartKey);
+            {
+                CancelPendingSongSelectScoreRead();
+                return (cached.Rows, cached.State, cached.StatusText, r7, allSpeeds, chartKey, false);
+            }
 
             if (playStore == null)
-                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, diff.HasNoIdentity ? Texts.SongSelect.PlaysUnsavable() : null, r7, allSpeeds, chartKey);
+                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, diff.HasNoIdentity ? Texts.SongSelect.PlaysUnsavable() : null, r7, allSpeeds, chartKey, false);
 
-            EnsureSongSelectScoresLoading(key, diff.HasNoIdentity);
+            double pendingElapsedMs = EnsureSongSelectScoresLoading(key, diff.HasNoIdentity, nowMs);
             UiBusy.Report(BusySource.Scores);
-            return (Array.Empty<ScoreRow>(), ScoreListState.Loading, null, r7, allSpeeds, chartKey);
+            if (cached != null
+                && pendingElapsedMs < ScoreLoadGraceMs
+                && cached.State is ScoreListState.Ready or ScoreListState.Empty)
+            {
+                return (cached.Rows, cached.State, cached.StatusText, r7, allSpeeds, chartKey, true);
+            }
+
+            return (Array.Empty<ScoreRow>(), ScoreListState.Loading, null, r7, allSpeeds, chartKey, false);
         }
 
-        private void EnsureSongSelectScoresLoading(ScoreQueryKey key, bool hasNoIdentity)
+        private void CancelPendingSongSelectScoreRead()
+        {
+            if (pendingScoreQueryKey == null) return;
+            lock (scoreReadsLock)
+            {
+                if (pendingScoreQueryKey == null) return;
+                pendingScoreQueryKey = null;
+                Interlocked.Increment(ref scoreReadGeneration);
+            }
+        }
+
+        private double EnsureSongSelectScoresLoading(ScoreQueryKey key, bool hasNoIdentity, double nowMs)
         {
             var store = playStore;
-            if (store == null) return;
+            if (store == null) return 0.0;
             string currentProfileId = skinManager.PlayerProfileId.Value;
             string currentPlayer = ActiveRecordedPlayerName();
             string selectedAvatar = skinManager.PlayerAvatar.Value;
             var avatars = avatarStore;
             lock (scoreReadsLock)
             {
-                if (scoreReadsEnded || pendingScoreQueryKey == key) return;
+                if (scoreReadsEnded) return 0.0;
+                if (pendingScoreQueryKey == key)
+                    return Math.Max(0.0, nowMs - pendingScoreQuerySinceMs);
                 pendingScoreQueryKey = key;
+                pendingScoreQuerySinceMs = nowMs;
                 int gen = Interlocked.Increment(ref scoreReadGeneration);
                 scoreReads.RemoveAll(t => t.IsCompleted);
                 scoreReads.Add(Task.Run(() =>
                     LoadSongSelectScoresWorker(store, key, hasNoIdentity, currentProfileId, currentPlayer, selectedAvatar, avatars, gen)));
+                return 0.0;
             }
         }
 

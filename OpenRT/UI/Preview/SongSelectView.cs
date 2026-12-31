@@ -338,7 +338,8 @@ namespace OpenRT.UI.Preview
         bool SpeedChipHovered = false,
         bool AllSpeedsScores = false,
         int? LocalOffsetMs = null,
-        bool? ShowOverallDifficulty = null)
+        bool? ShowOverallDifficulty = null,
+        bool ScoresStale = false)
     {
         /// <summary>
         /// Whether the Song Select stats bar renders the OD tile: uses <see cref="ShowOverallDifficulty"/> when set,

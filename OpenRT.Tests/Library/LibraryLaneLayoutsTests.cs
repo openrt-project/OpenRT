@@ -489,7 +489,7 @@ namespace OpenRT.Tests.Library
                 HangGuard.Until(() =>
                 {
                     input = (SongSelectInput)rig.Call("SongSelectInputNow")!;
-                    return input.ScoreState != ScoreListState.Loading;
+                    return input.ScoreState != ScoreListState.Loading && !input.ScoresStale;
                 }, "Song Select scores to settle");
                 marks[song.Difficulties[0].Keymode] = input.Scores!.Single().Mods;
             }
