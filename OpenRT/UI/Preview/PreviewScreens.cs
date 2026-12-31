@@ -1330,19 +1330,26 @@ namespace OpenRT.UI.Preview
                 y += rect.Height;
                 if (line.Heading)
                 {
-                    p.TextMiddle(line.Name, rect.X + 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
-                    p.TextMiddle(line.Note, rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                    float headingRight = line.Note.Length > 0
+                        ? rect.Right - 12f - p.Measure(line.Note, 14f, FontFace.Text, FontWeight.Medium) - 10f
+                        : rect.Right - 12f;
+                    string headingName = p.Fit(line.Name, Math.Max(0f, headingRight - (rect.X + 12f)), 14f, FontFace.Text, FontWeight.SemiBold);
+                    p.TextMiddle(headingName, rect.X + 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+                    if (line.Note.Length > 0)
+                        p.TextMiddle(line.Note, rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
                     continue;
                 }
                 if (row == view.ModeMenuHighlight) p.Fill(rect, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), c.Surface), 8f);
                 // Behind More the layouts stand in from the modes, under their heading.
                 float indent = !view.ModeMenuLayouts && line.Layout != null ? 24f : 12f;
-                p.TextMiddle(line.Name, rect.X + indent, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                float noteRight = view.ModeMenuLayouts ? rect.Right - 36f : rect.Right - 12f;
+                float nameRight = line.On != null || line.Chosen || view.ModeMenuLayouts ? rect.Right - 36f : rect.Right - 12f;
                 if (line.Note.Length > 0)
-                {
-                    float noteRight = view.ModeMenuLayouts ? rect.Right - 36f : rect.Right - 12f;
+                    nameRight = Math.Min(nameRight, noteRight - p.Measure(line.Note, 14f, FontFace.Text, FontWeight.Medium) - 10f);
+                string name = p.Fit(line.Name, Math.Max(0f, nameRight - (rect.X + indent)), 15f, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(name, rect.X + indent, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                if (line.Note.Length > 0)
                     p.TextMiddle(line.Note, noteRight, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
-                }
                 if (line.On is bool on) DrawSwitchBox(p, new RectangleF(rect.Right - 26f, middle - 8f, 16f, 16f), on);
                 else if (line.Chosen) p.Fill(new RectangleF(rect.Right - 20f, middle - 4f, 8f, 8f), c.Accent, 4f);
                 hits.Add(line.On == null

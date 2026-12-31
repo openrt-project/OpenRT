@@ -185,6 +185,12 @@ namespace OpenRT.Tests
                 return key is Key.Up or Key.Down or Key.Enter or Key.KeypadEnter or Key.Space or Key.Escape;
             }
 
+            public void CloseSongSelectRulesetMenu()
+            {
+                IsSongSelectRulesetMenuOpen = false;
+                Calls.Add("CloseSongSelectRulesetMenu");
+            }
+
             // Where a button of song select's menu rail is, beside whatever panel is open; nowhere until a test says so.
             public Vector2 RailButton { get; set; } = new(-1f, -1f);
             public bool IsOnMenuRail(Vector2 windowPoint) => windowPoint == RailButton;
@@ -2920,6 +2926,25 @@ namespace OpenRT.Tests
             if (!host.TextGuard.TakesCharacter(0.0)) stack.Text(' ');
 
             Assert.That(host.Calls, Is.EqualTo(new[] { "ModeMenuKey:Space" }));
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void WheelDoesNotScrollSongSelectWhileAHeaderPopupIsOpen(bool modeMenuOpen, bool rulesetMenuOpen)
+        {
+            host.IsModeMenuOpen = modeMenuOpen;
+            host.IsSongSelectRulesetMenuOpen = rulesetMenuOpen;
+
+            Assert.That(stack.Wheel(1f, new Vector2(900f, 500f)), Is.True);
+            if (rulesetMenuOpen)
+            {
+                Assert.That(host.IsSongSelectRulesetMenuOpen, Is.False);
+                Assert.That(host.Calls, Is.EqualTo(new[] { "CloseSongSelectRulesetMenu" }));
+            }
+            else
+            {
+                Assert.That(host.Calls, Is.Empty);
+            }
         }
 
         [Test]

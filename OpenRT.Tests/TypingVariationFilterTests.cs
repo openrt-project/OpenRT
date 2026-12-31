@@ -11,6 +11,9 @@ using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Localization;
 using OpenRT.Storage;
+using OpenRT.UI.Audit;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests
@@ -415,6 +418,131 @@ namespace OpenRT.Tests
             Assert.That(settings.Layouts.TypingAlsoShown, Is.EqualTo(new[] { (TypingVariation.Keys30, TypingVariation.Keys31) }));
             Assert.That(warnings, Has.Count.EqualTo(6));
             Assert.That(warnings, Has.All.Contains("ERR_SETTINGS_VALUE_INVALID"));
+        }
+
+        [TestCase(false, false, TypingVariation.Keys30)]
+        [TestCase(false, true, TypingVariation.Keys31)]
+        [TestCase(true, false, TypingVariation.Keys40)]
+        [TestCase(true, true, TypingVariation.Keys41)]
+        public void OrtmToRtmRoundTripPreservesNoteBearingVariationsWhileStaleFlagsNormalizeTo30K(
+            bool includeNumberRow, bool includeSpacebar, TypingVariation expected)
+        {
+            var notes = new List<OrtmNote> { new(5_000_000L, 0, OrtmNoteKind.Tap) };
+            if (includeNumberRow) notes.Add(new OrtmNote(10_000_000L, 30, OrtmNoteKind.Tap));
+            if (includeSpacebar) notes.Add(new OrtmNote(15_000_000L, FormatKeys.SpaceKey, OrtmNoteKind.Tap));
+
+            var map = new OrtmMap
+            {
+                Title = "Roundtrip",
+                Artist = "Artist",
+                Mapper = "Mapper",
+                OnlineId = $"rt-{includeNumberRow}-{includeSpacebar}",
+                Audio = "audio.ogg",
+                TimingPoints = new List<OrtmTimingPoint> { new() { TimeTicks = 0L, Bpm = 140.0 } },
+                Charts = new List<OrtmChart>
+                {
+                    new() { Name = "Chart", Mode = GameMode.Typing, KeyCount = FormatKeys.KeyCount, OverallDifficulty = 7.0, Notes = notes }
+                }
+            };
+            string ortmPath = Path.Combine(root, $"export-{includeNumberRow}-{includeSpacebar}.ortm");
+            string rtmPath = Path.Combine(root, $"export-{includeNumberRow}-{includeSpacebar}.rtm");
+            using (var pkg = PackageArchive.Create())
+            {
+                pkg.SetEntry("audio.ogg", Encoding.ASCII.GetBytes("a"), CompressionLevel.NoCompression);
+                OrtmPackage.Write(ortmPath, map, pkg);
+            }
+
+            Assert.That(OrtmConverter.ExportOrtmToRtm(ortmPath, rtmPath).Succeeded, Is.True);
+
+            var readSet = RtmParser.ReadArchive(rtmPath)!;
+            Assert.That(readSet, Is.Not.Null);
+            var diff = readSet.Difficulties.Single();
+            Assert.That(diff.CustomKeysEnabled, Is.False);
+            Assert.That(diff.NumberRowEnabled, Is.EqualTo(includeNumberRow));
+            Assert.That(diff.SpacebarEnabled, Is.EqualTo(includeSpacebar));
+            Assert.That(diff.TypingVariation, Is.EqualTo(expected));
+
+            Assert.That(RtmParser.LoadDifficulty(diff), Is.True);
+            Assert.That(diff.TypingVariation, Is.EqualTo(expected));
+
+            string extracted = Path.Combine(root, $"export-dir-{includeNumberRow}-{includeSpacebar}");
+            ZipFile.ExtractToDirectory(rtmPath, extracted);
+            var fromDir = RtmParser.LoadFromDirectory(extracted)!;
+            Assert.That(fromDir.Difficulties.Single().TypingVariation, Is.EqualTo(expected));
+
+            // Core-30 notes only with customKeysEnabled: false and stale flags still normalize to 30K.
+            string stalePath = WriteRtmArchive($"stale-{includeNumberRow}-{includeSpacebar}.rtm", customKeys: false, numberRow: true, spacebar: true);
+            var staleDiff = RtmParser.ReadArchive(stalePath)!.Difficulties.Single();
+            Assert.That(staleDiff.TypingVariation, Is.EqualTo(TypingVariation.Keys30));
+            Assert.That(staleDiff.NumberRowEnabled, Is.False);
+            Assert.That(staleDiff.SpacebarEnabled, Is.False);
+        }
+
+        [Test]
+        public void ModeMenuFitsLongRhythmTyperVariationLabelWithoutCollidingWithSongCount()
+        {
+            UiCapture.EnsureVulkanLoader();
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+
+            try
+            {
+                var rtTab = new SongSelectKeymodeTab(KeymodeKey.Typing, ChartCount: 0, SongCount: 0)
+                {
+                    TypingChoice = TypingVariation.Keys30,
+                    TypingVariations = new[]
+                    {
+                        new TypingVariationCount(TypingVariation.Keys30, 0),
+                        new TypingVariationCount(TypingVariation.Keys31, 0),
+                        new TypingVariationCount(TypingVariation.Keys40, 0),
+                        new TypingVariationCount(TypingVariation.Keys41, 0)
+                    },
+                    TypingAlsoShow = new[]
+                    {
+                        new TypingVariationSwitch(TypingVariation.Keys31, On: true, ChartCount: 0),
+                        new TypingVariationSwitch(TypingVariation.Keys40, On: true, ChartCount: 0),
+                        new TypingVariationSwitch(TypingVariation.Keys41, On: false, ChartCount: 0)
+                    }
+                };
+                string expectedFullLabel = Texts.SongSelect.TypingTabFiltered(
+                    Texts.Common.TypingMode(),
+                    $"{TextNames.TypingVariation(TypingVariation.Keys30)} + {TextNames.TypingVariation(TypingVariation.Keys31)} + {TextNames.TypingVariation(TypingVariation.Keys40)}");
+                Assert.That(rtTab.Label, Is.EqualTo(expectedFullLabel));
+
+                var modes = MenuRailScenes.TwelveModes.ToList();
+                modes[0] = rtTab;
+                var view = MenuRailScenes.Build(UiCapture.BuildVsrgSampleCharts(), modes, activeMode: 1) with
+                {
+                    ModeMenuOpen = true,
+                    ModeMenuLayouts = false
+                };
+                var theme = PreviewTheme.For(canvas.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+
+                IReadOnlyList<SongSelectHit> hits = Array.Empty<SongSelectHit>();
+                var (_, texts) = canvas.DrawAndRecord("rt-mode-menu-fit", r =>
+                    hits = PreviewScreens.SongSelect(r, theme, view, canvas.Images, UiCapture.Width, UiCapture.Height));
+
+                var menuArea = hits.Single(h => h.Action == SongSelectHit.ModeMenuAreaAction).Rect;
+                var rtRow = hits.Single(h => h.Action == SongSelectHit.ModeChoiceAction && h.Index == 0).Rect;
+                var rowTexts = texts
+                    .Where(t => t.Box.Y + t.Box.Height / 2f >= rtRow.Y && t.Box.Y + t.Box.Height / 2f <= rtRow.Bottom
+                        && t.Box.X >= menuArea.X && t.Box.X <= menuArea.Right)
+                    .ToList();
+
+                var nameRecord = rowTexts.Single(t => t.Original == expectedFullLabel);
+                var noteRecord = rowTexts.Single(t => t.Text == Texts.Common.SongCount(0));
+
+                Assert.That(nameRecord.Cut, Is.True);
+                Assert.That(nameRecord.Text, Does.EndWith("…"));
+                Assert.That(nameRecord.Box.X, Is.GreaterThanOrEqualTo(rtRow.X));
+                Assert.That(nameRecord.Box.Right, Is.LessThanOrEqualTo(noteRecord.Box.X));
+                Assert.That(nameRecord.Box.Right, Is.LessThanOrEqualTo(menuArea.Right));
+                Assert.That(noteRecord.Box.Right, Is.LessThanOrEqualTo(menuArea.Right));
+            }
+            finally
+            {
+                UiPainter.Audit = null;
+            }
         }
     }
 }

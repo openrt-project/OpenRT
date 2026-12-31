@@ -761,7 +761,8 @@ namespace OpenRT.Beatmaps
             difficulty.TypingSections.RemoveAll(section => section == null);
             // The value of a file that states none: with NaN or infinity no list and no play could be saved.
             if (!double.IsFinite(difficulty.OverallDifficulty)) difficulty.OverallDifficulty = 5.0;
-            // In .rtm files, customKeysEnabled gates numberRowEnabled and spacebarEnabled.
+            // In .rtm files, customKeysEnabled gates stale numberRowEnabled/spacebarEnabled flags, while notes that
+            // actually use number-row or spacebar keys keep those variations enabled even when customKeysEnabled is false.
             if (!difficulty.CustomKeysEnabled)
             {
                 difficulty.NumberRowEnabled = false;
@@ -772,6 +773,11 @@ namespace OpenRT.Beatmaps
             foreach (HitNote note in difficulty.Notes)
             {
                 if (note.Type is NoteType.Mine or NoteType.Roll) note.TypeString = "tap";
+                if (FormatKeys.TryFromRhythmTyper(note.Key, out byte keyNum))
+                {
+                    if (keyNum >= 30 && keyNum <= 39) difficulty.NumberRowEnabled = true;
+                    else if (keyNum == FormatKeys.SpaceKey) difficulty.SpacebarEnabled = true;
+                }
             }
             return difficulty;
         }

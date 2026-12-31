@@ -3825,7 +3825,7 @@ namespace OpenRT
                     chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), chooses: true);
                     searchMatches = found.Sum(f => f.Difficulties.Count);
                     listedBySearch = true;
-                    if (stage3SavedSet != null && stage3SavedDiff != null && keymodeTabs.Choices.Shows(restoredKm, stage3SavedDiff.Keymode))
+                    if (stage3SavedSet != null && stage3SavedDiff != null && keymodeTabs.Choices.Shows(restoredKm, stage3SavedDiff))
                         chartList.Select(stage3SavedSet, stage3SavedDiff);
                 }
                 else
@@ -6530,6 +6530,8 @@ namespace OpenRT
             public bool IsSongSelectRulesetMenuOpen => game.rulesetMenuOpen;
 
             public bool HandleSongSelectRulesetMenuKey(Key key) => game.HandleSongSelectRulesetMenuKey(key);
+
+            public void CloseSongSelectRulesetMenu() => game.CloseSongSelectRulesetMenu();
 
             public bool MoveSongSelectTopControl(int direction) => game.MoveSongSelectTopControl(direction);
 
