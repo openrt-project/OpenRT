@@ -202,7 +202,7 @@ namespace OpenRT.Library.OsuLazer
         /// <param name="unread">Called when the player's choice cannot be read.</param>
         /// <param name="interrupted">Ends a reading that runs; asked anew before each.</param>
         internal LazerSource? Source(
-            IReadOnlyDictionary<string, ChartIndexEntry> known, string readBy, Action unread, Func<CancellationTokenSource> interrupted)
+            IReadOnlyDictionary<string, ChartIndexEntry> known, long? currentOsuReaderKey, Action unread, Func<CancellationTokenSource> interrupted)
         {
             LazerChoice choice = ChartLibrary.OsuLazer(dataRoot, unread);
             lock (sync)
@@ -212,7 +212,7 @@ namespace OpenRT.Library.OsuLazer
             }
             if (!choice.On) return null;
             LazerLocation place = Look();
-            return (place.Folder ?? choice.Found ?? choice.Folder) is { } root ? new LazerSource(this, root, known, readBy, interrupted) { MustBeThere = true } : null;
+            return (place.Folder ?? choice.Found ?? choice.Folder) is { } root ? new LazerSource(this, root, known, currentOsuReaderKey, interrupted) { MustBeThere = true } : null;
         }
 
         /// <summary>

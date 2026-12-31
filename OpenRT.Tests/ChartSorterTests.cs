@@ -300,5 +300,112 @@ namespace OpenRT.Tests
             Assert.That(provider.Get(new BeatmapSet { ArchivePath = "/no/such/set.rtm" }), Is.EqualTo(DateTime.MinValue));
             Assert.That(provider.Get(new BeatmapSet { FolderPath = "bad\0path" }), Is.EqualTo(DateTime.MinValue));
         }
+
+        [Test]
+        public void RatingSortGroupsByCalculatorScaleAndSharesScaleAcrossInterchangeableLayouts()
+        {
+            BeatmapDifficulty ManiaDiff(string name, int keys, double rating, ulong scratch = 0UL, bool twoHalves = false) => new()
+            {
+                Name = name,
+                DiffId = name,
+                Mode = GameMode.Vsrg,
+                KeyCount = keys,
+                ScratchMask = scratch,
+                TwoHalves = twoHalves,
+                StarRating = rating
+            };
+
+            var sets = new[]
+            {
+                Simple("10K Easy", difficulties: ManiaDiff("10k", 10, 5.0)),
+                Simple("7K Hard", difficulties: ManiaDiff("7k-hi", 7, 25.0)),
+                Simple("4K Hard", difficulties: ManiaDiff("4k-hi", 4, 30.0)),
+                Simple("8K Mid", difficulties: ManiaDiff("8k", 8, 16.0)),
+                Simple("7K+1 Low", difficulties: ManiaDiff("7k1", 8, 12.0, scratch: 1UL)),
+                Simple("4K Double High", difficulties: ManiaDiff("4kd", 8, 20.0, twoHalves: true)),
+                Simple("7K Easy", difficulties: ManiaDiff("7k-lo", 7, 10.0)),
+                Simple("4K Easy", difficulties: ManiaDiff("4k-lo", 4, 8.0)),
+                Simple("9K Mid", difficulties: ManiaDiff("9k", 9, 14.0)),
+                Simple("Typing High", difficulties: Diff("typing", stars: 40.0))
+            };
+            var context = new SearchContext { RatingOf = d => d.StarRating };
+
+            Assert.That(
+                Sorted(SortMode.Rating, sets, "", context),
+                Is.EqualTo(new[]
+                {
+                    "Typing High",
+                    "4K Easy",
+                    "4K Hard",
+                    "7K Easy",
+                    "7K Hard",
+                    "7K+1 Low",
+                    "8K Mid",
+                    "4K Double High",
+                    "9K Mid",
+                    "10K Easy"
+                }));
+        }
+
+        [Test]
+        public void MixedScaleSetMaxRatingAndOrderDifficultiesPartitionByScale()
+        {
+            var mixed4kAnd7k = Simple(
+                "Mixed 4K+7K",
+                difficulties: new[]
+                {
+                    new BeatmapDifficulty { Name = "7K 40", DiffId = "d7", Mode = GameMode.Vsrg, KeyCount = 7, StarRating = 40.0 },
+                    new BeatmapDifficulty { Name = "4K 10", DiffId = "d4", Mode = GameMode.Vsrg, KeyCount = 4, StarRating = 10.0 }
+                });
+            var pure4kMid = Simple(
+                "Pure 4K 20",
+                difficulties: new BeatmapDifficulty { Name = "4K 20", DiffId = "p4", Mode = GameMode.Vsrg, KeyCount = 4, StarRating = 20.0 });
+
+            var context = new SearchContext { RatingOf = d => d.StarRating };
+            var results = ChartSearch.Run("", SortMode.Rating, new[] { pure4kMid, mixed4kAnd7k }, context);
+
+            // OrderDifficulties places 4K before 7K, so Mixed 4K+7K has primary scale mania-4k (10.0) and sorts before Pure 4K 20.
+            Assert.That(results.Select(r => r.Set.Meta.SongName), Is.EqualTo(new[] { "Mixed 4K+7K", "Pure 4K 20" }));
+            Assert.That(results[0].Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "4K 10", "7K 40" }));
+
+            // Interchangeable 8-lane layouts share scale mania-8k in OrderDifficulties.
+            var eightLane = new[]
+            {
+                new BeatmapDifficulty { Name = "8K 18", DiffId = "a", Mode = GameMode.Vsrg, KeyCount = 8, StarRating = 18.0 },
+                new BeatmapDifficulty { Name = "4K Double 11", DiffId = "b", Mode = GameMode.Vsrg, KeyCount = 8, TwoHalves = true, StarRating = 11.0 },
+                new BeatmapDifficulty { Name = "7K+1 15", DiffId = "c", Mode = GameMode.Vsrg, KeyCount = 8, ScratchMask = 1UL, StarRating = 15.0 }
+            };
+            var ordered = ChartSorter.OrderDifficulties(eightLane, context);
+            Assert.That(ordered.Select(d => d.Name), Is.EqualTo(new[] { "4K Double 11", "7K+1 15", "8K 18" }));
+        }
+
+        [Test]
+        public void DirectRatingSortIsInvariantToDifficultyPermutationWithinMixedScaleSet()
+        {
+            var diff7k = new BeatmapDifficulty { Name = "7K 40", DiffId = "d7", Mode = GameMode.Vsrg, KeyCount = 7, StarRating = 40.0 };
+            var diff4k = new BeatmapDifficulty { Name = "4K 10", DiffId = "d4", Mode = GameMode.Vsrg, KeyCount = 4, StarRating = 10.0 };
+            var mixedSet = Simple("Mixed 4K+7K", difficulties: new[] { diff7k, diff4k });
+            var pure4kMid = Simple(
+                "Pure 4K 20",
+                difficulties: new BeatmapDifficulty { Name = "4K 20", DiffId = "p4", Mode = GameMode.Vsrg, KeyCount = 4, StarRating = 20.0 });
+            var context = new SearchContext { RatingOf = d => d.StarRating };
+
+            var orderSevenFirst = new List<FilteredSet>
+            {
+                new(pure4kMid, pure4kMid.Difficulties),
+                new(mixedSet, new[] { diff7k, diff4k })
+            };
+            var orderFourFirst = new List<FilteredSet>
+            {
+                new(pure4kMid, pure4kMid.Difficulties),
+                new(mixedSet, new[] { diff4k, diff7k })
+            };
+
+            ChartSorter.Sort(orderSevenFirst, SortMode.Rating, context);
+            ChartSorter.Sort(orderFourFirst, SortMode.Rating, context);
+
+            Assert.That(orderSevenFirst.Select(r => r.Set.Meta.SongName), Is.EqualTo(new[] { "Mixed 4K+7K", "Pure 4K 20" }));
+            Assert.That(orderFourFirst.Select(r => r.Set.Meta.SongName), Is.EqualTo(orderSevenFirst.Select(r => r.Set.Meta.SongName)));
+        }
     }
 }

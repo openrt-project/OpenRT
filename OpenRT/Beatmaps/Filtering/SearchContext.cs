@@ -1,4 +1,5 @@
 using System;
+using OpenRT.Rating;
 
 namespace OpenRT.Beatmaps.Filtering
 {
@@ -25,6 +26,15 @@ namespace OpenRT.Beatmaps.Filtering
         /// time, which leaves the add-date sort and tie-break to the set key.
         /// </summary>
         public Func<BeatmapSet, DateTime>? DateAddedOf { get; init; }
+
+        /// <summary>
+        /// Optional comparability scale resolver for <see cref="SortMode.Rating"/> grouping.
+        /// Defaults to <see cref="RatingCatalog.ScaleFor(BeatmapDifficulty, bool)"/>.
+        /// </summary>
+        public Func<BeatmapDifficulty, string>? ScaleOf { get; init; }
+
+        /// <summary>The comparability scale of <paramref name="difficulty"/>.</summary>
+        public string ScaleFor(BeatmapDifficulty difficulty) => ScaleOf?.Invoke(difficulty) ?? RatingCatalog.ScaleFor(difficulty);
 
         /// <summary>The shown rating of <paramref name="difficulty"/>, or null when it is unknown or not a finite number.</summary>
         public double? RatingFor(BeatmapDifficulty difficulty)

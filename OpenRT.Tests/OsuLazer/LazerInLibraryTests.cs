@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Library;
 using OpenRT.Library.OsuLazer;
 using OpenRT.Storage;
@@ -38,7 +39,12 @@ namespace OpenRT.Tests.OsuLazer
             Database = OpenRtDatabase.Open(Data.Root);
             Songs = readBy == null
                 ? new SongLibrary(Data.Root, new LibraryStore(Database)) { OsuLazer = Lazer, Reading = Note }
-                : new SongLibrary(Data.Root, new LibraryStore(Database)) { OsuLazer = Lazer, Reading = Note, ReadBy = readBy };
+                : new SongLibrary(Data.Root, new LibraryStore(Database))
+                {
+                    OsuLazer = Lazer,
+                    Reading = Note,
+                    ReaderSpecs = format => new ChartReaderSpec(format, readBy, 0)
+                };
             open.AddRange([Database, Songs]);
         }
 

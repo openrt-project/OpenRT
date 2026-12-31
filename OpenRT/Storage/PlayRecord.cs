@@ -1,6 +1,7 @@
 using System;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Rating;
 
 namespace OpenRT.Storage
 {
@@ -130,6 +131,18 @@ namespace OpenRT.Storage
 
         /// <summary>Dated version of the official rating formula behind <see cref="Pp"/>, or empty.</summary>
         public string OfficialRatingVersion { get; init; } = "";
+
+        /// <summary>Foreign key into <c>rating_calculators</c> for the snapshot in <see cref="ChartRating"/> and <see cref="ChartSkillsets"/>.</summary>
+        public long? RatingCalcKey { get; init; }
+
+        /// <summary>Calculator metadata resolved into <see cref="RatingCalcKey"/> when persisting through <see cref="PlayStore"/>.</summary>
+        public CalcInfo? RatingCalculator { get; init; }
+
+        /// <summary>Chart difficulty at the played speed in <c>10^-decimals</c> (null when unrated).</summary>
+        public int? ChartRating { get; init; }
+
+        /// <summary>Packed per-slot chart skillset snapshot (<c>u16</c> slot mask + varints in <c>10^-decimals</c>), or null.</summary>
+        public byte[]? ChartSkillsets { get; init; }
 
         public long R7Score { get; init; }
         public double R7Accuracy { get; init; }

@@ -49,17 +49,17 @@ namespace OpenRT.Tests.Storage
                 {
                     new()
                     {
-                        EntryName = "typing.cbor", DiffId = "d-t", Name = "Typing", ChartHash = "h-t",
+                        EntryName = "typing.cbor", DiffId = "d-t", Name = "Typing", ChartHash = new string('1', 64),
                         Mode = GameMode.Typing, KeyCount = 41, ScratchMask = 0UL, MineCount = 0, NoteCount = 400
                     },
                     new()
                     {
-                        EntryName = "4k.cbor", DiffId = "d-4", Name = "4K Hard", ChartHash = "h-4",
+                        EntryName = "4k.cbor", DiffId = "d-4", Name = "4K Hard", ChartHash = new string('2', 64),
                         Mode = GameMode.Vsrg, KeyCount = 4, ScratchMask = 0UL, MineCount = 12, NoteCount = 512
                     },
                     new()
                     {
-                        EntryName = "7k1.cbor", DiffId = "d-71", Name = "7K+1 Another", ChartHash = "h-71",
+                        EntryName = "7k1.cbor", DiffId = "d-71", Name = "7K+1 Another", ChartHash = new string('3', 64),
                         Mode = GameMode.Vsrg, KeyCount = 8, ScratchMask = 1UL << 0, MineCount = 3, NoteCount = 900
                     }
                 }
@@ -146,26 +146,27 @@ namespace OpenRT.Tests.Storage
             store.SaveChanges(scope7k, new Dictionary<string, ChartRatings> { [sharedKey] = MakeRatings(13.4, 13.4) }, Array.Empty<string>());
             store.SaveChanges(scope8k, new Dictionary<string, ChartRatings> { [sharedKey] = MakeRatings(15.8, 15.8) }, Array.Empty<string>());
 
-            Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(22.0).Within(1e-9));
-            Assert.That(store.LoadValid(scope4k, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(9.2).Within(1e-9));
-            Assert.That(store.LoadValid(scope7k, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(13.4).Within(1e-9));
-            Assert.That(store.LoadValid(scope8k, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(15.8).Within(1e-9));
+            RatingKey sharedRk = RatingKey.FromString(sharedKey);
+            Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates)[sharedRk].RatingAt(1.0)!.Rr, Is.EqualTo(22.0).Within(0.001));
+            Assert.That(store.LoadValid(scope4k, RatingCache.Rates)[sharedRk].RatingAt(1.0)!.Rr, Is.EqualTo(9.2).Within(0.001));
+            Assert.That(store.LoadValid(scope7k, RatingCache.Rates)[sharedRk].RatingAt(1.0)!.Rr, Is.EqualTo(13.4).Within(0.001));
+            Assert.That(store.LoadValid(scope8k, RatingCache.Rates)[sharedRk].RatingAt(1.0)!.Rr, Is.EqualTo(15.8).Within(0.001));
 
             // Deleting 4K must leave Typing, 7K, and 8K untouched.
             store.SaveChanges(scope4k, new Dictionary<string, ChartRatings>(), new[] { sharedKey });
             Assert.That(store.LoadValid(scope4k, RatingCache.Rates), Is.Empty);
-            Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(22.0).Within(1e-9));
-            Assert.That(store.LoadValid(scope7k, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(13.4).Within(1e-9));
-            Assert.That(store.LoadValid(scope8k, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(15.8).Within(1e-9));
+            Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates)[sharedRk].RatingAt(1.0)!.Rr, Is.EqualTo(22.0).Within(0.001));
+            Assert.That(store.LoadValid(scope7k, RatingCache.Rates)[sharedRk].RatingAt(1.0)!.Rr, Is.EqualTo(13.4).Within(0.001));
+            Assert.That(store.LoadValid(scope8k, RatingCache.Rates)[sharedRk].RatingAt(1.0)!.Rr, Is.EqualTo(15.8).Within(0.001));
 
             // Bumping calc_version invalidates VSRG queries for v2 while keeping Typing valid.
             var scope7kV2 = scope7k with { CalcVersion = "next" };
             Assert.That(store.LoadValid(scope7kV2, RatingCache.Rates), Is.Empty);
-            Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Contains.Key(sharedKey));
+            Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Contains.Key(sharedRk));
 
             // Changing Typing model fingerprint invalidates Typing without affecting VSRG.
             Assert.That(store.LoadValid("model-fp-v2", officialVer, RatingCache.Rates), Is.Empty);
-            Assert.That(store.LoadValid(scope7k, RatingCache.Rates), Contains.Key(sharedKey));
+            Assert.That(store.LoadValid(scope7k, RatingCache.Rates), Contains.Key(sharedRk));
         }
 
         [Test]
@@ -201,8 +202,8 @@ namespace OpenRT.Tests.Storage
 
                 using var conn = db.CreateConnection();
                 Assert.That(
-                    ScalarLong(conn, $"SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4 AND calc_id = 'vsrg-multikey' AND calc_version = '{MultiKeyRatingCalculator.DefaultCalcVersion}';"),
-                    Is.EqualTo(RatingCache.Rates.Count));
+                    ScalarLong(conn, $"SELECT COUNT(*) FROM chart_ratings cr JOIN rating_calculators rc ON rc.calc_key = cr.calc_key WHERE rc.calc_id = 'mania-4k' AND rc.calc_version = '{MultiKeyRatingCalculator.DefaultCalcVersion}';"),
+                    Is.EqualTo(1L));
             }
 
             // Reopen and verify the cached VSRG rating loads from SQLite without invoking the rater.
@@ -215,7 +216,7 @@ namespace OpenRT.Tests.Storage
                 rater: d => { Interlocked.Increment(ref raterCalls); return RatingCache.Rate(d); });
             reloadedCache.Start(new[] { set });
             Assert.That(raterCalls, Is.EqualTo(0));
-            Assert.That(reloadedCache.RatingAt(diff, 1.0)!.Rr, Is.EqualTo(expected1x).Within(1e-9));
+            Assert.That(reloadedCache.RatingAt(diff, 1.0)!.Rr, Is.EqualTo(expected1x).Within(0.001));
         }
 
         [Test]
@@ -279,11 +280,11 @@ namespace OpenRT.Tests.Storage
             var typingOnly = ChartSearch.Run(typingCriteria, SortMode.Rating, library, context);
             Assert.That(typingOnly.Select(r => r.Set.Meta.SongName), Is.EqualTo(new[] { "Typing Low", "Typing High" }));
 
-            // Even without ActiveKeymode, Rating sort keeps Typing and VSRG partitioned rather than interleaving 5.0, 8.0, 12.0, 19.0, 30.0.
+            // Even without ActiveKeymode, Rating sort groups by calculator scale so Typing, 4K, and 7K never interleave.
             var mixedSorted = ChartSearch.Run("", SortMode.Rating, library, context);
             Assert.That(
                 mixedSorted.Select(r => r.Set.Meta.SongName),
-                Is.EqualTo(new[] { "Typing Low", "Typing High", "VSRG 4K Low", "VSRG 7K Mid", "VSRG 4K High" }));
+                Is.EqualTo(new[] { "Typing Low", "Typing High", "VSRG 4K Low", "VSRG 4K High", "VSRG 7K Mid" }));
         }
 
         [Test]
@@ -451,8 +452,8 @@ namespace OpenRT.Tests.Storage
 
                 using (var conn = db.CreateConnection())
                 {
-                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 7;"), Is.EqualTo(RatingCache.Rates.Count));
-                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4;"), Is.EqualTo(0L));
+                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings cr JOIN rating_calculators rc ON rc.calc_key = cr.calc_key WHERE rc.calc_id = 'mania-7k';"), Is.EqualTo(1L));
+                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings cr JOIN rating_calculators rc ON rc.calc_key = cr.calc_key WHERE rc.calc_id = 'mania-4k';"), Is.EqualTo(0L));
                 }
 
                 // Change the difficulty's keymode from 7K to 4K under the same rating_key and persist.
@@ -463,15 +464,15 @@ namespace OpenRT.Tests.Storage
 
                 using (var conn = db.CreateConnection())
                 {
-                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 7;"), Is.EqualTo(0L));
-                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4;"), Is.EqualTo(RatingCache.Rates.Count));
+                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings cr JOIN rating_calculators rc ON rc.calc_key = cr.calc_key WHERE rc.calc_id = 'mania-7k';"), Is.EqualTo(0L));
+                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings cr JOIN rating_calculators rc ON rc.calc_key = cr.calc_key WHERE rc.calc_id = 'mania-4k';"), Is.EqualTo(1L));
                 }
             }
 
             // Reopen and confirm the 4K rating loads cleanly with no orphaned 7K rows overwriting it.
             using var reopened = OpenRtDatabase.Open(root);
             using var reloaded = new RatingCache(new RatingStore(reopened), workers: 1, persist: false);
-            Assert.That(reloaded.RatingAt(diff, 1.0)!.Rr, Is.EqualTo(expected4k).Within(1e-9));
+            Assert.That(reloaded.RatingAt(diff, 1.0)!.Rr, Is.EqualTo(expected4k).Within(0.001));
         }
 
         [Test]

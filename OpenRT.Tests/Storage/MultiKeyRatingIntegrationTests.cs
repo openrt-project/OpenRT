@@ -73,9 +73,9 @@ namespace OpenRT.Tests.Storage
             var vsrg7k1Ratings = MakeRatings(rr1x: 19.3, sr1x: 19.3, chartHash: hash7k1, skillsets1x: sk7k1);
             var baselineRatings = MakeRatings(rr1x: 12.0, sr1x: 12.0, chartHash: hash4k, skillsets1x: null);
 
-            var scope4k = new RatingScope(GameMode.Vsrg, 4, MultiKeyRatingCalculator.DefaultCalcId, "1");
-            var scope7k1 = new RatingScope(GameMode.Vsrg, 8, MultiKeyRatingCalculator.DefaultCalcId, "1");
-            var scopeBaseline = new RatingScope(GameMode.Vsrg, 4, VsrgBaselineRatingCalculator.DefaultCalcId, "1");
+            var scope4k = RatingScope.For(KeymodeKey.Vsrg(4), "1");
+            var scope7k1 = RatingScope.For(KeymodeKey.Vsrg(8, 1UL), "1");
+            var scopeBaseline = RatingScope.For(KeymodeKey.Vsrg(4), "1", VsrgBaselineRatingCalculator.Instance);
 
             using (var db = OpenRtDatabase.Open(root))
             {
@@ -89,33 +89,37 @@ namespace OpenRT.Tests.Storage
             using var reopened = OpenRtDatabase.Open(root);
             var readStore = new RatingStore(reopened);
 
+            RatingKey sharedRk = RatingKey.FromString(sharedKey);
+            RatingKey typingRk = sharedRk;
+            RatingKey vsrg4kRk = sharedRk;
+            RatingKey vsrg7k1Rk = sharedRk;
+            RatingKey baselineRk = sharedRk;
+
             var loadedTyping = readStore.LoadValid(typingFp, official, RatingCache.Rates);
-            Assert.That(loadedTyping, Contains.Key(sharedKey));
-            Assert.That(loadedTyping[sharedKey].ChartHash, Is.EqualTo(""));
-            Assert.That(loadedTyping[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(21.4).Within(1e-9));
-            Assert.That(loadedTyping[sharedKey].RatingAt(1.0)!.Skillsets, Is.Null);
+            Assert.That(loadedTyping, Contains.Key(typingRk));
+            Assert.That(loadedTyping[typingRk].RatingAt(1.0)!.Rr, Is.EqualTo(21.4).Within(0.001));
+            Assert.That(loadedTyping[typingRk].RatingAt(1.0)!.Skillsets, Is.Null);
 
             var loaded4k = readStore.LoadValid(scope4k, RatingCache.Rates);
-            Assert.That(loaded4k, Contains.Key(sharedKey));
-            Assert.That(loaded4k[sharedKey].ChartHash, Is.EqualTo(hash4k));
-            Assert.That(loaded4k[sharedKey].RatingAt(1.0)!.Skillsets, Is.EqualTo(sk4k));
-            Assert.That(loaded4k[sharedKey].RatingAt(1.5)!.Skillsets, Is.EqualTo(sk4k.Scale(1.25)));
+            Assert.That(loaded4k, Contains.Key(vsrg4kRk));
+            Assert.That(loaded4k[vsrg4kRk].RatingAt(1.0)!.Skillsets, Is.EqualTo(sk4k));
+            Assert.That(loaded4k[vsrg4kRk].RatingAt(1.5)!.Skillsets, Is.EqualTo(sk4k.Scale(1.25)));
 
-            var loadedAllMk = readStore.LoadValidForCalculator(GameMode.Vsrg, MultiKeyRatingCalculator.DefaultCalcId, "1", RatingCache.Rates);
+            var loadedAllMk = readStore.LoadValidForEngine(RatingCatalog.ManiaMultiKeyEngine, "1", RatingCache.Rates);
             Assert.That(loadedAllMk, Has.Count.EqualTo(2));
-            var entry7k1 = loadedAllMk.Single(x => x.Scope.KeyCount == 8);
-            Assert.That(entry7k1.Ratings.ChartHash, Is.EqualTo(hash7k1));
+            var entry7k1 = loadedAllMk.Single(x => x.Calculator.Id == "mania-7k1");
+            Assert.That(entry7k1.RatingKey, Is.EqualTo(vsrg7k1Rk));
             Assert.That(entry7k1.Ratings.RatingAt(1.0)!.Skillsets, Is.EqualTo(sk7k1));
 
             var loadedBaseline = readStore.LoadValid(scopeBaseline, RatingCache.Rates);
-            Assert.That(loadedBaseline, Contains.Key(sharedKey));
-            Assert.That(loadedBaseline[sharedKey].RatingAt(1.0)!.Skillsets, Is.Null);
+            Assert.That(loadedBaseline, Contains.Key(baselineRk));
+            Assert.That(loadedBaseline[baselineRk].RatingAt(1.0)!.Skillsets, Is.Null);
 
             // Bumping calc_version invalidates only the bumped VSRG calculator scope; Typing and baseline stay intact.
             var scope4kV2 = scope4k with { CalcVersion = "2" };
             Assert.That(readStore.LoadValid(scope4kV2, RatingCache.Rates), Is.Empty);
-            Assert.That(readStore.LoadValid(typingFp, official, RatingCache.Rates), Contains.Key(sharedKey));
-            Assert.That(readStore.LoadValid(scopeBaseline, RatingCache.Rates), Contains.Key(sharedKey));
+            Assert.That(readStore.LoadValid(typingFp, official, RatingCache.Rates), Contains.Key(typingRk));
+            Assert.That(readStore.LoadValid(scopeBaseline, RatingCache.Rates), Contains.Key(baselineRk));
         }
 
         [Test]
@@ -141,7 +145,7 @@ namespace OpenRT.Tests.Storage
 
             using var db = OpenRtDatabase.Open(root);
             var store = new RatingStore(db);
-            store.SaveChanges(scope, new Dictionary<string, ChartRatings> { ["a.osu|a.osu"] = ratings }, Array.Empty<string>());
+            store.SaveChanges(scope, new Dictionary<string, ChartRatings> { [hash] = ratings }, Array.Empty<string>());
 
             Assert.That(store.TryLoadSkillsetsByChartHash(hash, GameMode.Vsrg, 4, scope.CalcId, scope.CalcVersion, 0.75), Is.EqualTo(sk075));
             Assert.That(store.TryLoadSkillsetsByChartHash(hash, GameMode.Vsrg, 4, scope.CalcId, scope.CalcVersion, 1.0), Is.EqualTo(sk100));
@@ -190,16 +194,16 @@ namespace OpenRT.Tests.Storage
                     MultiKeyRatingCalculator.DefaultCalcId,
                     MultiKeyRatingCalculator.DefaultCalcVersion,
                     1.0);
-                Assert.That(byHash, Is.EqualTo(expected1x.Skillsets));
+                AssertSkillsetsClose(byHash, expected1x.Skillsets);
             }
 
             int raterCalls = 0;
             using var reopened = OpenRtDatabase.Open(root);
             var reopenedStore = new RatingStore(reopened);
-            // Seed a legacy vsrg-baseline row for the same rating key to verify RatingCache.Load() keeps vsrg-multikey first.
+            // Seed a legacy vsrg-baseline row for the same rating key to verify RatingCache.Load() keeps mania-4k first.
             reopenedStore.SaveChanges(
                 new RatingScope(GameMode.Vsrg, 4, VsrgBaselineRatingCalculator.DefaultCalcId, VsrgBaselineRatingCalculator.DefaultCalcVersion),
-                new Dictionary<string, ChartRatings> { [RatingCache.KeyOf(diff)] = MakeRatings(5.0, 5.0, diff.ChartHash, null) },
+                new Dictionary<string, ChartRatings> { [RatingKey.FromDifficulty(diff).ToHex()] = MakeRatings(5.0, 5.0, diff.ChartHash, null) },
                 Array.Empty<string>());
             using var reloaded = new RatingCache(
                 reopenedStore,
@@ -208,7 +212,166 @@ namespace OpenRT.Tests.Storage
                 rater: d => { Interlocked.Increment(ref raterCalls); return RatingCache.Rate(d); });
             reloaded.Start(new[] { set });
             Assert.That(raterCalls, Is.EqualTo(0));
-            Assert.That(reloaded.TryGetSkillsets(diff, 1.0), Is.EqualTo(expected1x.Skillsets));
+            Assert.That(reloaded.TryGetSkillsets(diff, 1.0), Is.Not.Null);
+            AssertSkillsetsClose(reloaded.TryGetSkillsets(diff, 1.0), expected1x.Skillsets);
+        }
+
+        [Test]
+        public void TryLoadSkillsetsByChartHashDistinguishesSameChartHashChartsSavedViaRatingCache()
+        {
+            string archiveA = Path.Combine(root, "same-notes-a.ortm");
+            string archiveB = Path.Combine(root, "same-notes-b.ortm");
+            File.WriteAllText(archiveA, "same-notes-a");
+            File.WriteAllText(archiveB, "same-notes-b");
+
+            var setA = new BeatmapSet
+            {
+                SetKey = "same-a",
+                ArchivePath = archiveA,
+                FolderPath = root,
+                Meta = new BeatmapMeta { Bpm = 140.0, TimingPoints = { new TimingPoint { Time = TimeSpan.Zero, Bpm = 140.0 } } }
+            };
+            var setB = new BeatmapSet
+            {
+                SetKey = "same-b",
+                ArchivePath = archiveB,
+                FolderPath = root,
+                Meta = new BeatmapMeta { Bpm = 200.0, TimingPoints = { new TimingPoint { Time = TimeSpan.Zero, Bpm = 200.0 } } }
+            };
+
+            var diffA = BuildLoaded4kChart("4K Slow OD5", noteCount: 48);
+            diffA.OverallDifficulty = 5.0;
+            diffA.ParentSet = setA;
+            diffA.EntryName = "chart-a.json";
+            diffA.RatingHash = RatingHash.Of(diffA, setA.Meta);
+            setA.Difficulties.Add(diffA);
+
+            var diffB = BuildLoaded4kChart("4K Fast OD9", noteCount: 48);
+            diffB.OverallDifficulty = 9.0;
+            diffB.ParentSet = setB;
+            diffB.EntryName = "chart-b.json";
+            diffB.RatingHash = RatingHash.Of(diffB, setB.Meta);
+            setB.Difficulties.Add(diffB);
+
+            Assert.That(diffA.ChartHash, Is.EqualTo(diffB.ChartHash));
+            Assert.That(diffA.RatingHash, Is.Not.EqualTo(diffB.RatingHash));
+            RatingKey keyA = RatingKey.FromDifficulty(diffA);
+            RatingKey keyB = RatingKey.FromDifficulty(diffB);
+            Assert.That(keyA.MatchesSuffixHex(diffA.RatingHash), Is.True);
+            Assert.That(keyA.MatchesSuffixHex(diffB.RatingHash), Is.False);
+            Assert.That(keyB.MatchesSuffixHex(diffB.RatingHash), Is.True);
+
+            // Mutating OD, BPM, or using non-finite OD must still change the input digest in bytes 24..31.
+            diffA.OverallDifficulty = 6.5;
+            Assert.That(RatingKey.FromDifficulty(diffA), Is.Not.EqualTo(keyA));
+            Assert.That(RatingKey.FromDifficulty(diffA).MatchesSuffixHex(diffA.RatingHash), Is.True);
+            diffA.OverallDifficulty = double.NaN;
+            Assert.That(RatingKey.FromDifficulty(diffA), Is.Not.EqualTo(keyA));
+            diffA.OverallDifficulty = 5.0;
+            Assert.That(RatingKey.FromDifficulty(diffA), Is.EqualTo(keyA));
+
+            var skA = new SkillsetRatings(11.5, 10.2, 9.4, 10.8, 8.9, 8.1, 9.7, 0.0);
+            var skB = new SkillsetRatings(24.5, 22.1, 19.3, 21.4, 18.2, 17.6, 20.8, 0.0);
+
+            using var db = OpenRtDatabase.Open(root);
+            var store = new RatingStore(db);
+            using (var cache = new RatingCache(
+                store,
+                workers: 1,
+                persist: true,
+                rater: d => ReferenceEquals(d, diffA)
+                    ? MakeRatings(11.5, 11.5, d.ChartHash, skA)
+                    : MakeRatings(24.5, 24.5, d.ChartHash, skB)))
+            {
+                cache.RateNow(diffA);
+                cache.RateNow(diffB);
+                cache.Save();
+            }
+
+            var loadedA = store.TryLoadSkillsetsByChartHash(diffA.ChartHash, KeymodeKey.Vsrg(4), 1.0, diffA.RatingHash);
+            var loadedB = store.TryLoadSkillsetsByChartHash(diffB.ChartHash, KeymodeKey.Vsrg(4), 1.0, diffB.RatingHash);
+            AssertSkillsetsClose(loadedA, skA);
+            AssertSkillsetsClose(loadedB, skB);
+        }
+
+        [Test]
+        public void SiblingCalculatorsAndWantedLayoutsSharingRatingKeyDoNotEvictEachOther()
+        {
+            string archivePath = Path.Combine(root, "sibling-unidentified.ortm");
+            File.WriteAllText(archivePath, "sibling-unidentified-payload");
+            var info = new FileInfo(archivePath);
+
+            var set = new BeatmapSet { SetKey = "sib", ArchivePath = archivePath, FolderPath = root };
+            var diff4k = BuildLoaded4kChart("4K Unidentified", noteCount: 32);
+            diff4k.ChartHash = "";
+            diff4k.RatingHash = "";
+            diff4k.ParentSet = set;
+            diff4k.EntryName = "shared.json";
+
+            var diff7k = BuildLoaded4kChart("7K Unidentified", noteCount: 32);
+            diff7k.KeyCount = 7;
+            diff7k.ChartHash = "";
+            diff7k.RatingHash = "";
+            diff7k.ParentSet = set;
+            diff7k.EntryName = "shared.json";
+            set.Difficulties.Add(diff4k);
+            set.Difficulties.Add(diff7k);
+
+            RatingKey sharedRk = RatingKey.FromDifficulty(diff4k);
+            Assert.That(sharedRk.Length, Is.EqualTo(RatingKey.ShortLength));
+            Assert.That(RatingKey.FromDifficulty(diff7k), Is.EqualTo(sharedRk));
+
+            var baselineScope = RatingScope.For(KeymodeKey.Vsrg(4), engineOverride: VsrgBaselineRatingCalculator.Instance);
+            var baselineRatings = MakeRatings(9.5, 9.5, "", null);
+            baselineRatings.Length = info.Length;
+            baselineRatings.WriteTicks = info.LastWriteTimeUtc.Ticks;
+
+            using var db = OpenRtDatabase.Open(root);
+            var store = new RatingStore(db);
+
+            // Seed mania-4k-baseline under the exact same place-based RatingKey, and rate mania-4k + mania-7k via RatingCache.
+            store.SaveChanges(baselineScope.ToCalcInfo(), new Dictionary<RatingKey, ChartRatings> { [sharedRk] = baselineRatings }, Array.Empty<RatingKey>());
+            using (var seed = new RatingCache(
+                store,
+                workers: 1,
+                persist: true,
+                rater: d =>
+                {
+                    var r = MakeRatings(d.KeyCount == 4 ? 14.0 : 19.0, d.KeyCount == 4 ? 14.0 : 19.0, "", null);
+                    r.Length = info.Length;
+                    r.WriteTicks = info.LastWriteTimeUtc.Ticks;
+                    return r;
+                }))
+            {
+                seed.Start(new[] { set });
+                HangGuard.Until(() => !seed.Busy, "seed rating cache to finish");
+                seed.Save();
+            }
+
+            // Reopen and Start with both layouts wanted: neither mania-4k-baseline nor the two wanted layouts may be evicted.
+            int raterCalls = 0;
+            using (var reloaded = new RatingCache(
+                store,
+                workers: 1,
+                persist: true,
+                rater: d =>
+                {
+                    Interlocked.Increment(ref raterCalls);
+                    return MakeRatings(1.0, 1.0, "", null);
+                }))
+            {
+                reloaded.Start(new[] { set });
+                HangGuard.Until(() => !reloaded.Busy, "reloaded rating cache to finish");
+                reloaded.Save();
+
+                Assert.That(raterCalls, Is.EqualTo(0));
+                Assert.That(reloaded.RatingAt(diff4k, 1.0)!.Rr, Is.EqualTo(14.0).Within(0.001));
+                Assert.That(reloaded.RatingAt(diff7k, 1.0)!.Rr, Is.EqualTo(19.0).Within(0.001));
+            }
+
+            Assert.That(store.LoadValid(baselineScope, RatingCache.Rates), Contains.Key(sharedRk));
+            Assert.That(store.LoadValid(RatingScope.For(KeymodeKey.Vsrg(4)), RatingCache.Rates), Contains.Key(sharedRk));
+            Assert.That(store.LoadValid(RatingScope.For(KeymodeKey.Vsrg(7)), RatingCache.Rates), Contains.Key(sharedRk));
         }
 
         [Test]
@@ -315,12 +478,12 @@ namespace OpenRT.Tests.Storage
             var playStore = new PlayStore(db);
 
             ratingStore.SaveChanges(
-                new RatingScope(GameMode.Vsrg, 4, MultiKeyRatingCalculator.DefaultCalcId, MultiKeyRatingCalculator.DefaultCalcVersion),
-                new Dictionary<string, ChartRatings> { ["4k.osu|4k.osu"] = MakeRatings(16.0, 16.0, hash4k, sk4k) },
+                RatingScope.For(KeymodeKey.Vsrg(4)),
+                new Dictionary<string, ChartRatings> { [hash4k] = MakeRatings(16.0, 16.0, hash4k, sk4k) },
                 Array.Empty<string>());
             ratingStore.SaveChanges(
-                new RatingScope(GameMode.Vsrg, 8, MultiKeyRatingCalculator.DefaultCalcId, MultiKeyRatingCalculator.DefaultCalcVersion),
-                new Dictionary<string, ChartRatings> { ["7k1.bms|7k1.bms"] = MakeRatings(20.0, 20.0, hash7k1, sk7k1) },
+                RatingScope.For(KeymodeKey.Vsrg(8, 1UL)),
+                new Dictionary<string, ChartRatings> { [hash7k1] = MakeRatings(20.0, 20.0, hash7k1, sk7k1) },
                 Array.Empty<string>());
 
             playStore.UpsertAsync(MakePlay("Replays/4k.ortr", hash4k, "Stream Sprint [4K]", GameMode.Vsrg, 4, 0UL, accuracy: 93.0, rhythmScore: 16.0)).GetAwaiter().GetResult();
@@ -402,6 +565,16 @@ namespace OpenRT.Tests.Storage
             Assert.That(profileScreen.IsOpen, Is.True);
             stack.KeyDown(new TimestampedKeyEvent(Key.Escape, true, ModifierKeys.None, 50.0));
             Assert.That(profileScreen.IsOpen, Is.False);
+        }
+
+        private static void AssertSkillsetsClose(SkillsetRatings? actual, SkillsetRatings expected)
+        {
+            Assert.That(actual, Is.Not.Null);
+            for (int i = 0; i < SkillsetRatings.Count; i++)
+            {
+                var id = (SkillsetId)i;
+                Assert.That(actual!.Value[id], Is.EqualTo(expected[id]).Within(0.001), id.ToString());
+            }
         }
 
         private static ChartRatings MakeRatings(double rr1x, double sr1x, string chartHash, SkillsetRatings? skillsets1x) => new()

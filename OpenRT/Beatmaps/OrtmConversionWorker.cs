@@ -75,6 +75,9 @@ namespace OpenRT.Beatmaps
             }
         }
 
+        /// <summary>Reader descriptor stamped onto <c>converted_reader_key</c>; defaults to the current <c>rtm</c> reader.</summary>
+        internal ChartReaderSpec ReaderSpec { get; init; } = ChartReading.ReaderFor(ChartReading.FormatRtm);
+
         private bool CanPersist => persist && store.Database.IsWritable;
 
         /// <param name="dataRoot">Player data folder containing <c>Cache/Maps/</c>.</param>
@@ -128,6 +131,7 @@ namespace OpenRT.Beatmaps
                     return;
 
                 var conversionStates = ReadConversionStates();
+                long? currentReaderKey = ReadCurrentReaderKey();
                 var wantedPaths = new HashSet<string>(StringComparer.Ordinal);
                 var expectedOutputs = new HashSet<string>(PathComparer);
                 var candidates = new Dictionary<string, WorkItem>(StringComparer.Ordinal);
@@ -152,12 +156,21 @@ namespace OpenRT.Beatmaps
                     wantedPaths.Add(fullPath);
                     expectedOutputs.Add(outputPath);
 
-                    bool upToDate = conversionStates.TryGetValue(fullPath, out var state)
+                    bool hasState = conversionStates.TryGetValue(fullPath, out var state);
+                    bool readerMatches = currentReaderKey.HasValue
+                        && hasState
+                        && state!.ConvertedReaderKey == currentReaderKey.Value
                         && state.ConvertedLength == length
-                        && state.ConvertedWriteTicks == writeTicks
-                        && !string.IsNullOrEmpty(state.ConvertedOrtmPath)
-                        && PathComparer.Equals(Path.GetFullPath(state.ConvertedOrtmPath), outputPath)
-                        && File.Exists(outputPath);
+                        && state.ConvertedWriteTicks == writeTicks;
+
+                    bool knownFailure = readerMatches
+                        && state!.ConvertedOrtmPath is { Length: 0 };
+
+                    bool upToDate = knownFailure
+                        || (readerMatches
+                            && !string.IsNullOrEmpty(state!.ConvertedOrtmPath)
+                            && PathComparer.Equals(Path.GetFullPath(state.ConvertedOrtmPath), outputPath)
+                            && File.Exists(outputPath));
 
                     if (!upToDate)
                         todo.Add(item);
@@ -365,6 +378,39 @@ namespace OpenRT.Beatmaps
                 {
                     string reason = result.Errors.Count > 0 ? result.Errors[0]?.ToString() ?? "conversion failed" : "conversion failed";
                     Console.WriteLine($"[WARN] ERR_ORTM_CONVERSION_FAILED: {item.SourcePath}: {reason}");
+
+                    bool isPermanentFailure = !result.Succeeded
+                        && !result.IsTransientFailure
+                        && result.Errors.Count > 0
+                        && !HasTransientErrorCode(result.Errors);
+                    if (isPermanentFailure && !stop.IsCancellationRequested)
+                    {
+                        var afterFailure = new FileInfo(item.SourcePath);
+                        if (!afterFailure.Exists)
+                        {
+                            CleanupRemovedOutput(item.SourcePath, item.OutputPath);
+                            return false;
+                        }
+                        if (afterFailure.Length != length || afterFailure.LastWriteTimeUtc.Ticks != writeTicks)
+                            return true;
+
+                        lock (outputLock)
+                        {
+                            if (stop.IsCancellationRequested || IsStaleOrRemoved(item.SourcePath, claimedGeneration))
+                            {
+                                if (IsRemovedFromLibrary(item.SourcePath))
+                                {
+                                    TryDeleteFile(item.OutputPath);
+                                    TryClearConversion(item.SourcePath);
+                                }
+                                return false;
+                            }
+
+                            TryDeleteFile(item.OutputPath);
+                        }
+
+                        store.RecordConversionFailure(item.SourcePath, length, writeTicks, ReaderSpec);
+                    }
                     return false;
                 }
 
@@ -392,7 +438,7 @@ namespace OpenRT.Beatmaps
                     FileReplacement.Move(tempPath, item.OutputPath, overwrite: true);
                 }
 
-                store.RecordConversion(item.SourcePath, item.OutputPath, length, writeTicks);
+                store.RecordConversion(item.SourcePath, item.OutputPath, length, writeTicks, ReaderSpec);
                 Interlocked.Increment(ref converted);
                 return false;
             }
@@ -438,6 +484,29 @@ namespace OpenRT.Beatmaps
         {
             var info = ChartLibrary.ResolveArchiveFile(item.SourcePath);
             return info != null ? item with { Length = info.Length, WriteTicks = info.LastWriteTimeUtc.Ticks } : null;
+        }
+
+        private static bool HasTransientErrorCode(IReadOnlyList<OrtmDiagnostic> errors)
+        {
+            for (int i = 0; i < errors.Count; i++)
+            {
+                if (string.Equals(errors[i]?.Code, "ERR_ORTM_IO_FAILED", StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        private long? ReadCurrentReaderKey()
+        {
+            try
+            {
+                return store.TryGetReaderKey(ReaderSpec);
+            }
+            catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ObjectDisposedException)
+            {
+                Console.WriteLine($"[WARN] ERR_ORTM_STATE_READ_FAILED: {store.Database.DatabasePath}: {ex.Message}");
+                return null;
+            }
         }
 
         private Dictionary<string, ConversionState> ReadConversionStates()

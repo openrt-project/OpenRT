@@ -15,25 +15,25 @@ namespace OpenRT.Library.OsuLazer
     /// </summary>
     internal sealed class LazerSource : SongSource
     {
-        private readonly record struct Song(LazerSongFiles? Files, string Mark, DateTime Added);
+        private readonly record struct Song(LazerSongFiles? Files, long Stamp, DateTime Added);
 
         private readonly LazerLibrary library;
         private readonly IReadOnlyDictionary<string, ChartIndexEntry> known;
-        private readonly string readBy;
+        private readonly long? currentOsuReaderKey;
         private readonly Func<CancellationTokenSource> interrupted;
         private readonly ConcurrentDictionary<string, Song> songs = new(StringComparer.Ordinal);
         private volatile bool wasRead;
 
         /// <param name="root">osu!'s folder, or where it should be.</param>
-        /// <param name="readBy">The build that reads songs; a song that it could not read is not read again until osu! changes it.</param>
+        /// <param name="currentOsuReaderKey">The active <c>chart_readers</c> key for osu! charts; a song that this reader could not read is not read again until osu! changes it.</param>
         /// <param name="interrupted">Ends a reading that runs; asked anew before each.</param>
         public LazerSource(
-            LazerLibrary library, string root, IReadOnlyDictionary<string, ChartIndexEntry> known, string readBy, Func<CancellationTokenSource> interrupted)
+            LazerLibrary library, string root, IReadOnlyDictionary<string, ChartIndexEntry> known, long? currentOsuReaderKey, Func<CancellationTokenSource> interrupted)
             : base(root)
         {
             this.library = library;
             this.known = known;
-            this.readBy = readBy;
+            this.currentOsuReaderKey = currentOsuReaderKey;
             this.interrupted = interrupted;
         }
 
@@ -57,7 +57,7 @@ namespace OpenRT.Library.OsuLazer
             if (!IsThere(_ => true)) yield break;
 
             var remembered = Remembered();
-            var marks = remembered.ToDictionary(song => song.Key, song => song.Value.Entry.Stamp);
+            var marks = remembered.ToDictionary(song => song.Key, song => LazerSet.StampToHex(song.Value.Entry.Stamp));
             if (ReadWithTurns(marks, goOn) is not var (reading, since)) yield break;
 
             var listed = new Dictionary<Guid, string>();
@@ -67,15 +67,17 @@ namespace OpenRT.Library.OsuLazer
                 foreach (LazerSet set in read.Changed)
                 {
                     var files = new LazerSongFiles(Root, set);
-                    songs[files.Place] = new Song(files, listed[set.Id] = set.ComputeMark(), files.AddedUtc);
+                    long stamp = LazerSet.StampOf(set.ComputeMark());
+                    listed[set.Id] = LazerSet.StampToHex(stamp);
+                    songs[files.Place] = new Song(files, stamp, files.AddedUtc);
                     fresh[set.Id] = files;
                 }
                 var gone = read.Gone.ToHashSet();
                 foreach (var (id, mark) in since.Songs)
                 {
                     if (gone.Contains(id) || listed.ContainsKey(id)) continue;
-                    if (remembered.TryGetValue(id, out var song) && song.Entry.Stamp == mark) songs[song.Place] = AsRemembered(song.Entry);
-                    else if (since.Fresh.TryGetValue(id, out var files)) songs[files.Place] = new Song(fresh[id] = files, mark, files.AddedUtc);
+                    if (remembered.TryGetValue(id, out var song) && LazerSet.StampToHex(song.Entry.Stamp) == mark) songs[song.Place] = AsRemembered(song.Entry);
+                    else if (since.Fresh.TryGetValue(id, out var files)) songs[files.Place] = new Song(fresh[id] = files, LazerSet.StampOf(mark), files.AddedUtc);
                     else continue;
                     listed[id] = mark;
                 }
@@ -86,7 +88,7 @@ namespace OpenRT.Library.OsuLazer
                 {
                     if (song.Entry.State == StoredSongState.Missing) continue;
                     songs[song.Place] = AsRemembered(song.Entry);
-                    listed[id] = song.Entry.Stamp;
+                    listed[id] = LazerSet.StampToHex(song.Entry.Stamp);
                 }
             }
 
@@ -118,21 +120,21 @@ namespace OpenRT.Library.OsuLazer
         private static Song AsRemembered(ChartIndexEntry entry) =>
             new(entry.StoredFiles, entry.Stamp, new DateTime(Math.Clamp(entry.WriteTicks, 0, DateTime.MaxValue.Ticks), DateTimeKind.Utc));
 
-        // The songs that need no look at osu!'s database: those with their files, and those this build could not read.
+        // The songs that need no look at osu!'s database: those with their files, and those this reader could not read.
         private Dictionary<Guid, (string Place, ChartIndexEntry Entry)> Remembered()
         {
             var songs = new Dictionary<Guid, (string, ChartIndexEntry)>();
             foreach (var (place, entry) in known)
             {
-                if (entry.SourceKind != LazerSongFiles.SourceKind || entry.Stamp.Length == 0) continue;
-                if (entry.StoredFiles == null && entry.ReadBy != readBy) continue;
+                if (entry.SourceKind != LazerSongFiles.SourceKind || entry.Stamp == 0) continue;
+                if (entry.StoredFiles == null && (!currentOsuReaderKey.HasValue || entry.ReaderKey != currentOsuReaderKey.Value)) continue;
                 if (LazerSongFiles.IdOf(place) is { } id && LazerSongFiles.PlaceOf(Root, id) == place) songs[id] = (place, entry);
             }
             return songs;
         }
 
         public override FoundSong? Look(string path) =>
-            songs.TryGetValue(path, out Song song) ? new FoundSong(0, 0, song.Mark, song.Added, IsFolder: true) : null;
+            songs.TryGetValue(path, out Song song) ? new FoundSong(0, 0, song.Stamp, song.Added, IsFolder: true, Format: ChartReading.FormatOsu) : null;
 
         public override BeatmapSet? Read(string path) =>
             songs[path].Files is { } files ? ExternalFolderChartSource.LoadStored(files, loadNotes: false) : null;

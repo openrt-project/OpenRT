@@ -189,6 +189,173 @@ namespace OpenRT.Storage
                 """),
             new UpgradeStep(2026123106, """
                 ALTER TABLE charts ADD COLUMN song TEXT;
+                """),
+            new UpgradeStep(2026123107, """
+                CREATE TABLE chart_readers (
+                    reader_key INTEGER PRIMARY KEY,
+                    format TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    revision INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (format, version, revision)
+                ) STRICT;
+                CREATE TEMP TABLE _upgrade_charts_2026123108 AS
+                SELECT
+                    map_set_id,
+                    ROW_NUMBER() OVER (PARTITION BY map_set_id ORDER BY sort_order, id) - 1 AS sort_order,
+                    COALESCE(unhex(chart_hash), X'') AS chart_hash,
+                    diff_id, entry_name, name, overall_difficulty, star_rating,
+                    bg_file, background_entry_name, custom_keys_enabled, number_row_enabled, spacebar_enabled,
+                    note_count, tap_count, hold_count, catch_count, mine_count, roll_count, typing_section_count, length_ticks,
+                    mode, key_count, scratch_mask, two_halves, first_ticks,
+                    COALESCE(unhex(rating_hash), X'') AS rating_hash,
+                    COALESCE(unhex(source_file_sha256), X'') AS source_file_sha256,
+                    source_chart,
+                    COALESCE(unhex(bms_md5), X'') AS bms_md5,
+                    song
+                FROM charts;
+                DROP TABLE charts;
+                CREATE TABLE map_sets_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    set_key TEXT NOT NULL,
+                    source_path TEXT NOT NULL UNIQUE,
+                    source_kind INTEGER NOT NULL DEFAULT 0,
+                    is_archive INTEGER NOT NULL,
+                    file_length INTEGER NOT NULL,
+                    write_ticks INTEGER NOT NULL,
+                    converted_ortm_path TEXT,
+                    converted_length INTEGER,
+                    converted_write_ticks INTEGER,
+                    converted_reader_key INTEGER REFERENCES chart_readers(reader_key),
+                    mapset_id TEXT NOT NULL DEFAULT '',
+                    song_name TEXT NOT NULL DEFAULT '',
+                    title_romanized TEXT NOT NULL DEFAULT '',
+                    artist_name TEXT NOT NULL DEFAULT '',
+                    artist_romanized TEXT NOT NULL DEFAULT '',
+                    mapper TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    tags TEXT NOT NULL DEFAULT '',
+                    language TEXT NOT NULL DEFAULT '',
+                    is_explicit INTEGER NOT NULL DEFAULT 0,
+                    bpm REAL NOT NULL DEFAULT 120.0,
+                    offset_ticks INTEGER NOT NULL DEFAULT 0,
+                    preview_time_ticks INTEGER NOT NULL DEFAULT 0,
+                    audio_file TEXT NOT NULL DEFAULT '',
+                    video_file TEXT,
+                    video_start_ticks INTEGER,
+                    has_custom_hitsounds INTEGER NOT NULL DEFAULT 0,
+                    has_storyboard INTEGER NOT NULL DEFAULT 0,
+                    audio_entry_name TEXT,
+                    background_entry_name TEXT,
+                    background_files_json TEXT NOT NULL DEFAULT '[]',
+                    timing_points_json TEXT NOT NULL DEFAULT '[]',
+                    date_added_ticks INTEGER NOT NULL DEFAULT 0,
+                    state INTEGER NOT NULL DEFAULT 0,
+                    stamp INTEGER NOT NULL DEFAULT 0,
+                    reader_key INTEGER REFERENCES chart_readers(reader_key),
+                    audio_is_key_sound INTEGER NOT NULL DEFAULT 0,
+                    video_entry_name TEXT,
+                    stored_files BLOB
+                );
+                INSERT INTO map_sets_new (
+                    id, set_key, source_path, source_kind, is_archive, file_length, write_ticks,
+                    converted_ortm_path, converted_length, converted_write_ticks, converted_reader_key,
+                    mapset_id, song_name, title_romanized, artist_name, artist_romanized,
+                    mapper, source, description, tags, language, is_explicit, bpm,
+                    offset_ticks, preview_time_ticks, audio_file, video_file, video_start_ticks,
+                    has_custom_hitsounds, has_storyboard, audio_entry_name, background_entry_name,
+                    background_files_json, timing_points_json, date_added_ticks, state, stamp,
+                    reader_key, audio_is_key_sound, video_entry_name, stored_files
+                )
+                SELECT
+                    id, set_key, source_path, source_kind, is_archive, file_length, write_ticks,
+                    converted_ortm_path, converted_length, converted_write_ticks, NULL,
+                    mapset_id, song_name, title_romanized, artist_name, artist_romanized,
+                    mapper, source, description, tags, language, is_explicit, bpm,
+                    offset_ticks, preview_time_ticks, audio_file, video_file, video_start_ticks,
+                    has_custom_hitsounds, has_storyboard, audio_entry_name, background_entry_name,
+                    background_files_json, timing_points_json, date_added_ticks, state, 0,
+                    NULL, audio_is_key_sound, video_entry_name, stored_files
+                FROM map_sets;
+                DROP TABLE map_sets;
+                ALTER TABLE map_sets_new RENAME TO map_sets;
+                CREATE INDEX idx_map_sets_set_key ON map_sets(set_key);
+                CREATE TABLE charts (
+                    map_set_id INTEGER NOT NULL REFERENCES map_sets(id) ON DELETE CASCADE,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    chart_hash BLOB NOT NULL DEFAULT X'',
+                    diff_id TEXT NOT NULL DEFAULT '',
+                    entry_name TEXT NOT NULL DEFAULT '',
+                    name TEXT NOT NULL DEFAULT '',
+                    overall_difficulty REAL NOT NULL,
+                    star_rating REAL NOT NULL DEFAULT 1.0,
+                    bg_file TEXT,
+                    background_entry_name TEXT,
+                    custom_keys_enabled INTEGER NOT NULL DEFAULT 0,
+                    number_row_enabled INTEGER NOT NULL DEFAULT 0,
+                    spacebar_enabled INTEGER NOT NULL DEFAULT 0,
+                    note_count INTEGER NOT NULL DEFAULT 0,
+                    tap_count INTEGER NOT NULL DEFAULT 0,
+                    hold_count INTEGER NOT NULL DEFAULT 0,
+                    catch_count INTEGER NOT NULL DEFAULT 0,
+                    mine_count INTEGER NOT NULL DEFAULT 0,
+                    roll_count INTEGER NOT NULL DEFAULT 0,
+                    typing_section_count INTEGER NOT NULL DEFAULT 0,
+                    length_ticks INTEGER NOT NULL DEFAULT 0,
+                    mode INTEGER NOT NULL DEFAULT 0,
+                    key_count INTEGER NOT NULL DEFAULT 41,
+                    scratch_mask INTEGER NOT NULL DEFAULT 0,
+                    two_halves INTEGER NOT NULL DEFAULT 0,
+                    first_ticks INTEGER NOT NULL DEFAULT 0,
+                    rating_hash BLOB NOT NULL DEFAULT X'',
+                    source_file_sha256 BLOB NOT NULL DEFAULT X'',
+                    source_chart TEXT NOT NULL DEFAULT '',
+                    bms_md5 BLOB NOT NULL DEFAULT X'',
+                    song TEXT,
+                    PRIMARY KEY (map_set_id, sort_order)
+                ) WITHOUT ROWID;
+                INSERT INTO charts (
+                    map_set_id, sort_order, chart_hash, diff_id, entry_name, name, overall_difficulty, star_rating,
+                    bg_file, background_entry_name, custom_keys_enabled, number_row_enabled, spacebar_enabled,
+                    note_count, tap_count, hold_count, catch_count, mine_count, roll_count, typing_section_count, length_ticks,
+                    mode, key_count, scratch_mask, two_halves, first_ticks,
+                    rating_hash, source_file_sha256, source_chart, bms_md5, song
+                )
+                SELECT
+                    map_set_id, sort_order, chart_hash, diff_id, entry_name, name, overall_difficulty, star_rating,
+                    bg_file, background_entry_name, custom_keys_enabled, number_row_enabled, spacebar_enabled,
+                    note_count, tap_count, hold_count, catch_count, mine_count, roll_count, typing_section_count, length_ticks,
+                    mode, key_count, scratch_mask, two_halves, first_ticks,
+                    rating_hash, source_file_sha256, source_chart, bms_md5, song
+                FROM _upgrade_charts_2026123108;
+                DROP TABLE _upgrade_charts_2026123108;
+                CREATE INDEX idx_charts_hash ON charts(chart_hash);
+                CREATE TABLE rating_calculators (
+                    calc_key INTEGER PRIMARY KEY,
+                    calc_id TEXT NOT NULL,
+                    calc_version TEXT NOT NULL,
+                    revision INTEGER NOT NULL DEFAULT 0,
+                    engine TEXT NOT NULL,
+                    scale TEXT NOT NULL,
+                    decimals INTEGER NOT NULL DEFAULT 2,
+                    slots TEXT NOT NULL,
+                    model_sha256 TEXT NOT NULL,
+                    UNIQUE (calc_id, calc_version, revision)
+                ) STRICT;
+                DROP TABLE chart_ratings;
+                CREATE TABLE chart_ratings (
+                    calc_key INTEGER NOT NULL REFERENCES rating_calculators(calc_key),
+                    rating_key BLOB NOT NULL,
+                    main_blob BLOB NOT NULL,
+                    skill_blob BLOB,
+                    file_length INTEGER NOT NULL DEFAULT 0,
+                    write_ticks INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (calc_key, rating_key),
+                    CHECK (length(rating_key) IN (16, 32))
+                ) STRICT, WITHOUT ROWID;
+                ALTER TABLE plays ADD COLUMN rating_calc_key INTEGER REFERENCES rating_calculators(calc_key);
+                ALTER TABLE plays ADD COLUMN chart_rating INTEGER;
+                ALTER TABLE plays ADD COLUMN chart_skillsets BLOB;
                 """)
         ]);
 
@@ -206,12 +373,17 @@ namespace OpenRT.Storage
         /// <summary>What to run on a database of <paramref name="version"/>, in this order.</summary>
         public IEnumerable<string> StepsFrom(int version) => Steps.SkipWhile(step => step.From != version).Select(step => step.Sql);
 
-        // chart_ratings keys rows by (rating_key, rate, mode, key_count, calc_id) and omits a foreign key to charts so
-        // cached ratings survive map_sets/charts rebuilds and keep Typing and VSRG calculators partitioned.
+        // chart_readers registers per-format chart reader metadata (format, version, revision) so changing one format's
+        // reader invalidates only sets of that format without forcing a full library re-read on new builds.
+        //
+        // rating_calculators registers immutable calculator metadata (id, version, revision, engine, scale, decimals, slots,
+        // model_sha256). chart_ratings stores one packed row per (calc_key, rating_key) and omits a foreign key to charts so
+        // cached ratings survive map_sets/charts rebuilds and keep calculators partitioned by layout.
         //
         // The r7_ columns of plays hold the result at R7. An empty r7_grade says that there is none yet, and an empty r7_version
         // puts the play in line for it. halves is 1 or 2, the halves of the layout a play was played in, or 0 where a play does not
-        // say.
+        // say. rating_calc_key, chart_rating, and chart_skillsets snapshot the chart's rating at the played speed so profile
+        // skillsets survive deleted charts.
         //
         // Songs are keyed by BeatmapSet.SetKey in song_state and music_queue, never by map_sets.id, which a re-import
         // replaces, and for the same reason no foreign key ties these rows to map_sets. The title and artist find a song again
@@ -220,6 +392,14 @@ namespace OpenRT.Storage
         // stored_files is only there for songs of an osu!lazer library: for each file its name and its SHA-256, as
         // LazerSongFiles packs them. source_path is then osu!'s folder and osu!'s ID of the set, and write_ticks when it was added.
         private const string TablesSql = """
+            CREATE TABLE chart_readers (
+                reader_key INTEGER PRIMARY KEY,
+                format TEXT NOT NULL,
+                version TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 0,
+                UNIQUE (format, version, revision)
+            ) STRICT;
+
             CREATE TABLE map_sets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 set_key TEXT NOT NULL,
@@ -231,6 +411,7 @@ namespace OpenRT.Storage
                 converted_ortm_path TEXT,
                 converted_length INTEGER,
                 converted_write_ticks INTEGER,
+                converted_reader_key INTEGER REFERENCES chart_readers(reader_key),
                 mapset_id TEXT NOT NULL DEFAULT '',
                 song_name TEXT NOT NULL DEFAULT '',
                 title_romanized TEXT NOT NULL DEFAULT '',
@@ -256,8 +437,8 @@ namespace OpenRT.Storage
                 timing_points_json TEXT NOT NULL DEFAULT '[]',
                 date_added_ticks INTEGER NOT NULL DEFAULT 0,
                 state INTEGER NOT NULL DEFAULT 0,
-                stamp TEXT NOT NULL DEFAULT '',
-                read_by TEXT NOT NULL DEFAULT '',
+                stamp INTEGER NOT NULL DEFAULT 0,
+                reader_key INTEGER REFERENCES chart_readers(reader_key),
                 audio_is_key_sound INTEGER NOT NULL DEFAULT 0,
                 video_entry_name TEXT,
                 stored_files BLOB
@@ -265,17 +446,14 @@ namespace OpenRT.Storage
             CREATE INDEX idx_map_sets_set_key ON map_sets(set_key);
 
             CREATE TABLE charts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
                 map_set_id INTEGER NOT NULL REFERENCES map_sets(id) ON DELETE CASCADE,
-                chart_hash TEXT NOT NULL DEFAULT '',
                 sort_order INTEGER NOT NULL DEFAULT 0,
+                chart_hash BLOB NOT NULL DEFAULT X'',
                 diff_id TEXT NOT NULL DEFAULT '',
                 entry_name TEXT NOT NULL DEFAULT '',
                 name TEXT NOT NULL DEFAULT '',
                 overall_difficulty REAL NOT NULL,
                 star_rating REAL NOT NULL DEFAULT 1.0,
-                star_rating_nc REAL,
-                star_rating_ht REAL,
                 bg_file TEXT,
                 background_entry_name TEXT,
                 custom_keys_enabled INTEGER NOT NULL DEFAULT 0,
@@ -294,17 +472,14 @@ namespace OpenRT.Storage
                 scratch_mask INTEGER NOT NULL DEFAULT 0,
                 two_halves INTEGER NOT NULL DEFAULT 0,
                 first_ticks INTEGER NOT NULL DEFAULT 0,
-                rating_hash TEXT NOT NULL DEFAULT '',
-                source_file_sha256 TEXT NOT NULL DEFAULT '',
-                reading_version TEXT NOT NULL DEFAULT '',
+                rating_hash BLOB NOT NULL DEFAULT X'',
+                source_file_sha256 BLOB NOT NULL DEFAULT X'',
                 source_chart TEXT NOT NULL DEFAULT '',
-                bms_md5 TEXT NOT NULL DEFAULT '',
-                song TEXT
-            );
+                bms_md5 BLOB NOT NULL DEFAULT X'',
+                song TEXT,
+                PRIMARY KEY (map_set_id, sort_order)
+            ) WITHOUT ROWID;
             CREATE INDEX idx_charts_hash ON charts(chart_hash);
-            CREATE INDEX idx_charts_map_set ON charts(map_set_id);
-            CREATE INDEX idx_charts_mode_keys ON charts(mode, key_count, scratch_mask);
-            CREATE INDEX idx_charts_source_file ON charts(source_file_sha256, source_chart);
 
             CREATE TABLE chart_notes (
                 chart_hash TEXT NOT NULL PRIMARY KEY,
@@ -314,29 +489,29 @@ namespace OpenRT.Storage
             );
 
 
+            CREATE TABLE rating_calculators (
+                calc_key INTEGER PRIMARY KEY,
+                calc_id TEXT NOT NULL,
+                calc_version TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 0,
+                engine TEXT NOT NULL,
+                scale TEXT NOT NULL,
+                decimals INTEGER NOT NULL DEFAULT 2,
+                slots TEXT NOT NULL,
+                model_sha256 TEXT NOT NULL,
+                UNIQUE (calc_id, calc_version, revision)
+            ) STRICT;
+
             CREATE TABLE chart_ratings (
-                rating_key TEXT NOT NULL,
-                chart_hash TEXT NOT NULL DEFAULT '',
-                rate REAL NOT NULL,
-                mode INTEGER NOT NULL DEFAULT 0,
-                key_count INTEGER NOT NULL DEFAULT 41,
-                calc_id TEXT NOT NULL DEFAULT 'typing',
-                calc_version TEXT NOT NULL DEFAULT '',
+                calc_key INTEGER NOT NULL REFERENCES rating_calculators(calc_key),
+                rating_key BLOB NOT NULL,
+                main_blob BLOB NOT NULL,
+                skill_blob BLOB,
                 file_length INTEGER NOT NULL DEFAULT 0,
                 write_ticks INTEGER NOT NULL DEFAULT 0,
-                model_fingerprint TEXT NOT NULL,
-                official_version TEXT NOT NULL,
-                overall_difficulty REAL,
-                tempo_bpm REAL,
-                timing_hash TEXT NOT NULL DEFAULT '',
-                rr REAL,
-                rr_status INTEGER NOT NULL,
-                sr REAL,
-                failed INTEGER NOT NULL DEFAULT 0,
-                updated_utc TEXT NOT NULL,
-                PRIMARY KEY (rating_key, rate, mode, key_count, calc_id)
-            );
-            CREATE INDEX idx_chart_ratings_hash ON chart_ratings(chart_hash, rate);
+                PRIMARY KEY (calc_key, rating_key),
+                CHECK (length(rating_key) IN (16, 32))
+            ) STRICT, WITHOUT ROWID;
 
             CREATE TABLE plays (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -404,7 +579,10 @@ namespace OpenRT.Storage
                 profile_id TEXT NOT NULL DEFAULT '',
                 chart_rating_version TEXT NOT NULL DEFAULT '',
                 play_rating_version TEXT NOT NULL DEFAULT '',
-                official_rating_version TEXT NOT NULL DEFAULT ''
+                official_rating_version TEXT NOT NULL DEFAULT '',
+                rating_calc_key INTEGER REFERENCES rating_calculators(calc_key),
+                chart_rating INTEGER,
+                chart_skillsets BLOB
             );
             CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
             CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);

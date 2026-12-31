@@ -521,14 +521,10 @@ namespace OpenRT.Tests.Versions
                     Assert.That(raterCalls, Is.EqualTo(1));
                 }
 
-                // Verify SQLite stores OD, tempo BPM, timing hash, playback rates, and dated calc_version.
-                string expectedTiming = RatingHash.TimingOf(set1.Meta);
+                // Verify SQLite stores packed rows under rating_calculators and rejects mismatched inputs.
                 var loaded = store.LoadValid(RhythmRating.FormulaOf(File.ReadAllBytes(modelPath)), OfficialFormulas.CacheVersion, RatingCache.Rates);
                 Assert.That(loaded, Has.Count.EqualTo(1));
-                var stored = loaded.Values.Single();
-                Assert.That(stored.OverallDifficulty, Is.EqualTo(7.0));
-                Assert.That(stored.TempoBpm, Is.EqualTo(150.0));
-                Assert.That(stored.TimingHash, Is.EqualTo(expectedTiming));
+                Assert.That(loaded, Contains.Key(RatingKey.FromDifficulty(set1.Difficulties[0])));
 
                 // Same inputs -> cache hit, zero recalculation.
                 using (var cacheSame = new RatingCache(store, modelPath: modelPath, workers: 1, persist: true, rater: FakeRater))
@@ -558,7 +554,7 @@ namespace OpenRT.Tests.Versions
                     Assert.That(raterCalls, Is.EqualTo(3));
                 }
 
-                // Same primary BPM, different mid-song timing point -> timing_hash differs -> recalculates!
+                // Same primary BPM, different mid-song timing point -> timing digest differs -> recalculates!
                 using (var cacheTiming = new RatingCache(store, modelPath: modelPath, workers: 1, persist: true, rater: FakeRater))
                 {
                     cacheTiming.Start(new[] { MakeSet(od: 9.0, bpm: 180.0, secondTimingBpm: 200.0) });
@@ -575,7 +571,7 @@ namespace OpenRT.Tests.Versions
                 {
                     using var cmd = conn.CreateCommand();
                     cmd.Transaction = tx;
-                    cmd.CommandText = "UPDATE chart_ratings SET calc_version = '2026-01-01';";
+                    cmd.CommandText = "UPDATE rating_calculators SET calc_version = '2026-01-01' WHERE calc_id = 'rhythm-typer';";
                     cmd.ExecuteNonQuery();
                 });
                 using (var cacheVer = new RatingCache(store, modelPath: modelPath, workers: 1, persist: true, rater: FakeRater))
@@ -1049,28 +1045,28 @@ namespace OpenRT.Tests.Versions
                 Assert.That(seed.TryGet(MakeSet(od: 0.0, bpm: double.NegativeInfinity).Difficulties[0], out _), Is.False);
             }
 
-            // Stored rows missing overall_difficulty, tempo_bpm, or timing_hash must be treated as stale.
-            foreach (string clearSql in new[]
+            // Corrupt stored main_blob payloads must be treated as stale and recalculated.
+            foreach (string corruptSql in new[]
             {
-                "UPDATE chart_ratings SET overall_difficulty = NULL;",
-                "UPDATE chart_ratings SET tempo_bpm = NULL;",
-                "UPDATE chart_ratings SET timing_hash = '';"
+                "UPDATE chart_ratings SET main_blob = X'0200';",
+                "UPDATE chart_ratings SET main_blob = X'01FF';",
+                "UPDATE chart_ratings SET main_blob = X'010001000000';"
             })
             {
                 db.ExecuteWriteTransaction((conn, tx) =>
                 {
                     using var cmd = conn.CreateCommand();
                     cmd.Transaction = tx;
-                    cmd.CommandText = clearSql;
+                    cmd.CommandText = corruptSql;
                     cmd.ExecuteNonQuery();
                 });
 
                 int before = raterCalls;
                 using var reopened = new RatingCache(store, modelPath: modelPath, workers: 1, persist: true, rater: FakeRater);
-                Assert.That(reopened.TryGet(zeroSet.Difficulties[0], out _), Is.False, clearSql);
+                Assert.That(reopened.TryGet(zeroSet.Difficulties[0], out _), Is.False, corruptSql);
                 reopened.Start(new[] { zeroSet });
                 SpinWait.SpinUntil(() => !reopened.Busy, TimeSpan.FromSeconds(5));
-                Assert.That(raterCalls, Is.EqualTo(before + 1), clearSql);
+                Assert.That(raterCalls, Is.EqualTo(before + 1), corruptSql);
             }
         }
 
@@ -1540,7 +1536,7 @@ namespace OpenRT.Tests.Versions
 
             using var db = OpenRtDatabase.Open(root);
             var store = new RatingStore(db);
-            var vsrgScope = new RatingScope(GameMode.Vsrg, 4, MultiKeyRatingCalculator.DefaultCalcId, MultiKeyRatingCalculator.DefaultCalcVersion);
+            var vsrgScope = RatingScope.For(KeymodeKey.Vsrg(4));
             const string key = "sibling-test.ortm|chart:0";
             const string modelFp = "model-fp";
             const string officialVer = "official-ver";
@@ -1557,26 +1553,27 @@ namespace OpenRT.Tests.Versions
                     Rate = r,
                     RrStatus = RatingStatus.Rated,
                     Rr = 10.0 + r,
-                    Sr = 5.0
+                    Sr = 5.0,
+                    Skillsets = new SkillsetRatings(10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 0.0)
                 }).ToList()
             };
 
             string[] corruptions =
             {
-                "UPDATE chart_ratings SET overall_difficulty = NULL WHERE rate = 1.0;",
-                "UPDATE chart_ratings SET tempo_bpm = NULL WHERE rate = 1.0;",
-                "UPDATE chart_ratings SET timing_hash = '' WHERE rate = 1.0;",
-                "UPDATE chart_ratings SET overall_difficulty = 9.5 WHERE rate = 1.0;",
-                "UPDATE chart_ratings SET tempo_bpm = 222.0 WHERE rate = 1.0;",
-                "UPDATE chart_ratings SET timing_hash = 'other-hash' WHERE rate = 1.0;"
+                "UPDATE chart_ratings SET main_blob = X'0200';",
+                "UPDATE chart_ratings SET main_blob = X'01000004000000';",
+                "UPDATE chart_ratings SET main_blob = X'010000040000F00000';",
+                "UPDATE chart_ratings SET skill_blob = X'0100FF' WHERE skill_blob IS NOT NULL;"
             };
 
             foreach (string sql in corruptions)
             {
-                store.SaveChanges(new Dictionary<string, ChartRatings> { [key] = MakeValid() }, Array.Empty<string>(), modelFp, officialVer);
-                store.SaveChanges(vsrgScope, new Dictionary<string, ChartRatings> { [key] = MakeValid() }, Array.Empty<string>());
-                Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Contains.Key(key), sql);
-                Assert.That(store.LoadValidForCalculator(GameMode.Vsrg, vsrgScope.CalcId, vsrgScope.CalcVersion, RatingCache.Rates), Has.Count.EqualTo(1), sql);
+                var valid = MakeValid();
+                RatingKey expectedRk = RatingKey.FromString(key);
+                store.SaveChanges(new Dictionary<string, ChartRatings> { [key] = valid }, Array.Empty<string>(), modelFp, officialVer);
+                store.SaveChanges(vsrgScope, new Dictionary<string, ChartRatings> { [key] = valid }, Array.Empty<string>());
+                Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Contains.Key(expectedRk), sql);
+                Assert.That(store.LoadValidForEngine(RatingCatalog.ManiaMultiKeyEngine, vsrgScope.CalcVersion, RatingCache.Rates), Has.Count.EqualTo(1), sql);
 
                 db.ExecuteWriteTransaction((conn, tx) =>
                 {
@@ -1586,8 +1583,15 @@ namespace OpenRT.Tests.Versions
                     cmd.ExecuteNonQuery();
                 });
 
-                Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Is.Empty, sql);
-                Assert.That(store.LoadValidForCalculator(GameMode.Vsrg, vsrgScope.CalcId, vsrgScope.CalcVersion, RatingCache.Rates), Is.Empty, sql);
+                if (sql.Contains("skill_blob", StringComparison.Ordinal))
+                {
+                    Assert.That(store.LoadValidForEngine(RatingCatalog.ManiaMultiKeyEngine, vsrgScope.CalcVersion, RatingCache.Rates), Is.Empty, sql);
+                }
+                else
+                {
+                    Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Is.Empty, sql);
+                    Assert.That(store.LoadValidForEngine(RatingCatalog.ManiaMultiKeyEngine, vsrgScope.CalcVersion, RatingCache.Rates), Is.Empty, sql);
+                }
             }
         }
 

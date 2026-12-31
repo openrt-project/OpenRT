@@ -18,53 +18,78 @@ namespace OpenRT.Storage
         long WriteTicks,
         string? ConvertedOrtmPath,
         long? ConvertedLength,
-        long? ConvertedWriteTicks);
+        long? ConvertedWriteTicks,
+        long? ConvertedReaderKey = null);
 
     /// <summary>
-    /// Reads and updates the metadata of every song in SQLite (<c>map_sets</c> and <c>charts</c>); rows of archives have
-    /// <c>is_archive = 1</c>, rows of song folders and of songs of osu!lazer 0.
+    /// Reads and updates the metadata of every song in SQLite (<c>map_sets</c>, <c>charts</c>, and <c>chart_readers</c>);
+    /// rows of archives have <c>is_archive = 1</c>, rows of song folders and of songs of osu!lazer 0.
     /// </summary>
     public sealed class LibraryStore
     {
+        private const string SelectChartReadersSql = """
+            SELECT reader_key, format, version, revision
+            FROM chart_readers;
+            """;
+
+        private const string SelectChartReaderKeySql = """
+            SELECT reader_key
+            FROM chart_readers
+            WHERE format = $format AND version = $version AND revision = $revision
+            LIMIT 1;
+            """;
+
+        private const string InsertChartReaderSql = """
+            INSERT INTO chart_readers (format, version, revision)
+            VALUES ($format, $version, $revision)
+            ON CONFLICT(format, version, revision) DO NOTHING;
+            SELECT reader_key
+            FROM chart_readers
+            WHERE format = $format AND version = $version AND revision = $revision
+            LIMIT 1;
+            """;
+
         private const string SelectMapSetsSql = """
             SELECT
-                id,
-                set_key,
-                source_path,
-                source_kind,
-                file_length,
-                write_ticks,
-                mapset_id,
-                song_name,
-                title_romanized,
-                artist_name,
-                artist_romanized,
-                mapper,
-                source,
-                description,
-                tags,
-                language,
-                is_explicit,
-                bpm,
-                offset_ticks,
-                preview_time_ticks,
-                audio_file,
-                video_file,
-                video_start_ticks,
-                has_custom_hitsounds,
-                has_storyboard,
-                audio_entry_name,
-                background_entry_name,
-                background_files_json,
-                timing_points_json,
-                is_archive,
-                state,
-                stamp,
-                read_by,
-                audio_is_key_sound,
-                video_entry_name,
-                stored_files
-            FROM map_sets;
+                ms.id,
+                ms.set_key,
+                ms.source_path,
+                ms.source_kind,
+                ms.file_length,
+                ms.write_ticks,
+                ms.mapset_id,
+                ms.song_name,
+                ms.title_romanized,
+                ms.artist_name,
+                ms.artist_romanized,
+                ms.mapper,
+                ms.source,
+                ms.description,
+                ms.tags,
+                ms.language,
+                ms.is_explicit,
+                ms.bpm,
+                ms.offset_ticks,
+                ms.preview_time_ticks,
+                ms.audio_file,
+                ms.video_file,
+                ms.video_start_ticks,
+                ms.has_custom_hitsounds,
+                ms.has_storyboard,
+                ms.audio_entry_name,
+                ms.background_entry_name,
+                ms.background_files_json,
+                ms.timing_points_json,
+                ms.is_archive,
+                ms.state,
+                ms.stamp,
+                ms.reader_key,
+                ms.audio_is_key_sound,
+                ms.video_entry_name,
+                ms.stored_files,
+                cr.version
+            FROM map_sets ms
+            LEFT JOIN chart_readers cr ON cr.reader_key = ms.reader_key;
             """;
 
         private const string SelectChartsSql = """
@@ -76,8 +101,6 @@ namespace OpenRT.Storage
                 chart_hash,
                 overall_difficulty,
                 star_rating,
-                star_rating_nc,
-                star_rating_ht,
                 bg_file,
                 background_entry_name,
                 custom_keys_enabled,
@@ -98,12 +121,11 @@ namespace OpenRT.Storage
                 first_ticks,
                 rating_hash,
                 source_file_sha256,
-                reading_version,
                 source_chart,
                 bms_md5,
                 song
             FROM charts
-            ORDER BY map_set_id, sort_order, id;
+            ORDER BY map_set_id, sort_order;
             """;
 
         private const string DeleteMapSetSql = "DELETE FROM map_sets WHERE source_path = $source_path;";
@@ -111,52 +133,52 @@ namespace OpenRT.Storage
         private const string InsertMapSetSql = """
             INSERT INTO map_sets (
                 set_key, source_path, source_kind, is_archive, file_length, write_ticks,
-                converted_ortm_path, converted_length, converted_write_ticks,
+                converted_ortm_path, converted_length, converted_write_ticks, converted_reader_key,
                 mapset_id, song_name, title_romanized, artist_name, artist_romanized,
                 mapper, source, description, tags, language, is_explicit, bpm,
                 offset_ticks, preview_time_ticks, audio_file, video_file, video_start_ticks,
                 has_custom_hitsounds, has_storyboard, audio_entry_name, background_entry_name,
-                background_files_json, timing_points_json, state, stamp, read_by, audio_is_key_sound, video_entry_name,
+                background_files_json, timing_points_json, state, stamp, reader_key, audio_is_key_sound, video_entry_name,
                 stored_files
             ) VALUES (
                 $set_key, $source_path, $source_kind, $is_archive, $file_length, $write_ticks,
-                $converted_ortm_path, $converted_length, $converted_write_ticks,
+                $converted_ortm_path, $converted_length, $converted_write_ticks, $converted_reader_key,
                 $mapset_id, $song_name, $title_romanized, $artist_name, $artist_romanized,
                 $mapper, $source, $description, $tags, $language, $is_explicit, $bpm,
                 $offset_ticks, $preview_time_ticks, $audio_file, $video_file, $video_start_ticks,
                 $has_custom_hitsounds, $has_storyboard, $audio_entry_name, $background_entry_name,
-                $background_files_json, $timing_points_json, $state, $stamp, $read_by, $audio_is_key_sound, $video_entry_name,
+                $background_files_json, $timing_points_json, $state, $stamp, $reader_key, $audio_is_key_sound, $video_entry_name,
                 $stored_files
             ) RETURNING id;
             """;
 
         private const string InsertChartSql = """
             INSERT INTO charts (
-                map_set_id, chart_hash, sort_order, diff_id, entry_name, name, overall_difficulty,
-                star_rating, star_rating_nc, star_rating_ht, bg_file, background_entry_name,
+                map_set_id, sort_order, chart_hash, diff_id, entry_name, name, overall_difficulty,
+                star_rating, bg_file, background_entry_name,
                 custom_keys_enabled, number_row_enabled, spacebar_enabled,
                 note_count, tap_count, hold_count, catch_count, mine_count, roll_count, typing_section_count, length_ticks,
                 mode, key_count, scratch_mask, two_halves, first_ticks, rating_hash,
-                source_file_sha256, reading_version, source_chart, bms_md5, song
+                source_file_sha256, source_chart, bms_md5, song
             ) VALUES (
-                $map_set_id, $chart_hash, $sort_order, $diff_id, $entry_name, $name, $overall_difficulty,
-                $star_rating, $star_rating_nc, $star_rating_ht, $bg_file, $background_entry_name,
+                $map_set_id, $sort_order, $chart_hash, $diff_id, $entry_name, $name, $overall_difficulty,
+                $star_rating, $bg_file, $background_entry_name,
                 $custom_keys_enabled, $number_row_enabled, $spacebar_enabled,
                 $note_count, $tap_count, $hold_count, $catch_count, $mine_count, $roll_count, $typing_section_count, $length_ticks,
                 $mode, $key_count, $scratch_mask, $two_halves, $first_ticks, $rating_hash,
-                $source_file_sha256, $reading_version, $source_chart, $bms_md5, $song
+                $source_file_sha256, $source_chart, $bms_md5, $song
             );
             """;
 
         private const string SelectExistingSetSql = """
-            SELECT file_length, write_ticks, converted_ortm_path, converted_length, converted_write_ticks
+            SELECT file_length, write_ticks, converted_ortm_path, converted_length, converted_write_ticks, converted_reader_key
             FROM map_sets
             WHERE source_path = $source_path;
             """;
 
         private const string SelectConversionStatesSql = """
             SELECT source_path, source_kind, file_length, write_ticks,
-                   converted_ortm_path, converted_length, converted_write_ticks
+                   converted_ortm_path, converted_length, converted_write_ticks, converted_reader_key
             FROM map_sets
             WHERE is_archive = 1 AND state = 0;
             """;
@@ -165,7 +187,8 @@ namespace OpenRT.Storage
             UPDATE map_sets
             SET converted_ortm_path = $converted_ortm_path,
                 converted_length = $converted_length,
-                converted_write_ticks = $converted_write_ticks
+                converted_write_ticks = $converted_write_ticks,
+                converted_reader_key = $converted_reader_key
             WHERE source_path = $source_path;
             """;
 
@@ -173,7 +196,8 @@ namespace OpenRT.Storage
             UPDATE map_sets
             SET converted_ortm_path = NULL,
                 converted_length = NULL,
-                converted_write_ticks = NULL
+                converted_write_ticks = NULL,
+                converted_reader_key = NULL
             WHERE source_path = $source_path;
             """;
 
@@ -202,11 +226,77 @@ namespace OpenRT.Storage
             WriteQueue = writeQueue;
         }
 
+        /// <summary>Loads every registered row of <c>chart_readers</c> without writing to the database.</summary>
+        public Dictionary<ChartReaderSpec, long> LoadReaderKeys()
+        {
+            var keys = new Dictionary<ChartReaderSpec, long>();
+            using var connection = Database.CreateConnection();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = SelectChartReadersSql;
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                long key = reader.GetInt64(0);
+                var spec = new ChartReaderSpec(reader.GetString(1), reader.GetString(2), reader.GetInt32(3));
+                keys[spec] = key;
+            }
+            return keys;
+        }
+
+        /// <summary>Returns the <c>reader_key</c> for <paramref name="spec"/> if already registered, else null.</summary>
+        public long? TryGetReaderKey(ChartReaderSpec spec)
+        {
+            using var connection = Database.CreateConnection();
+            return TryGetReaderKey(connection, transaction: null, spec);
+        }
+
+        /// <summary>
+        /// Ensures a row exists in <c>chart_readers</c> for <paramref name="spec"/> and returns its <c>reader_key</c>.
+        /// Avoids opening a write transaction when the row already exists.
+        /// </summary>
+        public long EnsureChartReader(ChartReaderSpec spec)
+        {
+            if (TryGetReaderKey(spec) is long existing)
+                return existing;
+            if (!Database.IsWritable)
+                throw new InvalidOperationException("ERR_DB_READ_ONLY: database is read-only; cannot register chart reader.");
+
+            long key = 0;
+            ExecuteWrite((conn, tx) => key = EnsureChartReader(conn, tx, spec));
+            return key;
+        }
+
+        internal static long? TryGetReaderKey(SqliteConnection connection, SqliteTransaction? transaction, ChartReaderSpec spec)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = SelectChartReaderKeySql;
+            cmd.Parameters.AddWithValue("$format", spec.Format);
+            cmd.Parameters.AddWithValue("$version", spec.Version);
+            cmd.Parameters.AddWithValue("$revision", spec.Revision);
+            object? value = cmd.ExecuteScalar();
+            return value is long key ? key : null;
+        }
+
+        internal static long EnsureChartReader(SqliteConnection connection, SqliteTransaction transaction, ChartReaderSpec spec)
+        {
+            if (TryGetReaderKey(connection, transaction, spec) is long existing)
+                return existing;
+
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = InsertChartReaderSql;
+            cmd.Parameters.AddWithValue("$format", spec.Format);
+            cmd.Parameters.AddWithValue("$version", spec.Version);
+            cmd.Parameters.AddWithValue("$revision", spec.Revision);
+            return (long)cmd.ExecuteScalar()!;
+        }
+
         /// <summary>Every song the database remembers, by its <see cref="BeatmapSet.Place"/>.</summary>
         public Dictionary<string, ChartIndexEntry> LoadEntries()
         {
             var byPath = new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal);
-            var byId = new Dictionary<long, ChartIndexEntry>();
+            var byId = new Dictionary<long, (ChartIndexEntry Entry, string ReaderVersion)>();
 
             using (var connection = Database.CreateConnection())
             {
@@ -219,8 +309,9 @@ namespace OpenRT.Storage
                         long id = reader.GetInt64(0);
                         string sourcePath = reader.GetString(2);
                         var entry = ReadEntry(reader);
+                        string readerVersion = reader.IsDBNull(36) ? "" : reader.GetString(36);
                         byPath[sourcePath] = entry;
-                        byId[id] = entry;
+                        byId[id] = (entry, readerVersion);
                     }
                 }
 
@@ -231,16 +322,26 @@ namespace OpenRT.Storage
                     using var reader = chartsCmd.ExecuteReader();
                     long lastMapSetId = -1;
                     ChartIndexEntry? currentEntry = null;
+                    string currentReaderVersion = "";
                     while (reader.Read())
                     {
                         long mapSetId = reader.GetInt64(0);
                         if (mapSetId != lastMapSetId)
                         {
                             lastMapSetId = mapSetId;
-                            byId.TryGetValue(mapSetId, out currentEntry);
+                            if (byId.TryGetValue(mapSetId, out var pair))
+                            {
+                                currentEntry = pair.Entry;
+                                currentReaderVersion = pair.ReaderVersion;
+                            }
+                            else
+                            {
+                                currentEntry = null;
+                                currentReaderVersion = "";
+                            }
                         }
                         if (currentEntry == null) continue;
-                        currentEntry.Difficulties.Add(ReadDifficulty(reader));
+                        currentEntry.Difficulties.Add(ReadDifficulty(reader, currentReaderVersion));
                     }
                 }
             }
@@ -300,15 +401,36 @@ namespace OpenRT.Storage
 
                 using var insertSetCmd = CreateInsertSetCommand(connection, transaction, out var setParams);
                 using var insertChartCmd = CreateInsertChartCommand(connection, transaction, out var chartParams);
+                var resolvedReaders = new Dictionary<ChartReaderSpec, long>();
 
                 foreach (var (sourcePath, entry) in upserts)
                 {
                     var preserved = ReadPreservedIfUnchanged(existingSetCmd, existingSetPath, sourcePath, entry);
 
+                    long? readerKey = entry.ReaderKey;
+                    if (!readerKey.HasValue && entry.ReaderSpec is { } spec)
+                    {
+                        if (!resolvedReaders.TryGetValue(spec, out long resolved))
+                        {
+                            resolved = EnsureChartReader(connection, transaction, spec);
+                            resolvedReaders[spec] = resolved;
+                        }
+                        readerKey = resolved;
+                        entry.ReaderKey = resolved;
+                    }
+
                     deletePath.Value = sourcePath;
                     deleteCmd.ExecuteNonQuery();
 
-                    BindSet(setParams, sourcePath, entry, preserved.ConvertedOrtmPath, preserved.ConvertedLength, preserved.ConvertedWriteTicks);
+                    BindSet(
+                        setParams,
+                        sourcePath,
+                        entry,
+                        readerKey,
+                        preserved.ConvertedOrtmPath,
+                        preserved.ConvertedLength,
+                        preserved.ConvertedWriteTicks,
+                        preserved.ConvertedReaderKey);
                     long mapSetId = (long)insertSetCmd.ExecuteScalar()!;
 
                     var difficulties = entry.Difficulties;
@@ -343,7 +465,8 @@ namespace OpenRT.Storage
                     reader.GetInt64(3),
                     reader.IsDBNull(4) ? null : reader.GetString(4),
                     reader.IsDBNull(5) ? null : reader.GetInt64(5),
-                    reader.IsDBNull(6) ? null : reader.GetInt64(6));
+                    reader.IsDBNull(6) ? null : reader.GetInt64(6),
+                    reader.IsDBNull(7) ? null : reader.GetInt64(7));
             }
             return states;
         }
@@ -353,15 +476,18 @@ namespace OpenRT.Storage
             string sourcePath,
             string convertedOrtmPath,
             long convertedLength,
-            long convertedWriteTicks)
+            long convertedWriteTicks,
+            ChartReaderSpec? reader = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
             ArgumentException.ThrowIfNullOrWhiteSpace(convertedOrtmPath);
             if (!Database.IsWritable)
                 return;
 
+            ChartReaderSpec spec = reader ?? ChartReading.ReaderFor(ChartReading.FormatRtm);
             ExecuteWrite((connection, transaction) =>
             {
+                long readerKey = EnsureChartReader(connection, transaction, spec);
                 using var updateSetCmd = connection.CreateCommand();
                 updateSetCmd.Transaction = transaction;
                 updateSetCmd.CommandText = UpdateConversionSql;
@@ -369,6 +495,37 @@ namespace OpenRT.Storage
                 updateSetCmd.Parameters.AddWithValue("$converted_ortm_path", convertedOrtmPath);
                 updateSetCmd.Parameters.AddWithValue("$converted_length", convertedLength);
                 updateSetCmd.Parameters.AddWithValue("$converted_write_ticks", convertedWriteTicks);
+                updateSetCmd.Parameters.AddWithValue("$converted_reader_key", readerKey);
+                updateSetCmd.ExecuteNonQuery();
+            });
+        }
+
+        /// <summary>
+        /// Records a permanent <c>.rtm</c> conversion failure for the exact file size, write time, and reader, storing an
+        /// empty <c>converted_ortm_path</c> so subsequent launches do not retry it until the file or reader changes.
+        /// </summary>
+        public void RecordConversionFailure(
+            string sourcePath,
+            long convertedLength,
+            long convertedWriteTicks,
+            ChartReaderSpec? reader = null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+            if (!Database.IsWritable)
+                return;
+
+            ChartReaderSpec spec = reader ?? ChartReading.ReaderFor(ChartReading.FormatRtm);
+            ExecuteWrite((connection, transaction) =>
+            {
+                long readerKey = EnsureChartReader(connection, transaction, spec);
+                using var updateSetCmd = connection.CreateCommand();
+                updateSetCmd.Transaction = transaction;
+                updateSetCmd.CommandText = UpdateConversionSql;
+                updateSetCmd.Parameters.AddWithValue("$source_path", sourcePath);
+                updateSetCmd.Parameters.AddWithValue("$converted_ortm_path", "");
+                updateSetCmd.Parameters.AddWithValue("$converted_length", convertedLength);
+                updateSetCmd.Parameters.AddWithValue("$converted_write_ticks", convertedWriteTicks);
+                updateSetCmd.Parameters.AddWithValue("$converted_reader_key", readerKey);
                 updateSetCmd.ExecuteNonQuery();
             });
         }
@@ -404,7 +561,8 @@ namespace OpenRT.Storage
         private readonly record struct PreservedConversion(
             string? ConvertedOrtmPath,
             long? ConvertedLength,
-            long? ConvertedWriteTicks);
+            long? ConvertedWriteTicks,
+            long? ConvertedReaderKey);
 
         private static PreservedConversion ReadPreservedIfUnchanged(
             SqliteCommand existingSetCmd,
@@ -420,7 +578,8 @@ namespace OpenRT.Storage
             return new PreservedConversion(
                 reader.IsDBNull(2) ? null : reader.GetString(2),
                 reader.IsDBNull(3) ? null : reader.GetInt64(3),
-                reader.IsDBNull(4) ? null : reader.GetInt64(4));
+                reader.IsDBNull(4) ? null : reader.GetInt64(4),
+                reader.IsDBNull(5) ? null : reader.GetInt64(5));
         }
 
         private static ChartIndexEntry ReadEntry(SqliteDataReader reader)
@@ -432,7 +591,8 @@ namespace OpenRT.Storage
             {
                 // Without its files the song cannot be opened, so it is read anew; it keeps its key, as it has not gone.
                 entry.State = StoredSongState.Unreadable;
-                entry.Stamp = "";
+                entry.Stamp = 0L;
+                entry.ReaderKey = null;
             }
             return entry;
         }
@@ -471,16 +631,16 @@ namespace OpenRT.Storage
             BackgroundEntryName = reader.IsDBNull(26) ? null : reader.GetString(26),
             IsFolder = reader.GetInt64(29) == 0,
             State = (StoredSongState)reader.GetInt32(30),
-            Stamp = reader.GetString(31),
-            ReadBy = reader.GetString(32),
+            Stamp = reader.GetInt64(31),
+            ReaderKey = reader.IsDBNull(32) ? null : reader.GetInt64(32),
             AudioIsKeySound = reader.GetInt64(33) != 0,
             VideoEntryName = reader.IsDBNull(34) ? null : reader.GetString(34)
         };
 
-        private static DifficultySummary ReadDifficulty(SqliteDataReader reader)
+        private static DifficultySummary ReadDifficulty(SqliteDataReader reader, string readerVersion)
         {
-            var mode = (GameMode)reader.GetInt32(21);
-            int keyCount = reader.GetInt32(22);
+            var mode = (GameMode)reader.GetInt32(19);
+            int keyCount = reader.GetInt32(20);
             if (mode == GameMode.Typing && keyCount <= 0)
                 keyCount = FormatKeys.KeyCount;
 
@@ -489,50 +649,49 @@ namespace OpenRT.Storage
                 EntryName = reader.GetString(1),
                 DiffId = reader.GetString(2),
                 Name = reader.GetString(3),
-                ChartHash = reader.GetString(4),
+                ChartHash = BlobToHex(reader, 4),
                 OverallDifficulty = reader.GetDouble(5),
                 StarRating = reader.GetDouble(6),
-                StarRatingNC = reader.IsDBNull(7) ? null : reader.GetDouble(7),
-                StarRatingHT = reader.IsDBNull(8) ? null : reader.GetDouble(8),
-                BgFile = reader.IsDBNull(9) ? null : reader.GetString(9),
-                BackgroundEntryName = reader.IsDBNull(10) ? null : reader.GetString(10),
-                CustomKeysEnabled = reader.GetInt64(11) != 0,
-                NumberRowEnabled = reader.GetInt64(12) != 0,
-                SpacebarEnabled = reader.GetInt64(13) != 0,
-                NoteCount = reader.GetInt32(14),
-                TapCount = reader.GetInt32(15),
-                HoldCount = reader.GetInt32(16),
-                CatchCount = reader.GetInt32(17),
-                MineCount = reader.GetInt32(18),
-                TypingSectionCount = reader.GetInt32(19),
-                Length = TimeSpan.FromTicks(reader.GetInt64(20)),
+                BgFile = reader.IsDBNull(7) ? null : reader.GetString(7),
+                BackgroundEntryName = reader.IsDBNull(8) ? null : reader.GetString(8),
+                CustomKeysEnabled = reader.GetInt64(9) != 0,
+                NumberRowEnabled = reader.GetInt64(10) != 0,
+                SpacebarEnabled = reader.GetInt64(11) != 0,
+                NoteCount = reader.GetInt32(12),
+                TapCount = reader.GetInt32(13),
+                HoldCount = reader.GetInt32(14),
+                CatchCount = reader.GetInt32(15),
+                MineCount = reader.GetInt32(16),
+                TypingSectionCount = reader.GetInt32(17),
+                Length = TimeSpan.FromTicks(reader.GetInt64(18)),
                 Mode = mode,
                 KeyCount = keyCount,
-                ScratchMask = unchecked((ulong)reader.GetInt64(23)),
-                TwoHalves = reader.GetInt64(24) != 0,
-                RollCount = reader.GetInt32(25),
-                FirstTicks = reader.GetInt64(26),
-                RatingHash = reader.GetString(27),
-                SourceFileSha256 = reader.GetString(28),
-                ReadingVersion = reader.GetString(29),
-                SourceChart = reader.GetString(30),
-                BmsMd5 = reader.GetString(31),
-                Song = reader.IsDBNull(32) ? null : DeserializeSong(reader.GetString(32))
+                ScratchMask = unchecked((ulong)reader.GetInt64(21)),
+                TwoHalves = reader.GetInt64(22) != 0,
+                RollCount = reader.GetInt32(23),
+                FirstTicks = reader.GetInt64(24),
+                RatingHash = BlobToHex(reader, 25),
+                SourceFileSha256 = BlobToHex(reader, 26),
+                ReadingVersion = readerVersion,
+                SourceChart = reader.GetString(27),
+                BmsMd5 = BlobToHex(reader, 28),
+                Song = reader.IsDBNull(29) ? null : DeserializeSong(reader.GetString(29))
             };
         }
 
         private readonly record struct SetParameters(
             SqliteParameter SetKey, SqliteParameter SourcePath, SqliteParameter SourceKind, SqliteParameter FileLength,
             SqliteParameter WriteTicks, SqliteParameter ConvertedOrtmPath, SqliteParameter ConvertedLength,
-            SqliteParameter ConvertedWriteTicks, SqliteParameter MapsetId, SqliteParameter SongName,
-            SqliteParameter TitleRomanized, SqliteParameter ArtistName, SqliteParameter ArtistRomanized,
-            SqliteParameter Mapper, SqliteParameter Source, SqliteParameter Description, SqliteParameter Tags,
-            SqliteParameter Language, SqliteParameter IsExplicit, SqliteParameter Bpm, SqliteParameter OffsetTicks,
-            SqliteParameter PreviewTimeTicks, SqliteParameter AudioFile, SqliteParameter VideoFile,
-            SqliteParameter VideoStartTicks, SqliteParameter HasCustomHitsounds, SqliteParameter HasStoryboard,
-            SqliteParameter AudioEntryName, SqliteParameter BackgroundEntryName, SqliteParameter BackgroundFilesJson,
-            SqliteParameter TimingPointsJson, SqliteParameter IsArchive, SqliteParameter State, SqliteParameter Stamp,
-            SqliteParameter ReadBy, SqliteParameter AudioIsKeySound, SqliteParameter VideoEntryName, SqliteParameter StoredFiles);
+            SqliteParameter ConvertedWriteTicks, SqliteParameter ConvertedReaderKey, SqliteParameter MapsetId,
+            SqliteParameter SongName, SqliteParameter TitleRomanized, SqliteParameter ArtistName,
+            SqliteParameter ArtistRomanized, SqliteParameter Mapper, SqliteParameter Source,
+            SqliteParameter Description, SqliteParameter Tags, SqliteParameter Language, SqliteParameter IsExplicit,
+            SqliteParameter Bpm, SqliteParameter OffsetTicks, SqliteParameter PreviewTimeTicks,
+            SqliteParameter AudioFile, SqliteParameter VideoFile, SqliteParameter VideoStartTicks,
+            SqliteParameter HasCustomHitsounds, SqliteParameter HasStoryboard, SqliteParameter AudioEntryName,
+            SqliteParameter BackgroundEntryName, SqliteParameter BackgroundFilesJson, SqliteParameter TimingPointsJson,
+            SqliteParameter IsArchive, SqliteParameter State, SqliteParameter Stamp, SqliteParameter ReaderKey,
+            SqliteParameter AudioIsKeySound, SqliteParameter VideoEntryName, SqliteParameter StoredFiles);
 
         private static SqliteCommand CreateInsertSetCommand(SqliteConnection connection, SqliteTransaction transaction, out SetParameters p)
         {
@@ -548,6 +707,7 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$converted_ortm_path", SqliteType.Text),
                 cmd.Parameters.Add("$converted_length", SqliteType.Integer),
                 cmd.Parameters.Add("$converted_write_ticks", SqliteType.Integer),
+                cmd.Parameters.Add("$converted_reader_key", SqliteType.Integer),
                 cmd.Parameters.Add("$mapset_id", SqliteType.Text),
                 cmd.Parameters.Add("$song_name", SqliteType.Text),
                 cmd.Parameters.Add("$title_romanized", SqliteType.Text),
@@ -573,8 +733,8 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$timing_points_json", SqliteType.Text),
                 cmd.Parameters.Add("$is_archive", SqliteType.Integer),
                 cmd.Parameters.Add("$state", SqliteType.Integer),
-                cmd.Parameters.Add("$stamp", SqliteType.Text),
-                cmd.Parameters.Add("$read_by", SqliteType.Text),
+                cmd.Parameters.Add("$stamp", SqliteType.Integer),
+                cmd.Parameters.Add("$reader_key", SqliteType.Integer),
                 cmd.Parameters.Add("$audio_is_key_sound", SqliteType.Integer),
                 cmd.Parameters.Add("$video_entry_name", SqliteType.Text),
                 cmd.Parameters.Add("$stored_files", SqliteType.Blob));
@@ -585,9 +745,11 @@ namespace OpenRT.Storage
             SetParameters p,
             string sourcePath,
             ChartIndexEntry entry,
+            long? readerKey,
             string? convertedOrtmPath,
             long? convertedLength,
-            long? convertedWriteTicks)
+            long? convertedWriteTicks,
+            long? convertedReaderKey)
         {
             var meta = entry.Meta ?? new BeatmapMeta();
             p.SetKey.Value = entry.SetKey ?? "";
@@ -598,6 +760,7 @@ namespace OpenRT.Storage
             p.ConvertedOrtmPath.Value = (object?)convertedOrtmPath ?? DBNull.Value;
             p.ConvertedLength.Value = (object?)convertedLength ?? DBNull.Value;
             p.ConvertedWriteTicks.Value = (object?)convertedWriteTicks ?? DBNull.Value;
+            p.ConvertedReaderKey.Value = (object?)convertedReaderKey ?? DBNull.Value;
             p.MapsetId.Value = meta.MapsetId ?? "";
             p.SongName.Value = meta.SongName ?? "";
             p.TitleRomanized.Value = meta.TitleRomanized ?? "";
@@ -624,24 +787,22 @@ namespace OpenRT.Storage
             p.IsArchive.Value = entry.IsFolder ? 0 : 1;
             p.State.Value = (int)entry.State;
             p.Stamp.Value = entry.Stamp;
-            p.ReadBy.Value = entry.ReadBy;
+            p.ReaderKey.Value = (object?)readerKey ?? DBNull.Value;
             p.AudioIsKeySound.Value = entry.AudioIsKeySound ? 1 : 0;
             p.VideoEntryName.Value = (object?)entry.VideoEntryName ?? DBNull.Value;
             p.StoredFiles.Value = (object?)entry.StoredFiles?.Packed.ToArray() ?? DBNull.Value;
         }
 
         private readonly record struct ChartParameters(
-            SqliteParameter MapSetId, SqliteParameter ChartHash, SqliteParameter SortOrder, SqliteParameter DiffId,
+            SqliteParameter MapSetId, SqliteParameter SortOrder, SqliteParameter ChartHash, SqliteParameter DiffId,
             SqliteParameter EntryName, SqliteParameter Name, SqliteParameter OverallDifficulty,
-            SqliteParameter StarRating, SqliteParameter StarRatingNc, SqliteParameter StarRatingHt,
-            SqliteParameter BgFile, SqliteParameter BackgroundEntryName, SqliteParameter CustomKeysEnabled,
-            SqliteParameter NumberRowEnabled, SqliteParameter SpacebarEnabled, SqliteParameter NoteCount,
-            SqliteParameter TapCount, SqliteParameter HoldCount, SqliteParameter CatchCount,
+            SqliteParameter StarRating, SqliteParameter BgFile, SqliteParameter BackgroundEntryName,
+            SqliteParameter CustomKeysEnabled, SqliteParameter NumberRowEnabled, SqliteParameter SpacebarEnabled,
+            SqliteParameter NoteCount, SqliteParameter TapCount, SqliteParameter HoldCount, SqliteParameter CatchCount,
             SqliteParameter MineCount, SqliteParameter RollCount, SqliteParameter TypingSectionCount, SqliteParameter LengthTicks,
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
             SqliteParameter TwoHalves, SqliteParameter FirstTicks, SqliteParameter RatingHash,
-            SqliteParameter SourceFileSha256, SqliteParameter ReadingVersion, SqliteParameter SourceChart,
-            SqliteParameter BmsMd5, SqliteParameter Song);
+            SqliteParameter SourceFileSha256, SqliteParameter SourceChart, SqliteParameter BmsMd5, SqliteParameter Song);
 
         private static SqliteCommand CreateInsertChartCommand(SqliteConnection connection, SqliteTransaction transaction, out ChartParameters p)
         {
@@ -650,15 +811,13 @@ namespace OpenRT.Storage
             cmd.CommandText = InsertChartSql;
             p = new ChartParameters(
                 cmd.Parameters.Add("$map_set_id", SqliteType.Integer),
-                cmd.Parameters.Add("$chart_hash", SqliteType.Text),
                 cmd.Parameters.Add("$sort_order", SqliteType.Integer),
+                cmd.Parameters.Add("$chart_hash", SqliteType.Blob),
                 cmd.Parameters.Add("$diff_id", SqliteType.Text),
                 cmd.Parameters.Add("$entry_name", SqliteType.Text),
                 cmd.Parameters.Add("$name", SqliteType.Text),
                 cmd.Parameters.Add("$overall_difficulty", SqliteType.Real),
                 cmd.Parameters.Add("$star_rating", SqliteType.Real),
-                cmd.Parameters.Add("$star_rating_nc", SqliteType.Real),
-                cmd.Parameters.Add("$star_rating_ht", SqliteType.Real),
                 cmd.Parameters.Add("$bg_file", SqliteType.Text),
                 cmd.Parameters.Add("$background_entry_name", SqliteType.Text),
                 cmd.Parameters.Add("$custom_keys_enabled", SqliteType.Integer),
@@ -677,11 +836,10 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$scratch_mask", SqliteType.Integer),
                 cmd.Parameters.Add("$two_halves", SqliteType.Integer),
                 cmd.Parameters.Add("$first_ticks", SqliteType.Integer),
-                cmd.Parameters.Add("$rating_hash", SqliteType.Text),
-                cmd.Parameters.Add("$source_file_sha256", SqliteType.Text),
-                cmd.Parameters.Add("$reading_version", SqliteType.Text),
+                cmd.Parameters.Add("$rating_hash", SqliteType.Blob),
+                cmd.Parameters.Add("$source_file_sha256", SqliteType.Blob),
                 cmd.Parameters.Add("$source_chart", SqliteType.Text),
-                cmd.Parameters.Add("$bms_md5", SqliteType.Text),
+                cmd.Parameters.Add("$bms_md5", SqliteType.Blob),
                 cmd.Parameters.Add("$song", SqliteType.Text));
             return cmd;
         }
@@ -689,15 +847,13 @@ namespace OpenRT.Storage
         private static void BindChart(ChartParameters p, long mapSetId, int sortOrder, DifficultySummary diff)
         {
             p.MapSetId.Value = mapSetId;
-            p.ChartHash.Value = diff.ChartHash ?? "";
             p.SortOrder.Value = sortOrder;
+            p.ChartHash.Value = HexToBlob(diff.ChartHash, nameof(diff.ChartHash));
             p.DiffId.Value = diff.DiffId ?? "";
             p.EntryName.Value = diff.EntryName ?? "";
             p.Name.Value = diff.Name ?? "";
             p.OverallDifficulty.Value = diff.OverallDifficulty;
             p.StarRating.Value = diff.StarRating;
-            p.StarRatingNc.Value = (object?)diff.StarRatingNC ?? DBNull.Value;
-            p.StarRatingHt.Value = (object?)diff.StarRatingHT ?? DBNull.Value;
             p.BgFile.Value = (object?)diff.BgFile ?? DBNull.Value;
             p.BackgroundEntryName.Value = (object?)diff.BackgroundEntryName ?? DBNull.Value;
             p.CustomKeysEnabled.Value = diff.CustomKeysEnabled ? 1 : 0;
@@ -716,11 +872,10 @@ namespace OpenRT.Storage
             p.ScratchMask.Value = unchecked((long)diff.ScratchMask);
             p.TwoHalves.Value = diff.TwoHalves ? 1 : 0;
             p.FirstTicks.Value = diff.FirstTicks;
-            p.RatingHash.Value = diff.RatingHash ?? "";
-            p.SourceFileSha256.Value = diff.SourceFileSha256 ?? "";
-            p.ReadingVersion.Value = diff.ReadingVersion ?? "";
+            p.RatingHash.Value = HexToBlob(diff.RatingHash, nameof(diff.RatingHash));
+            p.SourceFileSha256.Value = HexToBlob(diff.SourceFileSha256, nameof(diff.SourceFileSha256));
             p.SourceChart.Value = diff.SourceChart ?? "";
-            p.BmsMd5.Value = diff.BmsMd5 ?? "";
+            p.BmsMd5.Value = HexToBlob(diff.BmsMd5, nameof(diff.BmsMd5));
             p.Song.Value = diff.Song == null ? DBNull.Value : Newtonsoft.Json.JsonConvert.SerializeObject(diff.Song);
         }
 
@@ -736,6 +891,30 @@ namespace OpenRT.Storage
                 Console.WriteLine($"[WARN] ERR_LIBRARY_STORE_JSON_INVALID: song: {ex.Message}");
                 return null;
             }
+        }
+
+        internal static byte[] HexToBlob(string? hex, string fieldName)
+        {
+            if (string.IsNullOrEmpty(hex))
+                return Array.Empty<byte>();
+            if ((hex.Length & 1) != 0)
+                throw new ArgumentException($"ERR_LIBRARY_STORE_INVALID_HEX: {fieldName} has odd length {hex.Length}.", fieldName);
+            try
+            {
+                return Convert.FromHexString(hex);
+            }
+            catch (FormatException ex)
+            {
+                throw new ArgumentException($"ERR_LIBRARY_STORE_INVALID_HEX: {fieldName} is not valid hexadecimal.", fieldName, ex);
+            }
+        }
+
+        internal static string BlobToHex(SqliteDataReader reader, int ordinal)
+        {
+            if (reader.IsDBNull(ordinal))
+                return "";
+            byte[] bytes = reader.GetFieldValue<byte[]>(ordinal);
+            return bytes.Length == 0 ? "" : Convert.ToHexStringLower(bytes);
         }
 
         private static string SerializeBackgroundFiles(List<string>? files) =>

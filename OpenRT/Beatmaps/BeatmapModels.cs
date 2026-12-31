@@ -276,6 +276,16 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public string RatingHash { get; set; } = "";
 
+        private volatile object? cachedRatingLookup;
+
+        /// <summary>Fast-path slot cache owned by <see cref="OpenRT.Rating.RatingCache"/> to avoid per-frame key allocations.</summary>
+        [JsonIgnore]
+        internal object? CachedRatingLookup
+        {
+            get => cachedRatingLookup;
+            set => cachedRatingLookup = value;
+        }
+
         /// <summary>
         /// 64 lowercase hex SHA-256 of the original chart file bytes from which this chart was read, or empty when none was recorded.
         /// </summary>

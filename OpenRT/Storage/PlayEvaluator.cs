@@ -30,6 +30,17 @@ namespace OpenRT.Storage
     {
         private const double SpeedMatchTolerance = 0.001;
         private const double AccuracyE5Divisor = 100_000.0;
+        private static readonly Lazy<string> DefaultTypingModelFingerprint = new(() =>
+        {
+            try
+            {
+                return RhythmRating.FormulaOf(File.ReadAllBytes(RhythmRatingModel.DefaultPath));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return "missing";
+            }
+        });
 
         /// <summary>
         /// Computes floored 100 ns tick windows for <paramref name="judgeLevel"/> scaled by
@@ -819,9 +830,41 @@ namespace OpenRT.Storage
 
             double accuracy = r7.AccuracyE5 / AccuracyE5Divisor;
             bool attemptedRating = replay.IsVsrgRuleset || set != null || precomputedRhythmRating != null;
-            double? rhythmScore = replay.IsVsrgRuleset
-                ? ComputeVsrgRhythmScore(difficulty, record.PlaybackRate, accuracy, precomputedLaneRating)
-                : ComputeRhythmScore(set, difficulty, record.PlaybackRate, accuracy, precomputedRhythmRating);
+            double? rhythmScore = null;
+            CalcInfo? ratingCalculator = null;
+            int? chartRating = null;
+            byte[]? chartSkillsets = null;
+
+            if (replay.IsVsrgRuleset)
+            {
+                VsrgDifficultyBreakdown? breakdown = ComputeVsrgBreakdown(difficulty, record.PlaybackRate, precomputedLaneRating);
+                if (breakdown is { } b && double.IsFinite(b.Overall) && b.Overall > 0.0)
+                {
+                    if (double.IsFinite(accuracy))
+                    {
+                        var perf = VsrgPerformanceCalculator.Calculate(b, accuracy);
+                        rhythmScore = double.IsFinite(perf.Overall) ? perf.Overall : null;
+                    }
+                    ratingCalculator = RatingCatalog.ForKeymode(difficulty.Keymode);
+                    if (RatingBlobCodec.TryQuantizeDecimals(b.Overall, ratingCalculator.Decimals, out uint qRating))
+                        chartRating = (int)qRating;
+                    chartSkillsets = RatingBlobCodec.EncodePlaySkillsets(ratingCalculator, b.Skillsets);
+                }
+            }
+            else
+            {
+                RatingResult? rating = precomputedRhythmRating ?? (set != null ? RhythmRating.Rate(set, difficulty, record.PlaybackRate) : null);
+                if (rating?.Rr is double rr && double.IsFinite(rr))
+                {
+                    double value = RhythmScore.Calculate(rr, accuracy);
+                    rhythmScore = double.IsFinite(value) ? value : null;
+                    ratingCalculator = RatingCatalog.ForTyping(DefaultTypingModelFingerprint.Value);
+                    if (RatingBlobCodec.TryQuantizeDecimals(rr, ratingCalculator.Decimals, out uint qRating))
+                        chartRating = (int)qRating;
+                    chartSkillsets = RatingBlobCodec.EncodePlaySkillsets(ratingCalculator, rating.Skills);
+                }
+            }
+
             string chartRatingVersion = attemptedRating
                 ? (replay.IsVsrgRuleset ? MultiKeyRatingCalculator.DefaultCalcVersion : RhythmRating.Version)
                 : "";
@@ -834,6 +877,9 @@ namespace OpenRT.Storage
                 RhythmScore = rhythmScore,
                 ChartRatingVersion = chartRatingVersion,
                 PlayRatingVersion = playRatingVersion,
+                RatingCalculator = ratingCalculator,
+                ChartRating = chartRating,
+                ChartSkillsets = chartSkillsets,
                 R7Version = R7Evaluator.Version,
                 R7Score = r7.Score,
                 R7Accuracy = accuracy,
@@ -1037,36 +1083,17 @@ namespace OpenRT.Storage
             return (mean, unstableRate);
         }
 
-        private static double? ComputeRhythmScore(
-            BeatmapSet? set,
+        private static VsrgDifficultyBreakdown? ComputeVsrgBreakdown(
             BeatmapDifficulty difficulty,
             double playbackRate,
-            double accuracyPercent,
-            RatingResult? precomputed)
-        {
-            RatingResult? rating = precomputed ?? (set != null ? RhythmRating.Rate(set, difficulty, playbackRate) : null);
-            if (rating?.Rr is not double rr || !double.IsFinite(rr))
-                return null;
-            double value = RhythmScore.Calculate(rr, accuracyPercent);
-            return double.IsFinite(value) ? value : null;
-        }
-
-        private static double? ComputeVsrgRhythmScore(
-            BeatmapDifficulty difficulty,
-            double playbackRate,
-            double accuracyPercent,
             VsrgDifficultyBreakdown? precomputed)
         {
-            if (!double.IsFinite(playbackRate) || playbackRate <= 0.0 || !double.IsFinite(accuracyPercent))
+            if (!double.IsFinite(playbackRate) || playbackRate <= 0.0)
                 return null;
 
             try
             {
-                var breakdown = precomputed ?? MultiKeyRatingCalculator.Instance.CalculateBreakdown(difficulty, playbackRate);
-                if (!double.IsFinite(breakdown.Overall) || breakdown.Overall <= 0.0)
-                    return null;
-                var perf = VsrgPerformanceCalculator.Calculate(breakdown, accuracyPercent);
-                return double.IsFinite(perf.Overall) ? perf.Overall : null;
+                return precomputed ?? MultiKeyRatingCalculator.Instance.CalculateBreakdown(difficulty, playbackRate);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {

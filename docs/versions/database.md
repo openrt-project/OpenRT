@@ -4,6 +4,15 @@ The tables of `playdata.db` in the data folder: songs, ratings, plays, likes, li
 
 In code: `OpenRT/Storage/OpenRtDatabase.cs`, `CurrentSchemaVersion`
 
+## 2026-12-31.8
+
+- Changed: adds `chart_readers` (`format`, `version`, `revision`) and `rating_calculators` (`STRICT`), replaces `map_sets.read_by` with `reader_key`, adds `map_sets.converted_reader_key`, changes `map_sets.stamp` to a 64-bit integer, rebuilds `charts` as `WITHOUT ROWID` keyed by `(map_set_id, sort_order)` with binary `BLOB` hashes (`chart_hash`, `rating_hash`, `source_file_sha256`, `bms_md5`) and without `id`, `star_rating_nc`, `star_rating_ht`, `reading_version` or redundant indexes, replaces `chart_ratings` with a `STRICT, WITHOUT ROWID` packed-blob table keyed by `(calc_key, rating_key)`, and adds `rating_calc_key`, `chart_rating` and `chart_skillsets` to `plays`.
+- Why: tracking per-format chart readers and binary chart hashes avoids rereading unchanged songs across builds and shrinks library storage, packing 31-speed chart ratings and calculator metadata scales to large libraries, and snapshotting per-play ratings and skillsets keeps profile breakdowns intact after charts are deleted.
+- Features: none
+- Old data: databases of 2026-12-31.7 are upgraded in place after a backup copy; existing songs, charts, plays, song states and music queue keep their rows, cached per-rate chart ratings are cleared to recompute as packed blobs, and song reader keys start unset until the next library scan.
+- Examples: OpenRT.Tests/Fixtures/Versions/database/2026-12-31.8/
+- Change: #337
+
 ## 2026-12-31.7
 
 - Changed: `charts` adds `song`.

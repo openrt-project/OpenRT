@@ -466,7 +466,7 @@ namespace OpenRT.Tests.Storage
                             {
                                 InsertMapSet(conn, tx, key, path);
                                 foreach (var s in siblingCancelTokens) s.Cancel();
-                                InsertChart(conn, tx, 999_999_999L, $"bad-{key}", "Bad");
+                                InsertChart(conn, tx, 999_999_999L, 0, $"bad-{key}", "Bad");
                             });
                             recorded.Add((kind, key, true, t));
                             break;
@@ -1062,8 +1062,8 @@ namespace OpenRT.Tests.Storage
         private static long InsertSetWithChildren(SqliteConnection conn, SqliteTransaction tx, string setKey, string sourcePath)
         {
             long setId = InsertMapSet(conn, tx, setKey, sourcePath);
-            InsertChart(conn, tx, setId, $"{setKey}-c0", "Normal");
-            InsertChart(conn, tx, setId, $"{setKey}-c1", "Hard");
+            InsertChart(conn, tx, setId, 0, $"{setKey}-c0", "Normal");
+            InsertChart(conn, tx, setId, 1, $"{setKey}-c1", "Hard");
             return setId;
         }
 
@@ -1081,16 +1081,17 @@ namespace OpenRT.Tests.Storage
             return Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
 
-        private static void InsertChart(SqliteConnection conn, SqliteTransaction tx, long mapSetId, string chartHash, string name)
+        private static void InsertChart(SqliteConnection conn, SqliteTransaction tx, long mapSetId, int sortOrder, string chartHash, string name)
         {
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO charts (map_set_id, chart_hash, name, overall_difficulty)
-                VALUES ($mapSetId, $chartHash, $name, 7.5);
+                INSERT INTO charts (map_set_id, sort_order, chart_hash, name, overall_difficulty)
+                VALUES ($mapSetId, $sortOrder, $chartHash, $name, 7.5);
                 """;
             cmd.Parameters.AddWithValue("$mapSetId", mapSetId);
-            cmd.Parameters.AddWithValue("$chartHash", chartHash);
+            cmd.Parameters.AddWithValue("$sortOrder", sortOrder);
+            cmd.Parameters.Add("$chartHash", SqliteType.Blob).Value = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(chartHash));
             cmd.Parameters.AddWithValue("$name", name);
             cmd.ExecuteNonQuery();
         }

@@ -101,14 +101,16 @@ namespace OpenRT.Tests
         {
             var before = SetOf("here", "");
             using (var cache = Cache()) Rate(cache, before);
-            string place = RatingCache.KeyOf(before.Difficulties[0]);
+            byte[] place = RatingKey.FromPlace(before.Difficulties[0]).ToBytes();
             Assert.That(Scalar("SELECT DISTINCT rating_key FROM chart_ratings"), Is.EqualTo(place));
 
-            using (var cache = Cache()) Rate(cache, SetOf("here", "hash-a"));
+            var identified = SetOf("here", "hash-a");
+            using (var cache = Cache()) Rate(cache, identified);
 
             Assert.That(calls, Is.EqualTo(1), "moved, not rated again");
-            Assert.That(Scalar("SELECT group_concat(DISTINCT rating_key) FROM chart_ratings"), Is.EqualTo("hash-a"));
-            Assert.That(Scalar("SELECT COUNT(*) FROM chart_ratings"), Is.EqualTo((long)RatingCache.Rates.Count));
+            Assert.That(Scalar("SELECT COUNT(DISTINCT rating_key) FROM chart_ratings"), Is.EqualTo(1L));
+            Assert.That(Scalar("SELECT DISTINCT rating_key FROM chart_ratings"), Is.EqualTo(RatingKey.FromDifficulty(identified.Difficulties[0]).ToBytes()));
+            Assert.That(Scalar("SELECT COUNT(*) FROM chart_ratings"), Is.EqualTo(2L));
 
             using var watcher = database.CreateConnection();
             long version = DataVersion(watcher);

@@ -17,14 +17,10 @@ using OpenRT.Storage;
 namespace OpenRT.Rating
 {
     /// <summary>
-    /// Ratings for the chart library, worked out in the background and kept in a cache file: Rhythm Rating and the
-    /// official star rating at each rate in <see cref="Rates"/> for each difficulty. Ratings belong to a chart's notes
-    /// (see <see cref="KeyOf"/>) and stay while its song is away; a difficulty without a chart identity is rated again when
-    /// its archive or folder changes. The whole file is discarded when the RR model, the calculator
-    /// (<see cref="RhythmRating.Version"/>), the official formula version or the rate list changes. Rating one chart
-    /// takes a fraction of a second on the one <see cref="DefaultWorkers"/> thread, so a first pass over a large library can
-    /// take hours; the difficulties in view jump the queue, and <see cref="Pause"/> holds it during play. Every read is one
-    /// dictionary lookup and safe on any thread, so the frame threads never wait.
+    /// Ratings for the chart library, worked out in the background and kept in SQLite (or a JSON cache file):
+    /// Rhythm Rating, official star ratings, and per-layout Mania ratings at each rate in <see cref="Rates"/>.
+    /// Reads use a compact binary <see cref="RatingKey"/> and per-difficulty slot table so frame threads perform
+    /// zero string allocations and never wait on background rating work.
     /// </summary>
     public sealed class RatingCache : IDisposable
     {
@@ -34,6 +30,8 @@ namespace OpenRT.Rating
         private const int StoreSaveEvery = 64;
         private static readonly TimeSpan JoinTimeout = TimeSpan.FromSeconds(2);
         private static readonly JsonSerializer Serializer = new();
+        private static int nextCacheId;
+        private static long nextEntryId;
 
         /// <summary>
         /// Rating threads when none is asked for. Rating allocates heavily, and each collection stops the frame threads too, so
@@ -51,6 +49,68 @@ namespace OpenRT.Rating
         /// </summary>
         public static IReadOnlyList<double> Rates { get; } = new[] { RhythmRating.HalfTimeRate, 1.0, RhythmRating.DoubleTimeRate };
 
+        private readonly record struct CompactCacheKey(string CalcId, RatingKey Key);
+        private readonly record struct EngineRatingKey(string Engine, RatingKey Key);
+
+        private sealed class SlotEntry
+        {
+            public SlotEntry(long entryId, CompactCacheKey cacheKey, CalcInfo calculator, ChartRatings ratings, bool requiresInputCheck)
+            {
+                EntryId = entryId;
+                CacheKey = cacheKey;
+                Calculator = calculator;
+                Ratings = ratings;
+                RequiresInputCheck = requiresInputCheck;
+            }
+
+            public long EntryId { get; }
+            public CompactCacheKey CacheKey { get; }
+            public CalcInfo Calculator { get; }
+            public ChartRatings Ratings { get; }
+            public bool RequiresInputCheck { get; }
+        }
+
+        private sealed class DifficultyLookupCache
+        {
+            public DifficultyLookupCache(
+                int cacheId,
+                int slot,
+                long entryId,
+                string? chartHash,
+                string? ratingHash,
+                string? placeContainer,
+                string? placeEntry,
+                KeymodeKey keymode,
+                long odBits,
+                long metaBpmBits,
+                ulong timingFingerprint)
+            {
+                CacheId = cacheId;
+                Slot = slot;
+                EntryId = entryId;
+                ChartHash = chartHash;
+                RatingHash = ratingHash;
+                PlaceContainer = placeContainer;
+                PlaceEntry = placeEntry;
+                Keymode = keymode;
+                OdBits = odBits;
+                MetaBpmBits = metaBpmBits;
+                TimingFingerprint = timingFingerprint;
+            }
+
+            public readonly int CacheId;
+            public readonly int Slot;
+            public readonly long EntryId;
+            public readonly string? ChartHash;
+            public readonly string? RatingHash;
+            public readonly string? PlaceContainer;
+            public readonly string? PlaceEntry;
+            public readonly KeymodeKey Keymode;
+            public readonly long OdBits;
+            public readonly long MetaBpmBits;
+            public readonly ulong TimingFingerprint;
+        }
+
         private sealed class CacheFile
         {
             [JsonProperty("version")] public int Version { get; set; }
@@ -60,6 +120,7 @@ namespace OpenRT.Rating
             [JsonProperty("entries")] public IDictionary<string, ChartRatings> Entries { get; set; } = new Dictionary<string, ChartRatings>();
         }
 
+        private readonly int cacheId = Interlocked.Increment(ref nextCacheId);
         private readonly string? path;
         private readonly RatingStore? store;
         private readonly string modelFingerprint;
@@ -67,26 +128,33 @@ namespace OpenRT.Rating
         private readonly bool persist;
         private readonly RatingCalculatorRegistry calculators;
         private readonly Func<BeatmapDifficulty, ChartRatings> rater;
-        private readonly ConcurrentDictionary<string, ChartRatings> entries = new(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, RatingScope> entryScopes = new(StringComparer.Ordinal);
+
+        // Compact in-memory slot table: TryGet reads a single array slot with zero string allocations.
+        private readonly object slotWriteLock = new();
+        private volatile SlotEntry?[] slotArray = new SlotEntry?[256];
+        private int nextSlot;
+        private readonly Stack<int> freeSlots = new();
+        private readonly ConcurrentDictionary<CompactCacheKey, int> keyToSlot = new();
+        private readonly ConcurrentDictionary<EngineRatingKey, CompactCacheKey> ownerByRatingKey = new();
+        // Maintained only when backed by a legacy JSON file.
+        private readonly ConcurrentDictionary<string, ChartRatings>? jsonEntries;
+
         private readonly CancellationTokenSource stop = new();
         private readonly object saveLock = new();
         private readonly object startLock = new();
         private readonly object dirtyLock = new();
-        private readonly Dictionary<string, RatingScope> dirtyUpserts = new(StringComparer.Ordinal);
-        private readonly HashSet<(string Key, RatingScope Scope)> dirtyRemovals = new();
+        private readonly Dictionary<CompactCacheKey, CalcInfo> dirtyUpserts = new();
+        private readonly Dictionary<CompactCacheKey, CalcInfo> dirtyRemovals = new();
 
-        // gate guards the queue, the urgent list, the keys being rated and the worker list. A worker leaves the list inside
-        // the same critical section that finds nothing to do, so a difficulty queued right after is never left without one.
         private readonly object gate = new();
         private readonly Queue<BeatmapDifficulty> queue = new();
         private readonly List<BeatmapDifficulty> urgent = new();
-        private readonly HashSet<string> inFlightKeys = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, (long Length, long Ticks, int Generation)> inFlightStamps = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, int> keyGenerations = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, BeatmapDifficulty> staleRetries = new(StringComparer.Ordinal);
+        private readonly HashSet<CompactCacheKey> inFlightKeys = new();
+        private readonly Dictionary<CompactCacheKey, (long Length, long Ticks, int Generation)> inFlightStamps = new();
+        private readonly Dictionary<CompactCacheKey, int> keyGenerations = new();
+        private readonly Dictionary<CompactCacheKey, BeatmapDifficulty> staleRetries = new();
         private readonly List<Thread> workers = new();
-        private HashSet<string>? activeWantedKeys;
+        private HashSet<CompactCacheKey>? activeWantedKeys;
 
         private bool paused;
         private int sinceSave;
@@ -124,7 +192,7 @@ namespace OpenRT.Rating
         /// <param name="modelPath">The RR model file whose content keys the cache; the shipped model when null.</param>
         /// <param name="workers">Rating threads; <see cref="DefaultWorkers"/> when 0.</param>
         /// <param name="persist">False to read the cache file but never write it (visual snapshots leave the data folder as it is).</param>
-        /// <param name="rater">How one difficulty is rated; <see cref="Rate"/> when null. Replaceable so tests need no archives.</param>
+        /// <param name="rater">How one difficulty is rated; <see cref="Rate(BeatmapDifficulty)"/> when null. Replaceable so tests need no archives.</param>
         public RatingCache(
             string path,
             string? modelPath = null,
@@ -139,6 +207,7 @@ namespace OpenRT.Rating
             this.rater = rater ?? (difficulty => Rate(difficulty, this.calculators));
             modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
             workerCount = workers > 0 ? workers : DefaultWorkers;
+            jsonEntries = new ConcurrentDictionary<string, ChartRatings>(StringComparer.Ordinal);
             Load();
         }
 
@@ -181,20 +250,232 @@ namespace OpenRT.Rating
         internal static string PlaceKeyOf(BeatmapDifficulty difficulty) =>
             $"{difficulty.ParentSet?.Place}|{difficulty.EntryName ?? difficulty.Name}";
 
-        /// <summary>The ratings of <paramref name="difficulty"/> when they are known (cheap: one lookup, safe on any thread).</summary>
+        /// <summary>
+        /// The ratings of <paramref name="difficulty"/> when they are known (zero-allocation fast-path slot lookup,
+        /// safe on any thread).
+        /// </summary>
         public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings)
         {
-            if (entries.TryGetValue(KeyOf(difficulty), out ratings!) && InputsMatch(ratings, difficulty))
-                return true;
-            // A rating of a file that was replaced since it was listed is kept by the place alone (KeyFor).
-            if (!string.IsNullOrEmpty(difficulty.ChartHash)
-                && entries.TryGetValue(PlaceKeyOf(difficulty), out ratings!)
-                && InputsMatch(ratings, difficulty))
+            long odBits = BitConverter.DoubleToInt64Bits(difficulty.OverallDifficulty);
+            ulong timingFp = ComputeTimingFingerprint(difficulty, out long metaBpmBits);
+            string? placeContainer = difficulty.ParentSet?.ArchivePath ?? difficulty.ParentSet?.FolderPath;
+            string? placeEntry = difficulty.EntryName ?? difficulty.Name;
+            KeymodeKey keymode = difficulty.Keymode;
+
+            if (difficulty.CachedRatingLookup is DifficultyLookupCache cached
+                && cached.CacheId == cacheId
+                && cached.OdBits == odBits
+                && cached.MetaBpmBits == metaBpmBits
+                && cached.TimingFingerprint == timingFp
+                && cached.Keymode == keymode
+                && ReferenceEquals(cached.ChartHash, difficulty.ChartHash)
+                && ReferenceEquals(cached.RatingHash, difficulty.RatingHash)
+                && ReferenceEquals(cached.PlaceContainer, placeContainer)
+                && ReferenceEquals(cached.PlaceEntry, placeEntry))
             {
+                SlotEntry?[] arr = slotArray;
+                int slot = cached.Slot;
+                if ((uint)slot < (uint)arr.Length && arr[slot] is { } fastEntry
+                    && fastEntry.EntryId == cached.EntryId
+                    && (!fastEntry.RequiresInputCheck || InputsMatch(fastEntry.Ratings, difficulty)))
+                {
+                    ratings = fastEntry.Ratings;
+                    return true;
+                }
+            }
+
+            string calcId = CalcIdOf(difficulty);
+            RatingKey key = RatingKey.FromDifficulty(difficulty);
+            if (TryGetByCompactKey(new CompactCacheKey(calcId, key), difficulty, out int foundSlot, out long foundEntryId, out ratings))
+            {
+                CacheDifficultySlot(difficulty, foundSlot, foundEntryId, placeContainer, placeEntry, keymode, odBits, metaBpmBits, timingFp);
                 return true;
             }
+
+            // A rating of a file that was replaced since it was listed is kept by the place alone (KeyFor).
+            if (!string.IsNullOrEmpty(difficulty.ChartHash))
+            {
+                RatingKey placeKey = RatingKey.FromPlace(difficulty);
+                if (TryGetByCompactKey(new CompactCacheKey(calcId, placeKey), difficulty, out foundSlot, out foundEntryId, out ratings))
+                {
+                    CacheDifficultySlot(difficulty, foundSlot, foundEntryId, placeContainer, placeEntry, keymode, odBits, metaBpmBits, timingFp);
+                    return true;
+                }
+            }
+
+            if (jsonEntries != null)
+            {
+                if (jsonEntries.TryGetValue(KeyOf(difficulty), out ratings!) && InputsMatch(ratings, difficulty))
+                    return true;
+                if (!string.IsNullOrEmpty(difficulty.ChartHash)
+                    && jsonEntries.TryGetValue(PlaceKeyOf(difficulty), out ratings!)
+                    && InputsMatch(ratings, difficulty))
+                {
+                    return true;
+                }
+            }
+
             ratings = null!;
             return false;
+        }
+
+        private bool TryGetByCompactKey(CompactCacheKey cacheKey, BeatmapDifficulty difficulty, out int slot, out long entryId, out ChartRatings ratings)
+        {
+            if (keyToSlot.TryGetValue(cacheKey, out slot))
+            {
+                SlotEntry?[] arr = slotArray;
+                if ((uint)slot < (uint)arr.Length && arr[slot] is { } entry
+                    && entry.CacheKey == cacheKey
+                    && (!entry.RequiresInputCheck || InputsMatch(entry.Ratings, difficulty)))
+                {
+                    entryId = entry.EntryId;
+                    ratings = entry.Ratings;
+                    return true;
+                }
+            }
+            slot = -1;
+            entryId = 0;
+            ratings = null!;
+            return false;
+        }
+
+        private void CacheDifficultySlot(
+            BeatmapDifficulty difficulty,
+            int slot,
+            long entryId,
+            string? placeContainer,
+            string? placeEntry,
+            KeymodeKey keymode,
+            long odBits,
+            long metaBpmBits,
+            ulong timingFp)
+        {
+            difficulty.CachedRatingLookup = new DifficultyLookupCache(
+                cacheId,
+                slot,
+                entryId,
+                difficulty.ChartHash,
+                difficulty.RatingHash,
+                placeContainer,
+                placeEntry,
+                keymode,
+                odBits,
+                metaBpmBits,
+                timingFp);
+        }
+
+        private static ulong ComputeTimingFingerprint(BeatmapDifficulty difficulty, out long metaBpmBits)
+        {
+            BeatmapMeta? meta = difficulty.ParentSet?.Meta;
+            IReadOnlyList<TimingPoint>? points;
+            if (meta != null)
+            {
+                metaBpmBits = BitConverter.DoubleToInt64Bits(meta.Bpm);
+                points = meta.TimingPoints;
+            }
+            else
+            {
+                metaBpmBits = 0L;
+                points = ChartTimingOf(difficulty);
+            }
+
+            const ulong prime = 1099511628211UL;
+            if (points == null || points.Count == 0)
+            {
+                return meta != null
+                    ? (0x9E3779B97F4A7C15UL ^ (ulong)meta.Offset.Ticks) * prime
+                    : 0x517CC1B727220A95UL;
+            }
+
+            ulong h = 14695981039346656037UL ^ (ulong)points.Count;
+            for (int i = 0; i < points.Count; i++)
+            {
+                TimingPoint? p = points[i];
+                if (p == null)
+                    continue;
+                h = (h ^ (ulong)p.Time.Ticks) * prime;
+                h = (h ^ (ulong)BitConverter.DoubleToInt64Bits(p.Bpm)) * prime;
+                if (p.Offset is TimeSpan off)
+                    h = (h ^ (ulong)off.Ticks ^ 0xA5A5A5A5UL) * prime;
+                if (p.TimeSeconds is double sec)
+                    h = (h ^ (ulong)BitConverter.DoubleToInt64Bits(sec) ^ 0x5A5A5A5AUL) * prime;
+                if (p.TimeSignature is { Length: >= 2 } sig)
+                    h = (h ^ ((ulong)(uint)sig[0] << 32 | (uint)sig[1])) * prime;
+            }
+            return h;
+        }
+
+        private bool TryGetSlotEntry(CompactCacheKey cacheKey, out SlotEntry entry)
+        {
+            if (keyToSlot.TryGetValue(cacheKey, out int slot))
+            {
+                SlotEntry?[] arr = slotArray;
+                if ((uint)slot < (uint)arr.Length && arr[slot] is { } found && found.CacheKey == cacheKey)
+                {
+                    entry = found;
+                    return true;
+                }
+            }
+            entry = null!;
+            return false;
+        }
+
+        private int StoreSlotEntry(CompactCacheKey cacheKey, CalcInfo calc, ChartRatings ratings, bool requiresInputCheck = false)
+        {
+            lock (slotWriteLock)
+            {
+                long entryId = Interlocked.Increment(ref nextEntryId);
+                var entry = new SlotEntry(entryId, cacheKey, calc, ratings, requiresInputCheck);
+                if (keyToSlot.TryGetValue(cacheKey, out int existingSlot))
+                {
+                    slotArray[existingSlot] = entry;
+                    if (cacheKey.Key.Length == RatingKey.ShortLength)
+                        ownerByRatingKey[new EngineRatingKey(calc.Engine, cacheKey.Key)] = cacheKey;
+                    return existingSlot;
+                }
+
+                int slot = freeSlots.Count > 0 ? freeSlots.Pop() : nextSlot++;
+                if (slot >= slotArray.Length)
+                {
+                    var grown = new SlotEntry?[slotArray.Length * 2];
+                    Array.Copy(slotArray, grown, slotArray.Length);
+                    slotArray = grown;
+                }
+
+                slotArray[slot] = entry;
+                keyToSlot[cacheKey] = slot;
+                if (cacheKey.Key.Length == RatingKey.ShortLength)
+                    ownerByRatingKey[new EngineRatingKey(calc.Engine, cacheKey.Key)] = cacheKey;
+                return slot;
+            }
+        }
+
+        private bool TryRemoveSlotEntry(CompactCacheKey cacheKey, ChartRatings? expectedRatings, out CalcInfo? removedCalc)
+        {
+            lock (slotWriteLock)
+            {
+                removedCalc = null;
+                if (!keyToSlot.TryGetValue(cacheKey, out int slot))
+                    return false;
+
+                SlotEntry? existing = (uint)slot < (uint)slotArray.Length ? slotArray[slot] : null;
+                if (existing == null || existing.CacheKey != cacheKey)
+                    return false;
+                if (expectedRatings != null && !ReferenceEquals(existing.Ratings, expectedRatings))
+                    return false;
+
+                removedCalc = existing.Calculator;
+                slotArray[slot] = null;
+                keyToSlot.TryRemove(cacheKey, out _);
+                freeSlots.Push(slot);
+                if (cacheKey.Key.Length == RatingKey.ShortLength)
+                {
+                    var ownerKey = new EngineRatingKey(existing.Calculator.Engine, cacheKey.Key);
+                    if (ownerByRatingKey.TryGetValue(ownerKey, out var currentOwner) && currentOwner == cacheKey)
+                        ownerByRatingKey.TryRemove(ownerKey, out _);
+                }
+                return true;
+            }
         }
 
         /// <summary>
@@ -218,25 +499,25 @@ namespace OpenRT.Rating
         /// </summary>
         public void Start(IEnumerable<BeatmapSet> sets)
         {
-            // Two overlapping calls (a reload during a reload) would each replace the queue with a list built from entries the
-            // other is still changing.
             lock (startLock)
             {
-                var wanted = new HashSet<string>(StringComparer.Ordinal);
-                var wantedStamps = new Dictionary<string, (long Length, long Ticks, BeatmapDifficulty Difficulty)>(StringComparer.Ordinal);
-                var candidates = new List<(string Key, long Length, long Ticks, BeatmapDifficulty Difficulty)>();
-                // Copies of one chart share a key; a failed rating holds while the files of any of them are the ones it saw.
-                var stamps = new HashSet<(string Key, long Length, long Ticks)>();
+                var wanted = new HashSet<CompactCacheKey>();
+                var wantedStamps = new Dictionary<CompactCacheKey, (long Length, long Ticks, BeatmapDifficulty Difficulty)>();
+                var candidates = new List<(CompactCacheKey Key, CompactCacheKey PlaceKey, CalcInfo Calc, long Length, long Ticks, BeatmapDifficulty Difficulty)>();
+                var stamps = new HashSet<(CompactCacheKey Key, long Length, long Ticks)>();
+
                 foreach (var set in sets)
                 {
                     var (length, ticks) = Stamp(set);
                     foreach (var difficulty in set.Difficulties)
                     {
-                        string key = KeyOf(difficulty);
+                        CalcInfo calc = CalcInfoOf(difficulty);
+                        var key = new CompactCacheKey(calc.Id, RatingKey.FromDifficulty(difficulty));
+                        var placeKey = new CompactCacheKey(calc.Id, RatingKey.FromPlace(difficulty));
                         wanted.Add(key);
-                        wanted.Add(PlaceKeyOf(difficulty));
+                        wanted.Add(placeKey);
                         wantedStamps[key] = (length, ticks, difficulty);
-                        candidates.Add((key, length, ticks, difficulty));
+                        candidates.Add((key, placeKey, calc, length, ticks, difficulty));
                         stamps.Add((key, length, ticks));
                     }
                 }
@@ -247,36 +528,66 @@ namespace OpenRT.Rating
                 {
                     activeWantedKeys = wanted;
                     var todo = new List<BeatmapDifficulty>();
-                    var queued = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var (key, length, ticks, difficulty) in candidates)
+                    var queued = new HashSet<CompactCacheKey>();
+                    foreach (var (key, placeKey, calc, length, ticks, difficulty) in candidates)
                     {
-                        var scope = ScopeOf(difficulty);
-                        string place = PlaceKeyOf(difficulty);
-                        bool identified = key != place;
-                        if (entries.TryGetValue(key, out var known))
+                        bool identified = !string.IsNullOrEmpty(difficulty.ChartHash);
+
+                        // If an unidentified difficulty's layout changed under the same place key within the same engine
+                        // (e.g. 7K -> 4K), drop the stale layout row unless that previous layout is also wanted.
+                        if (key.Key.Length == RatingKey.ShortLength
+                            && ownerByRatingKey.TryGetValue(new EngineRatingKey(calc.Engine, key.Key), out var previousOwner)
+                            && previousOwner != key
+                            && !wanted.Contains(previousOwner)
+                            && TryGetSlotEntry(previousOwner, out var staleOwnerEntry))
                         {
+                            Forget(previousOwner, staleOwnerEntry.Ratings, staleOwnerEntry.Calculator);
+                        }
+
+                        if (!TryGetSlotEntry(key, out var knownEntry) && jsonEntries != null
+                            && jsonEntries.TryGetValue(KeyOf(difficulty), out var jsonKnown))
+                        {
+                            StoreSlotEntry(key, calc, jsonKnown, requiresInputCheck: true);
+                            TryGetSlotEntry(key, out knownEntry);
+                        }
+
+                        if (knownEntry != null)
+                        {
+                            ChartRatings known = knownEntry.Ratings;
                             bool stampHolds = !identified ? known.Length == length && known.WriteTicks == ticks
                                 : !known.Failed || stamps.Contains((key, known.Length, known.WriteTicks));
-                            if (stampHolds && Fits(key, known, scope, difficulty))
+                            if (stampHolds && Fits(knownEntry, difficulty))
                             {
-                                if (identified && entries.TryGetValue(place, out var left)) Forget(place, left, scope);
+                                if (identified && TryGetSlotEntry(placeKey, out var leftEntry))
+                                    Forget(placeKey, leftEntry.Ratings, leftEntry.Calculator, PlaceKeyOf(difficulty));
                                 continue;
                             }
-                            Forget(key, known, scope);
+                            Forget(key, known, knownEntry.Calculator, KeyOf(difficulty));
                         }
-                        if (identified && entries.TryGetValue(place, out var earlier))
+
+                        if (identified)
                         {
-                            // The list can be older than the file; the place then holds a rating of notes the listed identity
-                            // does not name.
-                            bool holds = (difficulty.ParentSet?.ListedFile ?? (length, ticks)) == (length, ticks)
-                                && earlier.Length == length && earlier.WriteTicks == ticks && Fits(place, earlier, scope, difficulty);
-                            Forget(place, earlier, scope);
-                            if (holds)
+                            if (!TryGetSlotEntry(placeKey, out var earlierEntry) && jsonEntries != null
+                                && jsonEntries.TryGetValue(PlaceKeyOf(difficulty), out var jsonPlaceKnown))
                             {
-                                Keep(key, earlier, scope);
-                                continue;
+                                StoreSlotEntry(placeKey, calc, jsonPlaceKnown, requiresInputCheck: true);
+                                TryGetSlotEntry(placeKey, out earlierEntry);
+                            }
+
+                            if (earlierEntry != null)
+                            {
+                                ChartRatings earlier = earlierEntry.Ratings;
+                                bool holds = (difficulty.ParentSet?.ListedFile ?? (length, ticks)) == (length, ticks)
+                                    && earlier.Length == length && earlier.WriteTicks == ticks && Fits(earlierEntry, difficulty);
+                                Forget(placeKey, earlier, earlierEntry.Calculator, PlaceKeyOf(difficulty));
+                                if (holds)
+                                {
+                                    Keep(key, earlier, calc, KeyOf(difficulty));
+                                    continue;
+                                }
                             }
                         }
+
                         if (queued.Add(key)) todo.Add(difficulty);
                     }
 
@@ -289,23 +600,18 @@ namespace OpenRT.Rating
                             staleRetries.Remove(inFlightKey);
                             continue;
                         }
-                        // A chart identity names the notes, so only a rating kept by place can be of changed files.
-                        if (inFlightKey == PlaceKeyOf(target.Difficulty) && inFlightStamps.TryGetValue(inFlightKey, out var currentStamp))
+                        if (string.IsNullOrEmpty(target.Difficulty.ChartHash)
+                            && inFlightStamps.TryGetValue(inFlightKey, out var currentStamp))
                         {
                             if (currentStamp.Length != target.Length || currentStamp.Ticks != target.Ticks)
                                 keyGenerations[inFlightKey] = keyGenerations.GetValueOrDefault(inFlightKey) + 1;
 
-                            // A key removed and re-added while still in flight already has a bumped generation;
-                            // queue a retry so the discarded in-flight result never leaves the key unrated.
                             if (keyGenerations.GetValueOrDefault(inFlightKey) != currentStamp.Generation)
                                 staleRetries[inFlightKey] = target.Difficulty;
                         }
                     }
 
                     queue.Clear();
-                    // The urgent list belongs to the view and outlives a restart: Prioritize may already have sent the new
-                    // library's rows, and it sends them again only when the view changes. Only difficulties that left the
-                    // library go.
                     urgent.RemoveAll(difficulty => !Wanted(difficulty, wanted));
                     foreach (var difficulty in todo) queue.Enqueue(difficulty);
                     pending = queue.Count;
@@ -316,8 +622,12 @@ namespace OpenRT.Rating
             }
         }
 
-        private static bool Wanted(BeatmapDifficulty difficulty, HashSet<string> wanted) =>
-            wanted.Contains(KeyOf(difficulty)) || wanted.Contains(PlaceKeyOf(difficulty));
+        private bool Wanted(BeatmapDifficulty difficulty, HashSet<CompactCacheKey> wanted)
+        {
+            string calcId = CalcIdOf(difficulty);
+            return wanted.Contains(new CompactCacheKey(calcId, RatingKey.FromDifficulty(difficulty)))
+                || wanted.Contains(new CompactCacheKey(calcId, RatingKey.FromPlace(difficulty)));
+        }
 
         internal static double? InputOdOf(BeatmapDifficulty difficulty) =>
             double.IsFinite(difficulty.OverallDifficulty) ? difficulty.OverallDifficulty : null;
@@ -401,7 +711,7 @@ namespace OpenRT.Rating
         private static bool CoversRates(ChartRatings known)
         {
             if (known.Failed) return true;
-            if (known.At == null || known.At.Count != Rates.Count) return false;
+            if (known.At == null || known.At.Count < Rates.Count) return false;
             for (int i = 0; i < Rates.Count; i++)
             {
                 if (known.RatingAt(Rates[i]) == null) return false;
@@ -409,50 +719,55 @@ namespace OpenRT.Rating
             return true;
         }
 
-        // The importer can read an unchanged file differently, and OD, tempo, playback rates or calculator versions may
-        // differ from the cached row, so all stored inputs must match the chart.
-        private bool Fits(string key, ChartRatings known, RatingScope scope, BeatmapDifficulty difficulty)
+        private static bool Fits(SlotEntry entry, BeatmapDifficulty difficulty)
         {
-            if (entryScopes.TryGetValue(key, out var knownScope) && knownScope != scope)
-                return false;
+            ChartRatings known = entry.Ratings;
             if (!string.IsNullOrEmpty(known.ChartHash) && !string.IsNullOrEmpty(difficulty.ChartHash)
                 && !string.Equals(known.ChartHash, difficulty.ChartHash, StringComparison.Ordinal))
             {
                 return false;
             }
-            return InputsMatch(known, difficulty) && CoversRates(known);
+            if (entry.RequiresInputCheck && !InputsMatch(known, difficulty))
+                return false;
+            return CoversRates(known);
         }
 
         // Called with gate held.
-        private void Forget(string key, ChartRatings known, RatingScope scope)
+        private void Forget(CompactCacheKey cacheKey, ChartRatings known, CalcInfo calc, string? jsonKey = null)
         {
-            if (!entries.TryRemove(KeyValuePair.Create(key, known))) return;
-            var kept = entryScopes.TryRemove(key, out var knownScope) ? knownScope : scope;
-            keyGenerations[key] = keyGenerations.GetValueOrDefault(key) + 1;
-            MarkRemoved(key, kept);
+            if (!TryRemoveSlotEntry(cacheKey, known, out var removedCalc))
+                return;
+            if (jsonEntries != null && jsonKey != null)
+                jsonEntries.TryRemove(KeyValuePair.Create(jsonKey, known));
+            keyGenerations[cacheKey] = keyGenerations.GetValueOrDefault(cacheKey) + 1;
+            MarkRemoved(cacheKey, removedCalc ?? calc);
             Interlocked.Increment(ref sinceSave);
         }
 
         // Called with gate held.
-        private void Keep(string key, ChartRatings ratings, RatingScope scope)
+        private void Keep(CompactCacheKey cacheKey, ChartRatings ratings, CalcInfo calc, string? jsonKey = null)
         {
-            entries[key] = ratings;
-            entryScopes[key] = scope;
-            MarkUpserted(key, scope);
+            StoreSlotEntry(cacheKey, calc, ratings);
+            if (jsonEntries != null && jsonKey != null)
+                jsonEntries[jsonKey] = ratings;
+            MarkUpserted(cacheKey, calc);
             Interlocked.Increment(ref sinceSave);
         }
 
-        // A rating of notes that may not be the listed chart's belongs to the place only, and the next Start replaces it:
-        // notes or rating inputs other than the listed ones, or an archive that is no longer the file that was listed.
-        // Call it after the read, so that a file replaced while it was read counts too.
-        private static string KeyFor(BeatmapDifficulty difficulty, string key, ChartRatings ratings)
+        private CompactCacheKey KeyFor(BeatmapDifficulty difficulty, CompactCacheKey key, ChartRatings ratings, out string? jsonKey)
         {
             bool otherNotes = !string.IsNullOrEmpty(ratings.ChartHash) && !string.IsNullOrEmpty(difficulty.ChartHash)
                 && (!string.Equals(ratings.ChartHash, difficulty.ChartHash, StringComparison.Ordinal)
                     || (ratings.RatingHash.Length > 0 && !string.Equals(ratings.RatingHash, difficulty.RatingHash, StringComparison.Ordinal)));
             var set = difficulty.ParentSet;
             bool otherFile = set?.ListedFile is { } listed && listed != Stamp(set);
-            return otherNotes || otherFile ? PlaceKeyOf(difficulty) : key;
+            if (otherNotes || otherFile)
+            {
+                jsonKey = jsonEntries != null ? PlaceKeyOf(difficulty) : null;
+                return new CompactCacheKey(key.CalcId, RatingKey.FromPlace(difficulty));
+            }
+            jsonKey = jsonEntries != null ? KeyOf(difficulty) : null;
+            return key;
         }
 
         /// <summary>
@@ -502,10 +817,14 @@ namespace OpenRT.Rating
         {
             urgent.Clear();
             urgent.AddRange(wanted);
-            foreach (var difficulty in wanted)
+            if (activeWantedKeys != null)
             {
-                activeWantedKeys?.Add(KeyOf(difficulty));
-                activeWantedKeys?.Add(PlaceKeyOf(difficulty));
+                foreach (var difficulty in wanted)
+                {
+                    string calcId = CalcIdOf(difficulty);
+                    activeWantedKeys.Add(new CompactCacheKey(calcId, RatingKey.FromDifficulty(difficulty)));
+                    activeWantedKeys.Add(new CompactCacheKey(calcId, RatingKey.FromPlace(difficulty)));
+                }
             }
             EnsureWorkers();
         }
@@ -639,9 +958,6 @@ namespace OpenRT.Rating
             return ratings;
         }
 
-        // The game's own speed mods change the typing sections as well as the notes, while a free rate leaves them alone, so
-        // the three speeds of the mod menu take the mod's value and any other rate the free-rate value. An overall difficulty
-        // override applies to the three speeds only: the free-rate formulas have no input for it.
         private static double? StarRatingAt(BeatmapDifficulty difficulty, BeatmapDifficulty full, double rate, double? overallDifficulty = null)
         {
             try
@@ -672,41 +988,39 @@ namespace OpenRT.Rating
         {
             if (TryGet(difficulty, out var known)) return known;
             var ratings = RateGuarded(difficulty);
-            string key = KeyFor(difficulty, KeyOf(difficulty), ratings);
-            ChartRatings stored = ratings;
-            bool updated = false;
-            entries.AddOrUpdate(
-                key,
-                _ =>
+            CalcInfo calc = CalcInfoOf(difficulty);
+            var baseKey = new CompactCacheKey(calc.Id, RatingKey.FromDifficulty(difficulty));
+            var targetKey = KeyFor(difficulty, baseKey, ratings, out string? jsonKey);
+
+            ChartRatings stored;
+            bool updated;
+            lock (slotWriteLock)
+            {
+                if (TryGetSlotEntry(targetKey, out var existing)
+                    && (!existing.RequiresInputCheck || InputsMatch(existing.Ratings, difficulty)))
                 {
-                    updated = true;
-                    return ratings;
-                },
-                (_, existing) =>
+                    stored = existing.Ratings;
+                    updated = false;
+                }
+                else
                 {
-                    if (InputsMatch(existing, difficulty))
-                    {
-                        stored = existing;
-                        updated = false;
-                        return existing;
-                    }
+                    StoreSlotEntry(targetKey, calc, ratings);
+                    if (jsonEntries != null && jsonKey != null)
+                        jsonEntries[jsonKey] = ratings;
                     stored = ratings;
                     updated = true;
-                    return ratings;
-                });
+                }
+            }
+
             if (updated)
             {
-                var scope = ScopeOf(difficulty);
-                entryScopes[key] = scope;
-                MarkUpserted(key, scope);
+                MarkUpserted(targetKey, calc);
                 Interlocked.Increment(ref progress);
                 Interlocked.Increment(ref sinceSave);
             }
             return stored;
         }
 
-        // A background thread's unhandled exception ends the whole process, and the rating code runs on charts from
-        // anywhere: a chart that breaks it is logged and marked failed instead, like an unreadable one.
         private ChartRatings RateGuarded(BeatmapDifficulty difficulty)
         {
             try
@@ -744,7 +1058,6 @@ namespace OpenRT.Rating
         // Called with gate held.
         private void EnsureWorkers()
         {
-            // Workers are started again by Resume; a paused cache would only park them.
             if (paused) return;
             workers.RemoveAll(t => !t.IsAlive);
             int wanted = Math.Min(workerCount, queue.Count + urgent.Count);
@@ -757,29 +1070,29 @@ namespace OpenRT.Rating
         }
 
         // Called with gate held; null when nothing is left, in which case the calling worker has left the worker list.
-        private (BeatmapDifficulty? Difficulty, string Key, int Generation) TakeNext()
+        private (BeatmapDifficulty? Difficulty, CompactCacheKey Key, CalcInfo? Calc, int Generation) TakeNext()
         {
             while (urgent.Count > 0)
             {
                 var difficulty = urgent[0];
                 urgent.RemoveAt(0);
-                if (Claim(difficulty, out string key, out int generation)) return (difficulty, key, generation);
+                if (Claim(difficulty, out var key, out var calc, out int generation)) return (difficulty, key, calc, generation);
             }
             while (queue.Count > 0)
             {
                 var difficulty = queue.Dequeue();
-                bool claimed = Claim(difficulty, out string key, out int generation);
+                bool claimed = Claim(difficulty, out var key, out var calc, out int generation);
                 Volatile.Write(ref pending, queue.Count);
-                if (claimed) return (difficulty, key, generation);
+                if (claimed) return (difficulty, key, calc, generation);
             }
             workers.Remove(Thread.CurrentThread);
-            return (null, "", 0);
+            return (null, default, null, 0);
         }
 
-        // The key is taken once here: the identity of a chart changes when its replaced file is loaded while it is rated.
-        private bool Claim(BeatmapDifficulty difficulty, out string key, out int generation)
+        private bool Claim(BeatmapDifficulty difficulty, out CompactCacheKey key, out CalcInfo calc, out int generation)
         {
-            key = KeyOf(difficulty);
+            calc = CalcInfoOf(difficulty);
+            key = new CompactCacheKey(calc.Id, RatingKey.FromDifficulty(difficulty));
             if (TryGet(difficulty, out _) || !inFlightKeys.Add(key))
             {
                 generation = 0;
@@ -798,13 +1111,12 @@ namespace OpenRT.Rating
                 while (!stop.IsCancellationRequested)
                 {
                     BeatmapDifficulty? difficulty;
-                    string key = "";
+                    CompactCacheKey key = default;
+                    CalcInfo? calc = null;
                     int claimedGeneration = 0;
                     bool shouldSave = false;
                     lock (gate)
                     {
-                        // A paused cache holds its workers here, between charts, until it is resumed or disposed; waiting on the
-                        // gate costs no polling, and Dispose wakes them.
                         while (paused && !stop.IsCancellationRequested) Monitor.Wait(gate);
                         if (stop.IsCancellationRequested)
                         {
@@ -813,10 +1125,9 @@ namespace OpenRT.Rating
                         }
                         else
                         {
-                            (difficulty, key, claimedGeneration) = TakeNext();
+                            (difficulty, key, calc, claimedGeneration) = TakeNext();
                         }
 
-                        // The last thread to leave saves what is left. It counts as saving before Busy can find the queue empty.
                         if (difficulty == null && Drained && !paused)
                         {
                             Interlocked.Increment(ref flushing);
@@ -840,21 +1151,22 @@ namespace OpenRT.Rating
                         {
                             inFlightKeys.Remove(key);
                             inFlightStamps.Remove(key);
-                            if (result != null)
+                            if (result != null && calc != null)
                             {
                                 bool removedWhileInFlight = activeWantedKeys != null
                                     && !activeWantedKeys.Contains(key) && !Wanted(difficulty, activeWantedKeys);
                                 bool staleGeneration = keyGenerations.GetValueOrDefault(key) != claimedGeneration;
                                 if (removedWhileInFlight)
                                 {
-                                    entries.TryRemove(key, out _);
-                                    RatingScope removedScope = entryScopes.TryRemove(key, out var existingScope) ? existingScope : ScopeOf(difficulty);
-                                    MarkRemoved(key, removedScope);
+                                    TryRemoveSlotEntry(key, null, out var removedCalc);
+                                    if (jsonEntries != null)
+                                        jsonEntries.TryRemove(KeyOf(difficulty), out _);
+                                    MarkRemoved(key, removedCalc ?? calc);
                                     Interlocked.Increment(ref sinceSave);
                                 }
                                 else if (staleGeneration)
                                 {
-                                    if (staleRetries.Remove(key, out var latest) && !entries.ContainsKey(key))
+                                    if (staleRetries.Remove(key, out var latest) && !keyToSlot.ContainsKey(key))
                                     {
                                         queue.Enqueue(latest);
                                         pending = queue.Count;
@@ -863,7 +1175,8 @@ namespace OpenRT.Rating
                                 }
                                 else
                                 {
-                                    Keep(KeyFor(difficulty, key, result), result, ScopeOf(difficulty));
+                                    var targetKey = KeyFor(difficulty, key, result, out string? jsonKey);
+                                    Keep(targetKey, result, calc, jsonKey);
                                     Interlocked.Increment(ref computed);
                                     Interlocked.Increment(ref progress);
                                 }
@@ -872,8 +1185,7 @@ namespace OpenRT.Rating
                             int pendingSave = Volatile.Read(ref sinceSave);
                             if (pendingSave > 0 && !paused && !stop.IsCancellationRequested && CanPersist)
                             {
-                                // A JSON file save rewrites every entry so its gap scales with cache size; SQLite flushes incremental diffs.
-                                int threshold = store != null ? StoreSaveEvery : Math.Max(SaveEvery, entries.Count / 10);
+                                int threshold = store != null ? StoreSaveEvery : Math.Max(SaveEvery, keyToSlot.Count / 10);
                                 if (pendingSave >= threshold || Drained)
                                 {
                                     Interlocked.Increment(ref flushing);
@@ -887,13 +1199,11 @@ namespace OpenRT.Rating
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // The worker ends; the next Start or Prioritize replaces it. Only the bookkeeping around a rating can get here.
                 Console.WriteLine($"[ERROR] ERR_RATING_WORKER_FAILED: {ex.GetType().Name}: {ex.Message}");
                 lock (gate) workers.Remove(Thread.CurrentThread);
             }
         }
 
-        // For a rating thread that has raised flushing.
         private void SaveAsWorker()
         {
             try
@@ -979,24 +1289,30 @@ namespace OpenRT.Rating
             {
                 try
                 {
+                    CalcInfo typingCalc = RatingCatalog.ForTyping(modelFingerprint);
                     foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.CacheVersion, Rates))
                     {
                         if (value?.At != null && !value.At.Contains(null!))
-                        {
-                            entries[key] = value;
-                            entryScopes[key] = RatingScope.Typing;
-                        }
+                            StoreSlotEntry(new CompactCacheKey(typingCalc.Id, key), typingCalc, value);
                     }
 
                     foreach (var calculator in calculators.Calculators)
                     {
-                        foreach (var item in store.LoadValidForCalculator(GameMode.Vsrg, calculator.CalcId, calculator.CalcVersion, Rates))
+                        string engine = calculator is MultiKeyRatingCalculator
+                            ? RatingCatalog.ManiaMultiKeyEngine
+                            : calculator is VsrgBaselineRatingCalculator
+                                ? RatingCatalog.ManiaBaselineEngine
+                                : calculator.CalcId;
+
+                        foreach (var item in store.LoadValidForEngine(
+                            engine,
+                            calculator.CalcVersion,
+                            Rates,
+                            candidate => MatchesActiveCalculator(candidate, calculator)))
                         {
-                            if (item.Ratings?.At != null && !item.Ratings.At.Contains(null!)
-                                && entries.TryAdd(item.RatingKey, item.Ratings))
-                            {
-                                entryScopes[item.RatingKey] = item.Scope;
-                            }
+                            var ck = new CompactCacheKey(item.Calculator.Id, item.RatingKey);
+                            if (item.Ratings?.At != null && !item.Ratings.At.Contains(null!) && !keyToSlot.ContainsKey(ck))
+                                StoreSlotEntry(ck, item.Calculator, item.Ratings);
                         }
                     }
                 }
@@ -1007,16 +1323,21 @@ namespace OpenRT.Rating
                 return;
             }
 
-            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            if (string.IsNullOrEmpty(path) || !File.Exists(path) || jsonEntries == null) return;
             try
             {
                 var file = JsonConvert.DeserializeObject<CacheFile>(File.ReadAllText(path));
                 if (file == null || file.Version != FileVersion || file.Model != modelFingerprint || file.Official != OfficialFormulas.CacheVersion) return;
-                // A damaged file is dropped as a whole or entry by entry: a null list would throw here, and a null rating later on the draw thread.
                 if (file.RateList == null || file.Entries == null || !SameRates(file.RateList, Rates)) return;
+                CalcInfo typingCalc = RatingCatalog.ForTyping(modelFingerprint);
                 foreach (var (key, value) in file.Entries)
                 {
-                    if (value?.At != null && !value.At.Contains(null!)) entries[key] = value;
+                    if (value?.At != null && !value.At.Contains(null!))
+                    {
+                        jsonEntries[key] = value;
+                        if (RatingKey.TryFromJsonEntry(key, value, out var rk) && rk.IsValid)
+                            StoreSlotEntry(new CompactCacheKey(typingCalc.Id, rk), typingCalc, value, requiresInputCheck: true);
+                    }
                 }
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -1032,8 +1353,6 @@ namespace OpenRT.Rating
             lock (saveLock) Write();
         }
 
-        // The check and the write share one critical section, so a thread that arrives while another is writing waits for it
-        // and then finds nothing left to write; Dispose relies on this to return only after the last write finished.
         private void SaveIfChanged()
         {
             if (!CanPersist) return;
@@ -1052,18 +1371,15 @@ namespace OpenRT.Rating
                 WriteStore();
                 return;
             }
-            if (string.IsNullOrEmpty(path)) return;
-            // The entries are written as they are enumerated: the dictionary tolerates concurrent changes, and no copy of the
-            // library's ratings or one big string is built.
+            if (string.IsNullOrEmpty(path) || jsonEntries == null) return;
             var file = new CacheFile
             {
                 Version = FileVersion,
                 Model = modelFingerprint,
                 Official = OfficialFormulas.CacheVersion,
                 RateList = Rates.ToList(),
-                Entries = entries
+                Entries = jsonEntries
             };
-            // The process id in the name keeps two running copies of the game from writing one temporary file.
             string temporary = $"{path}.{Environment.ProcessId}.tmp";
             try
             {
@@ -1090,35 +1406,84 @@ namespace OpenRT.Rating
             }
         }
 
-        private RatingScope ScopeOf(BeatmapDifficulty difficulty)
+        private static bool MatchesActiveCalculator(CalcInfo candidate, IRatingCalculator calculator)
         {
-            if (difficulty.Mode == GameMode.Typing)
-                return RatingScope.Typing;
+            if (!string.Equals(candidate.ModelSha256, "", StringComparison.Ordinal))
+                return false;
+            if (candidate.Decimals != RatingCatalog.DefaultDecimals)
+                return false;
 
-            var calculator = calculators.Resolve(difficulty.Mode, difficulty.KeyCount);
-            string calcId = calculator?.CalcId ?? VsrgBaselineRatingCalculator.DefaultCalcId;
-            string calcVersion = calculator?.CalcVersion ?? VsrgBaselineRatingCalculator.DefaultCalcVersion;
-            return new RatingScope(difficulty.Mode, difficulty.KeyCount, calcId, calcVersion);
+            IReadOnlyList<RatingSlot> expectedSlots = calculator is ISkillsetRatingCalculator
+                ? (IsScratchCalcId(candidate.Id) ? RatingCatalog.ManiaScratchSlots : RatingCatalog.ManiaNonScratchSlots)
+                : Array.Empty<RatingSlot>();
+
+            if (candidate.Slots.Count != expectedSlots.Count)
+                return false;
+            for (int i = 0; i < expectedSlots.Count; i++)
+            {
+                if (!string.Equals(candidate.Slots[i].Key, expectedSlots[i].Key, StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
         }
 
-        private void MarkUpserted(string key, RatingScope scope)
+        private static bool IsScratchCalcId(string calcId)
+        {
+            if (!calcId.StartsWith("mania-", StringComparison.Ordinal))
+                return false;
+            int k = calcId.IndexOf('k', 6);
+            if (k < 0 || k == calcId.Length - 1)
+                return false;
+            int end = calcId.IndexOf('-', k + 1);
+            if (end < 0)
+                end = calcId.Length;
+            if (end <= k + 1)
+                return false;
+            for (int i = k + 1; i < end; i++)
+            {
+                if (!char.IsAsciiDigit(calcId[i]))
+                    return false;
+            }
+            return true;
+        }
+
+        private string CalcIdOf(BeatmapDifficulty difficulty)
+        {
+            if (difficulty.Mode == GameMode.Typing)
+                return RatingCatalog.TypingCalcId;
+
+            var calculator = calculators.Resolve(difficulty.Mode, difficulty.KeyCount);
+            if (calculator == null || calculator is MultiKeyRatingCalculator)
+                return RatingCatalog.CalcIdFor(difficulty.Keymode);
+            return RatingCatalog.ForKeymode(difficulty.Keymode, engineOverride: calculator).Id;
+        }
+
+        private CalcInfo CalcInfoOf(BeatmapDifficulty difficulty)
+        {
+            if (difficulty.Mode == GameMode.Typing)
+                return RatingCatalog.ForTyping(modelFingerprint);
+
+            var calculator = calculators.Resolve(difficulty.Mode, difficulty.KeyCount);
+            return RatingCatalog.ForKeymode(difficulty.Keymode, engineOverride: calculator);
+        }
+
+        private void MarkUpserted(CompactCacheKey key, CalcInfo calc)
         {
             if (store == null) return;
             lock (dirtyLock)
             {
-                dirtyRemovals.Remove((key, scope));
-                dirtyUpserts[key] = scope;
+                dirtyRemovals.Remove(key);
+                dirtyUpserts[key] = calc;
             }
         }
 
-        private void MarkRemoved(string key, RatingScope scope)
+        private void MarkRemoved(CompactCacheKey key, CalcInfo calc)
         {
             if (store == null) return;
             lock (dirtyLock)
             {
-                if (dirtyUpserts.TryGetValue(key, out var pendingScope) && pendingScope == scope)
-                    dirtyUpserts.Remove(key);
-                dirtyRemovals.Add((key, scope));
+                dirtyUpserts.Remove(key);
+                dirtyRemovals[key] = calc;
             }
         }
 
@@ -1136,49 +1501,86 @@ namespace OpenRT.Rating
         {
             if (store == null || !store.Database.IsWritable) return;
 
-            List<KeyValuePair<string, RatingScope>> upsertPairs;
-            List<(string Key, RatingScope Scope)> removedPairs;
+            List<KeyValuePair<CompactCacheKey, CalcInfo>> upsertPairs;
+            List<KeyValuePair<CompactCacheKey, CalcInfo>> removedPairs;
             lock (dirtyLock)
             {
                 if (dirtyUpserts.Count == 0 && dirtyRemovals.Count == 0)
                     return;
-                upsertPairs = new List<KeyValuePair<string, RatingScope>>(dirtyUpserts);
-                removedPairs = new List<(string Key, RatingScope Scope)>(dirtyRemovals);
+                upsertPairs = new List<KeyValuePair<CompactCacheKey, CalcInfo>>(dirtyUpserts);
+                removedPairs = new List<KeyValuePair<CompactCacheKey, CalcInfo>>(dirtyRemovals);
                 dirtyUpserts.Clear();
                 dirtyRemovals.Clear();
             }
 
-            var upserts = new List<ScopedChartRating>(upsertPairs.Count);
-            var removals = new List<(string RatingKey, RatingScope Scope)>(removedPairs.Count);
+            CalcInfo starsCalc = RatingCatalog.ForOfficialStars(OfficialFormulas.CacheVersion);
+            var grouped = new Dictionary<string, (CalcInfo Calc, List<PackedChartRatingRow> Upserts, List<RatingKey> Removals)>(StringComparer.Ordinal);
+
+            (CalcInfo Calc, List<PackedChartRatingRow> Upserts, List<RatingKey> Removals) Bucket(CalcInfo calc)
+            {
+                string bucketKey = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{calc.Id}\0{calc.Version}\0{calc.Revision}\0{calc.Engine}\0{calc.Scale}\0{calc.Decimals}\0{RatingCatalog.SerializeSlotsJson(calc.Slots)}\0{calc.ModelSha256}");
+                if (!grouped.TryGetValue(bucketKey, out var b))
+                {
+                    b = (calc, new List<PackedChartRatingRow>(), new List<RatingKey>());
+                    grouped[bucketKey] = b;
+                }
+                return b;
+            }
+
             for (int i = 0; i < removedPairs.Count; i++)
-                removals.Add((removedPairs[i].Key, removedPairs[i].Scope));
+            {
+                var (ck, calc) = removedPairs[i];
+                Bucket(calc).Removals.Add(ck.Key);
+                if (string.Equals(calc.Id, RatingCatalog.TypingCalcId, StringComparison.Ordinal))
+                    Bucket(starsCalc).Removals.Add(ck.Key);
+            }
 
             for (int i = 0; i < upsertPairs.Count; i++)
             {
-                var (key, scope) = upsertPairs[i];
-                if (entries.TryGetValue(key, out var value))
-                    upserts.Add(new ScopedChartRating(key, scope, value));
+                var (ck, calc) = upsertPairs[i];
+                bool isTyping = string.Equals(calc.Id, RatingCatalog.TypingCalcId, StringComparison.Ordinal);
+                if (TryGetSlotEntry(ck, out var entry))
+                {
+                    Bucket(calc).Upserts.Add(RatingStore.EncodeRow(calc, ck.Key, entry.Ratings, forOfficialStars: false));
+                    if (isTyping)
+                    {
+                        if (!entry.Ratings.Failed)
+                            Bucket(starsCalc).Upserts.Add(RatingStore.EncodeRow(starsCalc, ck.Key, entry.Ratings, forOfficialStars: true));
+                        else
+                            Bucket(starsCalc).Removals.Add(ck.Key);
+                    }
+                }
                 else
-                    removals.Add((key, scope));
+                {
+                    Bucket(calc).Removals.Add(ck.Key);
+                    if (isTyping)
+                        Bucket(starsCalc).Removals.Add(ck.Key);
+                }
             }
+
+            var batches = new List<(CalcInfo, IReadOnlyList<PackedChartRatingRow>, IReadOnlyList<RatingKey>)>(grouped.Count);
+            foreach (var b in grouped.Values)
+                batches.Add((b.Calc, b.Upserts, b.Removals));
 
             try
             {
-                store.SaveScopedChanges(upserts, removals, modelFingerprint, OfficialFormulas.CacheVersion);
+                store.SavePackedBatches(batches);
             }
             catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ObjectDisposedException or InvalidOperationException)
             {
                 lock (dirtyLock)
                 {
-                    foreach (var item in upserts)
+                    foreach (var (ck, calc) in upsertPairs)
                     {
-                        if (!dirtyRemovals.Contains((item.RatingKey, item.Scope)))
-                            dirtyUpserts.TryAdd(item.RatingKey, item.Scope);
+                        if (!dirtyRemovals.ContainsKey(ck))
+                            dirtyUpserts.TryAdd(ck, calc);
                     }
-                    foreach (var (key, scope) in removals)
+                    foreach (var (ck, calc) in removedPairs)
                     {
-                        if (!(dirtyUpserts.TryGetValue(key, out var pendingScope) && pendingScope == scope))
-                            dirtyRemovals.Add((key, scope));
+                        if (!dirtyUpserts.ContainsKey(ck))
+                            dirtyRemovals.TryAdd(ck, calc);
                     }
                 }
                 Interlocked.Increment(ref sinceSave);
@@ -1229,14 +1631,12 @@ namespace OpenRT.Rating
                 Monitor.PulseAll(gate);
                 running = workers.ToList();
             }
-            // One deadline for all of them, so a slow chart delays the exit once and not once per thread.
             var waited = Stopwatch.StartNew();
             foreach (var thread in running)
             {
                 var left = JoinTimeout - waited.Elapsed;
                 thread.Join(left > TimeSpan.Zero ? left : TimeSpan.Zero);
             }
-            // The cancellation source stays undisposed: a worker still finishing a chart reads it after the join gives up.
             SaveIfChanged();
         }
     }

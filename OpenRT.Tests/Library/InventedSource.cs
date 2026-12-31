@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Threading;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -49,7 +50,7 @@ namespace OpenRT.Tests.Library
             }
         }
 
-        public override FoundSong? Look(string path) => new FoundSong(0, 0, "as-listed", Named(NumberOf(path)).Written, IsFolder: true);
+        public override FoundSong? Look(string path) => new FoundSong(0, 0, 1L, Named(NumberOf(path)).Written, IsFolder: true, Format: ChartReading.FormatOsu);
 
         public override BeatmapSet? Read(string path)
         {
@@ -71,7 +72,7 @@ namespace OpenRT.Tests.Library
                     Name = $"Level {i}",
                     Mode = GameMode.Vsrg,
                     KeyCount = 9,
-                    ChartHash = $"invented-{number}-{i}",
+                    ChartHash = ChartReading.Sha256Of(Encoding.UTF8.GetBytes($"invented-{number}-{i}")),
                     NoteCount = 100,
                     IsLoaded = true
                 });

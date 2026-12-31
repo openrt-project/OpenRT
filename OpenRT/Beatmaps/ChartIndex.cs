@@ -90,9 +90,12 @@ namespace OpenRT.Beatmaps
         public LazerSongFiles? StoredFiles { get; set; }
 
         public StoredSongState State { get; set; }
-        public string Stamp { get; set; } = "";
-        /// <summary>The build of the game that read the song.</summary>
-        public string ReadBy { get; set; } = "";
+        /// <summary>Deterministic 64-bit fingerprint of a song folder's entries, or 0 for an archive.</summary>
+        public long Stamp { get; set; }
+        /// <summary>Primary key of the <c>chart_readers</c> row that read this song, or null when unset.</summary>
+        public long? ReaderKey { get; set; }
+        /// <summary>Reader descriptor resolved into <see cref="ReaderKey"/> when this entry is written to SQLite.</summary>
+        internal ChartReaderSpec? ReaderSpec { get; set; }
         public bool AudioIsKeySound { get; set; }
         public string? VideoEntryName { get; set; }
 

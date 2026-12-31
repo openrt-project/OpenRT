@@ -111,6 +111,18 @@ namespace OpenRT.UI.Screens
         /// <summary>Whether the library holds the play's source chart under a newer reading's notes identity.</summary>
         public bool IsEarlierReading { get; init; }
 
+        /// <summary>Packed per-play skillset snapshot from <c>plays.chart_skillsets</c>, or null.</summary>
+        internal byte[]? ChartSkillsets { get; init; }
+
+        /// <summary>JSON slot key array from <c>rating_calculators.slots</c> for <see cref="ChartSkillsets"/>.</summary>
+        internal string? CalculatorSlotsJson { get; init; }
+
+        /// <summary>Decimal precision from <c>rating_calculators.decimals</c> for <see cref="ChartSkillsets"/>.</summary>
+        internal int CalculatorDecimals { get; init; } = 2;
+
+        /// <summary>The layout the play was recorded in, or <c>default</c> when unspecified.</summary>
+        internal KeymodeKey PlayedIn { get; init; }
+
         public string FormattedAccuracy => double.IsFinite(Accuracy)
             ? Texts.Common.PercentValue(Math.Clamp(Accuracy, 0.0, 100.0).ToString("0.00", CultureInfo.InvariantCulture))
             : "--";

@@ -1,0 +1,40 @@
+{
+  "mainBlobs": [
+    {
+      "name": "failed-sentinel",
+      "state": "Failed",
+      "presentMask": 0,
+      "unratedMask": 0,
+      "failedSpeedMask": 0,
+      "values": [],
+      "hex": "0101"
+    },
+    {
+      "name": "unsupported-sentinel",
+      "state": "Unsupported",
+      "presentMask": 0,
+      "unratedMask": 0,
+      "failedSpeedMask": 0,
+      "values": [],
+      "hex": "0102"
+    },
+    {
+      "name": "single-speed-1x",
+      "state": "Rated",
+      "presentMask": 1024,
+      "unratedMask": 0,
+      "failedSpeedMask": 0,
+      "values": [12500],
+      "hex": "0100000400000030d4"
+    }
+  ],
+  "playSkillsets": [
+    {
+      "name": "stream-and-scratch",
+      "slotCount": 8,
+      "slotMask": 129,
+      "values": [1640, 0, 0, 0, 0, 0, 0, 1930],
+      "hex": "8100e80c8a0f"
+    }
+  ]
+}

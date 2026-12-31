@@ -8,6 +8,7 @@ using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Localization;
+using OpenRT.Rating;
 using OpenRT.Storage;
 
 namespace OpenRT.UI.Screens
@@ -71,7 +72,7 @@ namespace OpenRT.UI.Screens
                          END
                          FROM charts c
                          JOIN map_sets ms ON ms.id = c.map_set_id
-                         WHERE p.chart_hash != '' AND c.chart_hash = p.chart_hash
+                         WHERE p.chart_hash != '' AND c.chart_hash != X'' AND c.chart_hash = unhex(p.chart_hash)
                          LIMIT 1),
                         ''
                     ) AS resolved_title,
@@ -87,6 +88,13 @@ namespace OpenRT.UI.Screens
                     p.rating_hash,
                     p.source_file_sha256,
                     p.source_chart,
+                    p.chart_skillsets,
+                    rc.slots AS calc_slots,
+                    COALESCE(rc.decimals, 2) AS calc_decimals,
+                    p.mode,
+                    p.key_count,
+                    p.scratch_mask,
+                    p.halves,
                     ROW_NUMBER() OVER (
                         PARTITION BY CASE WHEN p.chart_hash != '' THEN p.chart_hash ELSE p.replay_path END
                         ORDER BY
@@ -97,12 +105,14 @@ namespace OpenRT.UI.Screens
                             p.id DESC
                     ) AS rn
                 FROM plays p
+                LEFT JOIN rating_calculators rc ON rc.calc_key = p.rating_calc_key
                 WHERE {PlayStore.PlayedIn("p.")}{(filterProfile ? " AND p.profile_id = $profile_id" : "")}
             )
             SELECT
                 chart_hash, resolved_title, replay_path, grade, accuracy,
                 score, max_combo, playback_rate, mods, played_at_utc, perf_rating, rating_hash,
-                source_file_sha256, source_chart
+                source_file_sha256, source_chart, chart_skillsets, calc_slots, calc_decimals,
+                mode, key_count, scratch_mask, halves
             FROM ranked
             WHERE rn = 1
             ORDER BY
@@ -348,6 +358,12 @@ namespace OpenRT.UI.Screens
                                 ? sqlTitle.Trim()
                                 : "";
 
+                    var playedIn = KeymodeKey.OfPlay(
+                        (GameMode)reader.GetInt32(17),
+                        reader.GetInt32(18),
+                        unchecked((ulong)reader.GetInt64(19)),
+                        reader.GetInt32(20));
+
                     topPlays.Add(new ProfileTopPlayRow(
                         Rank: topPlays.Count + 1,
                         ChartHash: chartHash,
@@ -363,7 +379,11 @@ namespace OpenRT.UI.Screens
                         ReplayPath: replayPath)
                     {
                         RatingHash = reader.GetString(11),
-                        IsEarlierReading = info?.IsEarlierReading ?? false
+                        IsEarlierReading = info?.IsEarlierReading ?? false,
+                        ChartSkillsets = reader.IsDBNull(14) ? null : (byte[])reader.GetValue(14),
+                        CalculatorSlotsJson = reader.IsDBNull(15) ? null : reader.GetString(15),
+                        CalculatorDecimals = reader.IsDBNull(16) ? RatingCatalog.DefaultDecimals : reader.GetInt32(16),
+                        PlayedIn = playedIn.IsValid ? playedIn : keymode
                     });
                 }
             }
@@ -503,7 +523,7 @@ namespace OpenRT.UI.Screens
             IReadOnlyList<ProfileTopPlayRow> topPlays,
             CancellationToken cancellationToken)
         {
-            if (skillsetProvider == null || topPlays.Count == 0)
+            if (topPlays.Count == 0)
                 return BuildEmptySkillsets(keymode);
 
             var weightedSums = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -521,7 +541,9 @@ namespace OpenRT.UI.Screens
                 var play = topPlays[i];
                 // A play without an R7 result does not count.
                 if (!double.IsFinite(play.Accuracy)) continue;
-                var entries = skillsetProvider.GetSkillsets(play.ChartHash, play.RatingHash, asked, play.PlaybackRate, play.Accuracy);
+                var lookupKeymode = play.PlayedIn.IsValid ? play.PlayedIn : keymode;
+                IReadOnlyList<ProfileSkillsetValue>? entries = DecodeStoredPlaySkillsets(keymode, play)
+                    ?? skillsetProvider?.GetSkillsets(play.ChartHash, play.RatingHash, lookupKeymode, play.PlaybackRate, play.Accuracy);
                 if (entries == null || entries.Count == 0) continue;
 
                 perPlayMax.Clear();
@@ -605,6 +627,28 @@ namespace OpenRT.UI.Screens
                 typingBars[i] = new ProfileSkillsetBar(typingValues[i].Label, val, Math.Clamp(val / typingScale, 0.0, 1.0));
             }
             return typingBars;
+        }
+
+        private static IReadOnlyList<ProfileSkillsetValue>? DecodeStoredPlaySkillsets(KeymodeKey keymode, ProfileTopPlayRow play)
+        {
+            if (keymode.Mode != GameMode.Vsrg
+                || play.ChartSkillsets is not { Length: >= 2 } blob
+                || !RatingCatalog.TryParseSlotsJson(play.CalculatorSlotsJson, out string[] slotKeys)
+                || slotKeys.Length == 0
+                || !RatingBlobCodec.TryDecodePlaySkillsets(blob, slotKeys.Length, out ushort mask, out uint[] quantized)
+                || mask == 0)
+            {
+                return null;
+            }
+
+            double multiplier = VsrgPerformanceCalculator.ComputeAccuracyMultiplier(play.Accuracy);
+            var values = new ProfileSkillsetValue[slotKeys.Length];
+            for (int i = 0; i < slotKeys.Length; i++)
+            {
+                double raw = RatingBlobCodec.DequantizeDecimals(quantized[i], play.CalculatorDecimals);
+                values[i] = new ProfileSkillsetValue(ProfileSkillsetLabels.Normalize(slotKeys[i]), raw * multiplier);
+            }
+            return values;
         }
 
         private static IReadOnlyList<ProfileSkillsetBar> BuildEmptySkillsets(KeymodeKey keymode)

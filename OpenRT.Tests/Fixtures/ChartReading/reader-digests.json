@@ -1,0 +1,34 @@
+{
+  "readers": [
+    {
+      "format": "rtm",
+      "version": "2026-12-31",
+      "revision": 0,
+      "digest": "ccc3169ff08c5b404e914f49eab7e8f386f602d6f70b1e9f6d47314a04cd73f0"
+    },
+    {
+      "format": "ortm",
+      "version": "2026-12-31",
+      "revision": 0,
+      "digest": "3a4685cd1fb1037e86814f7413afe8a893d9b1a10129b2f1cead0b8f5557b0a7"
+    },
+    {
+      "format": "osu",
+      "version": "2026-12-31",
+      "revision": 0,
+      "digest": "37dbf718405be75246067afd8a3d28e94d6f3fcb4335aebba6ee748026dfabe6"
+    },
+    {
+      "format": "step",
+      "version": "2026-12-31",
+      "revision": 0,
+      "digest": "88fe7995b246f0ea27489771d46c2544d8ae30b0f297033b0266328f8af9b802"
+    },
+    {
+      "format": "bms",
+      "version": "2026-12-31",
+      "revision": 0,
+      "digest": "587c1a0f106484ee39630c32509f115143dcbe47c9e986ff308e3363226be1d4"
+    }
+  ]
+}

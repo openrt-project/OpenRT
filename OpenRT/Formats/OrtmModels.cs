@@ -32,6 +32,12 @@ namespace OpenRT.Formats
     {
         /// <summary>Whether conversion produced a map with no fatal errors.</summary>
         public bool Succeeded => Map != null && Errors.Count == 0;
+
+        /// <summary>
+        /// Whether conversion failed due to a transient I/O or environment fault (such as a locked file, missing
+        /// directory, access denial, or full disk) rather than a deterministic chart or archive defect.
+        /// </summary>
+        public bool IsTransientFailure { get; init; }
     }
 
     /// <summary>Kind byte stored in the play map's <c>noteKinds</c> column.</summary>
