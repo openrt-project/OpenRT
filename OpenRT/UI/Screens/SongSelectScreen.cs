@@ -108,7 +108,8 @@ namespace OpenRT.UI.Screens
         LaneLayouts? Layouts = null,
         int PlaybackRatePermille = PlaybackSpeed.DefaultPermille,
         bool AllSpeedsScores = false,
-        int? LocalOffsetMs = null);
+        int? LocalOffsetMs = null,
+        bool? ShowOverallDifficulty = null);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in
@@ -1401,7 +1402,8 @@ namespace OpenRT.UI.Screens
                     ModeMenuLayouts: modeMenuOpen && modeMenuLayouts,
                     PlaybackRatePermille: input.PlaybackRatePermille, SpeedChipHovered: speedChipHovered,
                     AllSpeedsScores: allSpeedsScores,
-                    LocalOffsetMs: hasLibrary ? input.LocalOffsetMs : null);
+                    LocalOffsetMs: hasLibrary ? input.LocalOffsetMs : null,
+                    ShowOverallDifficulty: input.ShowOverallDifficulty);
             }
 
             if (SynchronousArt) Art.Drain();
