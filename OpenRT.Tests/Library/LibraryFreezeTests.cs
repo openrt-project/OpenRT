@@ -27,7 +27,8 @@ namespace OpenRT.Tests.Library
         // the thread that ticks takes. Pauses of the garbage collector are not counted: they stop every thread, whoever
         // allocated.
         private const double TickBudgetMs = 150.0;
-        private const double ProgressGapMs = 1000.0;
+        // Wide enough for a shared runner's SQLite batch disk flush while still catching a stalled scan.
+        private const double ProgressGapMs = 5000.0;
 
         private string root = null!;
         private LibraryGameRig rig = null!;
@@ -78,6 +79,8 @@ namespace OpenRT.Tests.Library
             double longestTick = 0, longestFrame = 0, longestGap = 0, firstSongMs = 0;
             object? reading = null;
             double progressedMs = 0;
+            TimeSpan progressedPause = TimeSpan.Zero;
+            var startPause = GC.GetTotalPauseDuration();
             (int Found, int Done) seen = default;
             BeatmapDifficulty? chosen = null;
             int ticks = 0;
@@ -97,8 +100,15 @@ namespace OpenRT.Tests.Library
                         bool running = (bool)now.GetType().GetProperty("Running")!.GetValue(now)!;
                         if (running && ((progress.Found, progress.Done) != seen || reading == null))
                         {
-                            if (reading != null) longestGap = Math.Max(longestGap, clock.Elapsed.TotalMilliseconds - progressedMs);
-                            progressedMs = clock.Elapsed.TotalMilliseconds;
+                            double elapsedMs = clock.Elapsed.TotalMilliseconds;
+                            var paused = GC.GetTotalPauseDuration();
+                            if (reading != null)
+                            {
+                                double gap = Math.Max(0.0, (elapsedMs - progressedMs) - (paused - progressedPause).TotalMilliseconds);
+                                longestGap = Math.Max(longestGap, gap);
+                            }
+                            progressedMs = elapsedMs;
+                            progressedPause = paused;
                             reading = now;
                             seen = (progress.Found, progress.Done);
                         }
@@ -120,9 +130,10 @@ namespace OpenRT.Tests.Library
             }, "the library to be read");
 
             double total = clock.Elapsed.TotalMilliseconds;
+            double gcMs = (GC.GetTotalPauseDuration() - startPause).TotalMilliseconds;
             var sets = Get<List<BeatmapSet>>("loadedBeatmaps");
             TestContext.Out.WriteLine(
-                $"first song {firstSongMs:F0} ms, all {Songs * ChartsPerSong} charts {total:F0} ms, longest tick {longestTick:F1} ms, "
+                $"first song {firstSongMs:F0} ms, all {Songs * ChartsPerSong} charts {total:F0} ms (gc {gcMs:F0} ms), longest tick {longestTick:F1} ms, "
                 + $"longest frame model {longestFrame:F1} ms, longest progress gap {longestGap:F0} ms");
 
             Assert.That(sets, Has.Count.EqualTo(Songs));

@@ -172,6 +172,8 @@ namespace OpenRT.Library
             // Marking, saving and sorting cost time and memory that grow with the library, so they wait for a play that
             // began as the last songs were read. A stopped scan does not wait.
             library.WaitForTurn(stop);
+            // Report the completed read count before the final database flush so progress does not stall behind disk I/O.
+            Report(always: true);
             finished = !stop.IsCancellationRequested;
             if (!stop.IsCancellationRequested)
             {
@@ -180,7 +182,6 @@ namespace OpenRT.Library
                 if (scanId != 0) library.ClearUnverified(scanId);
             }
             library.Save(changes);
-            Report(always: true);
             int duplicates = Math.Max(0, activeByPath.Count - byKey.Count);
             if (duplicates > 0) Console.WriteLine($"[INFO] {duplicates} duplicate set(s) found in more than one place; kept the newest copy of each");
 
