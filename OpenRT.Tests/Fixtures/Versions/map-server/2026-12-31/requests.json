@@ -1,5 +1,5 @@
 {
-  "version": "draft",
+  "version": "2026-12-31",
   "requests": [
     { "call": "list", "method": "GET", "address": "api/v1/maps?limit=50&sort=newest" },
     { "call": "counts", "method": "GET", "address": "api/v1/maps/counts" },

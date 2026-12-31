@@ -25,10 +25,13 @@ request carries neither the version of the interface nor the token.
 `code` of that document. A code it does not know changes nothing: the status then says what happened.
 
 **A game that is too old.** A server that no longer takes an older version answers with status 400 and the code
-`ERR_API_VERSION_TOO_OLD`, to any request. The game then says that it needs an update and where to get it. It keeps the
-sign-in and the downloads, and everything that needs no server goes on. The code is only for a version older than all
-those the server takes. A version that the server does not know yet is refused with another code. A server that does not
-look at the header answers as always.
+`ERR_API_VERSION_TOO_OLD`. The game then says that it needs an update and where to get it. It keeps the sign-in and the
+downloads, and everything that needs no server goes on. `ERR_API_VERSION_TOO_OLD` is only for a date older than all
+those the server takes. Any other version the server does not take (a newer date, a date between taken versions, a
+non-date such as `draft` when it is not taken, or conflicting header values) is refused with status 400 and
+`ERR_API_VERSION_UNKNOWN`, which the game treats as an ordinary refusal by status rather than asking for an update.
+`DELETE api/v1/session` and `DELETE api/v1/me/sessions` are accepted regardless of `OpenRT-Api-Version`, so an old game
+can still end sessions. A server that does not look at the header answers as always.
 
 **When the date moves.** Only a change that a game in use cannot read gets a new date: a member that goes away, gets
 another name, another type or another meaning, and a new member that a request must have. A server takes a new version
@@ -45,11 +48,11 @@ them like this:
 | A code of a refusal | Goes by the status. |
 | A kind of entry or message in a list of several kinds | Leaves out that entry and reads the others. No list has kinds today; one that gets them follows this rule. |
 
-## draft
+## 2026-12-31
 
 - Changed: every request to the server names this version, and a server can answer that the game is too old for it.
 - Why: the `v1` in the paths did not say what changed, so that a change on one side could break the other without a clear message.
 - Features: none
 - Old data: nothing is stored. Games from before this version send no `OpenRT-Api-Version`.
-- Examples: OpenRT.Tests/Fixtures/Versions/map-server/draft/
+- Examples: OpenRT.Tests/Fixtures/Versions/map-server/2026-12-31/
 - Change: #272

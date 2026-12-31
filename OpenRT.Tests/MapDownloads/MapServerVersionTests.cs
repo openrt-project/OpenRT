@@ -82,6 +82,8 @@ namespace OpenRT.Tests.MapDownloads
 
             server.Intercept = _ => FakeMapServer.TooOld();
             Assert.That(await CallAsync("counts"), Is.EqualTo(nameof(MapFault.GameTooOld)));
+            server.Intercept = _ => FakeMapServer.Status(HttpStatusCode.BadRequest, code: "ERR_API_VERSION_UNKNOWN");
+            Assert.That(await CallAsync("counts"), Is.EqualTo(nameof(MapFault.Refused)));
             server.Intercept = _ => FakeMapServer.Status(HttpStatusCode.BadRequest, code: "ERR_FROM_LATER");
             Assert.That(await CallAsync("counts"), Is.EqualTo(nameof(MapFault.Refused)));
             server.Intercept = _ => FakeMapServer.Status(HttpStatusCode.BadRequest);

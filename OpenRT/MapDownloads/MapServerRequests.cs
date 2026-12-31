@@ -16,7 +16,7 @@ namespace OpenRT.MapDownloads
         /// The version of the interface this build was written for (<c>docs/versions/map-server.md</c>). Every request to the
         /// server names it, so that the server can tell a game that is too old.
         /// </summary>
-        public const string InterfaceVersion = "draft";
+        public const string InterfaceVersion = "2026-12-31";
 
         public const string InterfaceVersionHeader = "OpenRT-Api-Version";
 

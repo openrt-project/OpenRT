@@ -65,6 +65,13 @@
       "result": "GameTooOld"
     },
     {
+      "about": "a version the server does not know",
+      "call": "counts",
+      "status": 400,
+      "body": { "type": "about:blank", "title": "Bad Request", "status": 400, "code": "ERR_API_VERSION_UNKNOWN" },
+      "result": "Refused"
+    },
+    {
       "about": "a refusal with a code from later",
       "call": "counts",
       "status": 400,
