@@ -314,14 +314,12 @@ namespace OpenRT.UI.Kit
         public static readonly MenuRailGlyph Skins = new(new[] { Palette() }, NoArcs,
             new[] { new Vector2(8f, 10f), new Vector2(12f, 7.5f), new Vector2(16f, 10f) });
 
-        // A wheel with eight rays.
-        public static readonly MenuRailGlyph Settings = new(new[]
+        // A six-tooth geometric gear: outer body ring with six chunky stub teeth and a center bore.
+        public static readonly MenuRailGlyph Settings = new(GearTeeth(), new[]
         {
-            Points(12, 2.5f, 12, 5.5f), Points(12, 18.5f, 12, 21.5f),
-            Points(2.5f, 12, 5.5f, 12), Points(18.5f, 12, 21.5f, 12),
-            Points(5.3f, 5.3f, 7.4f, 7.4f), Points(16.6f, 16.6f, 18.7f, 18.7f),
-            Points(18.7f, 5.3f, 16.6f, 7.4f), Points(7.4f, 16.6f, 5.3f, 18.7f)
-        }, new[] { new MenuRailArc(12f, 12f, 3.2f) }, NoDots);
+            new MenuRailArc(12f, 12f, 6.8f),
+            new MenuRailArc(12f, 12f, 2.8f)
+        }, NoDots);
 
         /// <summary>A connected line of a glyph, from x and y pairs on the 24 by 24 grid.</summary>
         internal static Vector2[] Points(params float[] coordinates)
@@ -330,6 +328,27 @@ namespace OpenRT.UI.Kit
             for (int i = 0; i < points.Length; i++)
                 points[i] = new Vector2(coordinates[i * 2], coordinates[i * 2 + 1]);
             return points;
+        }
+
+        // Six short chunky stub teeth anchored directly on the r = 6.8 gear ring at 60-degree intervals.
+        private static Vector2[][] GearTeeth()
+        {
+            var center = new Vector2(12f, 12f);
+            var teeth = new Vector2[6][];
+            for (int i = 0; i < 6; i++)
+            {
+                float angle = i * MathF.PI / 3f;
+                var radial = new Vector2(MathF.Sin(angle), -MathF.Cos(angle));
+                var tangent = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+                teeth[i] = new[]
+                {
+                    center + radial * 6.8f - tangent * 1.1f,
+                    center + radial * 9.3f - tangent * 0.75f,
+                    center + radial * 9.3f + tangent * 0.75f,
+                    center + radial * 6.8f + tangent * 1.1f
+                };
+            }
+            return teeth;
         }
 
         private static Vector2[] Palette()

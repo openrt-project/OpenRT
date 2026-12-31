@@ -1,4 +1,5 @@
 using System;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.MapDownloads;
@@ -10,18 +11,26 @@ namespace OpenRT
     {
         // Null in a visual snapshot run, and while no map server is set, which turns the download of maps off.
         private MapDownloadService? mapDownloads;
+        private AccountState? lastAccountState;
 
         // Making it opens no connection and reads no file: an earlier run's downloads are taken up once the songs are in.
         private void CreateMapDownloads()
         {
             if (snapshotDirectory != null || MapServerAddress.Resolve(Console.WriteLine) is not { } address) return;
             mapDownloads = MapDownloadService.Create(address, dataRoot, GameVersion.Current, Console.WriteLine);
+            lastAccountState = mapDownloads.Account?.State;
         }
 
         private void UpdateMapDownloads()
         {
             if (mapDownloads == null) return;
             mapDownloads.Update(libraryApplied ? loadedBeatmaps : null, currentScreen == ScreenState.Gameplay);
+            var accountState = mapDownloads.Account?.State;
+            if (!ReferenceEquals(accountState, lastAccountState))
+            {
+                lastAccountState = accountState;
+                InvalidateAvatarProjection();
+            }
             // Read again the way dropped files are: once song select is in view. Not before a scan that runs has ended, or
             // maps that land one after the other would start it anew each time.
             if (!libraryLoading && mapDownloads.TakeNewMaps()) libraryReloadDue = true;

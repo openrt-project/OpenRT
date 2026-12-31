@@ -268,6 +268,38 @@ namespace OpenRT.UI.Screens
             hits.Add(new ProfileHit(ProfileHitKind.Picture, -1, change));
 
             float y = face.Bottom + 24f;
+            if (scene.Player.IsSignedIn)
+            {
+                float badgeY = face.Bottom + 14f;
+                const float badgeH = 26f;
+                Colour4 under = p.Skin.Shape.Style == SurfaceStyle.Hairline ? c.Background : c.Surface;
+                Colour4 emerald = Colour4.FromHex("#10B981");
+                Colour4 pillBg = UiPainter.Over(emerald.MultiplyAlpha(0.14f), under);
+                Colour4 pillFg = UiColourMath.ReadableOn(emerald, UiContrastCheck.NormalText, pillBg);
+                Colour4 dotCol = UiColourMath.ReadableOn(emerald, UiContrastCheck.LargeTextAndShapes, pillBg);
+
+                string signedInText = p.Fit(Texts.Account.SignedIn(), MathF.Max(0f, width - 36f), 14f, FontFace.Text, FontWeight.SemiBold);
+                float labelW = p.Measure(signedInText, 14f, FontFace.Text, FontWeight.SemiBold);
+                float pillW = MathF.Min(width, 24f + labelW + 12f);
+                float pillRadius = p.Skin.Shape.Style == SurfaceStyle.Hairline ? p.Skin.Shape.Radius : badgeH / 2f;
+                var pillRect = new RectangleF(left, badgeY, pillW, badgeH);
+                p.Fill(pillRect, pillBg, pillRadius);
+                if (p.Skin.Shape.Style == SurfaceStyle.Hairline) p.Outline(pillRect, pillRadius, 1f, dotCol);
+                p.Circle(pillRect.X + 13.5f, badgeY + badgeH / 2f, 3.5f, dotCol);
+                p.TextMiddle(signedInText, pillRect.X + 24f, badgeY + badgeH / 2f, 14f, pillFg, FontFace.Text, FontWeight.SemiBold);
+
+                if (scene.Player.DistinctLocalProfileName is { } localName)
+                {
+                    float tagX = pillRect.Right + 10f;
+                    float tagRoom = right - tagX;
+                    if (tagRoom >= 48f)
+                    {
+                        string localText = p.Fit(Texts.Profile.LocalProfileTag(localName), tagRoom, 14f);
+                        p.TextMiddle(localText, tagX, badgeY + badgeH / 2f, 14f, c.Muted);
+                    }
+                }
+                y = badgeY + badgeH + 18f;
+            }
             if (scene.LoadState == ProfileLoadState.Loading)
             {
                 p.Skeleton(new RectangleF(left, y, width * 0.5f, 16f));

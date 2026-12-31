@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.UI.Kit;
@@ -191,6 +192,7 @@ namespace OpenRT.UI.Preview
                 Insights = Insights(ProfilePeriod.Quarter, grade: "A")
             });
             yield return ("overview-typing", Overview(KeymodeKey.Typing));
+            yield return ("signed-in", Overview() with { Player = ProfilePlayerIdentity.Build(new AccountState.SignedIn("Nova"), "Practice") });
             yield return ("icons-only", Overview(rail: MenuRailStyle.IconsOnly));
             yield return ("empty", Empty());
             yield return ("loading", Loading());

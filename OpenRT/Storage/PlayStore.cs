@@ -146,7 +146,7 @@ namespace OpenRT.Storage
                 online_map_id = excluded.online_map_id,
                 online_chart_id = excluded.online_chart_id,
                 chart_name = excluded.chart_name,
-                player = excluded.player,
+                player = CASE WHEN excluded.player IS NULL AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.player ELSE excluded.player END,
                 played_at_utc = CASE WHEN excluded.replay_sha256 = plays.replay_sha256 THEN plays.played_at_utc ELSE excluded.played_at_utc END,
                 game_version = excluded.game_version,
                 origin = excluded.origin,

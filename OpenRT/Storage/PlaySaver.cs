@@ -12,7 +12,7 @@ namespace OpenRT.Storage
     /// <param name="ScorePath">The replay path the score is in the database under, once it is there.</param>
     public sealed record FinishedPlay(
         OrtrReplay Replay, BeatmapSet Set, BeatmapDifficulty Difficulty, double? OdOverride, Task<R7Judgement?> Judging,
-        ReplayWriteResult? Written = null, string? ScorePath = null)
+        ReplayWriteResult? Written = null, string? ScorePath = null, string? PlayerName = null)
     {
         public PlaySaveOutcome Outcome => (Written, ScorePath) switch
         {
@@ -98,7 +98,8 @@ namespace OpenRT.Storage
                 play.Difficulty,
                 odOverride: play.OdOverride,
                 fallbackPlayedAtUtc: play.Written != null ? new DateTimeOffset(file.WriteTicks, TimeSpan.Zero) : DateTimeOffset.UtcNow,
-                judged: await play.Judging.ConfigureAwait(false));
+                judged: await play.Judging.ConfigureAwait(false),
+                playerName: play.PlayerName);
             await plays.UpsertAsync(record).ConfigureAwait(false);
             return file.RelativePath;
         }

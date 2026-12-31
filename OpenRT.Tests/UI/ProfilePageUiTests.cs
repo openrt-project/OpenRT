@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using OpenRT.Accounts;
 using OpenRT.Configuration;
 using OpenRT.Graphics;
 using OpenRT.Localization;
@@ -137,6 +138,53 @@ namespace OpenRT.Tests
                             Assert.That(apart, $"{state}: {a.Kind} {a.Index} overlaps {b.Kind} {b.Index}");
                         }
                     }
+                });
+            }
+        }
+
+        [TestCase(true, "", "Nova", true, null, TestName = "ProfileIdentity_SignedIn_BlankLocal")]
+        [TestCase(true, "Practice", "Nova", true, "Practice", TestName = "ProfileIdentity_SignedIn_DistinctLocal")]
+        [TestCase(true, "nOvA", "Nova", true, null, TestName = "ProfileIdentity_SignedIn_CaseInsensitiveMatch")]
+        [TestCase(false, "", null, false, null, TestName = "ProfileIdentity_SignedOut_BlankLocal")]
+        [TestCase(false, "Practice", "Practice", false, null, TestName = "ProfileIdentity_SignedOut_CustomLocal")]
+        public void ProfileIdentityShowsSignedInBadgeAndDistinctLocalProfileWithoutInternalIds(
+            bool signedIn,
+            string localName,
+            string? expectedPrimary,
+            bool expectSignedInBadge,
+            string? expectedLocalTag)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            AccountState state = signedIn
+                ? new AccountState.SignedIn("Nova")
+                : new AccountState.SignedOut(SignOutCause.ByPlayer);
+            var player = ProfilePlayerIdentity.Build(state, localName);
+            var scene = ProfileScenes.Overview() with { Player = player };
+            var view = new ProfileView();
+            string expectedName = expectedPrimary ?? Texts.Common.PlayerUnnamed();
+
+            foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
+            {
+                var (_, theme) = canvas.ThemesFor(mode).First();
+                var (audit, texts) = canvas.DrawAndRecord($"profile-identity-{mode}", r =>
+                {
+                    r.SetVirtualViewport(ProfileView.Width, ProfileView.Height);
+                    view.Draw(new UiPainter(r, theme(Chart), canvas.Images), scene);
+                });
+
+                var drawn = texts.Select(t => t.Text).ToList();
+                var failed = audit.Findings.Where(f => f.Severity == UiSeverity.Fail && f.AuditId != "cut-text").ToList();
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(failed, Is.Empty, string.Join("\n", failed.Select(f => $"{f.AuditId}: {f.Text} ({f.Detail})")));
+                    Assert.That(drawn, Does.Contain(expectedName));
+                    Assert.That(drawn.Contains(Texts.Account.SignedIn()), Is.EqualTo(expectSignedInBadge));
+                    if (expectedLocalTag != null)
+                        Assert.That(drawn, Does.Contain(Texts.Profile.LocalProfileTag(expectedLocalTag)));
+                    else
+                        Assert.That(drawn.Any(t => t.StartsWith(Texts.Profile.LocalProfileTag("").TrimEnd(), StringComparison.Ordinal)), Is.False);
+                    Assert.That(drawn.Any(t => t.Contains("profile_id", StringComparison.OrdinalIgnoreCase)), Is.False);
                 });
             }
         }

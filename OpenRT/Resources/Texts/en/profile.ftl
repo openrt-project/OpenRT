@@ -6,6 +6,12 @@
 # $month: month and year, such as March 2026
 profile-first-play-date = Playing since { $month }
 
+# Where: Profile page, left card, beside the signed-in badge when the local profile has a different name
+# Means: names the local profile whose saved plays are shown on this computer
+# Room: about 28 letters, one line; longer text is cut
+# $name: the local profile's name, such as Practice
+profile-local-profile-tag = Local profile: { $name }
+
 # Where: Profile page, button beside the player's picture; a click on the picture does the same
 # Means: opens the settings panel at the rows where the picture and the name are chosen
 # Room: about 24 letters, one line

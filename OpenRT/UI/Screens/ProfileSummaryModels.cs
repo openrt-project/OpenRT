@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Localization;
 
@@ -114,11 +115,46 @@ namespace OpenRT.UI.Screens
     }
 
     /// <summary>Player identity shown in the profile page.</summary>
-    public sealed record ProfilePlayerIdentity(string DisplayName, string? AvatarPath = null, long AvatarWriteTicks = 0)
+    public sealed record ProfilePlayerIdentity(
+        string DisplayName,
+        string? AvatarPath = null,
+        long AvatarWriteTicks = 0,
+        bool IsSignedIn = false,
+        string? LocalProfileName = null)
     {
         public static ProfilePlayerIdentity Default { get; } = new("");
 
         public string EffectiveName => string.IsNullOrWhiteSpace(DisplayName) ? Texts.Common.PlayerUnnamed() : DisplayName.Trim();
+
+        /// <summary>
+        /// Local profile name shown beside the signed-in badge when signed in under a case-insensitively different local name;
+        /// otherwise null.
+        /// </summary>
+        public string? DistinctLocalProfileName
+        {
+            get
+            {
+                if (!IsSignedIn || string.IsNullOrWhiteSpace(LocalProfileName)) return null;
+                string trimmed = LocalProfileName.Trim();
+                return string.Equals(trimmed, EffectiveName, StringComparison.OrdinalIgnoreCase) ? null : trimmed;
+            }
+        }
+
+        /// <summary>Builds a resolved <see cref="ProfilePlayerIdentity"/> from the active account state and local profile name.</summary>
+        public static ProfilePlayerIdentity Build(
+            AccountState? accountState,
+            string? localPlayerName,
+            string? avatarPath = null,
+            long avatarWriteTicks = 0)
+        {
+            var resolved = PlayerDisplayIdentity.Resolve(accountState, localPlayerName);
+            return new ProfilePlayerIdentity(
+                resolved.PrimaryName,
+                avatarPath,
+                avatarWriteTicks,
+                resolved.IsSignedIn,
+                resolved.LocalProfileName);
+        }
     }
 
     /// <summary>Aggregated statistics, skillset bars, and distinct-chart top plays for one partitioned keymode.</summary>

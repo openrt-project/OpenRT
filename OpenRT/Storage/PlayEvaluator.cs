@@ -8,6 +8,7 @@ using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Rating;
 using OpenRT.Rating.Official;
+using OpenRT.Skinning;
 using OpenRT.Timing;
 using OpenRT.UI.Preview;
 
@@ -129,7 +130,8 @@ namespace OpenRT.Storage
             DateTimeOffset? fallbackPlayedAtUtc = null,
             RatingResult? precomputedRhythmRating = null,
             VsrgDifficultyBreakdown? precomputedLaneRating = null,
-            R7Judgement? judged = null) =>
+            R7Judgement? judged = null,
+            string? playerName = null) =>
             EvaluateDetailed(
                 replay,
                 replayRelativePath,
@@ -142,7 +144,8 @@ namespace OpenRT.Storage
                 fallbackPlayedAtUtc,
                 precomputedRhythmRating,
                 precomputedLaneRating,
-                judged).Record;
+                judged,
+                playerName).Record;
 
         /// <summary>
         /// Evaluates <paramref name="replay"/> and returns the record, hit errors, and stored-result diff. The record also
@@ -162,15 +165,18 @@ namespace OpenRT.Storage
             DateTimeOffset? fallbackPlayedAtUtc = null,
             RatingResult? precomputedRhythmRating = null,
             VsrgDifficultyBreakdown? precomputedLaneRating = null,
-            R7Judgement? judged = null)
+            R7Judgement? judged = null,
+            string? playerName = null)
         {
             PlayEvaluation played = EvaluateAsPlayed(
                 replay, replayRelativePath, replaySha256, fileLength, writeTicks, set, difficulty, odOverride,
                 fallbackPlayedAtUtc);
             BeatmapSet? resolvedSet = set ?? difficulty?.ParentSet;
+            PlayRecord withR7 = WithR7(played.Record, replay, resolvedSet, difficulty, precomputedRhythmRating, precomputedLaneRating, judged);
+            string normalizedPlayer = SkinManager.NormalizePlayerName(playerName);
             return played with
             {
-                Record = WithR7(played.Record, replay, resolvedSet, difficulty, precomputedRhythmRating, precomputedLaneRating, judged)
+                Record = normalizedPlayer.Length > 0 ? withR7 with { Player = normalizedPlayer } : withR7
             };
         }
 

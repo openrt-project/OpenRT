@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using OpenRT.Accounts;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Beatmaps.Filtering;
@@ -4365,6 +4366,9 @@ namespace OpenRT
         private SkillsetRatings? SkillsetsOfDifficulty(BeatmapDifficulty difficulty) =>
             difficulty.Mode == GameMode.Vsrg ? ratingCache?.TryGetSkillsets(difficulty, shownRatings.Rate) : null;
 
+        internal string ActiveRecordedPlayerName() =>
+            PlayerDisplayIdentity.ResolveRecordedName(mapDownloads?.Account?.State, skinManager?.PlayerName.Value);
+
         private ProfilePlayerIdentity GetProfilePlayerIdentity()
         {
             string name = skinManager?.PlayerName.Value ?? "";
@@ -4376,7 +4380,7 @@ namespace OpenRT
                 Volatile.Write(ref cachedHeaderAvatarGen, curAvatarGen);
             }
             var avatar = cachedHeaderAvatar;
-            return new ProfilePlayerIdentity(name, avatar?.FullPath, avatar?.WriteTicks ?? 0L);
+            return ProfilePlayerIdentity.Build(mapDownloads?.Account?.State, name, avatar?.FullPath, avatar?.WriteTicks ?? 0L);
         }
 
         // The own layouts the library holds charts of; any thread may ask.
@@ -5470,7 +5474,7 @@ namespace OpenRT
                     ReplayRecorder = replayRecorder,
                     // Recorded even when it cannot be saved: the results judge the play again from its inputs.
                     RecordReplay = !isAuto,
-                    PlayerName = skinManager.PlayerName.Value,
+                    PlayerName = ActiveRecordedPlayerName(),
                     StoryboardVisualsEnabled = false,
                     PlayedAtUtc = DateTimeOffset.UtcNow
                 };
@@ -5513,7 +5517,7 @@ namespace OpenRT
                     playReleaseOffsetMs,
                     activeModIds: modManager.GetActiveMods().Select(m => m.Id),
                     odOverride: playOdOverride,
-                    playerName: skinManager.PlayerName.Value,
+                    playerName: ActiveRecordedPlayerName(),
                     storyboardVisualsEnabled: skinManager.StoryboardVisuals.Value,
                     isAutoplay: false,
                     playedAtUtc: DateTimeOffset.UtcNow,
@@ -6388,16 +6392,19 @@ namespace OpenRT
                 TextBuilt<string> vsrgPlayedText = wasWatchingReplay
                     ? ReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
                     : new TextBuilt<string>(vsrgAutoplay ? Texts.Common.AutomaticPlay : Texts.Results.FinishedNow);
+                string vsrgActivePlayerName = wasWatchingReplay
+                    ? ActiveRecordedPlayerName()
+                    : (replayRecorder.LastFinishedPlayerName ?? ActiveRecordedPlayerName());
                 var vsrgIdentity = vsrgAutoplay
                     ? default
                     : ResolvePlayIdentity(
-                        wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value,
-                        skinManager.PlayerName.Value,
+                        wasWatchingReplay ? watchedPlayer!.Replay.Player : vsrgActivePlayerName,
+                        vsrgActivePlayerName,
                         avatarStore,
                         skinManager.PlayerAvatar.Value);
                 TextBuilt<string>? vsrgPlayerName = vsrgAutoplay
                     ? null
-                    : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
+                    : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : vsrgActivePlayerName, vsrgActivePlayerName);
 
                 if (wasWatchingReplay)
                     ClearReplayPlayback(keepLook: true);
@@ -6471,7 +6478,7 @@ namespace OpenRT
                 });
 
                 if (!wasWatchingReplay && vsrgReplay != null)
-                    SaveFinishedPlay(new FinishedPlay(vsrgReplay, set, diff, vsrgOdOverride, vsrgJudging), vsrgResultGen);
+                    SaveFinishedPlay(new FinishedPlay(vsrgReplay, set, diff, vsrgOdOverride, vsrgJudging, PlayerName: vsrgActivePlayerName), vsrgResultGen);
                 else if (!wasWatchingReplay && !vsrgAutoplay)
                     TellUnfitChart(diff, vsrgResultGen);
                 return;
@@ -6528,16 +6535,19 @@ namespace OpenRT
             TextBuilt<string> playedText = wasWatchingReplay
                 ? ReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
                 : new TextBuilt<string>(autoplay.IsEnabled ? Texts.Common.AutomaticPlay : Texts.Results.FinishedNow);
+            string resultActivePlayerName = wasWatchingReplay
+                ? ActiveRecordedPlayerName()
+                : (replayRecorder.LastFinishedPlayerName ?? ActiveRecordedPlayerName());
             var resultIdentity = isAutoplay
                 ? default
                 : ResolvePlayIdentity(
-                    wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value,
-                    skinManager.PlayerName.Value,
+                    wasWatchingReplay ? watchedPlayer!.Replay.Player : resultActivePlayerName,
+                    resultActivePlayerName,
                     avatarStore,
                     skinManager.PlayerAvatar.Value);
             TextBuilt<string>? resultPlayerName = isAutoplay
                 ? null
-                : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
+                : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : resultActivePlayerName, resultActivePlayerName);
             if (wasWatchingReplay)
                 ClearReplayPlayback(keepLook: true);
 
@@ -6601,7 +6611,7 @@ namespace OpenRT
             });
 
             if (!wasWatchingReplay && completedReplay != null)
-                SaveFinishedPlay(new FinishedPlay(completedReplay, set, diff, odOverride, judging), resultGen);
+                SaveFinishedPlay(new FinishedPlay(completedReplay, set, diff, odOverride, judging, PlayerName: resultActivePlayerName), resultGen);
             else if (!wasWatchingReplay && !isAutoplay)
                 TellUnfitChart(diff, resultGen);
         }
@@ -8085,7 +8095,7 @@ namespace OpenRT
             bool hasPath = !string.IsNullOrWhiteSpace(record.ReplayPath);
             int gen = Interlocked.Increment(ref resultsGeneration);
             resultsRescoreSession.Clear();
-            playResult = BuildPastPlayResult(record, isR7Scores, hasPath, DateTimeOffset.UtcNow, skinManager.PlayerName.Value, avatarStore, skinManager.PlayerAvatar.Value);
+            playResult = BuildPastPlayResult(record, isR7Scores, hasPath, DateTimeOffset.UtcNow, ActiveRecordedPlayerName(), avatarStore, skinManager.PlayerAvatar.Value);
             resultsChart = null;
             resultsButtons = null;
             // Skip the gameplay-playfield fade-out phase when entering Results directly from Song Select.
@@ -8336,7 +8346,7 @@ namespace OpenRT
             {
                 var records = playStore.GetTopPlaysForChart(chartHash, limit: 50, orderByR7: r7, earlierChartHash: diff.EarlierChartHash);
                 var nowUtc = DateTimeOffset.UtcNow;
-                string currentPlayer = skinManager.PlayerName.Value;
+                string currentPlayer = ActiveRecordedPlayerName();
                 string selectedAvatar = skinManager.PlayerAvatar.Value;
                 AvatarEntry? activeAvatar = !string.IsNullOrWhiteSpace(selectedAvatar) ? avatarStore.ResolveAvatar(selectedAvatar) : null;
                 var rows = new ScoreRow[records.Count];
