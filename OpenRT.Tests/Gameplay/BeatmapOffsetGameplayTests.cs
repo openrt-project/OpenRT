@@ -369,12 +369,13 @@ namespace OpenRT.Tests.Gameplay
             gameType.GetField("playOffsetsLocked", members)!.SetValue(game, true);
             gameType.GetField("playFirstObjectMs", members)!.SetValue(game, 3000.0);
             gameType.GetField("leadIn", members)!.SetValue(game, new LeadInClock(clock, _ => { }, 0.0));
-            gameType.GetField("gameplayOffsetHudUntilWallMs", members)!.SetValue(game, 999_999.0);
+            game.GameplayAdjustmentOsd.Show(GameplayAdjustmentKind.LocalOffset, 10, GameplayAdjustmentNotice.None, 0.0);
 
             // Pause mid-play: HUD clears and pauseMenu opens with persisted local offset (+10 ms).
             gameType.GetMethod("HoldPlay", members)!.Invoke(game, new object[] { PauseCause.Player });
             var pauseMenu = (PauseMenu)gameType.GetField("pauseMenu", members)!.GetValue(game)!;
-            Assert.That((double)gameType.GetField("gameplayOffsetHudUntilWallMs", members)!.GetValue(game)!, Is.EqualTo(0.0));
+            Assert.That(game.GameplayAdjustmentOsd.IsActive, Is.False);
+            Assert.That(game.CurrentGameplayAdjustmentSnapshot, Is.Null);
             Assert.That(pauseMenu.ShowLocalOffset, Is.True);
             Assert.That(pauseMenu.LocalOffsetMs, Is.EqualTo(10));
 
@@ -611,7 +612,10 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(playfield.JudgementOffsetMs, Is.EqualTo(500.0).Within(1e-6));
             Assert.That(recorder.AudioOffsetMs, Is.EqualTo(500));
             Assert.That((double)gameType.GetField("playEndMs", members)!.GetValue(game)!, Is.EqualTo(initialPlayEndMs).Within(1e-6));
-            Assert.That((double)gameType.GetField("gameplayOffsetHudUntilWallMs", members)!.GetValue(game)!, Is.LessThanOrEqualTo(0.0));
+            Assert.That(game.CurrentGameplayAdjustmentSnapshot, Is.Not.Null);
+            Assert.That(game.CurrentGameplayAdjustmentSnapshot!.Kind, Is.EqualTo(GameplayAdjustmentKind.LocalOffset));
+            Assert.That(game.CurrentGameplayAdjustmentSnapshot.Value, Is.EqualTo(0.0));
+            Assert.That(game.CurrentGameplayAdjustmentSnapshot.Notice, Is.EqualTo(GameplayAdjustmentNotice.AppliesNextPlay));
 
             // Jumping +500 -> -500 also crosses the cutoff: persists -500 without mutating active play.
             Assert.That(game.ApplyLocalBeatmapOffsetChange(-500, showGameplayHud: false), Is.EqualTo(-500));

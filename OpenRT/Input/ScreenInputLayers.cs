@@ -340,6 +340,22 @@ namespace OpenRT.Input
         };
 
         /// <summary>
+        /// Gameplay scroll-speed (Mania) or approach-time (RhythmTyper) step direction: <c>F3</c> slows down (<c>-1</c>)
+        /// and <c>F4</c> speeds up (<c>+1</c>); returns null for other keys or when Ctrl, Alt, or Gui is held so OS shortcuts
+        /// such as <c>Alt+F4</c> are never intercepted.
+        /// </summary>
+        public static int? ScrollSpeedDirectionOf(in TimestampedKeyEvent e)
+        {
+            if ((e.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Gui)) != 0) return null;
+            return e.Key switch
+            {
+                Key.F3 => -1,
+                Key.F4 => 1,
+                _ => null
+            };
+        }
+
+        /// <summary>
         /// Local beatmap offset delta for <c>-</c>/<c>=</c> (and keypad <c>-</c>/<c>+</c>): <c>±5 ms</c> by default,
         /// <c>±1 ms</c> when Alt is held, or null for other keys or when Ctrl is held.
         /// </summary>
@@ -355,6 +371,17 @@ namespace OpenRT.Input
             };
         }
 
+        /// <summary>
+        /// Local beatmap offset reset during gameplay: <c>Alt+0</c> or <c>Ctrl+0</c> (including keypad 0).
+        /// Plain <c>0</c> is left untouched so custom lane bindings and typed text are never intercepted.
+        /// </summary>
+        public static bool IsOffsetReset(in TimestampedKeyEvent e)
+        {
+            if (e.Key is not (Key.Number0 or Key.Keypad0)) return false;
+            if (e.Modifiers.HasFlag(ModifierKeys.Gui)) return false;
+            return e.Modifiers.HasFlag(ModifierKeys.Alt) || e.Modifiers.HasFlag(ModifierKeys.Control);
+        }
+
         protected override bool HandleScreenKeyDown(in TimestampedKeyEvent e)
         {
             if (HoldActionOf(e.Key) is { } action)
@@ -366,8 +393,23 @@ namespace OpenRT.Input
             if (e.Key == Key.Space && !Host.IsFreeTypingOpen && Host.TrySkipIntro()) return true;
             // Alt is held to turn the volume during a play; it is not a typing key, so it plays no keystroke sound.
             if (e.Key is Key.AltLeft or Key.AltRight) return true;
+            // Scroll speed (Mania) / approach time (RhythmTyper): allowed during live play, replays, and autoplay.
+            if (!Host.IsFreeTypingOpen
+                && Host.FreeTypingKey != e.Key
+                && ScrollSpeedDirectionOf(e) is int speedDirection
+                && Host.TryAdjustGameplayScrollSpeed(speedDirection, e.Modifiers.HasFlag(ModifierKeys.Shift)))
+            {
+                Host.DropTextOfKey(e);
+                return true;
+            }
             // Pre-first-note local beatmap offset adjustment; returns false once notes begin or in replays so keys pass through.
-            if (!Host.IsFreeTypingOpen && OffsetDeltaOf(e) is int offsetDelta && Host.TryAdjustGameplayBeatmapOffset(offsetDelta))
+            if (!Host.IsFreeTypingOpen && OffsetDeltaOf(e) is int offsetDelta && Host.TryAdjustGameplayBeatmapOffset(offsetDelta, e.Key))
+            {
+                Host.DropTextOfKey(e);
+                return true;
+            }
+            // Pre-first-note local beatmap offset reset (Alt+0 / Ctrl+0).
+            if (!Host.IsFreeTypingOpen && !e.Repeat && IsOffsetReset(e) && Host.TryResetGameplayBeatmapOffset())
             {
                 Host.DropTextOfKey(e);
                 return true;

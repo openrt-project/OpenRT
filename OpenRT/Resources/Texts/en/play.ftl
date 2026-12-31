@@ -140,11 +140,38 @@ play-rest-countdown = Break  { $seconds }
 # Room: about 24 letters, one line; the card does not grow
 play-sounds-busy = Loading sounds
 
-# Where: during a song's start before the first note, a small card in the upper middle after the player changes this difficulty's timing offset
-# Means: shows the active timing offset saved for this difficulty, in milliseconds
-# Room: about 28 letters with the value, one line
-# $offset: a signed millisecond value from common-time-milliseconds, such as +15 ms, -5 ms or 0 ms
-play-local-offset-status = Local offset: { $offset }
+## Live adjustment on-screen display
+
+# Where: during a Mania song, small title inside the upper-center adjustment card after changing note speed
+# Means: names the note speed setting whose new value stands below it
+# Room: about 18 letters, one line
+play-osd-scroll-speed = Scroll speed
+
+# Where: during a RhythmTyper song, small title inside the upper-center adjustment card after changing note lead time
+# Means: names the lead time setting whose new value stands below it
+# Room: about 18 letters, one line
+play-osd-approach-time = Approach time
+
+# Where: during a song, small title inside the upper-center adjustment card after changing this difficulty's timing offset
+# Means: names the per-difficulty timing offset whose value stands below it
+# Room: about 18 letters, one line
+play-osd-local-offset = Local offset
+
+# Where: during a song, small line below the value inside the adjustment card when global timing offset is also non-zero
+# Means: shows the combined global and per-difficulty timing offset active for this play
+# Room: about 22 letters with the value, one line
+# $offset: a signed millisecond value from common-time-milliseconds, such as +35 ms, -10 ms or 0 ms
+play-osd-total-offset = Total { $offset }
+
+# Where: during a song, small line below the value inside the adjustment card when a timing offset change crosses the cutoff
+# Means: the new per-difficulty offset was saved for the following play without changing the play already under way
+# Room: about 24 letters, one line
+play-osd-applies-next-play = Applies next play
+
+# Where: during a song, small line below the value inside the adjustment card when an offset key is pressed after notes begin
+# Means: per-difficulty timing offset cannot change live once notes begin; open the pause menu to change it for the following play
+# Room: about 24 letters, one line
+play-osd-pause-to-adjust = Pause to adjust
 
 ## Typing sections
 
