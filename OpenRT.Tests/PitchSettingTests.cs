@@ -315,18 +315,19 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void SongSelectKeySoundedChartRebuildsBankWhenPitchToggled()
+        public void SongSelectKeySoundedChartUpdatesTrackPitchWithoutRebuildingBank()
         {
             RequireSound();
             game.SetPlaybackRatePermille(1500);
             Select(bms);
-            WaitFor(() => Track != null && Sounds.Bank is { PreservePitch: true }, "preview mix and bank at 1.5x keep pitch");
+            WaitFor(() => Track != null && Sounds.Bank is { Rate: 1.0 }, "preview mix and normal-speed bank");
+            var bank = Sounds.Bank;
             AssertBassPitchMode(Track!, 1.5, expectedPreservePitch: true);
 
             library.Audio.PreservePitch.Value = false;
             AssertBassPitchMode(Track!, 1.5, expectedPreservePitch: false);
-            WaitFor(() => Sounds.Bank is { PreservePitch: false }, "bank to rebuild with pitch following speed");
-            Assert.That(Sounds.Bank!.Rate, Is.EqualTo(1.5));
+            Assert.That(Sounds.Bank, Is.SameAs(bank));
+            Assert.That(Sounds.Bank!.Rate, Is.EqualTo(1.0));
         }
 
         [Test]
