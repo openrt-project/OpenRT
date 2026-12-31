@@ -539,5 +539,75 @@ namespace OpenRT.Tests
 
             Assert.That(ClicksOf(rig, () => rig.Click(previous)), Is.Zero);
         }
+
+        [Test]
+        public void ScoreSpeedScopeClicksOnlyWhenScopeChanges()
+        {
+            using var rig = new ScreenRig();
+            var speedRect = new RectangleF(1000f, 300f, 100f, 32f);
+            var allRect = new RectangleF(1108f, 300f, 100f, 32f);
+            rig.SongSelect.SyncScores(Array.Empty<ScoreRow>(), ScoreListState.Empty, r7Mode: false, chartKey: "c1",
+                viewportHeight: 260f, hasLibrary: true, allSpeeds: false, showSpeedScope: true, ratePermille: 1250);
+            rig.ShowSongSelectControls(new[]
+            {
+                new SongSelectHit(SongSelectHit.ScoreScopeSpeedAction, -1, speedRect),
+                new SongSelectHit(SongSelectHit.ScoreScopeAllAction, -1, allRect)
+            }, Array.Empty<OpenRT.Beatmaps.ChartListItem>());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ClicksOf(rig, () => rig.Click(speedRect)), Is.Zero, "already on current speed");
+                Assert.That(ClicksOf(rig, () => rig.Click(allRect)), Is.EqualTo(1), "switching to all speeds");
+                Assert.That(ClicksOf(rig, () => rig.Click(allRect)), Is.Zero, "already on all speeds");
+                Assert.That(ClicksOf(rig, () => rig.Click(speedRect)), Is.EqualTo(1), "switching back to current speed");
+            });
+        }
+
+        [Test]
+        public void LocalOffsetResetClicksOnlyWhenOffsetChanges()
+        {
+            using var rig = new ScreenRig();
+            var set = rig.Sets[0];
+            var diff = set.Difficulties[0];
+            diff.HasNoIdentity = false;
+            diff.ChartHash = new string('a', 64);
+
+            rig.Charts.PopulateBeatmaps(rig.Sets);
+            rig.Charts.Select(set, diff);
+            rig.Set("highlighted", new OpenRT.Beatmaps.ChartListItem(set, diff));
+            rig.Set("currentBeatmapSet", set);
+            rig.Set("currentDifficulty", diff);
+
+            var incRect = new RectangleF(936f, 426f, 32f, 34f);
+            var resetRect = new RectangleF(810f, 426f, 120f, 34f);
+            rig.SongSelect.SyncLocalOffset(available: true);
+            rig.ShowSongSelectControls(new[]
+            {
+                new SongSelectHit(SongSelectHit.OffsetIncreaseAction, -1, incRect),
+                new SongSelectHit(SongSelectHit.OffsetResetAction, -1, resetRect)
+            }, rig.Charts.Items);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ClicksOf(rig, () => rig.Click(resetRect)), Is.Zero, "song select offset already zero");
+                Assert.That(ClicksOf(rig, () => rig.Click(incRect)), Is.Zero, "stepping song select offset is silent");
+                Assert.That(ClicksOf(rig, () => rig.Click(resetRect)), Is.EqualTo(1), "resetting non-zero song select offset");
+                Assert.That(ClicksOf(rig, () => rig.Click(resetRect)), Is.Zero, "resetting again is a no-op");
+            });
+
+            // Pause menu local offset reset via keyboard 0.
+            rig.Screen = ScreenState.Gameplay;
+            rig.Set("paused", true);
+            var pauseMenu = rig.Get<PauseMenu>("pauseMenu");
+            pauseMenu.Reset(PauseCause.Player, nowMs: 0.0, showLocalOffset: true, localOffsetMs: 0);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ClicksOf(rig, () => rig.Press(Key.Number0)), Is.Zero, "pause offset already zero");
+                Assert.That(ClicksOf(rig, () => rig.Press(Key.Plus)), Is.Zero, "stepping pause offset is silent");
+                Assert.That(ClicksOf(rig, () => rig.Press(Key.Number0)), Is.EqualTo(1), "resetting non-zero pause offset");
+                Assert.That(ClicksOf(rig, () => rig.Press(Key.Number0)), Is.Zero, "resetting pause offset again is a no-op");
+            });
+        }
     }
 }

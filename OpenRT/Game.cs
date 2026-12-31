@@ -9340,7 +9340,7 @@ namespace OpenRT
             songSelectScreen.OnScoreSpeedScopeChanged += allSpeeds =>
             {
                 allSpeedsScores = allSpeeds;
-                audioManager?.PlaySample("buttonsound");
+                MenuClick.Ask();
             };
             songSelectScreen.OnScoreSelected += OpenSelectedScoreCard;
         }
@@ -11017,8 +11017,10 @@ namespace OpenRT
         internal void ResetPauseBeatmapOffset()
         {
             if (!paused || !pauseMenu.ShowLocalOffset || !CanAdjustCurrentChartOffset) return;
+            int before = GetLocalBeatmapOffsetMs(currentDifficulty);
             int clamped = ApplyLocalBeatmapOffsetChange(0, showGameplayHud: false);
             pauseMenu.SetLocalOffset(clamped);
+            MenuClick.AskIf(clamped != before);
         }
 
         private BeatmapDifficulty? SelectedSongSelectDifficulty() =>
@@ -11039,7 +11041,9 @@ namespace OpenRT
         {
             var diff = SelectedSongSelectDifficulty();
             if (!HasAdjustableChartIdentity(diff)) return false;
-            SetLocalBeatmapOffsetMs(diff, 0);
+            int before = GetLocalBeatmapOffsetMs(diff);
+            int clamped = SetLocalBeatmapOffsetMs(diff, 0);
+            MenuClick.AskIf(clamped != before);
             return true;
         }
 
