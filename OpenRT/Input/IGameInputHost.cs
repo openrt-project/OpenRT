@@ -73,6 +73,12 @@ namespace OpenRT.Input
         bool HasSearchQuery { get; }
 
         /// <summary>
+        /// Whether the player is actively typing in or focused on the Song Select search box, so plain
+        /// <c>-</c> and <c>=</c> enter search text rather than stepping playback speed.
+        /// </summary>
+        bool IsSearchFocused => HasSearchQuery;
+
+        /// <summary>
         /// Whether an earlier text-producing key press in the same window pump (<paramref name="timestampMs"/>) will
         /// still deliver a search character after the key press currently being routed.
         /// </summary>

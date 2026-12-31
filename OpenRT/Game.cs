@@ -6150,6 +6150,7 @@ namespace OpenRT
             Volatile.Write(ref gameplayTimeMs, double.NegativeInfinity);
             // The pointer moved over the play and the results, not over song select, so the position held from before is out of date.
             songSelectScreen.ClearHover();
+            songSelectScreen.SetFocus(SongSelectFocus.List);
             dropSpaceThisTick = true;
             if (speedSortDeferredWhilePlaying)
             {
@@ -6238,7 +6239,7 @@ namespace OpenRT
                 if (HoldBack(typedCharacters, i, heldBackCharacters)) break;
                 var typed = typedCharacters[i];
                 // Matched by the moment of the window pump, not by tick: a character can come a tick after its key.
-                if (keyText.TakesCharacter(typed.TimestampMs, typed.Repeat)) continue;
+                if (keyText.TakesCharacter(typed.TimestampMs, typed.Repeat, typed.Character)) continue;
                 routedText = typed;
                 inputStack.Text(typed.Character);
             }
@@ -6343,6 +6344,8 @@ namespace OpenRT
 
             public bool HasSearchQuery => game.searchQuery.Length > 0;
 
+            public bool IsSearchFocused => game.songSelectScreen.FocusedStop == SongSelectFocus.Search;
+
             public bool HasPendingSearchText(double timestampMs) => game.keyText.HasPriorPendingText(timestampMs);
 
             public void TypeSearch(char character)
@@ -6352,8 +6355,7 @@ namespace OpenRT
                     game.dropSpaceThisTick = false;
                     return;
                 }
-                // The arrow keys and Enter then act on the results, not on the rail.
-                if (game.songSelectScreen.FocusedStop == SongSelectFocus.Rail) game.songSelectScreen.SetFocus(SongSelectFocus.Search);
+                game.songSelectScreen.SetFocus(SongSelectFocus.Search);
                 game.searchQuery += character;
                 game.SearchChanged();
             }
@@ -6362,13 +6364,17 @@ namespace OpenRT
             {
                 if (game.searchQuery.Length == 0) return;
                 game.searchQuery = wholeQuery ? "" : game.searchQuery[..^1];
+                if (game.searchQuery.Length > 0) game.songSelectScreen.SetFocus(SongSelectFocus.Search);
+                else if (game.songSelectScreen.FocusedStop == SongSelectFocus.Search) game.songSelectScreen.SetFocus(SongSelectFocus.List);
                 game.SearchChanged();
             }
 
             public void ClearSearch()
             {
+                bool hadQuery = game.searchQuery.Length > 0;
                 game.searchQuery = "";
-                game.SearchChanged(immediately: true);
+                if (game.songSelectScreen.FocusedStop == SongSelectFocus.Search) game.songSelectScreen.SetFocus(SongSelectFocus.List);
+                if (hadQuery) game.SearchChanged(immediately: true);
             }
 
             public void CycleSort()
@@ -6392,7 +6398,7 @@ namespace OpenRT
                 game.KeepLayoutOfChoice();
             }
 
-            public void ConfirmSelection() => game.chartList.ConfirmSelection();
+            public void ConfirmSelection() => game.ConfirmSelection();
 
             public void MoveSongSelectFocus(int direction) => game.songSelectScreen.MoveFocus(direction);
 
@@ -6490,7 +6496,10 @@ namespace OpenRT
                 if (modeMenuWasOpen) return;
                 if (game.songSelectScreen.PressSeek(canvas)) return;
                 if (game.songSelectScreen.PressList(canvas, timestampMs, doubleClicked)) return;
-                if (game.songSelectScreen.HitAt(canvas) is { } hit) game.ClickSongSelectWithModifiers(hit.Hit, hit.Item, modifiers);
+                if (game.songSelectScreen.HitAt(canvas) is { } hit)
+                    game.ClickSongSelectWithModifiers(hit.Hit, hit.Item, modifiers);
+                else if (game.songSelectScreen.FocusedStop == SongSelectFocus.Search)
+                    game.songSelectScreen.SetFocus(SongSelectFocus.List);
             }
 
             public void MoveSongSelectPointer(Vector2 windowPoint, double timestampMs) =>
@@ -6539,6 +6548,8 @@ namespace OpenRT
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
                 if (!game.songSelectScreen.IsOverSpeedChip(canvas)) return false;
                 if (notches == 0f || !float.IsFinite(notches)) return true;
+                if (game.songSelectScreen.FocusedStop == SongSelectFocus.Search)
+                    game.songSelectScreen.SetFocus(SongSelectFocus.List);
                 int notchCount = Math.Max(1, (int)MathF.Round(MathF.Abs(notches)));
                 int stepSize = modifiers.HasFlag(ModifierKeys.Shift) ? PlaybackSpeed.ShiftStepCount : 1;
                 game.StepSongSelectSpeed((notches > 0f ? 1 : -1) * notchCount * stepSize);
@@ -8281,7 +8292,7 @@ namespace OpenRT
                 case SongSelectHit.RowAction when item != null && FindIndex(chartList.Items, item.Difficulty) >= 0:
                     if (ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty))
                     {
-                        chartList.ConfirmSelection();
+                        ConfirmSelection();
                     }
                     else
                     {
@@ -8322,6 +8333,15 @@ namespace OpenRT
                     AddExternalFolderWithPicker();
                     break;
             }
+        }
+
+        // Starts the chosen chart; an empty list has none, and the press then does nothing.
+        private void ConfirmSelection()
+        {
+            bool canStart = chartList.Items.Count > 0 && chartList.SelectedDifficulty != null;
+            if (canStart && songSelectScreen.FocusedStop == SongSelectFocus.Search)
+                songSelectScreen.SetFocus(SongSelectFocus.List);
+            chartList.ConfirmSelection();
         }
 
         private const string OpenFolderAction = SongSelectKeymodeTabs.OpenFolderAction;
@@ -9402,7 +9422,7 @@ namespace OpenRT
             string query = searchQuery;
             var hints = new List<(string, string)>
             {
-                ("Enter", Texts.Common.PlaySong()), ("-/=", Texts.Sidebar.ChangeSpeed()), ("F1", Texts.Common.OpenModifiers()),
+                ("Enter", Texts.Common.PlaySong()), ("-/+", Texts.Sidebar.ChangeSpeed()), ("F1", Texts.Common.OpenModifiers()),
                 ("F3", Texts.Sidebar.ChangeOrder()), ("F5", Texts.Sidebar.ReloadLibrary()), ("Ctrl+O", Texts.Sidebar.OpenSettings())
             };
             if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", Texts.Sidebar.SwitchMode()));

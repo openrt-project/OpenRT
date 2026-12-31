@@ -115,8 +115,11 @@ namespace OpenRT.Tests
 
             public bool HasSearchQuery => Search.Length > 0;
 
+            public bool IsSearchFocused { get; set; }
+
             public void TypeSearch(char character)
             {
+                IsSearchFocused = true;
                 Search += character;
                 Calls.Add($"TypeSearch:{character}");
             }
@@ -124,20 +127,30 @@ namespace OpenRT.Tests
             public void EraseSearch(bool wholeQuery)
             {
                 Search = wholeQuery ? "" : Search[..^1];
+                IsSearchFocused = Search.Length > 0;
                 Calls.Add($"EraseSearch:{wholeQuery}");
             }
 
             public void ClearSearch()
             {
                 Search = "";
+                IsSearchFocused = false;
                 Calls.Add("ClearSearch");
             }
 
             public void CycleSort() => Calls.Add("CycleSort");
             public void RefreshLibrary() => Calls.Add("RefreshLibrary");
             public void OpenMods() => Calls.Add("OpenMods");
-            public void MoveSelection(int direction, bool repeat) => Calls.Add($"MoveSelection:{direction}:{repeat}");
-            public void ConfirmSelection() => Calls.Add("ConfirmSelection");
+            public void MoveSelection(int direction, bool repeat)
+            {
+                IsSearchFocused = false;
+                Calls.Add($"MoveSelection:{direction}:{repeat}");
+            }
+            public void ConfirmSelection()
+            {
+                IsSearchFocused = false;
+                Calls.Add("ConfirmSelection");
+            }
             public bool FocusOnButton { get; set; }
             public void MoveSongSelectFocus(int direction) => Calls.Add($"MoveSongSelectFocus:{direction}");
 
@@ -4271,6 +4284,74 @@ namespace OpenRT.Tests
             Pump(1400.0, new[] { (Key.Minus, '-'), (Key.Plus, '=') });
             Assert.That(host.Search, Is.Empty);
             Assert.That(host.Calls, Is.EqualTo(new[] { "StepSpeed:-1", "ResetSpeed" }));
+        }
+
+        [Test]
+        public void SongSelectPassiveSearchQueryStillAllowsSpeedShortcutsAfterLeavingSearch()
+        {
+            stack.Text('f');
+            stack.Text('r');
+            Assert.That(host.IsSearchFocused, Is.True);
+            Assert.That(host.Search, Is.EqualTo("fr"));
+
+            // Moving selection leaves Search focus while keeping the filter text.
+            Assert.That(Press(Key.Down), Is.True);
+            Assert.That(host.IsSearchFocused, Is.False);
+            host.Calls.Clear();
+
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 2000.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 2200.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.KeypadMinus, true, ModifierKeys.None, 2400.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.KeypadPlus, true, ModifierKeys.None, 2600.0)), Is.True);
+            Assert.That(stack.Text('-'), Is.True);
+            Assert.That(stack.Text('='), Is.True);
+
+            Assert.That(host.Search, Is.EqualTo("fr"));
+            Assert.That(host.IsSearchFocused, Is.False);
+            Assert.That(host.Calls, Is.EqualTo(new[]
+            {
+                "StepSpeed:-1", "StepSpeed:1", "StepSpeed:-1", "StepSpeed:1", "StepSpeed:-1", "StepSpeed:1"
+            }));
+        }
+
+        [Test]
+        public void SongSelectFocusedEmptySearchTakesMinusAndEqualsWhileCtrlStillControlsSpeed()
+        {
+            host.IsSearchFocused = true;
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 1000.0)), Is.False);
+            Assert.That(stack.Text('-'), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 1200.0)), Is.False);
+            Assert.That(stack.Text('='), Is.True);
+
+            Assert.That(host.Search, Is.EqualTo("-="));
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed"), Is.Empty);
+
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.Control, 1400.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.Control, 1600.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Number0, true, ModifierKeys.Control, 1800.0)), Is.True);
+
+            Assert.That(host.Search, Is.EqualTo("-="));
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed").ToArray(), Is.EqualTo(new[]
+            {
+                "StepSpeed:-1", "StepSpeed:1", "ResetSpeed"
+            }));
+        }
+
+        [Test]
+        public void EscapeUnfocusesEmptyFocusedSearchSoSpeedKeysStepAgain()
+        {
+            host.IsSearchFocused = true;
+            Assert.That(host.HasSearchQuery, Is.False);
+
+            Assert.That(Press(Key.Escape), Is.True);
+            Assert.That(host.IsSearchFocused, Is.False);
+            Assert.That(host.Calls, Is.EqualTo(new[] { "ClearSearch" }));
+
+            host.Calls.Clear();
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 1000.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 1200.0)), Is.True);
+            Assert.That(host.Calls, Is.EqualTo(new[] { "StepSpeed:-1", "StepSpeed:1" }));
+            Assert.That(host.Search, Is.Empty);
         }
     }
 }

@@ -282,6 +282,26 @@ namespace OpenRT.Tests
             Assert.That(screen.HitAt(new Vector2(100f, 100f))?.Hit.Action, Is.EqualTo(SongSelectHit.ScoringPopoverAreaAction));
         }
 
+        [TestCase(SongSelectHit.PreviousSongAction)]
+        [TestCase(SongSelectHit.PlayPauseAction)]
+        [TestCase(SongSelectHit.NextSongAction)]
+        [TestCase(SongSelectHit.LikeSongAction)]
+        [TestCase(SongSelectHit.RulesetAction)]
+        [TestCase(SongSelectHit.ScoringTabAction)]
+        [TestCase(SongSelectHit.ScoringRhythmJudgeLevelAction)]
+        [TestCase(SongSelectHit.ScoringDoneAction)]
+        public void ClickingMusicBarOrScoringControlsLeavesSearchFocus(string action)
+        {
+            screen.SetFocus(SongSelectFocus.Search);
+            screen.NoteClick(action);
+            Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.List));
+
+            screen.SyncTopControls(visibleTabCount: 2, activeTabIndex: 0, rulesetSwitcherVisible: true);
+            screen.SetFocus(SongSelectFocus.Ruleset);
+            screen.NoteClick(action);
+            Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.Ruleset), "non-search focus is left intact");
+        }
+
         private Vector2? Hover() => (Vector2?)typeof(SongSelectScreen).GetField("hover", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(screen);
     }
 }

@@ -112,7 +112,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: floating tip under the speed control in the header of Song Select, while the pointer is over it at normal speed
-            /// Means: tells the player that the mouse wheel or the minus and equals keys change the speed
+            /// Means: tells the player that the mouse wheel or the minus and plus keys change the speed
             /// Room: about 34 letters, one line
             /// </summary>
             public static partial string SpeedStepTip();
@@ -335,7 +335,7 @@ namespace OpenRT
             public static partial string SwitchMode();
 
             /// <summary>
-            /// Where: row of key hints at the bottom of Song Select, after the -/= key cap
+            /// Where: row of key hints at the bottom of Song Select, after the -/+ key cap
             /// Means: the keys make the song slower or faster
             /// Room: about 14 letters, one line
             /// </summary>

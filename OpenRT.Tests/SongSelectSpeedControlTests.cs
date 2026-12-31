@@ -340,6 +340,176 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void PassiveSearchQueryStepsSpeedAfterSelectionMoveRowClickSpeedClickOrReturnFromPlay()
+        {
+            using var rig = new ScreenRig();
+            rig.Charts.PopulateBeatmaps(rig.Sets);
+            var rowRect = new RectangleF(1000f, 220f, 800f, 80f);
+            var searchRect = new RectangleF(1000f, 120f, 400f, 40f);
+            rig.ShowSongSelectControls(new[]
+            {
+                new SongSelectHit(SongSelectHit.SpeedChipAreaAction, -1, SpeedChipRect),
+                new SongSelectHit(SongSelectHit.SpeedDecreaseAction, -1, SpeedMinusRect),
+                new SongSelectHit(SongSelectHit.SpeedResetAction, -1, SpeedResetRect),
+                new SongSelectHit(SongSelectHit.SpeedIncreaseAction, -1, SpeedPlusRect),
+                new SongSelectHit(SongSelectHit.SearchAction, -1, searchRect),
+                new SongSelectHit(SongSelectHit.ListAction, -1, ListRect),
+                new SongSelectHit(SongSelectHit.RowAction, 1, rowRect)
+            }, rig.Charts.Items);
+
+            int Speed() => rig.Get<int>("playbackRatePermille");
+            string Search() => rig.Get<string>("searchQuery");
+
+            // Typing into search focuses Search.
+            rig.Type("alpha");
+            Assert.That((Search(), rig.SongSelect.FocusedStop), Is.EqualTo(("alpha", SongSelectFocus.Search)));
+
+            // Moving selection with Down leaves Search focus; '-' and '=' now step speed without touching search.
+            rig.Press(Key.Down);
+            Assert.That(rig.SongSelect.FocusedStop, Is.EqualTo(SongSelectFocus.List));
+            rig.Press(Key.Minus, text: '-');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((950, "alpha", SongSelectFocus.List)));
+            rig.Press(Key.Plus, text: '=');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "alpha", SongSelectFocus.List)));
+            rig.Press(Key.KeypadMinus, text: '-');
+            rig.Press(Key.KeypadPlus, text: '+');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "alpha", SongSelectFocus.List)));
+
+            // Clicking the search box focuses Search, then clicking a song row leaves Search focus.
+            rig.Click(searchRect);
+            Assert.That(rig.SongSelect.FocusedStop, Is.EqualTo(SongSelectFocus.Search));
+            rig.Click(rowRect);
+            Assert.That(rig.SongSelect.FocusedStop, Is.EqualTo(SongSelectFocus.List));
+            rig.Press(Key.Plus, text: '=');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1050, "alpha", SongSelectFocus.List)));
+
+            // Clicking the speed chip leaves Search focus too.
+            rig.Click(searchRect);
+            Assert.That(rig.SongSelect.FocusedStop, Is.EqualTo(SongSelectFocus.Search));
+            rig.Click(SpeedMinusRect);
+            Assert.That((Speed(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, SongSelectFocus.List)));
+            rig.Press(Key.Minus, text: '-');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((950, "alpha", SongSelectFocus.List)));
+
+            // Returning from gameplay leaves Search unfocused even when the search query still filters the list.
+            rig.Click(searchRect);
+            Assert.That(rig.SongSelect.FocusedStop, Is.EqualTo(SongSelectFocus.Search));
+            rig.Screen = ScreenState.Gameplay;
+            rig.Call("ReturnToSongSelect");
+            Assert.That(rig.SongSelect.FocusedStop, Is.EqualTo(SongSelectFocus.List));
+            rig.Press(Key.Plus, text: '=');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "alpha", SongSelectFocus.List)));
+        }
+
+        [Test]
+        public void ActiveSearchTypingKeepsMinusAndEqualsInQueryWhileCtrlStillControlsSpeed()
+        {
+            using var rig = new ScreenRig();
+            int Speed() => rig.Get<int>("playbackRatePermille");
+            string Search() => rig.Get<string>("searchQuery");
+
+            rig.Type("bpm");
+            rig.Press(Key.Plus, text: '=');
+            rig.Type("180");
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "bpm=180", SongSelectFocus.Search)));
+
+            rig.Press(Key.Escape);
+            Assert.That((Search(), rig.SongSelect.FocusedStop), Is.EqualTo(("", SongSelectFocus.List)));
+
+            rig.Type("foo");
+            rig.Press(Key.Minus, text: '-');
+            rig.Type("bar");
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "foo-bar", SongSelectFocus.Search)));
+
+            // Ctrl speed shortcuts always adjust and reset speed even while Search has focus.
+            rig.Press(Key.Minus, ModifierKeys.Control);
+            Assert.That((Speed(), Search()), Is.EqualTo((950, "foo-bar")));
+            rig.Press(Key.Plus, ModifierKeys.Control);
+            Assert.That((Speed(), Search()), Is.EqualTo((1000, "foo-bar")));
+            rig.Press(Key.Plus, ModifierKeys.Control | ModifierKeys.Shift);
+            Assert.That((Speed(), Search()), Is.EqualTo((1100, "foo-bar")));
+            rig.Press(Key.Number0, ModifierKeys.Control);
+            Assert.That((Speed(), Search()), Is.EqualTo((1000, "foo-bar")));
+        }
+
+        [Test]
+        public void EscapeUnfocusesEmptySearchBoxSoSpeedKeysResumeImmediately()
+        {
+            using var rig = new ScreenRig();
+            var searchRect = new RectangleF(1000f, 120f, 400f, 40f);
+            rig.ShowSongSelectControls(new[]
+            {
+                new SongSelectHit(SongSelectHit.SearchAction, -1, searchRect),
+                new SongSelectHit(SongSelectHit.ListAction, -1, ListRect)
+            }, rig.Charts.Items);
+
+            int Speed() => rig.Get<int>("playbackRatePermille");
+            string Search() => rig.Get<string>("searchQuery");
+
+            rig.Click(searchRect);
+            Assert.That((Search(), rig.SongSelect.FocusedStop), Is.EqualTo(("", SongSelectFocus.Search)));
+
+            rig.Press(Key.Escape);
+            Assert.That((Search(), rig.SongSelect.FocusedStop), Is.EqualTo(("", SongSelectFocus.List)));
+
+            rig.Press(Key.Minus, text: '-');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((950, "", SongSelectFocus.List)));
+            rig.Press(Key.Plus, text: '=');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "", SongSelectFocus.List)));
+        }
+
+        [Test]
+        public void CrossPumpKeyDownAndTextInputNeitherFocusesSearchNorDoubleStepsSpeed()
+        {
+            using var rig = new ScreenRig();
+            rig.Charts.PopulateBeatmaps(rig.Sets);
+            var queue = rig.Get<InputEventQueue>("inputQueue");
+            int Speed() => rig.Get<int>("playbackRatePermille");
+            string Search() => rig.Get<string>("searchQuery");
+
+            void CrossPump(Key key, char text, double downMs, double textMs)
+            {
+                queue.EnqueueKey(key, true, ModifierKeys.None, downMs);
+                rig.Call("ProcessQueuedInput", downMs);
+                queue.EnqueueKey(key, false, ModifierKeys.None, textMs);
+                queue.EnqueueText(text, textMs);
+                rig.Call("ProcessQueuedInput", textMs);
+            }
+
+            // Empty search: delayed text event must not double-step speed or focus Search.
+            CrossPump(Key.Minus, '-', 3000.0, 3008.0);
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((950, "", SongSelectFocus.List)));
+
+            CrossPump(Key.Plus, '=', 3200.0, 3208.0);
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "", SongSelectFocus.List)));
+
+            // Passive non-empty search after moving selection: delayed text event must neither edit search nor double-step.
+            rig.Type("alpha");
+            rig.Press(Key.Down);
+            Assert.That((Search(), rig.SongSelect.FocusedStop), Is.EqualTo(("alpha", SongSelectFocus.List)));
+
+            CrossPump(Key.Minus, '-', 4000.0, 4008.0);
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((950, "alpha", SongSelectFocus.List)));
+
+            CrossPump(Key.Plus, '=', 4200.0, 4208.0);
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "alpha", SongSelectFocus.List)));
+        }
+
+        [Test]
+        public void SongSelectSpeedKeyHintAndTooltipShowMinusSlashPlus()
+        {
+            using var rig = new ScreenRig();
+            var input = (SongSelectInput)rig.Call("SongSelectInputNow")!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Texts.Sidebar.SpeedStepTip(), Is.EqualTo("Scroll or press - / + to adjust"));
+                Assert.That(input.Hints, Does.Contain(("-/+", Texts.Sidebar.ChangeSpeed())));
+                Assert.That(input.Hints.Any(h => h.Key == "-/="), Is.False);
+            });
+        }
+
+        [Test]
         public void RapidSpeedStepsUpdateVisibleRatingsImmediatelyAndDebounceResortAndPreviewAudio()
         {
             using var rig = new ScreenRig();

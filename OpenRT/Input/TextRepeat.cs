@@ -34,6 +34,7 @@ namespace OpenRT.Input
         public static bool ProducesText(Key key, ModifierKeys modifiers)
         {
             if ((modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Gui)) != 0) return false;
+            if (key == Key.KeypadMinus || key == Key.KeypadSubtract || key == Key.KeypadPlus || key == Key.KeypadAdd) return true;
             return key switch
             {
                 >= Key.A and <= Key.Z => true,
@@ -41,7 +42,7 @@ namespace OpenRT.Input
                 >= Key.Keypad0 and <= Key.Keypad9 => true,
                 Key.Space or Key.Tilde or Key.Minus or Key.Plus or Key.BracketLeft or Key.BracketRight or Key.Semicolon
                     or Key.Quote or Key.Comma or Key.Period or Key.Slash or Key.BackSlash or Key.NonUSBackSlash => true,
-                Key.KeypadDecimal or Key.KeypadDivide or Key.KeypadMultiply or Key.KeypadSubtract or Key.KeypadAdd => true,
+                Key.KeypadDecimal or Key.KeypadDivide or Key.KeypadMultiply => true,
                 _ => false
             };
         }

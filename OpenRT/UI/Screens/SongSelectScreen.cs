@@ -443,9 +443,14 @@ namespace OpenRT.UI.Screens
             switch (action)
             {
                 case SongSelectHit.RowAction:
+                case SongSelectHit.ListAction:
                 case SongSelectHit.PillAction:
                 case SongSelectHit.TabAction:
                 case SongSelectHit.RulesetChoiceAction:
+                case SongSelectHit.SpeedDecreaseAction:
+                case SongSelectHit.SpeedIncreaseAction:
+                case SongSelectHit.SpeedResetAction:
+                case SongSelectHit.SpeedChipAreaAction:
                     SetFocus(SongSelectFocus.List);
                     break;
                 case SongSelectHit.SearchAction:
@@ -462,6 +467,17 @@ namespace OpenRT.UI.Screens
                     break;
                 case SongSelectHit.ScoreAction:
                     SetFocus(SongSelectFocus.Scores);
+                    break;
+                case SongSelectHit.PreviousSongAction:
+                case SongSelectHit.PlayPauseAction:
+                case SongSelectHit.NextSongAction:
+                case SongSelectHit.LikeSongAction:
+                case SongSelectHit.RulesetAction:
+                    if (FocusedStop == SongSelectFocus.Search) SetFocus(SongSelectFocus.List);
+                    break;
+                default:
+                    if (SongSelectHit.IsScoringPopoverAction(action) && FocusedStop == SongSelectFocus.Search)
+                        SetFocus(SongSelectFocus.List);
                     break;
             }
         }
@@ -998,6 +1014,7 @@ namespace OpenRT.UI.Screens
                     NoteClick(hit.Action);
                     return true;
                 case SongSelectHit.ScoresAreaAction:
+                    if (FocusedStop == SongSelectFocus.Search) SetFocus(SongSelectFocus.List);
                     return true;
                 default:
                     return false;
@@ -1087,6 +1104,7 @@ namespace OpenRT.UI.Screens
             if (doubleClicked != null) found = (found.Hit with { Action = SongSelectHit.RowAction }, doubleClicked);
             lock (sync)
             {
+                if (focusStop == SongSelectFocus.Search) focusStop = SongSelectFocus.List;
                 drag.Press(canvasPoint, timestampMs);
                 pressed = found;
                 lastListPress = (canvasPoint, timestampMs);
@@ -1101,7 +1119,11 @@ namespace OpenRT.UI.Screens
         public bool PressSeek(Vector2 canvasPoint)
         {
             if (HitAt(canvasPoint) is not { } found || found.Hit.Action != SongSelectHit.SeekAction) return false;
-            lock (sync) seekFraction = MusicPlayerBar.SeekFraction(found.Hit.Rect, canvasPoint.X);
+            lock (sync)
+            {
+                if (focusStop == SongSelectFocus.Search) focusStop = SongSelectFocus.List;
+                seekFraction = MusicPlayerBar.SeekFraction(found.Hit.Rect, canvasPoint.X);
+            }
             return true;
         }
 
