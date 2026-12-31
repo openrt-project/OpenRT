@@ -280,6 +280,8 @@ namespace OpenRT.Tests
             try
             {
                 var chart = MakeVsrg4KChart();
+                var j4Win = VsrgContinuousRuleset.ComputeWindows(new VsrgJudgeConfig(4, 0UL, 1000));
+                long[] j4WinArr = new[] { j4Win.Marvelous, j4Win.Perfect, j4Win.Great, j4Win.Good, j4Win.Bad, j4Win.Miss };
                 // Mirror reverses 4K columns 0..3 -> 3..0; player presses mirrored columns on-time.
                 var mirroredReplay = new OrtrReplay
                 {
@@ -289,6 +291,8 @@ namespace OpenRT.Tests
                     RulesVersion = 1,
                     KeyCount = 4,
                     RatePermille = 1000,
+                    WindowsTicks = j4WinArr,
+                    ReleaseWindowsTicks = j4WinArr.ToArray(),
                     Mods = new List<string> { "mirror" },
                     Events = new List<OrtrEvent>
                     {

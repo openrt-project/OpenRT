@@ -29,7 +29,8 @@ namespace OpenRT
             var service = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore),
                 chartLookup: ProfileChartLookup, splitByLayout: () => vsrgSettings.SplitRatings.Value,
                 groupOf: keymode => vsrgSettings.Layouts.Chosen(keymode.KeyCount, LibraryLayouts()),
-                sourceChartLookup: ProfileSourceChartLookup);
+                sourceChartLookup: ProfileSourceChartLookup,
+                localProfileId: () => skinManager.PlayerProfileId.Value);
             // The header's rating and an open page read the plays anew.
             vsrgSettings.SplitRatings.ValueChanged += _ => PlaysChanged();
             profileScreen = new ProfileScreen(new ProfileScreenEnvironment

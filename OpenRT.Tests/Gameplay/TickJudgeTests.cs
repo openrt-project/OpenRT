@@ -313,6 +313,42 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void EverythingJudgedRespectsNarrowerAndWiderReleaseWindowsOnRulesetZeroHolds()
+        {
+            byte holdKey = FormatKeys.FromRhythmTyper("d");
+            var notes = new[] { new TickJudgeNote(10_000_000, 20_000_000, holdKey, IsHold: true) };
+            var pressWindows = new TickJudgeWindows(100_000, 200_000, 400_000, 600_000, 800_000, 1_000_000);
+
+            // Narrower release miss window (400k < 1M): EndTicks - ReleaseWindows.Miss = 19_600_000.
+            var narrowerRelease = new TickJudgeWindows(100_000, 150_000, 200_000, 250_000, 300_000, 400_000);
+            var narrowJudge = new TickJudge(notes, Array.Empty<TickJudgeTypingSection>(), pressWindows, ratePermille: 1000)
+            {
+                ReleaseWindows = narrowerRelease
+            };
+            Assert.That(narrowJudge.ProcessPress(10_000_000, holdKey).Status, Is.EqualTo(TickJudgePressStatus.Hit));
+            narrowJudge.AdvanceTo(19_000_000);
+            Assert.That(narrowJudge.EverythingJudged(19_000_000), Is.False, "press Miss boundary is still too early to release");
+            narrowJudge.AdvanceTo(19_599_999);
+            Assert.That(narrowJudge.EverythingJudged(19_599_999), Is.False);
+            narrowJudge.AdvanceTo(19_600_000);
+            Assert.That(narrowJudge.EverythingJudged(19_600_000), Is.True);
+            Assert.That(narrowJudge.ProcessRelease(19_600_000, holdKey).Single().ReleasedWithMiss, Is.False);
+
+            // Wider release miss window (2M > 1M): EndTicks - ReleaseWindows.Miss = 18_000_000.
+            var widerRelease = new TickJudgeWindows(200_000, 400_000, 800_000, 1_200_000, 1_600_000, 2_000_000);
+            var wideJudge = new TickJudge(notes, Array.Empty<TickJudgeTypingSection>(), pressWindows, ratePermille: 1000)
+            {
+                ReleaseWindows = widerRelease
+            };
+            Assert.That(wideJudge.ProcessPress(10_000_000, holdKey).Status, Is.EqualTo(TickJudgePressStatus.Hit));
+            wideJudge.AdvanceTo(17_999_999);
+            Assert.That(wideJudge.EverythingJudged(17_999_999), Is.False);
+            wideJudge.AdvanceTo(18_000_000);
+            Assert.That(wideJudge.EverythingJudged(18_000_000), Is.True, "wider release window already allows releasing without miss");
+            Assert.That(wideJudge.ProcessRelease(18_000_000, holdKey).Single().ReleasedWithMiss, Is.False);
+        }
+
+        [Test]
         public void LivePlayfieldMatchesTickJudgeRejudgeExactlyOnMultiFeatureChart()
         {
             const int ratePermille = 1500;

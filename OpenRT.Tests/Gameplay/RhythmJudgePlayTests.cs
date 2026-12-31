@@ -313,10 +313,10 @@ namespace OpenRT.Tests.Gameplay
         // are what judging that recording gives. The rules without a Rhythm Judge level are the chart's OD in the typing mode's
         // official ratings, and Etterna J4 in the lane modes. Shown is grade, score, accuracy, max combo, and the counts from
         // Marvelous to Miss.
-        [TestCase(GameMode.Typing, "", "e7bebf1941d21e0872f7e106ac643d326e74410e8b44fd411938eacec4249b2f", "C 2505 77.27273 7: 0 8 0 1 0 2")]
-        [TestCase(GameMode.Typing, "double-time", "cde7dd26177469557edbd17638d51e3f618450703df7a741daa261a7d68bc11a", "C 2555 79.54545 8: 0 8 0 1 1 1")]
-        [TestCase(GameMode.Vsrg, "", "7150ebb1c3ec47eb26664249abfab31a8548dbd3d3c09ff7f26c306982c069f2", "F 779078 22.90397 4: 5 0 0 1 0 1")]
-        [TestCase(GameMode.Vsrg, "double-time", "06f91f0a1392babf8a5c947c874cf31c8efd3c54698e09db58302da365c93655", "F 804096 32.01682 4: 5 0 1 0 0 1")]
+        [TestCase(GameMode.Typing, "", "a19269677b6afa4b7d61d121748e5f716eab84679e69fe9d83f97d2bba8ada3f", "C 2505 77.27273 7: 0 8 0 1 0 2")]
+        [TestCase(GameMode.Typing, "double-time", "d2c2c2bd3bf0f3b553d9215b2f37fa7abb2f642c726af326b4b7fcaf25f2a1cb", "C 2555 79.54545 8: 0 8 0 1 1 1")]
+        [TestCase(GameMode.Vsrg, "", "f13bba1fa17de923c1f807ff904f5a854e86a68578cffc8167c480c6b3c11015", "F 779078 22.90397 4: 5 0 0 1 0 1")]
+        [TestCase(GameMode.Vsrg, "double-time", "c334f76192e99100a5e355de58a2838b628b1d39fc4219fdd2b9ee00868bf20f", "F 804096 32.01682 4: 5 0 1 0 0 1")]
         public void APlayWithoutALevelStoresItsInputsAsBeforeAndItsFileJudgesAsItPlayed(GameMode mode, string mod, string inputs, string results)
         {
             if (mode == GameMode.Typing)
@@ -341,12 +341,13 @@ namespace OpenRT.Tests.Gameplay
             string dump = string.Join(" ", replay.Events.Select(e => $"{e.TimeTicks}:{e.Key}:{(int)e.Kind}"))
                 + " | " + string.Join(" ", replay.Pauses.Select(p => $"{p.TimeTicks}:{p.StartEventIndex}-{p.EndEventIndex}"))
                 + " | " + string.Join(" ", replay.Typing.Select(t => $"{t.TimeTicks}:{(int)t.Kind}:{t.CharScalar}"))
-                + $" | {string.Join(",", replay.WindowsTicks!)} | {string.Join(",", replay.Mods)} | {replay.Player} | {replay.StoryboardVisuals}"
+                + $" | {string.Join(",", replay.WindowsTicks!)} | {string.Join(",", replay.Mods)} | {replay.ProfileId} | {replay.StoryboardVisuals}"
                 + $" | {replay.Results!.Score} {replay.Results.Accuracy} {replay.Results.MaxCombo} {string.Join(",", replay.Results.Counts)} {result.Grade}";
 
             replay.Results = null;
             replay.ChartHash = new byte[32];
             replay.FirstTicks = null;
+            replay.ProfileId = null;
             replay.PlayedAtUnixSeconds = 0;
             replay.GameVersion = "any";
             replay.Pauses = replay.Pauses.Select(pause => pause with { DurationMs = 0 }).ToList();

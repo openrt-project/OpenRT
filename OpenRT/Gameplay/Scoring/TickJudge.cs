@@ -291,6 +291,7 @@ namespace OpenRT.Gameplay.Scoring
         private bool freeTypingOpen;
 
         private TickJudgeWindows windows;
+        private TickJudgeWindows? releaseWindows;
         private int ratePermille;
         private long freeTypingQuietTicks;
 
@@ -360,6 +361,17 @@ namespace OpenRT.Gameplay.Scoring
             }
         }
 
+        /// <summary>Hold release windows for ruleset 0; when null, <see cref="Windows"/> applies (scaled 1.5x under <see cref="OfficialRtMode"/>).</summary>
+        public TickJudgeWindows? ReleaseWindows
+        {
+            get => releaseWindows;
+            set
+            {
+                value?.Validate();
+                releaseWindows = value;
+            }
+        }
+
         public int RatePermille
         {
             get => ratePermille;
@@ -401,7 +413,7 @@ namespace OpenRT.Gameplay.Scoring
             set => officialRtMode = value;
         }
 
-        private TickJudgeWindows OfficialReleaseWindows => OfficialRtRules.ScaleReleaseWindows(windows);
+        private TickJudgeWindows OfficialReleaseWindows => releaseWindows ?? OfficialRtRules.ScaleReleaseWindows(windows);
 
         /// <summary>
         /// Under Rhythm Judge or Official RT, the chart ticks by which the release clock runs behind the press clock: a release
@@ -622,7 +634,7 @@ namespace OpenRT.Gameplay.Scoring
             return true;
         }
 
-        private bool LetGoBreaks(int noteIndex, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[noteIndex].EndTicks - windows.Miss;
+        private bool LetGoBreaks(int noteIndex, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[noteIndex].EndTicks - (releaseWindows ?? windows).Miss;
 
         // Under Rhythm Judge, a release from here on can be more than a miss. Later than that it is one, as the hold becomes
         // without a release.
@@ -793,10 +805,11 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     var hold = suspendedHolds[candidateHoldPos];
                     suspendedHolds.RemoveAt(candidateHoldPos);
-                    bool missed = (Int128)hold.PausedAtJudgedTicks < (Int128)notes[hold.NoteIndex].EndTicks - windows.Miss;
+                    long holdMissWindow = (releaseWindows ?? windows).Miss;
+                    bool missed = (Int128)hold.PausedAtJudgedTicks < (Int128)notes[hold.NoteIndex].EndTicks - holdMissWindow;
                     onSuspendedHoldSettled?.Invoke(new TickJudgeReleaseOutcome(hold.NoteIndex, Suspended: false, missed, hold.PausedAtJudgedTicks));
                     if (missed)
-                        RecordJudgment(TickJudgeJudgmentKind.SuspendedHoldMiss, HitResult.Miss, windows.Miss, hold.PausedAtJudgedTicks, hold.NoteIndex);
+                        RecordJudgment(TickJudgeJudgmentKind.SuspendedHoldMiss, HitResult.Miss, holdMissWindow, hold.PausedAtJudgedTicks, hold.NoteIndex);
                 }
             }
         }
@@ -1052,10 +1065,11 @@ namespace OpenRT.Gameplay.Scoring
                 }
                 else
                 {
-                    bool missed = (Int128)judgedReleaseTicks < (Int128)notes[idx].EndTicks - windows.Miss;
+                    long holdMissWindow = (releaseWindows ?? windows).Miss;
+                    bool missed = (Int128)judgedReleaseTicks < (Int128)notes[idx].EndTicks - holdMissWindow;
                     outcomes.Add(new TickJudgeReleaseOutcome(idx, Suspended: false, missed, judgedReleaseTicks));
                     if (missed)
-                        RecordJudgment(TickJudgeJudgmentKind.HoldEarlyRelease, HitResult.Miss, windows.Miss, judgedReleaseTicks, idx);
+                        RecordJudgment(TickJudgeJudgmentKind.HoldEarlyRelease, HitResult.Miss, holdMissWindow, judgedReleaseTicks, idx);
                 }
             }
 
@@ -1164,18 +1178,21 @@ namespace OpenRT.Gameplay.Scoring
             IReadOnlyList<TickJudgeKeyEvent> keyEvents,
             IReadOnlyList<TickJudgeTypingEvent>? typingEvents = null,
             RhythmJudgeTickRules? rhythmJudge = null,
-            Action<TickJudgeJudgment>? onJudgment = null)
+            Action<TickJudgeJudgment>? onJudgment = null,
+            TickJudgeWindows? releaseWindows = null)
         {
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(typingSections);
             ArgumentNullException.ThrowIfNull(keyEvents);
 
             windows.Validate();
+            releaseWindows?.Validate();
             long pressOffset = InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
             long releaseOffsetTotal = InputTiming.ReleaseOffsetTotalTicks(audioOffsetMs, releaseOffsetMs, ratePermille);
 
             var judge = new TickJudge(notes, typingSections, windows, ratePermille, onJudgment)
             {
+                ReleaseWindows = releaseWindows,
                 RhythmJudge = rhythmJudge,
                 OfficialRtMode = rhythmJudge == null && OfficialRtRules.IsOfficialRtWindows(windows),
                 ReleaseOffsetTicks = checked(releaseOffsetTotal - pressOffset)

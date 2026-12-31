@@ -62,7 +62,7 @@ namespace OpenRT.Tests.Storage
                 visualOffsetMs: 4,
                 releaseOffsetMs: -5,
                 playedAtUtc: playedAt,
-                playerName: "Mira");
+                profileId: "0123456789abcdef0123456789abcdef");
 
             using var db = OpenRtDatabase.Open(root);
             using var queue = new DatabaseWriteQueue(db);
@@ -311,7 +311,7 @@ namespace OpenRT.Tests.Storage
                         visualOffsetMs: 3,
                         sc.ReleaseOffsetMs,
                         baseTime.AddMinutes(sc.MinuteOffset),
-                        playerName: "Sora");
+                        profileId: "fedcba9876543210fedcba9876543210");
 
                     var written = ReplayPath.WriteAtomic(root, replay, set.Meta.SongName);
                     var eval = PlayEvaluator.EvaluateDetailed(
@@ -643,7 +643,7 @@ namespace OpenRT.Tests.Storage
             int visualOffsetMs,
             int releaseOffsetMs,
             DateTimeOffset playedAtUtc,
-            string playerName)
+            string? profileId)
         {
             var scores = new ScoreProcessor
             {
@@ -681,7 +681,7 @@ namespace OpenRT.Tests.Storage
                     releaseOffsetMs,
                     activeModIds: activeMods,
                     odOverride: odOverride,
-                    playerName: playerName,
+                    profileId: profileId,
                     storyboardVisualsEnabled: true,
                     isAutoplay: false,
                     playedAtUtc: playedAtUtc,
@@ -914,6 +914,8 @@ namespace OpenRT.Tests.Storage
             Assert.That(actual.OnlineChartId, Is.EqualTo(expected.OnlineChartId));
             Assert.That(actual.ChartName, Is.EqualTo(expected.ChartName));
             Assert.That(actual.Player, Is.EqualTo(expected.Player));
+            Assert.That(actual.ProfileId, Is.EqualTo(expected.ProfileId));
+            Assert.That(actual.BmsMd5, Is.EqualTo(expected.BmsMd5));
             Assert.That(actual.PlayedAtUtc, Is.EqualTo(expected.PlayedAtUtc));
             Assert.That(actual.GameVersion, Is.EqualTo(expected.GameVersion));
             Assert.That(actual.Origin, Is.EqualTo(expected.Origin));

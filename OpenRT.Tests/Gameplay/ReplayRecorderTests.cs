@@ -162,7 +162,7 @@ namespace OpenRT.Tests.Gameplay
                 releaseOffsetMs,
                 activeModIds: activeMods,
                 odOverride: odOverride,
-                playerName: "Mira",
+                profileId: "0123456789abcdef0123456789abcdef",
                 storyboardVisualsEnabled: true,
                 isAutoplay: false,
                 playedAtUtc: playedAt,
@@ -357,29 +357,29 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void RecorderNormalizesPlayerNameTracksStoryboardFlagAndDiscardsOnRetryQuitOrAutoplay()
+        public void RecorderNormalizesProfileIdTracksStoryboardFlagAndDiscardsOnRetryQuitOrAutoplay()
         {
             var (set, diff) = CreateMultiFeatureChart();
             var scores = new ScoreProcessor();
             var recorder = new ReplayRecorder();
 
-            // Blank playerName -> null; !set.HasStoryboard -> StoryboardVisuals omitted (null).
+            // Blank or invalid profileId -> null; !set.HasStoryboard -> StoryboardVisuals omitted (null).
             set.HasStoryboard = false;
-            Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0, playerName: "   ", storyboardVisualsEnabled: true), Is.True);
+            Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0, profileId: "   ", storyboardVisualsEnabled: true), Is.True);
             var noSbReplay = recorder.Finish(scores)!;
-            Assert.That(noSbReplay.Player, Is.Null);
+            Assert.That(noSbReplay.ProfileId, Is.Null);
             Assert.That(noSbReplay.StoryboardVisuals, Is.Null);
 
-            // set.HasStoryboard == true -> records StoryboardVisuals (true and false) and keeps trimmed player name out of .ortr.
+            // set.HasStoryboard == true -> records StoryboardVisuals (true and false), normalized ProfileId, and keeps trimmed player name out of .ortr.
             set.HasStoryboard = true;
-            Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0, playerName: "  Kira  ", storyboardVisualsEnabled: false), Is.True);
+            Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0, profileId: "  0123456789ABCDEF0123456789ABCDEF  ", storyboardVisualsEnabled: false, playerName: "  Kira  "), Is.True);
             Assert.That(recorder.ActivePlayerName, Is.EqualTo("Kira"));
             var sbFalseReplay = recorder.Finish(scores)!;
-            Assert.That(sbFalseReplay.Player, Is.Null);
+            Assert.That(sbFalseReplay.ProfileId, Is.EqualTo("0123456789abcdef0123456789abcdef"));
             Assert.That(recorder.LastFinishedPlayerName, Is.EqualTo("Kira"));
             Assert.That(sbFalseReplay.StoryboardVisuals, Is.False);
 
-            Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0, playerName: "Sora", storyboardVisualsEnabled: true), Is.True);
+            Assert.That(recorder.Start(set, diff, scores.TickWindows, 1.0, 0, 0, 0, profileId: "fedcba9876543210fedcba9876543210", storyboardVisualsEnabled: true), Is.True);
             var sbTrueReplay = recorder.Finish(scores)!;
             Assert.That(sbTrueReplay.StoryboardVisuals, Is.True);
 
@@ -514,7 +514,6 @@ namespace OpenRT.Tests.Gameplay
                 Assert.That(recorder.ActivePlayerName, Is.EqualTo(string.IsNullOrEmpty(recordedName) ? null : recordedName));
 
                 OrtrReplay replay = recorder.Finish(scores)!;
-                Assert.That(replay.Player, Is.Null);
                 Assert.That(recorder.ActivePlayerName, Is.Null);
                 Assert.That(recorder.LastFinishedPlayerName, Is.EqualTo(string.IsNullOrEmpty(recordedName) ? null : recordedName));
 

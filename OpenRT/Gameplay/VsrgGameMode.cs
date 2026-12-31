@@ -45,6 +45,7 @@ namespace OpenRT.Gameplay
         private IVsrgJudgeSession? judgeSession;
         private VsrgJudgeConfig? activeConfig;
         private TickJudgeWindows activeWindows;
+        private TickJudgeWindows activeReleaseWindows;
         private VsrgKeybindMap? keybindMap;
         private VsrgAutoplayEngine? autoplayEngine;
         private ReplayRecorder? replayRecorder;
@@ -235,7 +236,16 @@ namespace OpenRT.Gameplay
             {
                 activeWindows = ruleset.WindowsFor(activeConfig);
             }
-            judgeSession = ruleset.CreateSession(noteEntries, activeConfig, activeWindows);
+            if (watchingReplay && activeReplayPlayer!.Replay.ReleaseWindowsTicks is { Length: 6 } storedRt)
+            {
+                activeReleaseWindows = new TickJudgeWindows(storedRt[0], storedRt[1], storedRt[2], storedRt[3], storedRt[4], storedRt[5]);
+                activeReleaseWindows.Validate();
+            }
+            else
+            {
+                activeReleaseWindows = ruleset.ReleaseWindowsFor(activeConfig);
+            }
+            judgeSession = ruleset.CreateSession(noteEntries, activeConfig, activeWindows, activeReleaseWindows);
 
             scoreProcessor.Reset();
             // A lane play gives the score processor its Rhythm Judge level with the replay override below, never as the typing level.
@@ -247,7 +257,7 @@ namespace OpenRT.Gameplay
             // A live Rhythm Judge play takes the override too: it gives the score processor the session's windows and level.
             bool isRhythmJudge = rulesetId == OrtrReplay.RulesetRhythmJudgeLanes;
             if (watchingReplay || isRhythmJudge)
-                scoreProcessor.SetReplayOverride(activeWindows, ratePermille, isRhythmJudge ? activeConfig.RhythmJudgeLevel : null);
+                scoreProcessor.SetReplayOverride(activeWindows, ratePermille, isRhythmJudge ? activeConfig.RhythmJudgeLevel : null, activeReleaseWindows);
             else
                 scoreProcessor.ClearReplayOverride();
 
@@ -304,13 +314,15 @@ namespace OpenRT.Gameplay
                         effectiveReleaseOffsetMs,
                         activeModIds: config.ActiveModIds,
                         odOverride: config.OdOverride,
-                        playerName: config.PlayerName,
+                        profileId: config.ProfileId,
                         storyboardVisualsEnabled: config.StoryboardVisualsEnabled,
                         isAutoplay: false,
                         playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
                         randomSeed: recordedRandomSeed,
                         rhythmJudgeLevel: activeConfig.RhythmJudgeLevel,
-                        twoHalves: layout.IsDouble);
+                        twoHalves: layout.IsDouble,
+                        releaseWindows: activeReleaseWindows,
+                        playerName: config.PlayerName);
                 }
                 else
                 {

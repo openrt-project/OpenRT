@@ -32,20 +32,42 @@ namespace OpenRT.Gameplay.Scoring
             return RhythmJudgeRules.PressWindows(config.RhythmJudgeLevel, config.RatePermille);
         }
 
+        public TickJudgeWindows ReleaseWindowsFor(VsrgJudgeConfig config)
+        {
+            ArgumentNullException.ThrowIfNull(config);
+            config.Validate();
+            return RhythmJudgeRules.ReleaseWindows(config.RhythmJudgeLevel, config.RatePermille);
+        }
+
         public IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config) =>
-            CreateSession(notes, config, WindowsFor(config));
+            CreateSession(notes, config, WindowsFor(config), ReleaseWindowsFor(config));
 
         /// <summary>Releases are judged with the windows of the configured level, whatever the press windows are.</summary>
         public IVsrgJudgeSession CreateSession(
             IReadOnlyList<VsrgNoteEntry> notes,
             VsrgJudgeConfig config,
             TickJudgeWindows windows) =>
-            CreateSession(notes, config, windows, RhythmJudgeRules.NoteSwitch);
+            CreateSession(notes, config, windows, ReleaseWindowsFor(config));
+
+        public IVsrgJudgeSession CreateSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows windows,
+            TickJudgeWindows releaseWindows) =>
+            CreateSession(notes, config, windows, releaseWindows, RhythmJudgeRules.NoteSwitch);
 
         internal IVsrgJudgeSession CreateSession(
             IReadOnlyList<VsrgNoteEntry> notes,
             VsrgJudgeConfig config,
             TickJudgeWindows windows,
+            NoteSwitchPoint switchPoint) =>
+            CreateSession(notes, config, windows, ReleaseWindowsFor(config), switchPoint);
+
+        internal IVsrgJudgeSession CreateSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows windows,
+            TickJudgeWindows releaseWindows,
             NoteSwitchPoint switchPoint)
         {
             ArgumentNullException.ThrowIfNull(config);
@@ -54,7 +76,7 @@ namespace OpenRT.Gameplay.Scoring
                 notes,
                 config,
                 windows,
-                RhythmJudgeRules.ReleaseWindows(config.RhythmJudgeLevel, config.RatePermille),
+                releaseWindows,
                 new RhythmJudgeScoring(config.RhythmJudgeLevel, config.RatePermille, switchPoint));
         }
 

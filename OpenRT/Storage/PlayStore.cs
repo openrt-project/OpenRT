@@ -30,7 +30,7 @@ namespace OpenRT.Storage
             r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
             mode, key_count, scratch_mask,
             r7_version, rhythm_judge_level, halves, first_ticks, rating_hash,
-            source_file_sha256, reading_version, source_chart
+            source_file_sha256, reading_version, source_chart, bms_md5, profile_id
             """;
 
         /// <summary>
@@ -130,7 +130,7 @@ namespace OpenRT.Storage
                 r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
                 mode, key_count, scratch_mask,
                 r7_version, rhythm_judge_level, halves, first_ticks, rating_hash,
-                source_file_sha256, reading_version, source_chart
+                source_file_sha256, reading_version, source_chart, bms_md5, profile_id
             ) VALUES (
                 $replay_path, $replay_sha256, $file_length, $write_ticks,
                 $chart_hash, $online_map_id, $online_chart_id, $chart_name, $player,
@@ -144,7 +144,7 @@ namespace OpenRT.Storage
                 $r7_marvelous, $r7_perfect, $r7_great, $r7_good, $r7_bad, $r7_miss,
                 $mode, $key_count, $scratch_mask,
                 $r7_version, $rhythm_judge_level, $halves, $first_ticks, $rating_hash,
-                $source_file_sha256, $reading_version, $source_chart
+                $source_file_sha256, $reading_version, $source_chart, $bms_md5, $profile_id
             )
             ON CONFLICT(replay_path) DO UPDATE SET
                 replay_sha256 = excluded.replay_sha256,
@@ -205,7 +205,9 @@ namespace OpenRT.Storage
                 rating_hash = CASE WHEN (excluded.r7_version = 0 OR excluded.rating_hash = '') AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rating_hash ELSE excluded.rating_hash END,
                 source_file_sha256 = CASE WHEN excluded.source_file_sha256 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.source_file_sha256 ELSE excluded.source_file_sha256 END,
                 reading_version = CASE WHEN excluded.reading_version = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.reading_version ELSE excluded.reading_version END,
-                source_chart = CASE WHEN excluded.source_file_sha256 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.source_chart ELSE excluded.source_chart END;
+                source_chart = CASE WHEN excluded.source_file_sha256 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.source_chart ELSE excluded.source_chart END,
+                bms_md5 = CASE WHEN excluded.bms_md5 = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.bms_md5 ELSE excluded.bms_md5 END,
+                profile_id = CASE WHEN excluded.profile_id = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.profile_id ELSE excluded.profile_id END;
             """;
 
         public OpenRtDatabase Database { get; }
@@ -378,7 +380,7 @@ namespace OpenRT.Storage
                     "ERR_PLAY_STORE_LIMIT_INVALID: limit must be greater than 0.");
             }
 
-            bool isTypingRuleset = ruleset is (int)OrtrRuleset.OpenRt or (int)OrtrRuleset.RhythmTyper or (int)OrtrRuleset.RhythmJudgeTyping;
+            bool isTypingRuleset = ruleset is (int)OrtrRuleset.OpenRt or (int)OrtrRuleset.RhythmJudgeTyping;
             string orderClause = isTypingRuleset
                 ? " ORDER BY (CASE WHEN r7_grade != '' THEN r7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
                   " (CASE WHEN r7_grade != '' THEN r7_miss ELSE miss END) ASC," +
@@ -732,7 +734,9 @@ namespace OpenRT.Storage
             RatingHash = r.GetString(57),
             SourceFileSha256 = r.GetString(58),
             ReadingVersion = r.GetString(59),
-            SourceChart = r.GetString(60)
+            SourceChart = r.GetString(60),
+            BmsMd5 = r.GetString(61),
+            ProfileId = r.GetString(62)
         };
 
         private readonly record struct PlayParameters(
@@ -752,7 +756,8 @@ namespace OpenRT.Storage
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
             SqliteParameter R7Version, SqliteParameter RhythmJudgeLevel, SqliteParameter Halves,
             SqliteParameter FirstTicks, SqliteParameter RatingHash,
-            SqliteParameter SourceFileSha256, SqliteParameter ReadingVersion, SqliteParameter SourceChart);
+            SqliteParameter SourceFileSha256, SqliteParameter ReadingVersion, SqliteParameter SourceChart,
+            SqliteParameter BmsMd5, SqliteParameter ProfileId);
 
         private static SqliteCommand CreateUpsertCommand(SqliteConnection conn, SqliteTransaction tx, out PlayParameters p)
         {
@@ -819,7 +824,9 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$rating_hash", SqliteType.Text),
                 cmd.Parameters.Add("$source_file_sha256", SqliteType.Text),
                 cmd.Parameters.Add("$reading_version", SqliteType.Text),
-                cmd.Parameters.Add("$source_chart", SqliteType.Text));
+                cmd.Parameters.Add("$source_chart", SqliteType.Text),
+                cmd.Parameters.Add("$bms_md5", SqliteType.Text),
+                cmd.Parameters.Add("$profile_id", SqliteType.Text));
             return cmd;
         }
 
@@ -835,6 +842,8 @@ namespace OpenRT.Storage
             p.SourceFileSha256.Value = r.SourceFileSha256 ?? "";
             p.ReadingVersion.Value = r.ReadingVersion ?? "";
             p.SourceChart.Value = r.SourceChart ?? "";
+            p.BmsMd5.Value = r.BmsMd5 ?? "";
+            p.ProfileId.Value = r.ProfileId ?? "";
             p.OnlineMapId.Value = (object?)r.OnlineMapId ?? DBNull.Value;
             p.OnlineChartId.Value = (object?)r.OnlineChartId ?? DBNull.Value;
             p.ChartName.Value = (object?)r.ChartName ?? DBNull.Value;

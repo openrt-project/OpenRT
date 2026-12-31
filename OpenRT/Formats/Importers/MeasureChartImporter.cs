@@ -141,10 +141,12 @@ namespace OpenRT.Formats.Importers
                     var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
                     byte[] rawBytes = ChartImportUtilities.ReadChartBytes(chartFile);
                     string sourceFileSha256 = ChartReading.Sha256Of(rawBytes);
+                    string bmsMd5 = ChartReading.Md5Of(rawBytes);
                     string content = ChartText.Decode(rawBytes);
                     var parsed = ParseMeasureText(content, Path.GetFileNameWithoutExtension(file), isPms, isBme);
                     OrtmChart built = ToChart(parsed);
                     built.SourceFileSha256 = sourceFileSha256;
+                    built.BmsMd5 = bmsMd5;
                     built.ReadingVersion = ChartReading.Version;
                     built.SourceChart = "";
                     playable.Add((parsed, built));

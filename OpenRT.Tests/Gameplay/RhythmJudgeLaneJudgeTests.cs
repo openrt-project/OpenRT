@@ -524,7 +524,7 @@ namespace OpenRT.Tests.Gameplay
 
                 OrtrReplay read = Reread(play.Replay);
                 Assert.That(read.RhythmJudgeLevel, Is.EqualTo(level));
-                Assert.That(read.MinorVersion, Is.EqualTo(OrtrPackage.RhythmJudgeMinorVersion));
+                Assert.That(read.Version, Is.EqualTo(OrtrPackage.Version));
 
                 var (rejudged, check) = OrtrPackage.RejudgeVsrg(read, play.Chart);
                 Assert.That(check.MatchesStoredResults, Is.True, $"seed {seed}: {check.MismatchDetail}");

@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using Newtonsoft.Json;
+using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Framework.Bindables;
 using OpenRT.Framework.Graphics;
@@ -299,14 +302,57 @@ namespace OpenRT.Skinning
         /// <summary>Maximum character length stored for <see cref="PlayerName"/>.</summary>
         public const int MaxPlayerNameLength = 32;
 
-        /// <summary>Optional player name stored in replays; blank omits the name.</summary>
+        /// <summary>Length of a local profile identifier (128 random bits as 32 lowercase hexadecimal characters).</summary>
+        public const int ProfileIdHexLength = 32;
+
+        /// <summary>Settings key storing <see cref="PlayerProfileId"/>.</summary>
+        public const string ProfileIdSettingKey = "player.profileId";
+
+        /// <summary>Display name shown for the local player's own plays; never written into <c>.ortr</c> replays.</summary>
         public Bindable<string> PlayerName { get; } = new NormalizedStringBindable("", v => NormalizePlayerName(v));
+
+        /// <summary>
+        /// Random 128-bit local profile identifier persisted in <c>settings.json</c> and written into <c>.ortr</c> replays
+        /// so local plays are distinguished from imported replays without storing a player name.
+        /// </summary>
+        public Bindable<string> PlayerProfileId { get; } = new NormalizedStringBindable(GenerateProfileId(), NormalizeProfileId);
 
         /// <summary>Selected profile image filename inside <c>Avatars/</c>, or <c>""</c> to render initials.</summary>
         public Bindable<string> PlayerAvatar { get; } = new NormalizedStringBindable("", NormalizeAvatarFileName);
 
         /// <summary>Whether Song Select and Results show R7 values by default.</summary>
         public BindableBool StandardizeR7Scores { get; } = new(false);
+
+        /// <summary>Generates a new random 128-bit lowercase hexadecimal profile identifier.</summary>
+        public static string GenerateProfileId() =>
+            Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+
+        /// <summary>Whether <paramref name="value"/> is a valid 32-character lowercase hexadecimal profile identifier.</summary>
+        public static bool IsValidProfileId([NotNullWhen(true)] string? value) =>
+            value is { Length: ProfileIdHexLength } && !value.AsSpan().ContainsAnyExcept("0123456789abcdef");
+
+        /// <summary>Normalizes a profile identifier to 32 lowercase hexadecimal characters, or <c>""</c> when invalid.</summary>
+        public static string NormalizeProfileId(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "";
+            string trimmed = value.Trim().ToLowerInvariant();
+            return IsValidProfileId(trimmed) ? trimmed : "";
+        }
+
+        /// <summary>
+        /// Binds <see cref="PlayerProfileId"/> to <paramref name="settings"/> and generates one if none is saved yet,
+        /// keeping the identifier stable across restarts.
+        /// </summary>
+        public string BindProfileId(SettingsStore settings)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
+            string fallback = IsValidProfileId(PlayerProfileId.Value) ? PlayerProfileId.Value : GenerateProfileId();
+            PlayerProfileId.Value = "";
+            settings.Bind(ProfileIdSettingKey, PlayerProfileId);
+            if (!IsValidProfileId(PlayerProfileId.Value))
+                PlayerProfileId.Value = fallback;
+            return PlayerProfileId.Value;
+        }
 
         /// <summary>Normalizes a stored avatar setting to a bare supported image filename, or <c>""</c> for initials.</summary>
         public static string NormalizeAvatarFileName(string? value) =>

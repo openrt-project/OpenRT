@@ -12,6 +12,8 @@ using OpenRT.Gameplay;
 using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
+using OpenRT.Gameplay.Recording;
+using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Gameplay.Typing;
 using OpenRT.Graphics;
@@ -50,12 +52,16 @@ namespace OpenRT.Tests
         private static OrtrReplay MakeTypingReplay(double od = 8.0, int ratePermille = 1000, bool speedScalesOd = true)
         {
             var press = OfficialRtRules.PressWindows(od, ratePermille, speedScalesOd);
+            var release = OfficialRtRules.ScaleReleaseWindows(press);
+            long[] windows = { press.Marvelous, press.Perfect, press.Great, press.Good, press.Bad, press.Miss };
+            long[] releaseWindows = { release.Marvelous, release.Perfect, release.Great, release.Good, release.Bad, release.Miss };
             return new OrtrReplay
             {
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = (ulong)ratePermille,
-                WindowsTicks = new[] { press.Marvelous, press.Perfect, press.Great, press.Good, press.Bad, press.Miss },
+                WindowsTicks = windows,
+                ReleaseWindowsTicks = releaseWindows,
                 Events = new List<OrtrEvent>
                 {
                     // Exact 0 ms hit on 'a' -> must be Perfect, NEVER Marvelous.
@@ -775,6 +781,7 @@ namespace OpenRT.Tests
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = 1000,
                 WindowsTicks = legacyWinArr,
+                ReleaseWindowsTicks = legacyWinArr,
                 Events = new List<OrtrEvent>
                 {
                     new(Ms(1030), FormatKeys.FromRhythmTyper("a"), OrtrEventKind.Press),
@@ -923,6 +930,146 @@ namespace OpenRT.Tests
             Assert.That(rig.SongSelect.ScoreScrollOffset, Is.GreaterThan(scoresBefore));
             rig.Wheel(-1f, new Vector2(1200f, 400f));
             Assert.That(scroll.Target, Is.GreaterThan(listBefore));
+        }
+
+        [Test]
+        public void OfficialRtReplayRecorderAndTypingModeRecordScaledReleaseWindowsAndForwardPlayerName()
+        {
+            var chart = MakeTypingChart(8.0);
+            var set = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Official RT Test" } };
+            chart.ParentSet = set;
+            set.Difficulties.Add(chart);
+
+            var press = OfficialRtRules.PressWindows(8.0, 1000, speedScalesOd: true);
+            var expectedRelease = OfficialRtRules.ScaleReleaseWindows(press);
+            long[] expectedPressTicks = { press.Marvelous, press.Perfect, press.Great, press.Good, press.Bad, press.Miss };
+            long[] expectedReleaseTicks = { expectedRelease.Marvelous, expectedRelease.Perfect, expectedRelease.Great, expectedRelease.Good, expectedRelease.Bad, expectedRelease.Miss };
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-offrt-rec-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                // Default ReplayRecorder fallback scales Official RT release windows to 1.5x and persists them to .ortr.
+                var directScores = new ScoreProcessor { OfficialRtMode = true, OverallDifficulty = 8.0 };
+                var directRecorder = new ReplayRecorder();
+                Assert.That(directRecorder.Start(set, chart, directScores.TickWindows, 1.0, 0, 0, 0), Is.True);
+                OrtrReplay directReplay = directRecorder.Finish(directScores)!;
+                Assert.That(directReplay.WindowsTicks, Is.EqualTo(expectedPressTicks));
+                Assert.That(directReplay.ReleaseWindowsTicks, Is.EqualTo(expectedReleaseTicks));
+
+                string directPath = Path.Combine(tempDir, "direct.ortr");
+                OrtrPackage.Write(directPath, directReplay);
+                OrtrReplay directRead = OrtrPackage.Read(directPath).Replay;
+                Assert.That(directRead.ReleaseWindowsTicks, Is.EqualTo(expectedReleaseTicks));
+
+                // TypingGameMode.BeginSession passes scaled release windows and forwards PlayerName without storing it in .ortr.
+                var scores = new ScoreProcessor();
+                var samples = new RecordingSamplePlayer();
+                using var audio = new AudioManager();
+                using var playfield = new PlayfieldDrawable(new SkinManager(Path.Combine(tempDir, "Skins")), samples, scores);
+                var modeRecorder = new ReplayRecorder();
+                var mode = new TypingGameMode(playfield, new AutoplayEngine(playfield, audio, scores), scores, modeRecorder);
+
+                mode.BeginSession(new GameModeSessionConfig
+                {
+                    Set = set,
+                    Difficulty = chart,
+                    OfficialMode = true,
+                    RecordReplay = true,
+                    ProfileId = "  0123456789ABCDEF0123456789ABCDEF  ",
+                    PlayerName = "  Kira  "
+                });
+
+                Assert.That(modeRecorder.ActivePlayerName, Is.EqualTo("Kira"));
+                OrtrReplay modeReplay = mode.Finish(4000, 0)!;
+                Assert.That(modeRecorder.LastFinishedPlayerName, Is.EqualTo("Kira"));
+                Assert.That(modeReplay.ProfileId, Is.EqualTo("0123456789abcdef0123456789abcdef"));
+                Assert.That(modeReplay.ReleaseWindowsTicks, Is.EqualTo(expectedReleaseTicks));
+
+                string modePath = Path.Combine(tempDir, "mode.ortr");
+                OrtrPackage.Write(modePath, modeReplay);
+                OrtrReplay modeRead = OrtrPackage.Read(modePath).Replay;
+                Assert.That(modeRead.ReleaseWindowsTicks, Is.EqualTo(expectedReleaseTicks));
+                Assert.That(modeRead.UnknownTopKeys, Is.Empty);
+                Assert.That(System.Text.Encoding.UTF8.GetString(OrtrPackage.EncodeReplayCbor(modeReplay)), Does.Not.Contain("Kira"));
+
+                // In-memory Official RT replay omitting ReleaseWindowsTicks still falls back to 1.5x in ReplayPlayer.
+                modeReplay.ReleaseWindowsTicks = null;
+                var player = new ReplayPlayer(modeReplay);
+                Assert.That(player.ReleaseWindows, Is.EqualTo(expectedRelease));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                    Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
+        [Test]
+        public void OfficialRtTickJudgeHonorsExplicitReleaseWindowsOverride()
+        {
+            byte keyA = FormatKeys.FromRhythmTyper("a");
+            var notes = new[] { new TickJudgeNote(Ms(1000), Ms(2000), keyA, IsHold: true) };
+            var press = OfficialRtRules.PressWindows(8.0, 1000, speedScalesOd: true);
+            var tighterRelease = TickJudgeWindows.FromMilliseconds(0.0, 20.0, 20.0, 50.0, 80.0, 80.0);
+
+            // At OD 8, default 1.5x release Good window is 114 ms; +90 ms and -90 ms releases are Good by default,
+            // but both become Miss when an explicit tighter release window (80 ms max) is supplied.
+            var lateEvents = new[]
+            {
+                new TickJudgeKeyEvent(Ms(1000), keyA, IsRelease: false),
+                new TickJudgeKeyEvent(Ms(2090), keyA, IsRelease: true)
+            };
+            var lateDefault = TickJudge.Rejudge(notes, Array.Empty<TickJudgeTypingSection>(), press, 1000, 0, 0, lateEvents);
+            var lateTight = TickJudge.Rejudge(notes, Array.Empty<TickJudgeTypingSection>(), press, 1000, 0, 0, lateEvents, releaseWindows: tighterRelease);
+            Assert.That((lateDefault.Perfect, lateDefault.Good, lateDefault.Miss), Is.EqualTo((1L, 1L, 0L)));
+            Assert.That((lateTight.Perfect, lateTight.Good, lateTight.Miss), Is.EqualTo((1L, 0L, 1L)));
+
+            var earlyEvents = new[]
+            {
+                new TickJudgeKeyEvent(Ms(1000), keyA, IsRelease: false),
+                new TickJudgeKeyEvent(Ms(1910), keyA, IsRelease: true)
+            };
+            var earlyDefault = TickJudge.Rejudge(notes, Array.Empty<TickJudgeTypingSection>(), press, 1000, 0, 0, earlyEvents);
+            var earlyTight = TickJudge.Rejudge(notes, Array.Empty<TickJudgeTypingSection>(), press, 1000, 0, 0, earlyEvents, releaseWindows: tighterRelease);
+            Assert.That((earlyDefault.Perfect, earlyDefault.Good, earlyDefault.Miss), Is.EqualTo((1L, 1L, 0L)));
+            Assert.That((earlyTight.Perfect, earlyTight.Good, earlyTight.Miss), Is.EqualTo((1L, 0L, 1L)));
+
+            // Stored replay ReleaseWindowsTicks flow through PlayEvaluator and ScoreProcessor.ReplayReleaseWindowsOverride.
+            var chart = MakeTypingChart(8.0);
+            var replay = MakeTypingReplay(8.0);
+            replay.ReleaseWindowsTicks = new[]
+            {
+                tighterRelease.Marvelous, tighterRelease.Perfect, tighterRelease.Great,
+                tighterRelease.Good, tighterRelease.Bad, tighterRelease.Miss
+            };
+
+            var eval = PlayEvaluator.EvaluateDetailed(replay, "tight-release.ortr", new string('b', 64), 100, 1, null, chart);
+            Assert.That(eval.Record.Miss, Is.EqualTo(1), "Hold 'd' release at +90 ms must miss under 80 ms release window override");
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-offrt-override-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var replayPlayer = new ReplayPlayer(replay);
+                var scores = new ScoreProcessor();
+                scores.SetReplayOverride(replayPlayer.Windows, replayPlayer.RatePermille, replayPlayer.Replay.RhythmJudgeLevel, replayPlayer.ReleaseWindows);
+                var samples = new RecordingSamplePlayer();
+                using var playfield = new PlayfieldDrawable(new SkinManager(Path.Combine(tempDir, "Skins")), samples, scores);
+                playfield.LoadDifficulty(chart);
+                replayPlayer.Reset();
+                replayPlayer.AdvanceTo(4000.0, playfield);
+                playfield.MissUnjudged(4000.0);
+
+                Assert.That(scores.ActiveOfficialRtMode, Is.True);
+                Assert.That(scores.CountMiss, Is.EqualTo(1));
+                Assert.That(scores.Score, Is.EqualTo(eval.Record.Score));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                    Directory.Delete(tempDir, recursive: true);
+            }
         }
     }
 }

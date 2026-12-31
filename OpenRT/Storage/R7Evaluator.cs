@@ -42,18 +42,18 @@ namespace OpenRT.Storage
         public const int Level = RhythmJudgeRules.DefaultLevel;
 
         /// <summary>
-        /// Whether the inputs of <paramref name="replay"/> can be judged against <paramref name="difficulty"/> at all. A
-        /// converted Rhythm Typer replay holds no typing inputs, so a chart with typing sections cannot be judged from it.
+        /// Whether the inputs of <paramref name="replay"/> can be judged against <paramref name="difficulty"/> at all.
         /// </summary>
         public static bool CanJudge(OrtrReplay replay, BeatmapDifficulty difficulty)
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(difficulty);
-            if (replay.Ruleset > OrtrReplay.RulesetRhythmJudgeLanes)
-                return false;
-            return replay.IsVsrgRuleset
-                || replay.Origin != OrtrReplay.OriginRhythmTyper
-                || difficulty.TypingSections.Count == 0;
+            return replay.Ruleset is OrtrReplay.RulesetOpenRt
+                    or OrtrReplay.RulesetVsrgContinuous
+                    or OrtrReplay.RulesetVsrgTimedOd
+                    or OrtrReplay.RulesetRhythmJudgeTyping
+                    or OrtrReplay.RulesetRhythmJudgeLanes
+                && replay.Origin == OrtrReplay.OriginOpenRt;
         }
 
         /// <summary>
@@ -134,11 +134,15 @@ namespace OpenRT.Storage
             int ratePermille = (int)replay.RatePermille;
             return new OrtrReplay
             {
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = replay.Origin,
                 ChartHash = replay.ChartHash,
                 FirstTicks = replay.FirstTicks,
-                Player = replay.Player,
+                SourceFileSha256 = replay.SourceFileSha256,
+                ReadingVersion = replay.ReadingVersion,
+                SourceChart = replay.SourceChart,
+                BmsMd5 = replay.BmsMd5,
+                ProfileId = replay.ProfileId,
                 PlayedAtUnixSeconds = replay.PlayedAtUnixSeconds,
                 GameVersion = replay.GameVersion,
                 Ruleset = replay.IsVsrgRuleset ? OrtrReplay.RulesetRhythmJudgeLanes : OrtrReplay.RulesetRhythmJudgeTyping,
@@ -146,6 +150,7 @@ namespace OpenRT.Storage
                 KeyCount = replay.KeyCount,
                 ScratchMask = replay.ScratchMask,
                 Halves = replay.Halves,
+                MapLayout = replay.MapLayout,
                 RatePermille = replay.RatePermille,
                 AudioOffsetMs = replay.AudioOffsetMs,
                 VisualOffsetMs = replay.VisualOffsetMs,

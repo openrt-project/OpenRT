@@ -284,6 +284,7 @@ namespace OpenRT.Beatmaps
             difficulty.SourceFileSha256 = full.SourceFileSha256;
             difficulty.ReadingVersion = full.ReadingVersion;
             difficulty.SourceChart = full.SourceChart;
+            difficulty.BmsMd5 = full.BmsMd5;
             difficulty.HasNoIdentity = full.HasNoIdentity;
             difficulty.HasUnknownPlayData = full.HasUnknownPlayData;
             difficulty.OverallDifficulty = full.OverallDifficulty;

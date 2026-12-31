@@ -1,0 +1,52 @@
+{
+  "version": "2026-12-31",
+  "examples": [
+    {
+      "name": "typing-ruleset-0",
+      "ruleset": 0,
+      "rulesVersion": 1,
+      "ratePermille": 1000,
+      "audioOffsetMs": 12,
+      "visualOffsetMs": 0,
+      "releaseOffsetMs": 0,
+      "windowsTicks": [195000, 495000, 825000, 1125000, 1365000, 1735000],
+      "releaseWindowsTicks": [195000, 495000, 825000, 1125000, 1365000, 1735000],
+      "firstTicks": 11900000,
+      "sourceFileSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "readingVersion": "2026-12-31",
+      "sourceChart": "",
+      "bmsMd5": "",
+      "profileId": "0123456789abcdef0123456789abcdef",
+      "keyCount": null,
+      "scratchMask": null,
+      "halves": null,
+      "mapLayout": null
+    },
+    {
+      "name": "mania-bms-dp-ruleset-5",
+      "ruleset": 5,
+      "rulesVersion": 1,
+      "rhythmJudgeLevel": 7,
+      "ratePermille": 1000,
+      "audioOffsetMs": -5,
+      "visualOffsetMs": 4,
+      "releaseOffsetMs": 10,
+      "windowsTicks": [155000, 375000, 705000, 1005000, 1245000, 1245000],
+      "releaseWindowsTicks": [292500, 742500, 1237500, 1687500, 2047500, 2047500],
+      "firstTicks": 10000000,
+      "sourceFileSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "readingVersion": "2026-12-31",
+      "sourceChart": "",
+      "bmsMd5": "0123456789abcdef0123456789abcdef",
+      "profileId": "fedcba9876543210fedcba9876543210",
+      "keyCount": 12,
+      "scratchMask": 2049,
+      "halves": 2,
+      "mapLayout": {
+        "keyCount": 12,
+        "scratchMask": 2049,
+        "twoHalves": true
+      }
+    }
+  ]
+}

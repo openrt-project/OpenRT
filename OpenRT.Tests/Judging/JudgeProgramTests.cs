@@ -101,8 +101,7 @@ namespace OpenRT.Tests.Judging
 
             OrtrReplay other = OrtrPackage.Read(Path.Combine(temporary, replay)).Replay;
             other.Ruleset = OrtrReplay.RulesetOpenRt;
-            // The older rules have no release windows and no level.
-            other.ReleaseWindowsTicks = null;
+            // The older rules have no Rhythm Judge level.
             other.RhythmJudgeLevel = null;
             OrtrPackage.Write(Path.Combine(temporary, "other.ortr"), other);
 

@@ -631,6 +631,7 @@ namespace OpenRT.Gameplay.Drawables
                 HandleSuspendedHoldSettled,
                 Typing.HandleFreeTypingClosed)
             {
+                ReleaseWindows = scoreProcessor.ReplayReleaseWindowsOverride,
                 RhythmJudge = scoreProcessor.RhythmJudgeTickRules,
                 OfficialRtMode = scoreProcessor.ActiveOfficialRtMode,
                 ReleaseOffsetTicks = ReleaseOffsetTicks
@@ -639,6 +640,7 @@ namespace OpenRT.Gameplay.Drawables
         private void PrepareTickJudgeForStep()
         {
             tickJudge.Windows = scoreProcessor.TickWindows;
+            tickJudge.ReleaseWindows = scoreProcessor.ReplayReleaseWindowsOverride;
             tickJudge.RatePermille = EffectiveRatePermille;
             tickJudge.RhythmJudge = scoreProcessor.RhythmJudgeTickRules;
             tickJudge.OfficialRtMode = scoreProcessor.ActiveOfficialRtMode;

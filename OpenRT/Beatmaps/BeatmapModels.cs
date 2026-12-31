@@ -290,6 +290,12 @@ namespace OpenRT.Beatmaps
         public string SourceChart { get; set; } = "";
 
         /// <summary>
+        /// 32 lowercase hex MD5 of the original BMS/BME/BML/PMS chart file bytes, or empty for other formats.
+        /// </summary>
+        [JsonIgnore]
+        public string BmsMd5 { get; set; } = "";
+
+        /// <summary>
         /// Whether the chart was read and has no identity, because its file says something that no identity can stand for: no
         /// play on it can be saved. Set by <see cref="NotesIdentity.Give(BeatmapDifficulty)"/>.
         /// </summary>

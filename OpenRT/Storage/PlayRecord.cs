@@ -49,6 +49,10 @@ namespace OpenRT.Storage
         public string ReadingVersion { get; init; } = "";
         /// <summary>Multi-chart selector inside the source file (for <c>.sm</c>/<c>.ssc</c>) when the play was made, or empty.</summary>
         public string SourceChart { get; init; } = "";
+        /// <summary>32 lowercase hex MD5 of the BMS/BME/BML/PMS chart file when the play was made, or empty.</summary>
+        public string BmsMd5 { get; init; } = "";
+        /// <summary>32 lowercase hex random local profile id of the player who made the play, or empty.</summary>
+        public string ProfileId { get; init; } = "";
 
         /// <summary>
         /// Whether this play belongs to an earlier reading of a chart whose current notes identity is

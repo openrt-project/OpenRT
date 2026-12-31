@@ -31,7 +31,6 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(timed.RulesVersion, Is.EqualTo(1U));
 
             Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetOpenRt, out _), Is.False);
-            Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetRhythmTyper, out _), Is.False);
             Assert.That(VsrgRulesetRegistry.TryGet(99UL, out _), Is.False);
         }
 
@@ -407,10 +406,10 @@ namespace OpenRT.Tests.Gameplay
                 AssertSummaryInvariants(liveSummary, seed, rulesetId);
 
                 // Serialize to .ortr in memory, read back, and re-judge against OrtmChart, BeatmapDifficulty, and PlayEvaluator.
+                var releaseWindows = ruleset.ReleaseWindowsFor(config);
                 var replay = new OrtrReplay
                 {
-                    MajorVersion = 2,
-                    MinorVersion = 0,
+                    Version = OrtrPackage.Version,
                     ChartHash = SyntheticChartHash,
                     Ruleset = rulesetId,
                     RulesVersion = 1,
@@ -427,6 +426,15 @@ namespace OpenRT.Tests.Gameplay
                         tickWindows.Good,
                         tickWindows.Bad,
                         tickWindows.Miss
+                    },
+                    ReleaseWindowsTicks = new[]
+                    {
+                        releaseWindows.Marvelous,
+                        releaseWindows.Perfect,
+                        releaseWindows.Great,
+                        releaseWindows.Good,
+                        releaseWindows.Bad,
+                        releaseWindows.Miss
                     },
                     Events = events,
                     Pauses = pauses,
@@ -513,16 +521,20 @@ namespace OpenRT.Tests.Gameplay
                 }
             };
 
+            var timedCfg = new VsrgJudgeConfig(8, 1UL, 1000, difficulty.OverallDifficulty);
+            var timedWin = VsrgTimedOdRuleset.ComputeWindows(timedCfg);
+            var timedRel = VsrgTimedOdRuleset.ComputeReleaseWindows(timedCfg);
             var replay = new OrtrReplay
             {
-                MajorVersion = 2,
-                MinorVersion = 0,
+                Version = OrtrPackage.Version,
                 ChartHash = SyntheticChartHash,
                 Ruleset = OrtrReplay.RulesetVsrgTimedOd,
                 RulesVersion = 1,
                 KeyCount = 8,
                 ScratchMask = 1UL,
                 RatePermille = 1000,
+                WindowsTicks = new[] { timedWin.Marvelous, timedWin.Perfect, timedWin.Great, timedWin.Good, timedWin.Bad, timedWin.Miss },
+                ReleaseWindowsTicks = new[] { timedRel.Marvelous, timedRel.Perfect, timedRel.Great, timedRel.Good, timedRel.Bad, timedRel.Miss },
                 Events = new List<OrtrEvent>
                 {
                     new(1_000_000, 0, OrtrEventKind.Press),
@@ -657,10 +669,10 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(liveSummary.Miss, Is.EqualTo(0));
             Assert.That(liveSummary.MineHits, Is.EqualTo(0));
 
+            var relWindows = ruleset.ReleaseWindowsFor(config);
             var replay = new OrtrReplay
             {
-                MajorVersion = 2,
-                MinorVersion = 0,
+                Version = OrtrPackage.Version,
                 ChartHash = SyntheticChartHash,
                 Ruleset = rulesetId,
                 RulesVersion = 1,
@@ -669,6 +681,7 @@ namespace OpenRT.Tests.Gameplay
                 Mods = new List<string>(modIds),
                 RatePermille = 1000,
                 WindowsTicks = new[] { windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, windows.Miss },
+                ReleaseWindowsTicks = new[] { relWindows.Marvelous, relWindows.Perfect, relWindows.Great, relWindows.Good, relWindows.Bad, relWindows.Miss },
                 Events = rawEvents,
                 Results = new OrtrResults
                 {

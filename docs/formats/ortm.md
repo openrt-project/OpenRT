@@ -168,6 +168,7 @@ A chart has two parts:
 | 8 | `sourceFileSha256` | text | No | 64 lowercase hexadecimal SHA-256 of the original chart file bytes from which this chart was read (such as `.osu`, `.sm`, `.ssc`, `.bms` or `.rtm.json`). Left out when empty. |
 | 9 | `readingVersion` | text | No | Dated version of the chart reader that turned the source file into notes (see [Chart reading](../versions/chart-reading.md)). Left out when empty. |
 | 10 | `sourceChart` | text | No | Deterministic selector of which chart inside a multi-chart source file (`.sm` or `.ssc`) this chart came from. Left out when empty. |
+| 11 | `bmsMd5` | text | No | 32 lowercase hexadecimal MD5 of the original BMS/BME/BML/PMS chart file bytes. Left out for other formats or when empty. |
 
 ### Lane layout
 

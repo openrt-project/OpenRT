@@ -5534,6 +5534,7 @@ namespace OpenRT
                     ReplayRecorder = replayRecorder,
                     // Recorded even when it cannot be saved: the results judge the play again from its inputs.
                     RecordReplay = !isAuto,
+                    ProfileId = skinManager.PlayerProfileId.Value,
                     PlayerName = ActiveRecordedPlayerName(),
                     StoryboardVisualsEnabled = false,
                     PlayedAtUtc = DateTimeOffset.UtcNow
@@ -5570,21 +5571,27 @@ namespace OpenRT
                 BeatmapSet replaySet = activeStoryboardHasAny && !set.HasStoryboard
                     ? new BeatmapSet { Meta = set.Meta, TimingPoints = set.TimingPoints, HasStoryboard = true }
                     : set;
+                TickJudgeWindows pressWindows = scoreProcessor.TickWindows;
+                TickJudgeWindows? officialReleaseWindows = scoreProcessor.ActiveOfficialRtMode
+                    ? OfficialRtRules.ScaleReleaseWindows(pressWindows)
+                    : null;
                 replayRecorder.Start(
                     replaySet,
                     diff,
-                    scoreProcessor.TickWindows,
+                    pressWindows,
                     modManager.GetPlaybackRate(),
                     playAudioOffsetMs,
                     skinManager.VisualOffset.Value,
                     playReleaseOffsetMs,
                     activeModIds: modManager.GetActiveMods().Select(m => m.Id),
                     odOverride: playOdOverride,
+                    profileId: skinManager.PlayerProfileId.Value,
                     playerName: ActiveRecordedPlayerName(),
                     storyboardVisualsEnabled: skinManager.StoryboardVisuals.Value,
                     isAutoplay: false,
                     playedAtUtc: DateTimeOffset.UtcNow,
-                    rhythmJudgeLevel: rhythmJudgeLevel);
+                    rhythmJudgeLevel: rhythmJudgeLevel,
+                    releaseWindows: officialReleaseWindows);
             }
         }
 
@@ -6500,16 +6507,18 @@ namespace OpenRT
                 string vsrgActivePlayerName = wasWatchingReplay
                     ? ActiveRecordedPlayerName()
                     : (replayRecorder.LastFinishedPlayerName ?? ActiveRecordedPlayerName());
+                string? vsrgStoredProfileId = wasWatchingReplay ? watchedPlayer!.Replay.ProfileId : skinManager.PlayerProfileId.Value;
                 var vsrgIdentity = vsrgAutoplay
                     ? default
                     : ResolvePlayIdentity(
-                        wasWatchingReplay ? watchedPlayer!.Replay.Player : vsrgActivePlayerName,
+                        vsrgStoredProfileId,
+                        skinManager.PlayerProfileId.Value,
                         vsrgActivePlayerName,
                         avatarStore,
                         skinManager.PlayerAvatar.Value);
                 TextBuilt<string>? vsrgPlayerName = vsrgAutoplay
                     ? null
-                    : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : vsrgActivePlayerName, vsrgActivePlayerName);
+                    : PlayerWords(vsrgStoredProfileId, skinManager.PlayerProfileId.Value, vsrgActivePlayerName);
 
                 if (wasWatchingReplay)
                     ClearReplayPlayback(keepLook: true);
@@ -6654,16 +6663,18 @@ namespace OpenRT
             string resultActivePlayerName = wasWatchingReplay
                 ? ActiveRecordedPlayerName()
                 : (replayRecorder.LastFinishedPlayerName ?? ActiveRecordedPlayerName());
+            string? resultStoredProfileId = wasWatchingReplay ? watchedPlayer!.Replay.ProfileId : skinManager.PlayerProfileId.Value;
             var resultIdentity = isAutoplay
                 ? default
                 : ResolvePlayIdentity(
-                    wasWatchingReplay ? watchedPlayer!.Replay.Player : resultActivePlayerName,
+                    resultStoredProfileId,
+                    skinManager.PlayerProfileId.Value,
                     resultActivePlayerName,
                     avatarStore,
                     skinManager.PlayerAvatar.Value);
             TextBuilt<string>? resultPlayerName = isAutoplay
                 ? null
-                : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : resultActivePlayerName, resultActivePlayerName);
+                : PlayerWords(resultStoredProfileId, skinManager.PlayerProfileId.Value, resultActivePlayerName);
             if (wasWatchingReplay)
                 ClearReplayPlayback(keepLook: true);
 
@@ -6769,8 +6780,8 @@ namespace OpenRT
             playedAtUnixSeconds is ulong unix ? PlayEvaluator.FormatPlayedAtUtc(unix) : null, DateTimeOffset.UtcNow);
 
         // The name a result shows. A player who set none is called by the words in use, so the name is asked for when read.
-        private static TextBuilt<string> PlayerWords(string? stored, string? current) =>
-            new(() => ResolvePlayIdentity(stored, current).PlayerName);
+        private static TextBuilt<string> PlayerWords(string? storedProfileId, string? currentProfileId, string? currentPlayerName) =>
+            new(() => ResolvePlayIdentity(storedProfileId, currentProfileId, currentPlayerName).PlayerName);
 
         // When a saved play was made, as the results say it. The age is counted to the moment the result was opened.
         private static TextBuilt<string> PlayedWhen(string? playedAtUtc, DateTimeOffset openedAt) =>
@@ -7209,11 +7220,13 @@ namespace OpenRT
             BeatmapDifficulty? diff,
             ChartNotesStore? chartNotes,
             bool viewingSyntheticChart = false,
-            Func<string, long?>? storedFirstTicksLookup = null)
+            Func<string, long?>? storedFirstTicksLookup = null,
+            string? localProfileId = null,
+            string? localPlayerName = null)
         {
             if (set != null && diff != null && !string.IsNullOrEmpty(diff.ChartHash))
             {
-                var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.FirstTicks);
+                var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.FirstTicks, localProfileId, localPlayerName);
                 if (loaded.Succeeded && loaded.Player != null && loaded.NormalizedRelativePath != null)
                     return new ReplayPlaybackTarget(loaded, set, diff, UsedKeptNotes: false, IsEarlierReading: false);
                 if (!string.Equals(loaded.ErrorCode, "ERR_REPLAY_CHART_MISMATCH", StringComparison.Ordinal))
@@ -7222,7 +7235,7 @@ namespace OpenRT
 
             // Earlier-reading play, HasNoIdentity chart, or removed/edited chart: play on the exact kept notes from
             // chart_notes, never on the new notes. Decode the .ortr once and build the shifted ReplayPlayer directly.
-            var unverified = TryLoadReplayForPlayback(dataRoot, replayRelativePath, expectedChartHash: null, chartFirstTicks: 0);
+            var unverified = TryLoadReplayForPlayback(dataRoot, replayRelativePath, expectedChartHash: null, chartFirstTicks: 0, localProfileId, localPlayerName);
             if (!unverified.Succeeded || unverified.Player == null || unverified.NormalizedRelativePath == null)
                 return new ReplayPlaybackTarget(unverified, null, null, UsedKeptNotes: false, IsEarlierReading: false);
 
@@ -7254,7 +7267,8 @@ namespace OpenRT
             ReplayPlayer movedPlayer;
             try
             {
-                movedPlayer = new ReplayPlayer(replay.MovedTo(keptDiff.ChartHash, keptDiff.FirstTicks));
+                string? badgePlayer = ResolveReplayBadgePlayerName(replay.ProfileId, localProfileId, localPlayerName);
+                movedPlayer = new ReplayPlayer(replay.MovedTo(keptDiff.ChartHash, keptDiff.FirstTicks), badgePlayer);
             }
             catch (InvalidDataException ex)
             {
@@ -7293,9 +7307,12 @@ namespace OpenRT
             if (diff != null)
                 LoadNotes(diff);
 
+            string localProfileId = skinManager.PlayerProfileId.Value;
+            string localPlayerName = ActiveRecordedPlayerName();
+
             if (set != null && diff != null && !string.IsNullOrEmpty(diff.ChartHash))
             {
-                var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.FirstTicks);
+                var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.FirstTicks, localProfileId, localPlayerName);
                 if (loaded.Succeeded && loaded.Player != null && loaded.NormalizedRelativePath != null)
                 {
                     ApplyReplayPlaybackTarget(
@@ -7335,7 +7352,9 @@ namespace OpenRT
                             {
                                 return null;
                             }
-                        });
+                        },
+                        localProfileId,
+                        localPlayerName);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -7505,7 +7524,7 @@ namespace OpenRT
             activeGameMode = typingGameMode;
             autoplay.IsEnabled = false;
             playfield.ScoreHUD.IsAutoplay = false;
-            scoreProcessor.SetReplayOverride(player.Windows, player.RatePermille, player.Replay.RhythmJudgeLevel);
+            scoreProcessor.SetReplayOverride(player.Windows, player.RatePermille, player.Replay.RhythmJudgeLevel, player.ReleaseWindows);
             int? typingReplayJudge = player.Replay.IsRhythmJudgeRuleset
                 ? null
                 : PlayEvaluator.RecoverJudgeLevel(player.Replay.WindowsTicks, player.Replay.RatePermille);
@@ -7553,11 +7572,22 @@ namespace OpenRT
         /// <paramref name="expectedChartHash"/>, and compiles a <see cref="ReplayPlayer"/> of the play as it lies on that chart,
         /// whose first note starts at <paramref name="chartFirstTicks"/> (<see cref="OrtrReplay.MovedTo"/>).
         /// </summary>
+        private static string? ResolveReplayBadgePlayerName(string? storedProfileId, string? localProfileId, string? localPlayerName)
+        {
+            string normalizedStored = SkinManager.NormalizeProfileId(storedProfileId);
+            string normalizedLocal = SkinManager.NormalizeProfileId(localProfileId);
+            if (normalizedStored.Length > 0 && string.Equals(normalizedStored, normalizedLocal, StringComparison.OrdinalIgnoreCase))
+                return SkinManager.NormalizePlayerName(localPlayerName);
+            return null;
+        }
+
         public static ReplayPlaybackLoadResult TryLoadReplayForPlayback(
             string dataRoot,
             string? replayRelativePath,
             string? expectedChartHash,
-            long chartFirstTicks = 0)
+            long chartFirstTicks = 0,
+            string? localProfileId = null,
+            string? localPlayerName = null)
         {
             try
             {
@@ -7583,7 +7613,8 @@ namespace OpenRT
                         "ERR_ORTR_RULESET_UNSUPPORTED",
                         Texts.Results.ReplayRulesForeign());
                 }
-                if ((isTypingReplay && replay.WindowsTicks is not { Length: 6 })
+                if (replay.WindowsTicks is not { Length: 6 }
+                    || replay.ReleaseWindowsTicks is not { Length: 6 }
                     || (isVsrgReplay && (replay.KeyCount is not int kc || !FormatKeys.IsValidVsrgKeyCount(kc)))
                     || replay.RatePermille == 0
                     || replay.RatePermille > int.MaxValue)
@@ -7603,7 +7634,8 @@ namespace OpenRT
                         Texts.Results.ReplayChartMismatch());
                 }
 
-                var player = new ReplayPlayer(replay.MovedTo(expectedChartHash, chartFirstTicks));
+                string? badgePlayer = ResolveReplayBadgePlayerName(replay.ProfileId, localProfileId, localPlayerName);
+                var player = new ReplayPlayer(replay.MovedTo(expectedChartHash, chartFirstTicks), badgePlayer);
                 return ReplayPlaybackLoadResult.Ok(
                     player,
                     ReplayPath.NormalizeRelativePath(fullDataRoot, resolvedFullPath));
@@ -7612,6 +7644,11 @@ namespace OpenRT
             {
                 Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_UNSUPPORTED: {replayRelativePath}: {ex.Message}");
                 return ReplayPlaybackLoadResult.Fail("ERR_ORTR_RULESET_UNSUPPORTED", Texts.Results.ReplayUnknownRules());
+            }
+            catch (InvalidDataException ex) when (ex.Message.StartsWith("ERR_ORTR_VERSION_UNSUPPORTED", StringComparison.Ordinal))
+            {
+                Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_VERSION_UNSUPPORTED: {replayRelativePath}: {ex.Message}");
+                return ReplayPlaybackLoadResult.Fail("ERR_ORTR_VERSION_UNSUPPORTED", Texts.Results.ReplayVersionUnsupported());
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
@@ -7925,13 +7962,14 @@ namespace OpenRT
             int gen = Interlocked.Increment(ref modeRatingGeneration);
             var store = playStore;
             bool split = vsrgSettings.SplitRatings.Value;
+            string? localProfileId = skinManager?.PlayerProfileId.Value;
             void Read()
             {
                 if (ratingReadsEnded) return;
                 double? avg = null;
                 try
                 {
-                    avg = ratingReader != null ? ratingReader(store, keymode) : ReadModeRating(store, keymode, split);
+                    avg = ratingReader != null ? ratingReader(store, keymode) : ReadModeRating(store, keymode, split, localProfileId);
                 }
                 catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
                 {
@@ -7972,9 +8010,10 @@ namespace OpenRT
         /// best charts, or null without a rated play. The plays of every layout with its number of lanes count, or with
         /// <paramref name="splitByLayout"/> those of this layout alone.
         /// </summary>
-        public static double? ReadModeRating(PlayStore store, KeymodeKey keymode, bool splitByLayout = false)
+        public static double? ReadModeRating(PlayStore store, KeymodeKey keymode, bool splitByLayout = false, string? localProfileId = null)
         {
             ArgumentNullException.ThrowIfNull(store);
+            bool filterProfile = !string.IsNullOrEmpty(localProfileId);
             using var conn = store.Database.CreateConnection();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = $"""
@@ -7982,13 +8021,15 @@ namespace OpenRT
                     SELECT MAX(rhythm_score) AS top_rs
                     FROM plays
                     WHERE {PlayStore.PlayedIn()}
-                      AND r7_grade != '' AND rhythm_score > 0
+                      AND r7_grade != '' AND rhythm_score > 0{(filterProfile ? " AND profile_id = $profile_id" : "")}
                     GROUP BY CASE WHEN chart_hash != '' THEN chart_hash ELSE replay_path END
                     ORDER BY top_rs DESC
                     LIMIT 20
                 );
                 """;
             PlayStore.BindPlayedIn(cmd, keymode, everyLayout: !splitByLayout);
+            if (filterProfile)
+                cmd.Parameters.AddWithValue("$profile_id", localProfileId!);
             object? scalar = cmd.ExecuteScalar();
             if (scalar == null || scalar == DBNull.Value)
                 return null;
@@ -8697,6 +8738,7 @@ namespace OpenRT
                 isR7Scores,
                 hasPath,
                 DateTimeOffset.UtcNow,
+                skinManager.PlayerProfileId.Value,
                 ActiveRecordedPlayerName(),
                 avatarStore,
                 skinManager.PlayerAvatar.Value,
@@ -8974,12 +9016,13 @@ namespace OpenRT
             {
                 var records = playStore.GetTopPlaysForChart(chartHash, sourceFileSha256, sourceChart, limit: 50, orderByR7: r7);
                 var nowUtc = DateTimeOffset.UtcNow;
+                string currentProfileId = skinManager.PlayerProfileId.Value;
                 string currentPlayer = ActiveRecordedPlayerName();
                 string selectedAvatar = skinManager.PlayerAvatar.Value;
                 AvatarEntry? activeAvatar = !string.IsNullOrWhiteSpace(selectedAvatar) ? avatarStore.ResolveAvatar(selectedAvatar) : null;
                 var rows = new ScoreRow[records.Count];
                 for (int i = 0; i < records.Count; i++)
-                    rows[i] = ProjectScoreRow(records[i], r7, nowUtc, currentPlayer, activeAvatar, diff.Keymode, records[i].IsEarlierReadingOf(chartHash));
+                    rows[i] = ProjectScoreRow(records[i], r7, nowUtc, currentProfileId, currentPlayer, activeAvatar, diff.Keymode, records[i].IsEarlierReadingOf(chartHash));
                 var listState = rows.Length > 0 ? ScoreListState.Ready : ScoreListState.Empty;
                 string? statusText = rows.Length == 0 && diff.HasNoIdentity ? Texts.SongSelect.PlaysUnsavable() : null;
                 cachedSongSelectScores = new CachedChartScores(chartHash, sourceFileSha256, sourceChart, diff.Keymode, r7, saveGen, convGen, avatarGen, repairRep, listState, statusText, records, rows);
@@ -9003,12 +9046,14 @@ namespace OpenRT
         public readonly record struct PlayIdentity(string PlayerName, bool IsOwnPlay, string? AvatarPath, long AvatarWriteTicks);
 
         /// <summary>
-        /// Resolves a play's identity against the active local profile: plays with a blank stored player or a case-insensitive match
-        /// to <paramref name="currentPlayerName"/> belong to the local player (<c>IsOwnPlay = true</c>) and use the active profile picture;
-        /// plays with any distinct non-empty stored player keep their recorded name with no local avatar (<c>IsOwnPlay = false</c>).
+        /// Resolves a play's identity against the active local profile: plays whose stored <c>profileId</c> is valid and
+        /// matches <paramref name="currentProfileId"/> belong to the local player (<c>IsOwnPlay = true</c>) and use the
+        /// local player's display name and active profile picture; plays with a different or missing <c>profileId</c> are
+        /// shown as another player with no local avatar (<c>IsOwnPlay = false</c>).
         /// </summary>
         public static PlayIdentity ResolvePlayIdentity(
-            string? storedPlayer,
+            string? storedProfileId,
+            string? currentProfileId,
             string? currentPlayerName,
             AvatarStore? avatarStore = null,
             string? selectedAvatarFile = null)
@@ -9016,22 +9061,25 @@ namespace OpenRT
             AvatarEntry? active = avatarStore != null && !string.IsNullOrWhiteSpace(selectedAvatarFile)
                 ? avatarStore.ResolveAvatar(selectedAvatarFile)
                 : null;
-            return ResolvePlayIdentity(storedPlayer, currentPlayerName, active);
+            return ResolvePlayIdentity(storedProfileId, currentProfileId, currentPlayerName, active);
         }
 
-        private static PlayIdentity ResolvePlayIdentity(string? storedPlayer, string? currentPlayerName, AvatarEntry? activeAvatar)
+        private static PlayIdentity ResolvePlayIdentity(
+            string? storedProfileId,
+            string? currentProfileId,
+            string? currentPlayerName,
+            AvatarEntry? activeAvatar)
         {
-            string fullStored = SkinManager.NormalizePlayerName(storedPlayer, maxLength: 256);
-            string fullCurrent = SkinManager.NormalizePlayerName(currentPlayerName, maxLength: 256);
-            string clampedCurrent = SkinManager.NormalizePlayerName(fullCurrent);
-            if (fullStored.Length == 0 || string.Equals(fullStored, fullCurrent, StringComparison.OrdinalIgnoreCase))
+            string normalizedStored = SkinManager.NormalizeProfileId(storedProfileId);
+            string normalizedCurrent = SkinManager.NormalizeProfileId(currentProfileId);
+            if (normalizedStored.Length > 0 && string.Equals(normalizedStored, normalizedCurrent, StringComparison.OrdinalIgnoreCase))
             {
+                string clampedCurrent = SkinManager.NormalizePlayerName(currentPlayerName);
                 string displayName = clampedCurrent.Length > 0 ? clampedCurrent : Texts.Common.PlayerUnnamed();
                 return new PlayIdentity(displayName, IsOwnPlay: true, activeAvatar?.FullPath, activeAvatar?.WriteTicks ?? 0L);
             }
 
-            string foreignDisplay = SkinManager.NormalizePlayerName(fullStored);
-            return new PlayIdentity(foreignDisplay.Length > 0 ? foreignDisplay : Texts.Common.PlayerUnnamed(), IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
+            return new PlayIdentity(Texts.Common.OtherPlayer(), IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
         }
 
         /// <summary>Projects a stored <see cref="PlayRecord"/> into a Song Select <see cref="ScoreRow"/> in Played or R7 mode.</summary>
@@ -9039,6 +9087,7 @@ namespace OpenRT
             PlayRecord record,
             bool isR7,
             DateTimeOffset nowUtc,
+            string? currentProfileId = null,
             string? currentPlayerName = null,
             AvatarStore? avatarStore = null,
             string? selectedAvatarFile = null,
@@ -9048,7 +9097,7 @@ namespace OpenRT
             AvatarEntry? active = avatarStore != null && !string.IsNullOrWhiteSpace(selectedAvatarFile)
                 ? avatarStore.ResolveAvatar(selectedAvatarFile)
                 : null;
-            return ProjectScoreRow(record, isR7, nowUtc, currentPlayerName, active, chartLayout, isEarlierReading);
+            return ProjectScoreRow(record, isR7, nowUtc, currentProfileId, currentPlayerName, active, chartLayout, isEarlierReading);
         }
 
         // The result a saved play shows in a list: as it was played, or at R7 when that is asked for or is the only one it
@@ -9064,18 +9113,18 @@ namespace OpenRT
             return (grade, record.Score, accuracy, record.Miss);
         }
 
-        private static ScoreRow ProjectScoreRow(PlayRecord record, bool isR7, DateTimeOffset nowUtc, string? currentPlayerName,
+        private static ScoreRow ProjectScoreRow(PlayRecord record, bool isR7, DateTimeOffset nowUtc, string? currentProfileId, string? currentPlayerName,
             AvatarEntry? activeAvatar, KeymodeKey? chartLayout, bool isEarlierReading = false)
         {
             ArgumentNullException.ThrowIfNull(record);
             var (grade, score, accuracy, _) = ShownResult(record, isR7);
-            var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
+            var identity = ResolvePlayIdentity(record.ProfileId, currentProfileId, currentPlayerName, activeAvatar);
             return new ScoreRow(
                 grade, score, accuracy, double.IsNaN(accuracy) ? -1 : ShownCombo(record), "", "", record.ReplayPath,
                 IsOwnPlay: identity.IsOwnPlay, AvatarPath: identity.AvatarPath, AvatarWriteTicks: identity.AvatarWriteTicks,
                 IsEarlierReading: isEarlierReading)
             {
-                Words = new SavedScoreWords(record, nowUtc, currentPlayerName, chartLayout)
+                Words = new SavedScoreWords(record, nowUtc, currentProfileId, currentPlayerName, chartLayout)
             };
         }
 
@@ -9085,17 +9134,19 @@ namespace OpenRT
         {
             private readonly PlayRecord record;
             private readonly DateTimeOffset listedAtUtc;
+            private readonly string? currentProfileId;
             private readonly string? currentPlayerName;
             private readonly KeymodeKey? chartLayout;
             private TextSet? from;
             private string mods = "", when = "", playerName = "";
             private string? judgeLabel;
 
-            public SavedScoreWords(PlayRecord record, DateTimeOffset listedAtUtc, string? currentPlayerName, KeymodeKey? chartLayout)
+            public SavedScoreWords(PlayRecord record, DateTimeOffset listedAtUtc, string? currentProfileId, string? currentPlayerName, KeymodeKey? chartLayout)
             {
                 this.chartLayout = chartLayout;
                 this.record = record;
                 this.listedAtUtc = listedAtUtc;
+                this.currentProfileId = currentProfileId;
                 this.currentPlayerName = currentPlayerName;
             }
 
@@ -9116,7 +9167,7 @@ namespace OpenRT
                     mods = mods.Length > 0 ? $"{TextNames.Mode(record.PlayedIn)} {mods}" : TextNames.Mode(record.PlayedIn);
                 when = RelativeTime.Format(record.PlayedAtUtc, listedAtUtc);
                 judgeLabel = StoredLabel(record);
-                playerName = ResolvePlayIdentity(record.Player, currentPlayerName).PlayerName;
+                playerName = ResolvePlayIdentity(record.ProfileId, currentProfileId, currentPlayerName).PlayerName;
                 from = words;
                 return this;
             }
@@ -9214,6 +9265,7 @@ namespace OpenRT
             bool preferR7,
             bool canExport,
             DateTimeOffset nowUtc,
+            string? currentProfileId = null,
             string? currentPlayerName = null,
             AvatarStore? avatarStore = null,
             string? selectedAvatarFile = null,
@@ -9284,7 +9336,7 @@ namespace OpenRT
                 ? null
                 : record.Ruleset == (int)OrtrReplay.RulesetOpenRt ? record.Marvelous : (record.Marvelous > 0 ? record.Marvelous : null);
             var alternateR7 = BuildAlternateR7(record);
-            var identity = ResolvePlayIdentity(record.Player, currentPlayerName, avatarStore, selectedAvatarFile);
+            var identity = ResolvePlayIdentity(record.ProfileId, currentProfileId, currentPlayerName, avatarStore, selectedAvatarFile);
 
             return new PlayResult(
                 onlyR7 ? record.R7Grade : grade,
@@ -9311,7 +9363,7 @@ namespace OpenRT
                 ReplayPath: record.ReplayPath,
                 StoredMeanErrorMs: record.MeanErrorMs,
                 StoredUnstableRate: record.UnstableRate,
-                PlayerNameWords: PlayerWords(record.Player, currentPlayerName),
+                PlayerNameWords: PlayerWords(record.ProfileId, currentProfileId, currentPlayerName),
                 AvatarPath: identity.AvatarPath,
                 AvatarWriteTicks: identity.AvatarWriteTicks,
                 UseOfficialJudgmentColours: official,
@@ -10376,9 +10428,11 @@ namespace OpenRT
             settings.Bind("gameplay.retryHoldMs", s.RetryHoldMs);
             settings.Bind("gameplay.storyboardVisuals", s.StoryboardVisuals);
             settings.Bind("player.name", s.PlayerName);
+            s.BindProfileId(settings);
             settings.Bind("player.avatar", s.PlayerAvatar);
             settings.Bind("scores.standardizeJ4", s.StandardizeR7Scores);
             s.PlayerName.ValueChanged += _ => InvalidateAvatarProjection();
+            s.PlayerProfileId.ValueChanged += _ => { InvalidateAvatarProjection(); PlaysChanged(); };
             s.PlayerAvatar.ValueChanged += _ => InvalidateAvatarProjection();
             isR7Scores = s.StandardizeR7Scores.Value;
             songSelectScreen?.SelectScoreMode(s.StandardizeR7Scores.Value);

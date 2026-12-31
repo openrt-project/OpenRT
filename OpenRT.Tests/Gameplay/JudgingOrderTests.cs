@@ -258,8 +258,7 @@ namespace OpenRT.Tests.Gameplay
             bool lanes = chart.Mode == GameMode.Vsrg;
             var replay = new OrtrReplay
             {
-                MajorVersion = lanes ? 2 : 1,
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 GameVersion = "0.1.0",
                 Ruleset = lanes ? OrtrReplay.RulesetRhythmJudgeLanes : OrtrReplay.RulesetRhythmJudgeTyping,
                 RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
@@ -321,8 +320,7 @@ namespace OpenRT.Tests.Gameplay
             NotesIdentity.Give(rolls);
             var rollReplay = new OrtrReplay
             {
-                MajorVersion = 2,
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
                 RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
@@ -358,8 +356,7 @@ namespace OpenRT.Tests.Gameplay
             NotesIdentity.Give(rollAndTap);
             var tapVsRollReplay = new OrtrReplay
             {
-                MajorVersion = 2,
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
                 RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,

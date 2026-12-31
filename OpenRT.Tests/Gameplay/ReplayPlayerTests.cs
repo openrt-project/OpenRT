@@ -321,6 +321,7 @@ namespace OpenRT.Tests.Gameplay
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = 1000,
                 WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+                ReleaseWindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
                 Events = new List<OrtrEvent>
                 {
                     new(Ticks(200), FormatKeys.FromPlayfield("Z"), OrtrEventKind.Press),    // NoTarget -> typesound
@@ -455,15 +456,15 @@ namespace OpenRT.Tests.Gameplay
 
             var anonReplay = new OrtrReplay
             {
-                Origin = OrtrReplay.OriginRhythmTyper,
+                Origin = OrtrReplay.OriginOpenRt,
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
-                Player = "  \t\r\n  ",
                 Mods = new List<string> { "double-time", "HD" },
                 RatePermille = 1500,
-                WindowsTicks = new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 }
+                WindowsTicks = new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 },
+                ReleaseWindowsTicks = new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 }
             };
-            var anonPlayer = new ReplayPlayer(anonReplay);
+            var anonPlayer = new ReplayPlayer(anonReplay, displayPlayerName: "  \t\r\n  ");
             Assert.That(anonPlayer.BadgeText, Is.EqualTo(Texts.Play.ReplayBadge()));
             Assert.That(anonPlayer.PreservesPitch, Is.True);
             Assert.That(anonPlayer.HasHiddenMod, Is.True);
@@ -474,12 +475,12 @@ namespace OpenRT.Tests.Gameplay
             {
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = new byte[32],
-                Player = "  Mira\u0007 ",
                 Mods = new List<string> { "nightcore" },
                 RatePermille = 1500,
-                WindowsTicks = new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 }
+                WindowsTicks = new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 },
+                ReleaseWindowsTicks = new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 }
             };
-            var namedPlayer = new ReplayPlayer(namedReplay);
+            var namedPlayer = new ReplayPlayer(namedReplay, displayPlayerName: "  Mira\u0007 ");
             Assert.That(namedPlayer.BadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Mira")));
             Assert.That(namedPlayer.PreservesPitch, Is.False);
             Assert.That(namedPlayer.HasHiddenMod, Is.False);
@@ -507,7 +508,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(() => new ReplayPlayer(badOrigin), Throws.TypeOf<InvalidDataException>());
 
             var badRuleset = ValidBase();
-            badRuleset.Ruleset = OrtrReplay.RulesetRhythmTyper;
+            badRuleset.Ruleset = 99;
             Assert.That(() => new ReplayPlayer(badRuleset), Throws.TypeOf<NotSupportedException>());
 
             var badRulesVer = ValidBase();
@@ -542,6 +543,21 @@ namespace OpenRT.Tests.Gameplay
             overlappingPauses.Pauses.Add(new OrtrPause(1_000_000, 100, 0, 2));
             overlappingPauses.Pauses.Add(new OrtrPause(1_500_000, 100, 1, 2));
             Assert.That(() => new ReplayPlayer(overlappingPauses), Throws.TypeOf<InvalidDataException>());
+
+            var rhythmJudgeTypingNoRelease = ValidBase();
+            rhythmJudgeTypingNoRelease.Ruleset = OrtrReplay.RulesetRhythmJudgeTyping;
+            rhythmJudgeTypingNoRelease.RhythmJudgeLevel = RhythmJudgeRules.DefaultLevel;
+            rhythmJudgeTypingNoRelease.ReleaseWindowsTicks = null;
+            Assert.That(() => new ReplayPlayer(rhythmJudgeTypingNoRelease),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contains("ERR_ORTR_FIELD_INVALID"));
+
+            var rhythmJudgeLanesNoRelease = ValidBase();
+            rhythmJudgeLanesNoRelease.Ruleset = OrtrReplay.RulesetRhythmJudgeLanes;
+            rhythmJudgeLanesNoRelease.KeyCount = 4;
+            rhythmJudgeLanesNoRelease.RhythmJudgeLevel = RhythmJudgeRules.DefaultLevel;
+            rhythmJudgeLanesNoRelease.ReleaseWindowsTicks = null;
+            Assert.That(() => new ReplayPlayer(rhythmJudgeLanesNoRelease),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contains("ERR_ORTR_FIELD_INVALID"));
 
             Assert.That(() => sharedScores.SetReplayOverride(new TickJudgeWindows(10, 20, 30, 40, 50, 60), 0), Throws.TypeOf<ArgumentOutOfRangeException>());
         }
@@ -704,7 +720,7 @@ namespace OpenRT.Tests.Gameplay
             {
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = new byte[32],
-                Player = "Sora",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 Mods = mods,
@@ -713,6 +729,7 @@ namespace OpenRT.Tests.Gameplay
                 VisualOffsetMs = 8,
                 ReleaseOffsetMs = releaseOffsetMs,
                 WindowsTicks = new[] { w.Marvelous, w.Perfect, w.Great, w.Good, w.Bad, w.Miss },
+                ReleaseWindowsTicks = new[] { w.Marvelous, w.Perfect, w.Great, w.Good, w.Bad, w.Miss },
                 Events = events,
                 Typing = typing,
                 Pauses = new List<OrtrPause> { new(RawPress(1800), 1400UL, 6, 8) }
@@ -837,7 +854,7 @@ namespace OpenRT.Tests.Gameplay
 
             var replay = new OrtrReplay
             {
-                Origin = rng.Next(2) == 0 ? OrtrReplay.OriginOpenRt : OrtrReplay.OriginRhythmTyper,
+                Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = new byte[32],
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
@@ -846,6 +863,7 @@ namespace OpenRT.Tests.Gameplay
                 AudioOffsetMs = audioOffsetMs,
                 ReleaseOffsetMs = releaseOffsetMs,
                 WindowsTicks = new[] { w0, w1, w2, w3, w4, w5 },
+                ReleaseWindowsTicks = new[] { w0, w1, w2, w3, w4, w5 },
                 Events = events,
                 Typing = typing,
                 Pauses = pauses

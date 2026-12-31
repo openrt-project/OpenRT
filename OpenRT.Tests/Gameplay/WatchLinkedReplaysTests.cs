@@ -40,7 +40,8 @@ namespace OpenRT.Tests.Gameplay
             Ruleset = OrtrReplay.RulesetOpenRt,
             RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
             RatePermille = 1000,
-            WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 }
+            WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+            ReleaseWindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 }
         };
 
         // Windows lets only some accounts make links.

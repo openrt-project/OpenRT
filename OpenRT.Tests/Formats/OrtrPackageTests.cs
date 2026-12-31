@@ -38,10 +38,12 @@ namespace OpenRT.Tests.Formats
 
         private static OrtrReplay CreateWorkedExampleReplay() => new()
         {
+            Version = OrtrPackage.Version,
             Origin = OrtrReplay.OriginOpenRt,
             ChartHash = SampleChartHash.ToArray(),
             ChartName = "Expert",
-            Player = "Mira",
+            ProfileId = "0123456789abcdef0123456789abcdef",
+            FirstTicks = 11_900_000,
             PlayedAtUnixSeconds = 1792434600,
             GameVersion = "0.9.0",
             Ruleset = OrtrReplay.RulesetOpenRt,
@@ -52,6 +54,7 @@ namespace OpenRT.Tests.Formats
             VisualOffsetMs = 0,
             ReleaseOffsetMs = 0,
             WindowsTicks = SpecWindows.ToArray(),
+            ReleaseWindowsTicks = SpecWindows.ToArray(),
             Events = new List<OrtrEvent>
             {
                 new(12_000_000, 12, OrtrEventKind.Press),
@@ -116,11 +119,15 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void FullRoundTripPreservesAllKeys0To22IncludingTag1PlayedAtTypingPausesStoryboardResultsAndImport()
+        public void FullRoundTripPreservesAllKeysIncludingMetadataWindowsProfileIdAndMapLayout()
         {
             var openRt = CreateWorkedExampleReplay();
             openRt.MapId = "map-42";
             openRt.ChartId = "chart-7";
+            openRt.SourceFileSha256 = new string('a', 64);
+            openRt.ReadingVersion = ChartReading.Version;
+            openRt.SourceChart = "1";
+            openRt.BmsMd5 = "0123456789abcdef0123456789abcdef";
             openRt.Mods = new List<string> { "double-time", "no-fail" };
             openRt.RatePermille = 1500;
             openRt.AudioOffsetMs = -8;
@@ -147,6 +154,8 @@ namespace OpenRT.Tests.Formats
                 byte[] rawCbor = archive.ReadAllBytes(OrtrPackage.ReplayEntryName);
                 Assert.That(() => DeterministicCbor.Validate(rawCbor, requireCanonical: true), Throws.Nothing);
                 var topMap = ReadUIntMap(rawCbor);
+                Assert.That(topMap.ContainsKey(6), Is.False, "player name key 6 is never written");
+                Assert.That(topMap.ContainsKey(19), Is.False, "import key 19 is never written");
                 var tagReader = DeterministicCbor.CreateReader(topMap[7], requireCanonical: true);
                 Assert.That(tagReader.ReadTag(), Is.EqualTo(CborTag.UnixTimeSeconds));
                 Assert.That(tagReader.ReadUInt64(), Is.EqualTo(1792434600UL));
@@ -154,70 +163,49 @@ namespace OpenRT.Tests.Formats
 
             var readOpenRt = OrtrPackage.Read(openRtPath);
             Assert.That(readOpenRt.Warnings, Is.Empty);
+            Assert.That(readOpenRt.Replay.Version, Is.EqualTo(OrtrPackage.Version));
             Assert.That(readOpenRt.Replay.MapId, Is.EqualTo("map-42"));
             Assert.That(readOpenRt.Replay.ChartId, Is.EqualTo("chart-7"));
+            Assert.That(readOpenRt.Replay.SourceFileSha256, Is.EqualTo(openRt.SourceFileSha256));
+            Assert.That(readOpenRt.Replay.ReadingVersion, Is.EqualTo(ChartReading.Version));
+            Assert.That(readOpenRt.Replay.SourceChart, Is.EqualTo("1"));
+            Assert.That(readOpenRt.Replay.BmsMd5, Is.EqualTo(openRt.BmsMd5));
+            Assert.That(readOpenRt.Replay.ProfileId, Is.EqualTo(openRt.ProfileId));
+            Assert.That(readOpenRt.Replay.FirstTicks, Is.EqualTo(11_900_000L));
             Assert.That(readOpenRt.Replay.PlayedAtUnixSeconds, Is.EqualTo(1792434600UL));
             Assert.That(readOpenRt.Replay.AudioOffsetMs, Is.EqualTo(-8));
             Assert.That(readOpenRt.Replay.VisualOffsetMs, Is.EqualTo(14));
             Assert.That(readOpenRt.Replay.ReleaseOffsetMs, Is.EqualTo(-3));
+            Assert.That(readOpenRt.Replay.ReleaseWindowsTicks, Is.EqualTo(SpecWindows));
             Assert.That(readOpenRt.Replay.Typing, Is.EqualTo(openRt.Typing));
             Assert.That(readOpenRt.Replay.Pauses, Is.EqualTo(openRt.Pauses));
             Assert.That(readOpenRt.Replay.StoryboardVisuals, Is.True);
             Assert.That(readOpenRt.Replay.Results!.Score, Is.EqualTo(656UL));
 
-            var imported = new OrtrReplay
+            // VSRG replay round-trips played layout (23/24/27) and distinct map layout (34) without fabricating assumptions.
+            var vsrg = new OrtrReplay
             {
-                Origin = OrtrReplay.OriginRhythmTyper,
+                Version = OrtrPackage.Version,
+                Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = SampleChartHash.ToArray(),
-                MapId = "ms-9",
-                ChartId = "diff-3",
-                ChartName = "Hard",
-                Player = "Kira",
-                PlayedAtUnixSeconds = 1792435000,
                 GameVersion = "0.9.0",
-                Ruleset = OrtrReplay.RulesetRhythmTyper,
+                Ruleset = OrtrReplay.RulesetVsrgTimedOd,
                 RulesVersion = 1,
-                Mods = new List<string> { "half-time" },
-                RatePermille = 750,
-                WindowsTicks = SpecWindows.ToArray(),
-                Events = new List<OrtrEvent> { new(5_000_000, 12, OrtrEventKind.Press) },
-                Results = new OrtrResults { Counts = new ulong[] { 1, 0, 0, 0, 0, 0 }, Score = 320, Accuracy = 10_000_000, MaxCombo = 1 },
-                Typing = new List<OrtrTypingInput> { new(5_000_000, OrtrTypingKind.Char, 'z') },
-                Pauses = new List<OrtrPause> { new(5_000_000, 250, 0, 1) },
-                StoryboardVisuals = false,
-                Import = new OrtrImport
-                {
-                    Judgments = new ulong[] { 10, 2, 1, 0, 3, 0 },
-                    Accuracy = "98.75",
-                    IsFailed = false,
-                    ClientVersion = "2.4.1",
-                    AttemptsDropped = 2,
-                    OtherInputs = new List<OrtrOtherInput>
-                    {
-                        new(0, 490, "freeType", "a", "a"),
-                        new(2, 510, "keydown", "Shift", null)
-                    },
-                    Metadata = OrtrCborValue.FromMap(new[]
-                    {
-                        new KeyValuePair<string, OrtrCborValue>("scoreFactor", OrtrCborValue.FromFloat(1.25)),
-                        new KeyValuePair<string, OrtrCborValue>("label", OrtrCborValue.FromString("synthetic"))
-                    })
-                }
+                RatePermille = 1000,
+                WindowsTicks = new long[] { 160_000, 400_000, 730_000, 1_030_000, 1_270_000, 1_640_000 },
+                ReleaseWindowsTicks = new long[] { 240_000, 600_000, 1_095_000, 1_545_000, 1_905_000, 2_460_000 },
+                KeyCount = 12,
+                Halves = 2,
+                MapLayout = new OrtrLaneLayout(12, 0UL, TwoHalves: false),
+                Events = new List<OrtrEvent> { new(1_000_000, 0, OrtrEventKind.Press) }
             };
-
-            string importPath = Path.Combine(root, "full-import.ortr");
-            OrtrPackage.Write(importPath, imported);
-            var readImport = OrtrPackage.Read(importPath);
-            Assert.That(readImport.Replay.Import, Is.Not.Null);
-            Assert.That(readImport.Replay.Import!.Judgments, Is.EqualTo(new ulong[] { 10, 2, 1, 0, 3, 0 }));
-            Assert.That(readImport.Replay.Import.Accuracy, Is.EqualTo("98.75"));
-            Assert.That(readImport.Replay.Import.IsFailed, Is.False);
-            Assert.That(readImport.Replay.Import.ClientVersion, Is.EqualTo("2.4.1"));
-            Assert.That(readImport.Replay.Import.AttemptsDropped, Is.EqualTo(2UL));
-            Assert.That(readImport.Replay.Import.OtherInputs, Is.EqualTo(imported.Import.OtherInputs));
-            Assert.That(readImport.Replay.Import.Metadata!.TryGetProperty("scoreFactor", out var factorVal), Is.True);
-            Assert.That(factorVal.FloatValue, Is.EqualTo(1.25));
-            Assert.That(readImport.Replay.StoryboardVisuals, Is.False);
+            string vsrgPath = Path.Combine(root, "full-vsrg.ortr");
+            OrtrPackage.Write(vsrgPath, vsrg);
+            var readVsrg = OrtrPackage.Read(vsrgPath);
+            Assert.That(readVsrg.Replay.KeyCount, Is.EqualTo(12));
+            Assert.That(readVsrg.Replay.Halves, Is.EqualTo(2));
+            Assert.That(readVsrg.Replay.MapLayout, Is.EqualTo(new OrtrLaneLayout(12, 0UL, TwoHalves: false)));
+            Assert.That(readVsrg.Replay.ReleaseWindowsTicks, Is.EqualTo(vsrg.ReleaseWindowsTicks));
         }
 
         [Test]
@@ -227,7 +215,12 @@ namespace OpenRT.Tests.Formats
             replay.MapId = "";
             replay.ChartId = null;
             replay.ChartName = "";
-            replay.Player = "";
+            replay.ProfileId = null;
+            replay.FirstTicks = null;
+            replay.SourceFileSha256 = null;
+            replay.ReadingVersion = null;
+            replay.SourceChart = null;
+            replay.BmsMd5 = null;
             replay.PlayedAtUnixSeconds = null;
             replay.Results = null;
             replay.Typing.Clear();
@@ -247,7 +240,7 @@ namespace OpenRT.Tests.Formats
 
             Assert.That(() => DeterministicCbor.Validate(rawCbor, requireCanonical: true), Throws.Nothing);
             var topKeys = ReadUIntMap(rawCbor).Keys.OrderBy(k => k).ToArray();
-            Assert.That(topKeys, Is.EqualTo(new ulong[] { 0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 }));
+            Assert.That(topKeys, Is.EqualTo(new ulong[] { 0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 25 }));
 
             Assert.That(rawHash.Length, Is.EqualTo(64));
             Assert.That(rawHash[^1], Is.Not.EqualTo((byte)'\n'));
@@ -271,7 +264,6 @@ namespace OpenRT.Tests.Formats
             byte[] extraZipData = { 0xDE, 0xAD, 0xBE, 0xEF };
 
             var replay = CreateWorkedExampleReplay();
-            replay.MinorVersion = 4;
             replay.Typing.Add(new OrtrTypingInput(10_000_000, OrtrTypingKind.Char, 'x'));
             replay.Pauses.Add(new OrtrPause(12_000_000, 300, 0, 1));
             replay.UnknownTopKeys[99] = unknownTop;
@@ -288,7 +280,7 @@ namespace OpenRT.Tests.Formats
             }
 
             var firstRead = OrtrPackage.Read(initialPath);
-            Assert.That(firstRead.Replay.MinorVersion, Is.EqualTo(4));
+            Assert.That(firstRead.Replay.Version, Is.EqualTo(OrtrPackage.Version));
             Assert.That(firstRead.UnknownKeys[99], Is.EqualTo(unknownTop));
             Assert.That(firstRead.Replay.UnknownEventsKeys[98], Is.EqualTo(unknownEvents));
             Assert.That(firstRead.Replay.UnknownTypingKeys[97], Is.EqualTo(unknownTyping));
@@ -308,6 +300,92 @@ namespace OpenRT.Tests.Formats
 
             using var verifyArchive = PackageArchive.Open(resavedPath);
             Assert.That(verifyArchive.ReadAllBytes("extras/custom.bin"), Is.EqualTo(extraZipData));
+        }
+
+        [Test]
+        public void UnknownUintAndNegativeKeysInsideMapLayoutSurviveReadThenWrite()
+        {
+            var vsrg = new OrtrReplay
+            {
+                Version = OrtrPackage.Version,
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = SampleChartHash.ToArray(),
+                GameVersion = "0.9.0",
+                Ruleset = OrtrReplay.RulesetVsrgContinuous,
+                RulesVersion = 1,
+                RatePermille = 1000,
+                WindowsTicks = SpecWindows.ToArray(),
+                ReleaseWindowsTicks = SpecWindows.ToArray(),
+                KeyCount = 12,
+                MapLayout = new OrtrLaneLayout(12, 0UL, TwoHalves: true),
+                Events = new List<OrtrEvent> { new(1_000_000, 0, OrtrEventKind.Press) }
+            };
+
+            byte[] encodedVal42 = DeterministicCbor.Encode(w => w.WriteUInt64(42));
+            byte[] mapLayoutWithUnknowns = EncodeLax(w =>
+            {
+                w.WriteStartMap(4);
+                w.WriteUInt64(0); w.WriteUInt64(12);
+                w.WriteUInt64(2); w.WriteBoolean(true);
+                w.WriteUInt64(3); w.WriteUInt64(42);
+                w.WriteInt64(-1); w.WriteUInt64(42);
+                w.WriteEndMap();
+            });
+
+            var map = ReadUIntMap(OrtrPackage.EncodeReplayCbor(vsrg)).ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+            map[34] = mapLayoutWithUnknowns;
+            byte[] initialCbor = EncodeLax(w =>
+            {
+                w.WriteStartMap(map.Count);
+                foreach (var (k, v) in map.OrderBy(kv => kv.Key))
+                {
+                    w.WriteUInt64(k);
+                    w.WriteEncodedValue(v);
+                }
+                w.WriteEndMap();
+            });
+
+            string initialPath = WriteCborWithMatchingHash("maplayout-unknowns-initial.ortr", initialCbor);
+            var firstRead = OrtrPackage.Read(initialPath);
+            Assert.That(firstRead.Replay.MapLayout, Is.EqualTo(new OrtrLaneLayout(12, 0UL, TwoHalves: true)));
+            Assert.That(firstRead.Replay.UnknownMapLayoutKeys[3], Is.EqualTo(encodedVal42));
+
+            string resavedPath = Path.Combine(root, "maplayout-unknowns-resaved.ortr");
+            OrtrPackage.Write(resavedPath, firstRead.Replay);
+
+            var secondRead = OrtrPackage.Read(resavedPath);
+            Assert.That(secondRead.Replay.MapLayout, Is.EqualTo(new OrtrLaneLayout(12, 0UL, TwoHalves: true)));
+            Assert.That(secondRead.Replay.UnknownMapLayoutKeys[3], Is.EqualTo(encodedVal42));
+
+            using var archive = PackageArchive.Open(resavedPath);
+            byte[] resavedCbor = archive.ReadAllBytes(OrtrPackage.ReplayEntryName);
+            Assert.That(() => DeterministicCbor.Validate(resavedCbor, requireCanonical: true), Throws.Nothing);
+
+            var resavedTop = ReadUIntMap(resavedCbor);
+            var reader = DeterministicCbor.CreateReader(resavedTop[34], requireCanonical: true);
+            int entryCount = DeterministicCbor.ReadDefiniteMapLength(reader);
+            ulong? uintKey3 = null;
+            ulong? negKeyMinus1 = null;
+            for (int i = 0; i < entryCount; i++)
+            {
+                if (reader.PeekState() == CborReaderState.UnsignedInteger)
+                {
+                    ulong k = reader.ReadUInt64();
+                    if (k == 3) uintKey3 = reader.ReadUInt64();
+                    else reader.SkipValue();
+                }
+                else
+                {
+                    long k = reader.ReadInt64();
+                    if (k == -1) negKeyMinus1 = reader.ReadUInt64();
+                    else reader.SkipValue();
+                }
+            }
+            reader.ReadEndMap();
+
+            Assert.That(entryCount, Is.EqualTo(4));
+            Assert.That(uintKey3, Is.EqualTo(42UL));
+            Assert.That(negKeyMinus1, Is.EqualTo(42UL));
         }
 
         private static byte[] EncodeMinimalValidCborWithOverrides(Dictionary<ulong, byte[]> overrides, params ulong[] removeKeys)
@@ -351,26 +429,33 @@ namespace OpenRT.Tests.Formats
             string crlfHash = WriteRawPackage("step2-crlf.ortr", malformedCbor, Encoding.ASCII.GetBytes(OrtrPackage.ComputeReplaySha256(malformedCbor) + "\r\n"));
             AssertInvalidCode(() => OrtrPackage.Read(crlfHash), "ERR_ORTR_HASH_MISMATCH");
 
-            // Step 3: CBOR invalid (float outside import.metadata) fires before Step 4 unsupported major version [3, 0].
-            byte[] floatOutsideImport = EncodeMinimalValidCborWithOverrides(new Dictionary<ulong, byte[]>
+            // Step 3: Unsupported numbered or future version fires before float/field validation.
+            byte[] legacyWithFloat = EncodeMinimalValidCborWithOverrides(new Dictionary<ulong, byte[]>
             {
-                [0] = EncodeLax(w => { w.WriteStartArray(2); w.WriteUInt64(3); w.WriteUInt64(0); w.WriteEndArray(); }),
+                [0] = EncodeLax(w => { w.WriteStartArray(2); w.WriteUInt64(1); w.WriteUInt64(0); w.WriteEndArray(); }),
                 [99] = EncodeLax(w => w.WriteDouble(1.5))
             });
-            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step3-float.ortr", floatOutsideImport)), "ERR_ORTR_CBOR_INVALID");
+            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step3-legacy-float.ortr", legacyWithFloat)), "ERR_ORTR_VERSION_UNSUPPORTED");
+
+            // Step 4: CBOR invalid (float or text key) on current version fires before missing fields.
+            byte[] floatInCurrentVersion = EncodeMinimalValidCborWithOverrides(new Dictionary<ulong, byte[]>
+            {
+                [99] = EncodeLax(w => w.WriteDouble(1.5))
+            });
+            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step4-float.ortr", floatInCurrentVersion)), "ERR_ORTR_CBOR_INVALID");
 
             byte[] textKeyRoot = EncodeLax(w => { w.WriteStartMap(1); w.WriteTextString("version"); w.WriteUInt64(1); w.WriteEndMap(); });
-            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step3-textkey.ortr", textKeyRoot)), "ERR_ORTR_CBOR_INVALID");
+            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step4-textkey.ortr", textKeyRoot)), "ERR_ORTR_CBOR_INVALID");
 
-            // Step 4: Unsupported major version fires before Step 5 missing required keys.
-            byte[] majorThreeMissingFields = EncodeLax(w =>
+            // Unknown dated version fires before missing required keys.
+            byte[] futureVersionMissingFields = EncodeLax(w =>
             {
                 w.WriteStartMap(1);
                 w.WriteUInt64(0);
-                w.WriteStartArray(2); w.WriteUInt64(3); w.WriteUInt64(0); w.WriteEndArray();
+                w.WriteTextString("2099-01-01");
                 w.WriteEndMap();
             });
-            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step4-major3.ortr", majorThreeMissingFields)), "ERR_ORTR_VERSION_UNSUPPORTED");
+            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step3-future.ortr", futureVersionMissingFields)), "ERR_ORTR_VERSION_UNSUPPORTED");
         }
 
         [Test]
@@ -410,16 +495,19 @@ namespace OpenRT.Tests.Formats
             });
             AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step6-win-bounds.ortr", windowOutOfBounds)), "ERR_ORTR_FIELD_INVALID");
 
-            // Missing chartHash when origin == 0, and import present when origin == 0.
+            // Missing chartHash or missing releaseWindows fails Step 5 before Step 7 events.
             byte[] missingHash = EncodeMinimalValidCborWithOverrides(new Dictionary<ulong, byte[]> { [17] = badEvents }, removeKeys: 2);
             AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step5-no-hash.ortr", missingHash)), "ERR_ORTR_FIELD_INVALID");
 
-            byte[] forbiddenImport = EncodeMinimalValidCborWithOverrides(new Dictionary<ulong, byte[]>
+            byte[] missingReleaseWindows = EncodeMinimalValidCborWithOverrides(new Dictionary<ulong, byte[]> { [17] = badEvents }, removeKeys: 25);
+            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step5-no-release-win.ortr", missingReleaseWindows)), "ERR_ORTR_FIELD_INVALID");
+
+            byte[] badProfileId = EncodeMinimalValidCborWithOverrides(new Dictionary<ulong, byte[]>
             {
-                [19] = EncodeLax(w => { w.WriteStartMap(0); w.WriteEndMap(); }),
+                [33] = EncodeLax(w => w.WriteTextString("not-a-valid-profile-id")),
                 [17] = badEvents
             });
-            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step5-import-origin0.ortr", forbiddenImport)), "ERR_ORTR_FIELD_INVALID");
+            AssertInvalidCode(() => OrtrPackage.Read(WriteCborWithMatchingHash("step5-bad-profile.ortr", badProfileId)), "ERR_ORTR_FIELD_INVALID");
         }
 
         [Test]
@@ -584,9 +672,10 @@ namespace OpenRT.Tests.Formats
             Assert.That(rejudgedMismatch.MismatchDetail, Does.Contain("maxCombo"));
             Assert.That(rejudgedMismatch.Summary.Score, Is.EqualTo(656));
 
-            // Ruleset 1 cannot be re-judged under version 1.0.
-            var rtReplay = OrtrConverter.ImportRtr("""{"mods":[],"inputs":[]}""");
-            var ex = Assert.Throws<NotSupportedException>(() => OrtrPackage.Rejudge(rtReplay, ortmChart));
+            // Unknown ruleset cannot be re-judged.
+            var unknownRulesetReplay = CreateWorkedExampleReplay();
+            unknownRulesetReplay.Ruleset = 99;
+            var ex = Assert.Throws<NotSupportedException>(() => OrtrPackage.Rejudge(unknownRulesetReplay, ortmChart));
             Assert.That(ex!.Message, Does.Contain("ERR_ORTR_RULESET_UNSUPPORTED"));
         }
     }

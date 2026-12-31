@@ -40,7 +40,7 @@ namespace OpenRT.Judge.Judging
             try
             {
                 JudgedPlay own = Play(replay, chart);
-                JudgedPlay? atR7 = CanJudgeAtR7(replay, chartPath, job.Index)
+                JudgedPlay? atR7 = CanJudgeAtR7(replay)
                     ? Play(R7Evaluator.AsRhythmJudge(replay, R7Evaluator.Level), chart)
                     : null;
                 string hash = chart.ChartHash is { Length: > 0 } identity ? identity
@@ -93,10 +93,8 @@ namespace OpenRT.Judge.Judging
             }
         }
 
-        // Only a converted replay can be refused, and then the game is asked with the chart as it loads one.
-        private static bool CanJudgeAtR7(OrtrReplay replay, string chartPath, int index) =>
-            replay.Origin != OrtrReplay.OriginRhythmTyper
-            || (OrtmPackage.LoadDifficulty(chartPath, index) is { } difficulty && R7Evaluator.CanJudge(replay, difficulty));
+        private static bool CanJudgeAtR7(OrtrReplay replay) =>
+            replay.Origin == OrtrReplay.OriginOpenRt;
 
         private static JudgedPlay Play(OrtrReplay replay, OrtmChart chart) =>
             replay.IsVsrgRuleset ? PlayLanes(replay, chart) : PlayTyping(replay, chart);

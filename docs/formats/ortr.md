@@ -27,50 +27,57 @@ A reader ignores other entries, and a program that re-saves a replay keeps them.
 
 ## `replay.cbor`
 
-The file holds one CBOR map. The encoding rules of the [overview](README.md#data-is-cbor) apply: deterministic encoding, integer keys, and no floating-point numbers outside `import.metadata`. Key `0` is the version: `[1, 0]` for Typing replays (`ruleset` `0` or `1`, byte-identical to v1.0) and `[2, 0]` for VSRG replays (`ruleset` `2` or `3`). [Rhythm Judge](#rhythm-judge) replays are `[1, 1]` for Typing (`ruleset` `4`) and `[2, 1]` for VSRG (`ruleset` `5`). Readers accept major versions `1` and `2` and refuse any major version above `2`.
+The file holds one CBOR map. The encoding rules of the [overview](README.md#data-is-cbor) apply: deterministic encoding, integer keys, and no floating-point numbers anywhere in the file. Key `0` is a dated format version string (see [docs/versions/replay.md](../versions/replay.md)); the current version is `"2026-12-31"`. Readers refuse older numbered versions (`[major, minor]`) and any unknown dated version without modifying or deleting the file on disk.
 
 ### Top-level keys
 
 | Key | Name | CBOR type | Required | Meaning |
 |---|---|---|---|---|
-| 0 | `version` | array of 2 unsigned integers | Yes | Format version `[major, minor]`. |
-| 1 | `origin` | unsigned integer | Yes | `0`: recorded by OpenRT. `1`: converted from a Rhythm Typer replay. See [Importing from Rhythm Typer](#importing-from-rhythm-typer). |
-| 2 | `chartHash` | byte string, 32 bytes | Yes when `origin` is `0` | Identity of the chart that was played: the [notes identity](notes-identity.md). |
+| 0 | `version` | text | Yes | Dated format version string (`"2026-12-31"`; see [docs/versions/replay.md](../versions/replay.md)). |
+| 1 | `origin` | unsigned integer | Yes | `0`: recorded by OpenRT. |
+| 2 | `chartHash` | byte string, 32 bytes | Yes | Identity of the chart that was played: the [notes identity](notes-identity.md). |
 | 3 | `mapId` | text | No | The map's online id (`map.cbor` key 11), if the map has one. A hint for finding the chart. It never replaces `chartHash`. |
 | 4 | `chartId` | text | No | The chart's online id (chart key 2), if the chart has one. A hint, like `mapId`. |
 | 5 | `chartName` | text | No | The chart's name (its difficulty name), for display. |
-| 6 | `player` | text | No | The player's name. |
+| 6 | *(retired)* | — | Never | Previously held a player name. Writers never emit key `6`; replays identify local ownership via `profileId` (key `33`). |
 | 7 | `playedAt` | CBOR tag 1 (epoch date/time) holding an unsigned integer | No | When the play started: whole seconds since 1970-01-01T00:00:00 UTC. Floating-point values are not allowed. |
-| 8 | `gameVersion` | text | Yes | The version of OpenRT that recorded the replay (or, for `origin` `1`, that converted it). |
-| 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `1`: Rhythm Typer rules. `2`: VSRG continuous rules (v2.0+). `3`: VSRG timed-OD rules (v2.0+). `4`: Rhythm Judge, Typing (v1.1+). `5`: Rhythm Judge, VSRG (v2.1+). Other values are reserved. |
+| 8 | `gameVersion` | text | Yes | The version of OpenRT that recorded the replay. |
+| 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `2`: VSRG continuous rules. `3`: VSRG timed-OD rules. `4`: Rhythm Judge, Typing. `5`: Rhythm Judge, VSRG. Other values are reserved (`1` is retired). |
 | 10 | `rulesVersion` | unsigned integer | Yes | The revision of the rules inside the ruleset, starting at `1`. It changes whenever a change to the rules could change a judgment, a score or an accuracy. |
-| 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"double-time"`. Empty when none were. For display only, except the [chart mods](#re-judging-a-vsrg-replay) of a VSRG replay, which change its notes: the effect of every other mod on judging is carried by keys 12 to 16. |
+| 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"double-time"`. Empty when none were. For display only, except the [chart mods](#re-judging-a-vsrg-replay) of a VSRG replay, which change its notes: the effect of every other mod on judging is carried by keys 12 to 16 and 25. |
 | 12 | `ratePermille` | unsigned integer | Yes | Playback rate in thousandths: `1000` is normal speed, `1500` is 1.5 times, `750` is 0.75 times. Greater than 0. |
 | 13 | `audioOffset` | integer | Yes | The audio offset that was applied, in milliseconds. |
 | 14 | `visualOffset` | integer | Yes | The visual offset that was applied, in milliseconds. It changes drawing only and plays no part in judging. |
 | 15 | `releaseOffset` | integer | Yes | The release offset that was applied, in milliseconds. It is added to the audio offset for releases. |
-| 16 | `windows` | array of 6 unsigned integers | Yes when `ruleset` is `0`, `4` or `5` | The hit windows the play was judged with, in ticks, in this order: Marvelous, Perfect, Great, Good, Bad, Miss. Each is a half-width: a press whose error is at most that many ticks, early or late, is inside the window. The values never decrease from one entry to the next. Version 1.0 defines no `windows` for ruleset `1`; the window layout of ruleset `1` is defined in a later minor version. |
+| 16 | `windows` | array of 6 unsigned integers | Yes | The press windows the play was judged with, in ticks, in this order: Marvelous, Perfect, Great, Good, Bad, Miss. Each is a half-width: a press whose error is at most that many ticks, early or late, is inside the window. The values never decrease from one entry to the next. Required for every ruleset. |
 | 17 | `events` | map | Yes | Every press and release. See [Events](#events). |
 | 18 | `results` | map | No | The results the recorder computed, stored for convenience. See [Results](#results). |
-| 19 | `import` | map | Only when `origin` is `1` | What the conversion kept from the Rhythm Typer replay. See [Importing from Rhythm Typer](#importing-from-rhythm-typer). |
+| 19 | *(retired)* | — | Never | Previously held `.rtr` import data. Writers never emit key `19`. |
 | 20 | `typing` | map | No | Typing inputs recorded during the play (characters, backspaces and free-typing toggles). Omitted when empty. See [Typing](#typing). |
 | 21 | `pauses` | map | No | Pauses during the play and which events happened while paused. Omitted when empty. See [Pauses](#pauses). |
 | 22 | `storyboardVisuals` | boolean | No | Whether the player's Storyboard visuals setting was on during the play (see the [storyboard format](ortb.md#storyboard-visuals)). Left out when the chart has no storyboard. It plays no part in judging. |
-| 23 | `keyCount` | unsigned integer | When `ruleset` is `2`, `3` or `5` (v2.0+) | Number of VSRG vertical lanes (`1` to `18`). Omitted for Typing rulesets (`0`, `1` or `4`). |
-| 24 | `scratchMask` | unsigned integer | No (v2.0+) | Bitmask of scratch lanes (bit `i` marks lane `i` as a scratch lane; bits outside `0..keyCount-1` are forbidden). Omitted when `0` or for Typing rulesets. |
-| 25 | `releaseWindows` | array of 6 unsigned integers | When `ruleset` is `4` or `5` (v1.1+) | The windows the release of a hold was judged with, laid out like `windows`. Not written for other rulesets. |
-| 26 | `level` | unsigned integer | When `ruleset` is `4` or `5` (v1.1+) | The [Rhythm Judge](#rhythm-judge) level, `1` to `13`. Not written for other rulesets. |
-| 27 | `halves` | unsigned integer | No (v2.0+) | `2` when the lanes the play was played in form two halves and `scratchMask` does not show it, such as 4K Double or 6K Double. Without this key, lanes without a scratch are one block, also 12, 14, 16 and 18 of them: the assumption a reader makes for a [map](ortm.md#lane-layout) does not apply to a replay. `1` means the same as leaving the key out. Not written for Typing rulesets. |
+| 23 | `keyCount` | unsigned integer | When `ruleset` is `2`, `3` or `5` | Number of VSRG vertical lanes played (`1` to `18`). Omitted for Typing rulesets (`0` or `4`). |
+| 24 | `scratchMask` | unsigned integer | No | Bitmask of played scratch lanes (bit `i` marks lane `i` as a scratch lane; bits outside `0..keyCount-1` are forbidden). Omitted when `0` or for Typing rulesets. |
+| 25 | `releaseWindows` | array of 6 unsigned integers | Yes | The release windows the play was judged with, laid out like `windows`. Required for every ruleset so re-judging never depends on recomputing release windows from a changed chart. |
+| 26 | `level` | unsigned integer | When `ruleset` is `4` or `5` | The [Rhythm Judge](#rhythm-judge) level, `1` to `13`. Not written for other rulesets. |
+| 27 | `halves` | unsigned integer | No | `2` when the lanes the play was played in form two halves (such as 4K Double, 6K Double, 10K+2 or 14K+2). Without this key, lanes without a scratch are one block, also 12, 14, 16 and 18 of them: the assumption a reader makes for a [map](ortm.md#lane-layout) does not apply to a replay. `1` means the same as leaving the key out. Not written for Typing rulesets. |
 | 28 | `firstTime` | integer | No | When the first note or typing section of the chart started, in ticks of song time, when it was played: the time that the [notes identity](notes-identity.md) leaves out. A writer that knows the chart writes it for every ruleset. See [When the notes lie elsewhere](#when-the-notes-lie-elsewhere). |
+| 29 | `sourceFileSha256` | text | No | 64 lowercase hexadecimal characters: SHA-256 digest of the original chart file's raw bytes. |
+| 30 | `readingVersion` | text | No | Dated version of the chart reader that turned the source file into notes (see [docs/versions/chart-reading.md](../versions/chart-reading.md)). |
+| 31 | `sourceChart` | text | No | Selector naming the specific chart inside a multi-chart source file (such as `.sm` or `.ssc`). Omitted for single-chart files. |
+| 32 | `bmsMd5` | text | No | 32 lowercase hexadecimal characters: MD5 digest of the raw BMS/BME/BML/PMS chart file, stored alongside `sourceFileSha256` for BMS chart lookup compatibility. Omitted for non-BMS charts. |
+| 33 | `profileId` | text | No | 32 lowercase hexadecimal characters: random 128-bit local profile identifier that ties a replay to the local profile without storing a player name. |
+| 34 | `mapLayout` | map | No | Lane layout specified by the chart file itself for VSRG replays: `{0: keyCount, 1?: scratchMask, 2?: twoHalves}`. Key `0` is `1..18`; key `1` is omitted when `0`; key `2` is `true` only when the chart file explicitly specified two halves (never fabricated from osu!mania assumptions) and omitted when `false`. Omitted when the chart file did not specify a lane layout or for Typing rulesets. |
 
 Notes on the header:
 
 - **Offsets are the offsets that were applied.** While the autoplay mod is on, no offsets apply, so an autoplay replay stores `0` for keys 13, 14 and 15.
 - **Offsets and rate are stored as integers.** Offsets are whole milliseconds, and the rate is a whole number of thousandths, so judging needs no floating-point arithmetic.
-- **The windows are stored, not recomputed.** A recorder derives them from a judge level (for ruleset `0` a judge level J4 to J9, which only older builds record, for ruleset `2` the level chosen in the ruleset menu), from an overall difficulty (for ruleset `0` the official windows' OD, for ruleset `3` the OD chosen in the ruleset menu, else the chart's) or from a [Rhythm Judge](#rhythm-judge) level (rulesets `4` and `5`), and from the playback rate, and writes the result in ticks, rounded down to a whole tick. Errors are whole ticks, so rounding down judges every press as the exact window does. A reader that re-judges uses the stored values and needs no judge table or difficulty formula. A reader that can derive the windows itself may check them against the stored values; a difference means the replay was made with other rules.
-- **The overall difficulty of an osu!mania play.** A replay of ruleset `3` states its OD only when the player chose one, as `od-override=<OD>` in `mods`. Else it was the chart's, which can have another one by now, and `windows` tell which it was. At normal speed, the windows of an OD from `0` to `10` are 16, `64 − 3 × OD`, `97 − 3 × OD`, `127 − 3 × OD`, `151 − 3 × OD` and `188 − 3 × OD` ms, each multiplied by the speed and rounded down to a tick. So the OD is `(188 − windows[5] / (ratePermille × 10)) / 3`, rounded to three decimals, provided that it lies in that range and gives all six stored windows; otherwise, and when the chart's present OD gives them, the chart's present OD counts. The release windows, which this ruleset does not store, are 1.5 times the windows of that OD, multiplied before rounding down.
+- **Press and release windows are stored, not recomputed.** A recorder derives both `windows` (key `16`) and `releaseWindows` (key `25`) from the active ruleset and playback rate, rounded down to a whole tick. Errors are whole ticks, so rounding down judges every press and release as the exact window does. A reader that re-judges uses both stored arrays directly and needs no judge table or difficulty formula, even if the chart's overall difficulty changes later. A reader that can derive the windows itself (such as Rhythm Judge rules version 1) checks them against the stored values; a difference means the replay was made with other rules.
 - **The scoring version is `ruleset` plus `rulesVersion`.** A reader that does not know a ruleset, or a rules version it cannot reproduce, shows the stored results but does not re-judge.
-- **Mods reach judging only through keys 12 to 16,** except the chart mods of a VSRG replay, which change its notes. A mod that would change judging in some other way gets a new rules version.
+- **Mods reach judging only through keys 12 to 16 and 25,** except the chart mods of a VSRG replay, which change its notes. A mod that would change judging in some other way gets a new rules version.
+- **No player name in replays.** Replays never store a player name. Instead, each installation generates a random 128-bit `profileId` (key `33`) so the game distinguishes its own plays from imported replays without embedding a username.
+- **Map layout versus played layout.** For VSRG replays, keys `23`, `24` and `27` record the layout the play was played in, while key `34` (`mapLayout`) records what the chart file itself specified. A writer never fabricates `mapLayout` or sets `twoHalves` unless the chart file stated it.
 - **Storyboard visuals.** A storyboard can hide or move notes. Key 22 tells anyone who watches or ranks the replay whether the player saw the storyboard or the plain look. It is recorded as a fact and has no effect on re-judging.
 
 ### Events
@@ -80,7 +87,7 @@ Key 17 is a map with three lists of the same length, one entry per event, in the
 | Key | Name | CBOR type | Meaning |
 |---|---|---|---|
 | 0 | `times` | array of integers | When each event happened, in ticks on the chart's clock, stored as differences. The first value is the first event's time. Each later value is the time since the event before it, and is never negative. |
-| 1 | `keys` | array of unsigned integers | The key of each event: `0` to `40` for Typing replays (`ruleset` `0`, `1` or `4`, numbered as in the [overview](README.md#keys)), or `0` to `keyCount - 1` for VSRG replays (`ruleset` `2`, `3` or `5`). |
+| 1 | `keys` | array of unsigned integers | The key of each event: `0` to `40` for Typing replays (`ruleset` `0` or `4`, numbered as in the [overview](README.md#keys)), or `0` to `keyCount - 1` for VSRG replays (`ruleset` `2`, `3` or `5`). |
 | 2 | `kinds` | array of unsigned integers | `0` for a press, `1` for a release. |
 
 The three lists are columns: event `i` is `times[i]`, `keys[i]` and `kinds[i]`. Columns keep the lists small, because the time differences are small numbers and the kinds repeat, and they let a reader decode one column without the others.
@@ -135,7 +142,7 @@ Key 18 holds what the recorder computed during the play. A reader never relies o
 | 1 | `score` | unsigned integer | The score. |
 | 2 | `accuracy` | unsigned integer | The accuracy in hundred-thousandths of a percent: `10000000` is 100%. Step 6 of [Re-judging](#re-judging) gives the continuous millisecond formula. |
 | 3 | `maxCombo` | unsigned integer | The longest run of judgments that were not misses. |
-| 4 | `mineHits` | unsigned integer | Ruleset `5` only (v2.1+): the number of mines hit, which a grade needs and no other key holds. Left out when none were hit. Under any other ruleset, key `4` is an unknown key. |
+| 4 | `mineHits` | unsigned integer | Ruleset `5` only: the number of mines hit, which a grade needs and no other key holds. Left out when none were hit. Under any other ruleset, key `4` is an unknown key. |
 
 **A reader re-judges and compares.** The results are a convenience for lists and previews. A reader that needs the real numbers re-judges the replay from its events and header. If its counts, score, accuracy or maximum combo differ from the stored results, the replay was made with different judging rules, or the recorder judged a window edge differently (see [Re-judging](#re-judging)). The reader then reports the difference, uses its own numbers, and does not treat the file as damaged. The hash catches damage; this comparison catches a rules change.
 
@@ -152,7 +159,7 @@ The hash detects damage, such as a truncated download or a flipped bit. It does 
 
 ## Re-judging
 
-Re-judging turns the header, events, typing inputs and pauses of a replay with `ruleset` `0` into the judgments of the play, given the chart. Rules version 1 of ruleset `0` is this procedure. Version 1.0 of the format defines no re-judging for ruleset `1`.
+Re-judging turns the header, events, typing inputs and pauses of a replay with `ruleset` `0` into the judgments of the play, given the chart. Rules version 1 of ruleset `0` is this procedure.
 
 This section is the whole procedure. OpenRT's live gameplay and replay re-judging share the exact same state machine in [`TickJudge.cs`](../../OpenRT/Gameplay/Scoring/TickJudge.cs), [`TimingAccuracy.cs`](../../OpenRT/Gameplay/Scoring/TimingAccuracy.cs), [`ScoreProcessor.cs`](../../OpenRT/Gameplay/Scoring/ScoreProcessor.cs), [`PlayfieldDrawable.cs`](../../OpenRT/Gameplay/Drawables/PlayfieldDrawable.cs), [`TypingPlay.cs`](../../OpenRT/Gameplay/Typing/TypingPlay.cs), [`TypingText.cs`](../../OpenRT/Gameplay/Typing/TypingText.cs) and [`InputTiming.cs`](../../OpenRT/Timing/InputTiming.cs).
 
@@ -430,96 +437,16 @@ A play's grade follows from its accuracy and from its results below Perfect. `S`
 
 [`OpenRT.Judge`](../../OpenRT.Judge/README.md) re-judges replays with OpenRT's own classes and writes every result, and it makes charts and plays with those results to check another program with.
 
-### Older readers
-
-A reader made before Rhythm Judge opens a Rhythm Judge replay, shows its stored results and does not re-judge it. It keeps keys `25` and `26` as unknown keys. It does not know that ruleset `5` counts lanes, so it can list such a replay as a Typing play. When it saves such a replay again, it leaves out the number of lanes (key `23`), and a reader that knows Rhythm Judge then refuses the file.
-
-## Converting to and from Rhythm Typer
-
-Rhythm Typer replays are `.rtr` files. A converter reads and writes the replay as a JSON object with the fields below, and also accepts it inside a `replay` or `replayData` field.
-
-Rhythm Typer records less than OpenRT does: times are whole milliseconds, they already have the audio offset applied, and the file does not say which offsets, windows or rules were used. A converted replay therefore cannot be re-judged exactly, and a replay exported from OpenRT carries less precision than the original.
-
-### Exporting to Rhythm Typer
-
-| OpenRT | Rhythm Typer field | How it converts |
-|---|---|---|
-| `events` press or release | `inputs[].type` | `"keydown"` for a press, `"keyup"` for a release. |
-| `events` key number | `inputs[].key` | The character in that position on a US keyboard layout, in lower case: `qwertyuiop`, `asdfghjkl;` and `zxcvbnm,./` for 0 to 29, `1234567890` for 30 to 39, and `" "` for 40. |
-| `events` key number | `inputs[].actualChar` | The same character. |
-| `events` time | `inputs[].timestamp` | Whole milliseconds on the chart's clock with the offset subtracted. See [Rounding](#rounding-on-export). |
-| (none) | `inputs[].preciseTimestamp` | Not written. |
-| `chartName` | `difficultyName` | Copied. |
-| `mapId` | `mapsetId` | Copied. |
-| `chartId` | `difficultyId` | Copied. |
-| `mods` | `mods` | Short names: `double-time` `DT`, `nightcore` `NC`, `half-time` `HT`, `daycore` `DC`, `no-fail` `NF`, `sudden-death` `SD`, `perfect` `PF`, `autoplay` `AT`. Other mods have no Rhythm Typer name. A replay with such a mod is not exported, and the exporter lists those mods. |
-| `results` | `judgments`, `accuracy` | A replay recorded under OpenRT's own rules (`ruleset` `0`) is exported without them: OpenRT's six judgments do not correspond to Rhythm Typer's perfect, good, ok, miss, caught and catch miss. For a replay with `origin` `1`, the values kept in `import` are written back as they were. |
-| `playedAt`, `player`, `ratePermille`, `windows`, `audioOffset`, `visualOffset`, `releaseOffset`, `storyboardVisuals` | none | Not written. Rhythm Typer has no field for them. The audio and release offsets are applied to the times; the speed is carried by the mods. |
-
-#### Rounding on export
-
-The replay file itself is exact. The only rounding happens once, when an exported timestamp is computed. Let `d = time − offset`, where `time` is the event's time in ticks, and `offset` is `pressOffset` for a press and `releaseOffsetTotal` for a release, as in [Re-judging](#re-judging). The timestamp in milliseconds is `d / 10,000` rounded to the nearest whole number, a tie going away from zero, like every other rounding in these formats. In integers: the sign of `d` times `floor((|d| + 5,000) / 10,000)`.
-
-The error is at most half a millisecond for each event. Because presses and releases are shifted by different offsets and then rounded, two events can swap places or land on the same millisecond. The exporter sorts the events by their exported timestamp and keeps the stored order between equal timestamps.
-
-### Importing from Rhythm Typer
-
-| Rhythm Typer field | OpenRT | How it converts |
-|---|---|---|
-| `inputs[].type` | `events.kinds` | `"keydown"` becomes `0`, `"keyup"` becomes `1`. |
-| `inputs[].key` | `events.keys` | One of the 41 keys (case-insensitively: `qwertyuiop`, `asdfghjkl;`, `zxcvbnm,./` for 0 to 29, `1234567890` for 30 to 39, and `" "` or `"space"` for 40) becomes its key number. Any other key is not an event; see `import.otherInputs`. |
-| `inputs[].timestamp` | `events.times` | Milliseconds times 10,000, exactly. These times already have the audio offset applied, so `audioOffset`, `visualOffset` and `releaseOffset` are `0`. |
-| `inputs[].actualChar` | none | Dropped for the 41 keys. Kept inside `import.otherInputs` for other inputs. |
-| `inputs[].preciseTimestamp` | none | Dropped. Where a file has it, it is the same time in seconds and adds no precision. |
-| `inputs[]` of type `"freeType"` | `import.otherInputs` | Kept there, not an event. |
-| earlier attempts | none | A replay can hold several attempts, one after another, with the timestamps jumping back when an attempt restarts. A timestamp that falls back by more than 200 ms starts a new attempt. Only the last attempt is the play that was scored, so only it is converted. `import.attemptsDropped` counts the others. |
-| `mapsetId` | `mapId` | Copied. |
-| `difficultyId` | `chartId` | Copied. |
-| `difficultyName` | `chartName` | Copied. |
-| `mods` | `mods` | Short names to ids, the reverse of the export table. Names the converter does not know are dropped. |
-| `judgments` | `import.judgments` | Kept as given. |
-| `accuracy` | `import.accuracy` | Kept as given, as decimal text. |
-| `isFailed` | `import.isFailed` | Kept as given when present. |
-| `metadata` | `import.metadata` | Kept as given. |
-| `clientVersion` | `import.clientVersion` | Kept as given when present. |
-
-The converted file has `origin` `1`, `ruleset` `1`, `ratePermille` from the mods (`1500`, `750` or `1000`), no `windows`, no `results` and no `storyboardVisuals`. `chartHash` is filled in when the importer has the chart the replay belongs to, found by `mapId` and `chartName`, and left out otherwise. A replay without a hash is matched to its chart by name only.
-
-#### What a converted replay lacks
-
-- **Exact timing.** The times are whole milliseconds, and the offset that was applied is not known.
-- **The windows and the rules.** Rhythm Typer judged the play with its own rules and the difficulty setting it had at the time. The file does not carry them, and version 1.0 defines no re-judging for ruleset `1`.
-- **A consistent record.** The recorded judgments in `import.judgments` are Rhythm Typer's, not OpenRT's.
-
-`origin` `1` is how the file says so. A reader never presents numbers it computes from a converted replay as exact. It shows `import.judgments` as the recorded result and labels any numbers it computes itself as estimated.
-
-#### Import keys
-
-Key 19 is a map:
-
-| Key | Name | CBOR type | Meaning |
-|---|---|---|---|
-| 0 | `judgments` | array of 6 unsigned integers, or absent | Rhythm Typer's counts in this order: perfect, good, ok, miss, caught, catch miss. |
-| 1 | `accuracy` | text, or absent | Rhythm Typer's accuracy, as it wrote it. |
-| 2 | `isFailed` | boolean, or absent | Whether Rhythm Typer marked the play as failed. |
-| 3 | `clientVersion` | text, or absent | The version string Rhythm Typer wrote. |
-| 4 | `attemptsDropped` | unsigned integer | The number of earlier attempts that were left out. `0` when the replay held one attempt. |
-| 5 | `otherInputs` | array of arrays | Inputs that are not events: every input on a key outside the 41 and every `"freeType"` input, each as `[position, timestamp, type, key, actualChar]`. `position` is the input's place in the converted attempt's input list, `timestamp` is in milliseconds, `type`, `key` and `actualChar` are text as given, and `actualChar` is `null` when the input had none. The list is sorted by `position`. |
-| 6 | `metadata` | any CBOR value, or absent | Rhythm Typer's `metadata` object, copied value by value. Because it is a copy, its maps may use text keys and it may hold floating-point numbers. |
-
-`otherInputs` keeps what the OpenRT ruleset has no use for, so that converting back restores the original input list. Writing the file back to Rhythm Typer puts each entry at its `position` and fills the remaining positions with the converted events in stored order. The one thing an export cannot restore is the earlier attempts that were dropped.
-
 ## Example
 
 A play of a chart with a hold on `D` and a tap on `K`, shown in CBOR diagnostic notation ([RFC 8949, section 8](https://www.rfc-editor.org/rfc/rfc8949.html#section-8)). All values are invented. The chart has a hold on `D` from tick 11,900,000 to tick 12,780,000 and a tap on `K` at tick 18,520,000. The play is at normal speed with a 12 ms audio offset, so `pressOffset` is `12 × 1000 × 10 = 120,000` ticks. The chart has no storyboard, so key 22 is absent.
 
 ```text
 {
-  0: [1, 0],
+  0: "2026-12-31",
   1: 0,
   2: h'2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881',
   5: "Expert",
-  6: "Mira",
   7: 1(1792434600),
   8: "0.9.0",
   9: 0,
@@ -540,7 +467,10 @@ A play of a chart with a hold on `D` and a tap on `K`, shown in CBOR diagnostic 
     1: 656,
     2: 9993970,
     3: 2
-  }
+  },
+  25: [195000, 495000, 825000, 1125000, 1365000, 1735000],
+  28: 11900000,
+  33: "0123456789abcdef0123456789abcdef"
 }
 ```
 
@@ -549,7 +479,7 @@ Reading the events: the times add up to 12,000,000, 12,800,000, 18,500,000 and 1
 Re-judging it:
 
 - The press of `D` is judged at 12,000,000 − 120,000 = 11,880,000. The hold starts at 11,900,000, so the error is −20,000 ticks (2.0 ms). That is inside the Marvelous window of 195,000, so the hold's press is a Marvelous. With `ts = 495,000 / 450,000 = 1.1`, `2.0 <= 5.0 × 1.1`, so it earns `2.0` accuracy points. The combo becomes 1 and the score is 320 + floor(320 × 0 / 20) = 320.
-- The release of `D` is judged at 12,800,000 − 120,000 = 12,680,000. That is not earlier than 12,780,000 − 1,735,000 (the end minus the Miss window), so the release judges nothing.
+- The release of `D` is judged at 12,800,000 − 120,000 = 12,680,000. That is not earlier than 12,780,000 − 1,735,000 (the end minus the release Miss window), so the release judges nothing.
 - The press of `K` is judged at 18,380,000. The error is −140,000 ticks (14.0 ms), a Marvelous earning `2.0 × erf((65.0 × 1.1^0.75 − 14.0) / (22.7 × 1.1^0.75)) ≈ 1.997588` accuracy points. The combo becomes 2 and the score grows by 320 + floor(320 × 1 / 20) = 336, to 656.
 - The release of `K` hits no hold and judges nothing.
 - No note is left, so nothing is missed. The counts are two Marvelous, the score is 656 and the maximum combo is 2. The earned points `3.997588...` over `4.0` maximum points give `99.9397046...%`, so `results.accuracy` is `9,993,970` (`99.93970%`).
@@ -560,11 +490,11 @@ A reader checks a file in this order and stops at the first failure, saying whic
 
 1. **Package.** The zip rules of the [overview](README.md#every-file-is-a-zip-package) hold, and both `replay.cbor` and `replay.sha256` are present. `replay.cbor` unpacks to at most 64 MiB.
 2. **Hash.** The hash matches `replay.cbor`. See [Integrity](#integrity).
-3. **Encoding.** `replay.cbor` is one well-formed CBOR map with integer keys and no floating-point numbers outside `import.metadata`. Writers use deterministic encoding, but a reader accepts any valid encoding of the same data.
-4. **Version.** Key 0 is `[major, minor]`. A reader accepts major versions `1` and `2`, refuses any major version above `2` (or `0`), and says which version it found. It opens a larger minor version and skips the keys it does not know. In major version `1`, keys `23` and `24` are undefined and kept as unknown keys.
-5. **Required keys.** Keys 0, 1, 8, 9, 10, 11, 12, 13, 14, 15 and 17 are present with the stated types. `chartHash` (2) is present when `origin` is `0`, and `windows` (16) when `ruleset` is `0`. `import` (19) is present when `origin` is `1`. `typing` (20), when present, is a map with keys `0`, `1` and `2`. `pauses` (21), when present, is a map with keys `0`, `1`, `2` and `3`. `storyboardVisuals` (22), when present, is a boolean. In major version `2`, `keyCount` (23) is required when `ruleset` is `2`, `3` or `5` (`1` to `18`), and `scratchMask` (24), when present, has no bits outside `0..keyCount-1`; `halves` (27), when present in a VSRG replay, is `1` or `2`, and `2` only where the lanes can form two mirrored halves; Typing rulesets (`0`, `1` or `4`) forbid keys `23` and `24`, and VSRG rulesets (`2`, `3` or `5`) require major version `2`. Rulesets `4` and `5` require minor version `1` or later and keys `16`, `25` and `26`; under any other ruleset, keys `25` and `26` are unknown keys. `firstTime` (28), when present, is an integer. A key whose type is wrong is an error. A key the reader does not know is skipped.
+3. **Version.** Key 0 is the dated version string (`"2026-12-31"`; see [docs/versions/replay.md](../versions/replay.md)). Any numbered `[major, minor]` version or unknown dated version is refused without modifying or deleting the file on disk.
+4. **Encoding.** `replay.cbor` is one well-formed CBOR map with integer keys and no floating-point numbers anywhere. Writers use deterministic encoding, but a reader accepts any valid encoding of the same data.
+5. **Required keys.** Keys 0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 and 25 are present with the stated types. `typing` (20), when present, is a map with keys `0`, `1` and `2`. `pauses` (21), when present, is a map with keys `0`, `1`, `2` and `3`. `storyboardVisuals` (22), when present, is a boolean. `keyCount` (23) is required when `ruleset` is `2`, `3` or `5` (`1` to `18`), and `scratchMask` (24), when present, has no bits outside `0..keyCount-1`; `halves` (27), when present in a VSRG replay, is `1` or `2`, and `2` only where the lanes can form two mirrored halves; `mapLayout` (34), when present in a VSRG replay, is a map with `keyCount` (key `0`, `1..18`), optional `scratchMask` (key `1`), and optional `twoHalves` (key `2`, boolean). Typing rulesets (`0` or `4`) forbid keys `23`, `24`, `27` and `34`. Rulesets `4` and `5` require `level` (26). `firstTime` (28), when present, is an integer. `sourceFileSha256` (29), when present, is 64 lowercase hex characters; `bmsMd5` (32) and `profileId` (33), when present, are 32 lowercase hex characters. A key whose type is wrong is an error. A key the reader does not know is skipped.
 6. **Values.**
-   - `origin` is `0` or `1`. `ratePermille` is greater than 0.
+   - `origin` is `0`. `ratePermille` is greater than 0.
    - `chartHash` is 32 bytes.
    - `windows` and `releaseWindows` have 6 entries that never decrease.
    - For ruleset `4` or `5` with rules version 1: `level` is `1` to `13`, `ratePermille` is at most `2147483647`, and `windows` and `releaseWindows` are exactly those of [Rhythm Judge](#rhythm-judge) at that level and speed.
@@ -594,5 +524,4 @@ After the checks:
 
 - **Chart.** The reader finds the chart whose identity equals `chartHash`. Where its notes start at another time than `firstTime`, the inputs [move with them](#when-the-notes-lie-elsewhere). If it has none, it shows the replay's header and stored results but cannot re-judge, and says the chart is missing. A chart with a different hash is not the chart that was played, even if its name matches.
 - **Rules.** If the reader does not know `ruleset`, or cannot reproduce `rulesVersion`, it shows the stored results and does not re-judge. If it can, it re-judges and compares with the stored results, as described in [Results](#results).
-- **Converted replays.** For `origin` `1`, the reader labels numbers it computes itself as estimated. See [What a converted replay lacks](#what-a-converted-replay-lacks).
 - **Unknown keys.** A reader skips them, and a program that re-saves the replay writes them back unchanged.

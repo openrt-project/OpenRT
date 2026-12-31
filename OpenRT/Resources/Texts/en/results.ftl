@@ -323,3 +323,8 @@ results-earlier-reading-notice = Earlier reading — original result kept as pla
 # Means: the replay belongs to an earlier reading whose saved notes are not available, so it cannot be watched
 # Room: free, wraps
 results-replay-earlier-notes-missing = The notes from this earlier reading aren't available to watch this replay.
+
+# Where: body of the notice results-replay-playback-failed
+# Means: the replay file uses an older or unknown format version that this version of OpenRT cannot open; the file stays untouched
+# Room: free, wraps
+results-replay-version-unsupported = This replay uses an unsupported format version and cannot be opened.

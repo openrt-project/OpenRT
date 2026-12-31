@@ -49,24 +49,35 @@ namespace OpenRT.Gameplay.Scoring
 
         public TickJudgeWindows WindowsFor(VsrgJudgeConfig config) => ComputeWindows(config);
 
+        public TickJudgeWindows ReleaseWindowsFor(VsrgJudgeConfig config) => ComputeWindows(config);
+
         public IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config)
         {
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(config);
             config.Validate();
-            return new ContinuousSession(notes, config, ComputeWindows(config));
+            TickJudgeWindows windows = ComputeWindows(config);
+            return new ContinuousSession(notes, config, windows, windows);
         }
 
         public IVsrgJudgeSession CreateSession(
             IReadOnlyList<VsrgNoteEntry> notes,
             VsrgJudgeConfig config,
-            TickJudgeWindows windows)
+            TickJudgeWindows windows) =>
+            CreateSession(notes, config, windows, windows);
+
+        public IVsrgJudgeSession CreateSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows windows,
+            TickJudgeWindows releaseWindows)
         {
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(config);
             config.Validate();
             windows.Validate();
-            return new ContinuousSession(notes, config, windows);
+            releaseWindows.Validate();
+            return new ContinuousSession(notes, config, windows, releaseWindows);
         }
 
         private sealed class ContinuousSession : IVsrgJudgeSession
@@ -114,6 +125,7 @@ namespace OpenRT.Gameplay.Scoring
             private readonly long pressOffsetTicks;
             private readonly long releaseOffsetTotalTicks;
             private readonly TickJudgeWindows windows;
+            private readonly TickJudgeWindows releaseWindows;
             private readonly long mineWindowTicks;
             private readonly double timingScale;
             private readonly int totalScorable;
@@ -146,13 +158,15 @@ namespace OpenRT.Gameplay.Scoring
             public ContinuousSession(
                 IReadOnlyList<VsrgNoteEntry> sourceNotes,
                 VsrgJudgeConfig config,
-                TickJudgeWindows windows)
+                TickJudgeWindows windows,
+                TickJudgeWindows releaseWindows)
             {
                 keyCount = config.KeyCount;
                 ratePermille = config.RatePermille;
                 pressOffsetTicks = config.PressOffsetTicks;
                 releaseOffsetTotalTicks = checked(config.PressOffsetTicks + config.ReleaseOffsetTicks);
                 this.windows = windows;
+                this.releaseWindows = releaseWindows;
                 mineWindowTicks = VsrgRulesetRegistry.MineWindowTicks(ratePermille);
                 timingScale = TimingAccuracy.ScaleOf(windows, ratePermille);
 
@@ -334,7 +348,7 @@ namespace OpenRT.Gameplay.Scoring
                     }
 
                     activeHolds.RemoveAt(i);
-                    bool earlyDrop = (Int128)judgedReleaseTicks < (Int128)notes[slot].EndTicks - windows.Miss;
+                    bool earlyDrop = (Int128)judgedReleaseTicks < (Int128)notes[slot].EndTicks - releaseWindows.Miss;
                     if (earlyDrop)
                     {
                         holdStates[slot] = VsrgHoldVisualState.Dropped;
@@ -483,7 +497,7 @@ namespace OpenRT.Gameplay.Scoring
                 return !rolls.AnyNeedsAPress;
             }
 
-            private bool LetGoBreaks(int slot, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[slot].EndTicks - windows.Miss;
+            private bool LetGoBreaks(int slot, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[slot].EndTicks - releaseWindows.Miss;
 
             public bool IsHeldToEnd(int noteIndex, long chartTicks)
             {
@@ -616,7 +630,7 @@ namespace OpenRT.Gameplay.Scoring
                     {
                         var hold = suspendedHolds[bestPos];
                         suspendedHolds.RemoveAt(bestPos);
-                        bool earlyDrop = (Int128)hold.PausedAtJudgedTicks < (Int128)notes[hold.Slot].EndTicks - windows.Miss;
+                        bool earlyDrop = (Int128)hold.PausedAtJudgedTicks < (Int128)notes[hold.Slot].EndTicks - releaseWindows.Miss;
                         if (earlyDrop)
                         {
                             holdStates[hold.Slot] = VsrgHoldVisualState.Dropped;
@@ -897,7 +911,7 @@ namespace OpenRT.Gameplay.Scoring
                     notes[slot].NoteIndex,
                     notes[slot].Column,
                     HitResult.Miss,
-                    windows.Miss,
+                    isRollEnd ? windows.Miss : releaseWindows.Miss,
                     IsRelease: true,
                     IsMineHit: false,
                     judgedTicks,

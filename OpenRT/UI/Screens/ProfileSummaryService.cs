@@ -22,7 +22,7 @@ namespace OpenRT.UI.Screens
         public const int TopPlayLimit = 20;
         // Ratings are the ones at R7, which only a play judged there has; its own result is read beside them, to be
         // shown as it was played.
-        private static readonly string HistorySql = $"""
+        private static string HistorySql(bool filterProfile) => $"""
             SELECT
                 id, chart_hash, chart_name, replay_path, grade, accuracy,
                 CASE WHEN r7_grade != '' THEN r7_accuracy END,
@@ -35,25 +35,30 @@ namespace OpenRT.UI.Screens
                 rhythm_judge_level, judge_level, od_override, overall_difficulty,
                 source_file_sha256, source_chart
             FROM plays
-            WHERE {PlayStore.PlayedIn()};
+            WHERE {PlayStore.PlayedIn()}{(filterProfile ? " AND profile_id = $profile_id" : "")};
             """;
         private const double SkillsetDecayWeight = 0.90;
 
-        private const string FirstPlaySql = "SELECT MIN(played_at_utc) FROM plays WHERE played_at_utc != '';";
+        private static string FirstPlaySql(bool filterProfile) =>
+            filterProfile
+                ? "SELECT MIN(played_at_utc) FROM plays WHERE played_at_utc != '' AND profile_id = $profile_id;"
+                : "SELECT MIN(played_at_utc) FROM plays WHERE played_at_utc != '';";
 
-        private const string ModeCountsSql =
-            "SELECT mode, key_count, scratch_mask, halves, COUNT(*) FROM plays GROUP BY mode, key_count, scratch_mask, halves;";
+        private static string ModeCountsSql(bool filterProfile) =>
+            filterProfile
+                ? "SELECT mode, key_count, scratch_mask, halves, COUNT(*) FROM plays WHERE profile_id = $profile_id GROUP BY mode, key_count, scratch_mask, halves;"
+                : "SELECT mode, key_count, scratch_mask, halves, COUNT(*) FROM plays GROUP BY mode, key_count, scratch_mask, halves;";
 
-        private static readonly string ModeAggregateSql = $"""
+        private static string ModeAggregateSql(bool filterProfile) => $"""
             SELECT
                 COUNT(*) AS total_plays,
                 AVG(CASE WHEN r7_grade != '' AND r7_accuracy >= 0.0 AND r7_accuracy <= 100.0 THEN r7_accuracy END) AS avg_acc,
                 MAX(CASE WHEN r7_grade != '' AND r7_accuracy >= 0.0 AND r7_accuracy <= 100.0 THEN r7_accuracy END) AS best_acc
             FROM plays
-            WHERE {PlayStore.PlayedIn()};
+            WHERE {PlayStore.PlayedIn()}{(filterProfile ? " AND profile_id = $profile_id" : "")};
             """;
 
-        private static readonly string TopPlaysSql = $"""
+        private static string TopPlaysSql(bool filterProfile) => $"""
             WITH ranked AS (
                 SELECT
                     p.chart_hash,
@@ -92,7 +97,7 @@ namespace OpenRT.UI.Screens
                             p.id DESC
                     ) AS rn
                 FROM plays p
-                WHERE {PlayStore.PlayedIn("p.")}
+                WHERE {PlayStore.PlayedIn("p.")}{(filterProfile ? " AND p.profile_id = $profile_id" : "")}
             )
             SELECT
                 chart_hash, resolved_title, replay_path, grade, accuracy,
@@ -116,10 +121,14 @@ namespace OpenRT.UI.Screens
         private readonly Func<Func<string, string?, string, string, double, ProfileChartInfo?>>? sourceChartLookup;
         private readonly Func<bool> splitByLayout;
         private readonly Func<KeymodeKey, KeymodeKey> groupOf;
+        private readonly Func<string?>? localProfileId;
 
         /// <param name="splitByLayout">Whether each layout is counted on its own; by default they are counted together.</param>
         /// <param name="groupOf">
         /// The layout that names the tab of the layouts counted together with the one given; by default the usual one.
+        /// </param>
+        /// <param name="localProfileId">
+        /// When provided and non-empty, restricts profile queries to plays recorded under that local profile identifier.
         /// </param>
         public ProfileSummaryService(
             PlayStore playStore,
@@ -129,16 +138,24 @@ namespace OpenRT.UI.Screens
             Func<Func<string, string?, double, ProfileChartInfo?>>? chartLookup = null,
             Func<bool>? splitByLayout = null,
             Func<KeymodeKey, KeymodeKey>? groupOf = null,
-            Func<Func<string, string?, string, string, double, ProfileChartInfo?>>? sourceChartLookup = null)
+            Func<Func<string, string?, string, string, double, ProfileChartInfo?>>? sourceChartLookup = null,
+            Func<string?>? localProfileId = null)
         {
             this.splitByLayout = splitByLayout ?? (static () => false);
             this.groupOf = groupOf ?? (static keymode => LaneLayouts.UsualLayout(keymode.KeyCount));
             this.chartLookup = chartLookup;
             this.sourceChartLookup = sourceChartLookup;
+            this.localProfileId = localProfileId;
             this.playStore = playStore ?? throw new ArgumentNullException(nameof(playStore));
             this.skillsetProvider = skillsetProvider;
             this.clock = clock ?? (() => DateTimeOffset.UtcNow);
             this.chartTitleResolver = chartTitleResolver;
+        }
+
+        private string? ResolveProfileFilter()
+        {
+            string? id = localProfileId?.Invoke();
+            return string.IsNullOrEmpty(id) ? null : id;
         }
 
         /// <summary>
@@ -164,9 +181,12 @@ namespace OpenRT.UI.Screens
                 }
             }
 
+            string? profileFilter = ResolveProfileFilter();
             using var conn = playStore.Database.CreateConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = ModeCountsSql;
+            cmd.CommandText = ModeCountsSql(profileFilter != null);
+            if (profileFilter != null)
+                cmd.Parameters.AddWithValue("$profile_id", profileFilter);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
@@ -213,11 +233,14 @@ namespace OpenRT.UI.Screens
             double? avgAccuracy = null;
             double? bestAccuracy = null;
 
+            string? profileFilter = ResolveProfileFilter();
             using var conn = playStore.Database.CreateConnection();
             using (var aggCmd = conn.CreateCommand())
             {
-                aggCmd.CommandText = ModeAggregateSql;
+                aggCmd.CommandText = ModeAggregateSql(profileFilter != null);
                 PlayStore.BindPlayedIn(aggCmd, keymode, everyLayout);
+                if (profileFilter != null)
+                    aggCmd.Parameters.AddWithValue("$profile_id", profileFilter);
                 using var reader = aggCmd.ExecuteReader();
                 if (!reader.Read())
                 {
@@ -242,7 +265,9 @@ namespace OpenRT.UI.Screens
             DateTime? playingSince = null;
             using (var firstCmd = conn.CreateCommand())
             {
-                firstCmd.CommandText = FirstPlaySql;
+                firstCmd.CommandText = FirstPlaySql(profileFilter != null);
+                if (profileFilter != null)
+                    firstCmd.Parameters.AddWithValue("$profile_id", profileFilter);
                 if (firstCmd.ExecuteScalar() is string first
                     && DateTimeOffset.TryParse(first, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
                     playingSince = parsed.UtcDateTime;
@@ -272,8 +297,10 @@ namespace OpenRT.UI.Screens
 
             using (var topCmd = conn.CreateCommand())
             {
-                topCmd.CommandText = TopPlaysSql;
+                topCmd.CommandText = TopPlaysSql(profileFilter != null);
                 PlayStore.BindPlayedIn(topCmd, keymode, everyLayout);
+                if (profileFilter != null)
+                    topCmd.Parameters.AddWithValue("$profile_id", profileFilter);
                 topCmd.Parameters.AddWithValue("$limit", TopPlayLimit);
                 using var reader = topCmd.ExecuteReader();
                 while (reader.Read())
@@ -374,10 +401,13 @@ namespace OpenRT.UI.Screens
             var charts = new Dictionary<(string, string?, string, string, double), ProfileChartInfo?>();
             var plays = new List<ProfilePlay>();
 
+            string? profileFilter = ResolveProfileFilter();
             using var conn = playStore.Database.CreateConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = HistorySql;
+            cmd.CommandText = HistorySql(profileFilter != null);
             PlayStore.BindPlayedIn(cmd, keymode, everyLayout: !splitByLayout());
+            if (profileFilter != null)
+                cmd.Parameters.AddWithValue("$profile_id", profileFilter);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {

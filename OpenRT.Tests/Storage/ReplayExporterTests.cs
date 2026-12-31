@@ -35,7 +35,7 @@ namespace OpenRT.Tests.Storage
             Origin = OrtrReplay.OriginOpenRt,
             ChartHash = Enumerable.Repeat((byte)0x42, NotesIdentity.DigestByteLength).ToArray(),
             ChartName = "Orbit",
-            Player = "Aster",
+            ProfileId = "0123456789abcdef0123456789abcdef",
             PlayedAtUnixSeconds = 1_783_709_112UL,
             GameVersion = "0.1.0",
             Ruleset = OrtrReplay.RulesetOpenRt,
@@ -43,6 +43,7 @@ namespace OpenRT.Tests.Storage
             Mods = new() { "double-time" },
             RatePermille = 1500,
             WindowsTicks = new long[] { 225_000, 450_000, 900_000, 1_350_000, 1_800_000, 1_800_000 },
+            ReleaseWindowsTicks = new long[] { 225_000, 450_000, 900_000, 1_350_000, 1_800_000, 1_800_000 },
             Events = new()
         };
 

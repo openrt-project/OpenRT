@@ -680,7 +680,7 @@ namespace OpenRT.Tests
                 KeybindMap = keys,
                 ReplayRecorder = new ReplayRecorder(),
                 RecordReplay = true,
-                PlayerName = "Mira"
+                ProfileId = "0123456789abcdef0123456789abcdef"
             });
 
             var inputs = mode.ActiveDifficulty!.Notes.SelectMany((note, i) =>

@@ -124,7 +124,7 @@ namespace OpenRT.Tests.Storage
 
             var replay = new OrtrReplay
             {
-                MajorVersion = lanes ? 2 : 1,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(chart.ChartHash!),
                 GameVersion = "0.1.0",
@@ -149,6 +149,7 @@ namespace OpenRT.Tests.Storage
             var j4 = JudgeLevels.WindowsOf(4);
             replay.WindowsTicks = Ticks(TickJudgeWindows.FromMilliseconds(
                 j4.Marvelous * rate, j4.Perfect * rate, j4.Great * rate, j4.Good * rate, j4.Bad * rate, j4.Bad * rate));
+            replay.ReleaseWindowsTicks = replay.WindowsTicks.ToArray();
             return replay;
         }
 

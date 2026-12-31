@@ -4,6 +4,15 @@ The tables of `playdata.db` in the data folder: songs, ratings, plays, likes, li
 
 In code: `OpenRT/Storage/OpenRtDatabase.cs`, `CurrentSchemaVersion`
 
+## 2026-12-31.4
+
+- Changed: `charts` adds `bms_md5`, and `plays` adds `bms_md5` and `profile_id`.
+- Why: storing BMS MD5 hashes and local profile identifiers lets replays stay self-contained without embedding player names.
+- Features: none
+- Old data: databases of 2026-12-31.3 are upgraded in place after a backup copy; existing charts and plays keep their rows with empty defaults for the added columns.
+- Examples: OpenRT.Tests/Fixtures/Versions/database/2026-12-31.4/
+- Change: #270
+
 ## 2026-12-31.3
 
 - Changed: `charts` and `plays` add `source_file_sha256`, `reading_version` and `source_chart` with source-file indexes, and `chart_notes` stores compressed canonical notes once per chart identity.

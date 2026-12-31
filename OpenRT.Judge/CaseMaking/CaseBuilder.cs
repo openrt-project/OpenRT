@@ -115,10 +115,10 @@ namespace OpenRT.Judge.CaseMaking
             byte[] mapBytes = OrtmPackage.EncodeMapCbor(map);
 
             int rate = RatePermille;
+            int replayKeyCount = ReplayKeyCount ?? keys.Length;
             var replay = new OrtrReplay
             {
-                MajorVersion = Lanes ? 2 : 1,
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 ChartHash = Convert.FromHexString(chart.ChartHash!),
                 FirstTicks = chart.FirstTicks,
                 // A fixed text, not the game's version: the same seed gives the same bytes under every version of the game.
@@ -135,8 +135,10 @@ namespace OpenRT.Judge.CaseMaking
                 Events = events.ToList(),
                 Typing = typing.ToList(),
                 Pauses = pauses.ToList(),
-                KeyCount = Lanes ? ReplayKeyCount ?? keys.Length : null,
-                ScratchMask = Lanes && scratchMask != 0 ? scratchMask : null
+                KeyCount = Lanes ? replayKeyCount : null,
+                ScratchMask = Lanes && scratchMask != 0 ? scratchMask : null,
+                Halves = Lanes && KeymodeKey.OfPlay(GameMode.Vsrg, replayKeyCount, scratchMask, 0).IsDouble ? 2 : null,
+                MapLayout = Lanes ? new OrtrLaneLayout(keys.Length, scratchMask, false) : null
             };
             byte[] replayBytes = OrtrPackage.EncodeReplayCbor(replay);
 
