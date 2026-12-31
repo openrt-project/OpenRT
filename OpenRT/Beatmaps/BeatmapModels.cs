@@ -670,7 +670,7 @@ namespace OpenRT.Beatmaps
         /// song of its own never falls back to the set's.
         /// </summary>
         public string? AudioFileOf(BeatmapDifficulty difficulty) =>
-            difficulty.Song is { AudioName: not null } own ? own.AudioPath : AudioFilePath;
+            difficulty.Song is { AudioName.Length: > 0 } own ? own.AudioPath : AudioFilePath;
 
         /// <summary>The sound file song select plays for the difficulty in place of its song, or null.</summary>
         public static string? ClipOf(BeatmapDifficulty difficulty) => difficulty.Song?.ClipPath;

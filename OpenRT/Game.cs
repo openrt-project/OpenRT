@@ -5039,7 +5039,7 @@ namespace OpenRT
         {
             // Without an audio device no file opens, which says nothing about the file.
             if (!audioManager.HasOutput) return;
-            if (diff.Song is not { AudioName: not null } || diff.PlaysNoMusic || BeatmapSet.ClipOf(diff) != null) return;
+            if (diff.Song is not { AudioName.Length: > 0 } || diff.PlaysNoMusic || BeatmapSet.ClipOf(diff) != null) return;
             Console.WriteLine($"[WARN] ERR_AUDIO_SONG_UNREADABLE: {set.ArchivePath ?? set.FolderPath}: {diff.Name}");
             notificationOverlay?.Post(Texts.Messages.SongNoticeTitle(), Texts.Music.AudioUnreadable(), ToastType.Warning);
         }
@@ -5091,9 +5091,9 @@ namespace OpenRT
 
             double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
             bool preservePitch = activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch();
+            currentTrack?.SetRate(rate, preservePitch);
             if (!string.IsNullOrEmpty(set.AudioFileOf(diff)) || diff.PlaysNoMusic)
             {
-                currentTrack?.SetRate(rate, preservePitch);
                 if (activeReplayPlayer == null)
                     scoreProcessor.SpeedMultiplier = rate;
             }
@@ -5835,8 +5835,10 @@ namespace OpenRT
                     // The song is opened afresh on a worker: a drive that does not answer would hold up the game.
                     RequestPreview(currentBeatmapSet, currentDifficulty);
                 }
-                // A chart with a preview clip leaves the music of the play for its clip.
-                else if (currentTrack != null && BeatmapSet.ClipOf(currentDifficulty) == null)
+                // A chart with a preview clip or a different song leaves the play's track for its own preview.
+                else if (currentTrack != null
+                    && BeatmapSet.ClipOf(currentDifficulty) == null
+                    && string.Equals(currentTrackSongKey, currentBeatmapSet.SongKeyOf(currentDifficulty), StringComparison.Ordinal))
                 {
                     currentTrack.SetRate(modManager.GetPlaybackRate(), modManager.PreservesPitch());
                     songMusic.Begin(currentTrack, currentBeatmapSet.PreviewMsOf(currentDifficulty), MusicClockMs());
@@ -7343,6 +7345,13 @@ namespace OpenRT
                 new PlayRecord { ChartHash = keptDiff.ChartHash, ChartName = replay.ChartName },
                 keptDiff);
             keptDiff.ParentSet = replaySet;
+            if (diff?.Song != null)
+                keptDiff.Song = diff.Song.Copy();
+            if (diff is { ChartTimingPoints.Count: > 0 })
+            {
+                keptDiff.ChartTimingPoints = new List<TimingPoint>(diff.ChartTimingPoints);
+                keptDiff.TimingPoints = new List<TimingPoint>(diff.ChartTimingPoints);
+            }
             bool isEarlier = !viewingSyntheticChart && diff != null;
             return new ReplayPlaybackTarget(
                 ReplayPlaybackLoadResult.Ok(movedPlayer, unverified.NormalizedRelativePath),
@@ -10871,7 +10880,8 @@ namespace OpenRT
             }
             else
             {
-                double bpm = double.IsFinite(set.Meta.Bpm) && set.Meta.Bpm > 0.0 ? set.Meta.Bpm : 120.0;
+                double diffBpm = set.BpmOf(diff);
+                double bpm = double.IsFinite(diffBpm) && diffBpm > 0.0 ? diffBpm : 120.0;
                 timingPoints.Add(new StoryboardTimingPoint(set.Meta.Offset.Ticks, bpm, 4, 4));
             }
 

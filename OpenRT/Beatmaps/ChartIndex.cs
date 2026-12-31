@@ -123,7 +123,15 @@ namespace OpenRT.Beatmaps
             entry.BackgroundEntryName = InFolder(set.BackgroundFilePath);
             entry.VideoEntryName = InFolder(set.VideoFilePath);
             for (int i = 0; i < entry.Difficulties.Count; i++)
+            {
                 entry.Difficulties[i].BackgroundEntryName = InFolder(set.Difficulties[i].BackgroundFilePath);
+                if (set.Difficulties[i].Song is { AudioName.Length: > 0, AudioPath: null } song && !song.AudioMissing)
+                {
+                    var copy = song.Copy();
+                    copy.AudioMissing = true;
+                    entry.Difficulties[i].Song = copy;
+                }
+            }
             return entry;
         }
 
@@ -252,7 +260,7 @@ namespace OpenRT.Beatmaps
         {
             if (stored == null) return null;
             var song = stored.Copy();
-            song.AudioPath = inFolder(song.AudioName);
+            song.AudioPath = song.AudioMissing ? null : inFolder(song.AudioName);
             song.ClipPath = inFolder(song.ClipName);
             return song;
         }

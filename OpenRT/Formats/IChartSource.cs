@@ -635,8 +635,18 @@ namespace OpenRT.Formats
                 });
 
                 var diff = OrtmPackage.BuildBeatmapDifficulty(chart, i, set, timingPoints, bgEntryName, missing, loadNotes);
-                if (diff.Song is { AudioName: { } audio } own && imported.AssetPaths.TryGetValue(audio, out string? songEntry))
-                    own.AudioName = songEntry;
+                if (diff.Song is { AudioName.Length: > 0 } own)
+                {
+                    if (imported.AssetPaths.TryGetValue(own.AudioName, out string? songEntry))
+                    {
+                        own.AudioName = songEntry;
+                        own.AudioMissing = false;
+                    }
+                    else
+                    {
+                        own.AudioMissing = true;
+                    }
+                }
                 diff.BackgroundEntryName = !string.IsNullOrEmpty(chart.Background)
                     && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgEntry)
                     ? chartBgEntry
@@ -647,8 +657,8 @@ namespace OpenRT.Formats
             return set;
         }
 
-        // A folder's set names its files by their place in the folder. A music file that is not there keeps its name, so
-        // that its difficulty stays one of another song than the set's.
+        // A folder's set names its files by their place in the folder. A music file that is not there keeps its name with
+        // no disk path, so that its difficulty stays one of another song than the set's without appearing playable.
         private static void Locate(DifficultySong song, IReadOnlyDictionary<string, string> assetPaths, string folderPath)
         {
             string? Found(string? name) =>
@@ -657,8 +667,17 @@ namespace OpenRT.Formats
 
             if (song.AudioName != null)
             {
-                song.AudioPath = Found(song.AudioName) ?? Path.Combine(folderPath, song.AudioName.Replace('/', Path.DirectorySeparatorChar));
-                song.AudioName = InFolder(song.AudioPath);
+                if (Found(song.AudioName) is { } found)
+                {
+                    song.AudioPath = found;
+                    song.AudioName = InFolder(found);
+                    song.AudioMissing = false;
+                }
+                else
+                {
+                    song.AudioPath = null;
+                    song.AudioMissing = true;
+                }
             }
             if (song.ClipName != null)
             {
@@ -676,10 +695,12 @@ namespace OpenRT.Formats
                 {
                     song.AudioName = exact;
                     song.AudioPath = path;
+                    song.AudioMissing = false;
                 }
                 else
                 {
                     song.AudioPath = null;
+                    song.AudioMissing = true;
                 }
             }
             if (song.ClipName != null)

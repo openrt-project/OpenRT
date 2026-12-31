@@ -556,7 +556,8 @@ namespace OpenRT.Beatmaps
         /// </summary>
         public static void ExtractSong(BeatmapSet set, BeatmapDifficulty? difficulty, string mediaRoot)
         {
-            if (difficulty?.Song is not { AudioName: { } name } song || set?.ArchivePath is not { } archivePath
+            if (difficulty?.Song is not { AudioName: { Length: > 0 } name, AudioMissing: false } song
+                || set?.ArchivePath is not { } archivePath
                 || set.SourceKind == ExternalFolderSourceKind)
                 return;
 
@@ -569,7 +570,12 @@ namespace OpenRT.Beatmaps
                 // track has open, and two entries of one file name stay two files.
                 byte[] identity = SHA256.HashData(Encoding.UTF8.GetBytes($"{name}|{archive.Length}|{archive.LastWriteTimeUtc.Ticks}"));
                 string folder = Path.Combine(mediaRoot, SafeFolderName(set.SetKey));
-                string target = Path.Combine(folder, $"song-{Convert.ToHexStringLower(identity, 0, 6)}{Path.GetExtension(name)}");
+                string rawExt = name.IndexOf('\0') < 0 ? Path.GetExtension(name) : "";
+                string ext = rawExt.Length is > 1 and <= 16
+                    && rawExt.Skip(1).All(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-')
+                    ? rawExt
+                    : "";
+                string target = Path.Combine(folder, $"song-{Convert.ToHexStringLower(identity, 0, 6)}{ext}");
                 try
                 {
                     if (!File.Exists(target))
@@ -582,7 +588,7 @@ namespace OpenRT.Beatmaps
                             SongFiles.Extract(entry, target, PackageArchive.MaxUnpackedBytes);
                     }
                 }
-                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is ArgumentException)
                 {
                     Console.WriteLine($"[WARN] ERR_RTM_SONG_UNREADABLE: failed to unpack {name} of {archivePath}: {ex.Message}");
                 }

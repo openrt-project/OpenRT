@@ -51,6 +51,10 @@ namespace OpenRT.Beatmaps
         [JsonProperty("videoStart", NullValueHandling = NullValueHandling.Ignore)]
         public TimeSpan? VideoStartTime { get; set; }
 
+        /// <summary>Whether <see cref="AudioName"/> was not found in the song's folder or archive when read.</summary>
+        [JsonProperty("audioMissing", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool AudioMissing { get; set; }
+
         /// <summary>
         /// <see cref="AudioName"/> on disk, or null. For a set in an archive it is filled when the file is unpacked
         /// (<see cref="RtmParser.ExtractSong"/>).
@@ -66,7 +70,7 @@ namespace OpenRT.Beatmaps
         /// Names the song within its set: empty for the set's own song, whatever else the difficulty has of its own.
         /// </summary>
         [JsonIgnore]
-        public string Id => AudioName ?? (SoundGroup > 0 ? $"sounds:{SoundGroup}" : "");
+        public string Id => !string.IsNullOrEmpty(AudioName) ? AudioName : (SoundGroup > 0 ? $"sounds:{SoundGroup}" : "");
 
         /// <summary>A copy that can be given paths without touching this one.</summary>
         public DifficultySong Copy() => (DifficultySong)MemberwiseClone();

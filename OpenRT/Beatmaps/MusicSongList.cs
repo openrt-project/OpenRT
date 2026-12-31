@@ -113,7 +113,8 @@ namespace OpenRT.Beatmaps
         /// <summary><see cref="HasMusic(BeatmapSet)"/> for the song of one difficulty.</summary>
         public static bool HasMusic(BeatmapSet set, BeatmapDifficulty difficulty) =>
             BeatmapSet.SongIdOf(difficulty).Length == 0 ? HasMusic(set)
-            : difficulty.Song is { AudioName: not null } own && (set.ArchivePath != null || own.AudioPath != null);
+            : difficulty.Song is { AudioName.Length: > 0, AudioMissing: false } own
+                && (set.ArchivePath != null || own.AudioPath != null);
 
         /// <summary>Makes the list from the loaded sets, leaving out those without music (<see cref="HasMusic"/>).</summary>
         /// <param name="dateAddedOf">When a set was added, asked once per listed set (<see cref="DateAddedProvider.Get"/>).</param>

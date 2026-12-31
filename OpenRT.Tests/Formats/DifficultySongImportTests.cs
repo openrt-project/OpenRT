@@ -1,3 +1,4 @@
+using System.Formats.Cbor;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -400,6 +401,184 @@ namespace OpenRT.Tests.Formats
             Assert.That(File.ReadAllText(set.AudioFileOf(Named(set, "A"))!), Is.EqualTo("first song"));
             Assert.That(File.ReadAllText(set.AudioFileOf(Named(set, "B"))!), Is.EqualTo("the second song"));
             Assert.That(set.AudioFileOf(Named(set, "D")), Is.Null);
+        }
+
+        [Test]
+        public void ExternalFolderMissingOwnSongIsLeftOutOfMusicListBeforeAndAfterLibraryReload()
+        {
+            string folder = Folder("missing-own", Pack());
+
+            var fresh = RtmParser.LoadFromExternalFolder(folder)!;
+            var freshLost = Named(fresh, "D");
+            Assert.That(freshLost.Song!.AudioName, Is.EqualTo("gone.ogg"));
+            Assert.That(fresh.AudioFileOf(freshLost), Is.Null);
+            Assert.That(MusicSongList.HasMusic(fresh, freshLost), Is.False);
+
+            var freshList = MusicSongList.Build(new[] { fresh });
+            Assert.That(freshList.LeftOutSongs, Is.True);
+            Assert.That(freshList.Songs.Select(s => s.Key), Is.EquivalentTo(new[]
+            {
+                fresh.SongKeyOf(Named(fresh, "A")),
+                fresh.SongKeyOf(Named(fresh, "B"))
+            }));
+
+            using var db = OpenRtDatabase.Open(Path.Combine(root, "db-missing"));
+            var store = new LibraryStore(db);
+            store.ApplyChanges(new Dictionary<string, ChartIndexEntry> { [folder] = ChartIndexEntry.FromFolder(fresh) }, Array.Empty<string>());
+            var restored = store.LoadEntries()[folder].ToSet(folder);
+            var restoredLost = Named(restored, "D");
+
+            Assert.That(restoredLost.Song!.AudioName, Is.EqualTo("gone.ogg"));
+            Assert.That(restored.AudioFileOf(restoredLost), Is.Null);
+            Assert.That(restored.AudioFileOf(Named(restored, "B")), Is.EqualTo(Path.Combine(folder, "two.ogg")));
+            Assert.That(MusicSongList.HasMusic(restored, restoredLost), Is.False);
+
+            var restoredList = MusicSongList.Build(new[] { restored });
+            Assert.That(restoredList.LeftOutSongs, Is.True);
+            Assert.That(restoredList.Songs.Select(s => s.Key), Is.EquivalentTo(new[]
+            {
+                restored.SongKeyOf(Named(restored, "A")),
+                restored.SongKeyOf(Named(restored, "B"))
+            }));
+        }
+
+        [Test]
+        public void OrtmMissingMapAudioAndMissingChartVideoAreReportedAndExcludedFromMusicList()
+        {
+            string ortm = Path.Combine(root, "missing-map-audio.ortm");
+            var map = new OrtmMap
+            {
+                FormatMajorVersion = 2,
+                FormatMinorVersion = 0,
+                Title = "Pack",
+                Artist = "Artist",
+                Mapper = "Mapper",
+                Audio = "missing-set.ogg",
+                TimingPoints = { new OrtmTimingPoint { TimeTicks = 0, Bpm = 120.0 } },
+                Charts =
+                {
+                    new OrtmChart
+                    {
+                        Name = "SetSong",
+                        Mode = GameMode.Vsrg,
+                        KeyCount = 4,
+                        OverallDifficulty = 7.0,
+                        Notes = { new OrtmNote(10_000_000L, 0, OrtmNoteKind.Tap) }
+                    },
+                    new OrtmChart
+                    {
+                        Name = "OwnSong",
+                        Mode = GameMode.Vsrg,
+                        KeyCount = 4,
+                        OverallDifficulty = 7.0,
+                        Notes = { new OrtmNote(10_000_000L, 1, OrtmNoteKind.Tap) },
+                        Song = new DifficultySong
+                        {
+                            AudioName = "two.ogg",
+                            Title = "Second",
+                            VideoName = "missing-video.mp4"
+                        }
+                    }
+                }
+            };
+            byte[] cbor = OrtmPackage.EncodeMapCbor(map);
+            using (var pkg = PackageArchive.Create())
+            {
+                pkg.SetEntry("map.cbor", cbor, CompressionLevel.Optimal);
+                pkg.SetEntry("two.ogg", Encoding.UTF8.GetBytes("the second song"), CompressionLevel.NoCompression);
+                pkg.Save(ortm);
+            }
+
+            var read = OrtmPackage.Read(ortm);
+            Assert.That(read.Warnings.Any(w => w.Code == "ERR_ORTM_ASSET_MISSING" && w.Message.Contains("missing-set.ogg")), Is.True);
+            Assert.That(read.Warnings.Any(w => w.Code == "ERR_ORTM_ASSET_MISSING" && w.Message.Contains("missing-video.mp4")), Is.True);
+
+            var set = RtmParser.ReadArchive(ortm)!;
+            Assert.That(set.AudioEntryName, Is.Null);
+            Assert.That(MusicSongList.HasMusic(set), Is.False);
+            var list = MusicSongList.Build(new[] { set });
+            Assert.That(list.LeftOutSongs, Is.True);
+            Assert.That(list.Songs.Select(s => s.Key), Is.EqualTo(new[] { set.SongKeyOf(Named(set, "OwnSong")) }));
+        }
+
+        [TestCase("", TestName = "EmptySongAudio")]
+        [TestCase("../evil.ogg", TestName = "TraversalSongAudio")]
+        [TestCase("a.\0mp3", TestName = "NullByteSongAudio")]
+        public void CraftedOrtmInvalidChartSongAudioIsRejectedWithoutCorruptingSiblingsOrCrashingExtract(string badAudio)
+        {
+            string ortm = Path.Combine(root, $"crafted-{Guid.NewGuid():N}.ortm");
+            var writer = new CborWriter(CborConformanceMode.Lax);
+            writer.WriteStartMap(7);
+            writer.WriteUInt64(0); writer.WriteStartArray(2); writer.WriteUInt64(2); writer.WriteUInt64(0); writer.WriteEndArray();
+            writer.WriteUInt64(1); writer.WriteTextString("Pack");
+            writer.WriteUInt64(3); writer.WriteTextString("Artist");
+            writer.WriteUInt64(5); writer.WriteTextString("Mapper");
+            writer.WriteUInt64(12); writer.WriteTextString("one.ogg");
+            writer.WriteUInt64(17);
+            writer.WriteStartArray(1);
+            writer.WriteStartMap(2);
+            writer.WriteUInt64(1); writer.WriteInt64(0);
+            writer.WriteUInt64(2); writer.WriteDouble(120.0);
+            writer.WriteEndMap();
+            writer.WriteEndArray();
+            writer.WriteUInt64(18);
+            writer.WriteStartArray(2);
+
+            void WritePlay(int lane)
+            {
+                writer.WriteStartMap(5);
+                writer.WriteUInt64(1); writer.WriteDouble(7.0);
+                writer.WriteUInt64(2); writer.WriteStartArray(1); writer.WriteInt64(10_000_000L); writer.WriteEndArray();
+                writer.WriteUInt64(3); writer.WriteByteString(new byte[] { (byte)lane });
+                writer.WriteUInt64(10); writer.WriteUInt64(1);
+                writer.WriteUInt64(11); writer.WriteUInt64(4);
+                writer.WriteEndMap();
+            }
+
+            // Chart 0: valid sibling chart using the set's song.
+            writer.WriteStartMap(2);
+            writer.WriteUInt64(1); writer.WriteTextString("Good");
+            writer.WriteUInt64(4); WritePlay(0);
+            writer.WriteEndMap();
+
+            // Chart 1: crafted invalid chart[12].song.audio.
+            writer.WriteStartMap(3);
+            writer.WriteUInt64(1); writer.WriteTextString("Bad");
+            writer.WriteUInt64(4); WritePlay(1);
+            writer.WriteUInt64(12);
+            writer.WriteStartMap(1);
+            writer.WriteUInt64(1); writer.WriteTextString(badAudio);
+            writer.WriteEndMap();
+            writer.WriteEndMap();
+
+            writer.WriteEndArray();
+            writer.WriteEndMap();
+
+            byte[] cbor = writer.Encode();
+            using (var pkg = PackageArchive.Create())
+            {
+                pkg.SetEntry("map.cbor", cbor, CompressionLevel.Optimal);
+                pkg.SetEntry("one.ogg", Encoding.UTF8.GetBytes("first song"), CompressionLevel.NoCompression);
+                pkg.Save(ortm);
+            }
+
+            var read = OrtmPackage.Read(ortm);
+            Assert.That(read.Map.Charts.Select(c => c.Name), Is.EqualTo(new[] { "Good" }));
+            Assert.That(read.Warnings.Any(w => w.Code == "ERR_ORTM_CHART_INVALID"), Is.True);
+
+            var set = RtmParser.ReadArchive(ortm)!;
+            Assert.That(set.Difficulties, Has.Count.EqualTo(1));
+            Assert.That(BeatmapSet.SongIdOf(set.Difficulties[0]), Is.EqualTo(""));
+
+            // Defense in depth: direct in-memory invalid AudioName never throws in ExtractSong or splits AudioFileOf/Id.
+            var probe = new BeatmapDifficulty { Name = "Probe", ParentSet = set, Song = new DifficultySong { AudioName = badAudio } };
+            Assert.DoesNotThrow(() => RtmParser.ExtractSong(set, probe, Path.Combine(root, "media")));
+            Assert.That(probe.Song.AudioPath, Is.Null);
+            if (badAudio.Length == 0)
+            {
+                Assert.That(BeatmapSet.SongIdOf(probe), Is.EqualTo(""));
+                Assert.That(set.AudioFileOf(probe), Is.EqualTo(set.AudioFilePath));
+            }
         }
     }
 }

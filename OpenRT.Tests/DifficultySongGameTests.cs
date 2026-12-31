@@ -3,11 +3,13 @@ using System.Reflection;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
+using OpenRT.Formats;
 using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
+using OpenRT.Gameplay.Recording;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Skinning;
 using OpenRT.Storage;
@@ -87,6 +89,8 @@ namespace OpenRT.Tests
             var sets = new List<BeatmapSet> { pack, single };
             Set("loadedBeatmaps", sets);
             Set("libraryApplied", true);
+            // The workers a play pauses are not there, so the game is told that they are paused already.
+            Set("ratingsPausedForPlay", true);
             Call("CreateMusic");
             Player.LibraryLoaded(sets, everyFolderPresent: true);
             WaitFor(() => Player.Library != null, "the library to be listed");
@@ -376,6 +380,190 @@ namespace OpenRT.Tests
             Call("PlayerPrevious");
 
             Assert.That(selected, Is.EqualTo(new[] { Other }));
+        }
+
+        [Test]
+        public void EarlierReadingReplayOfOwnSongPlaysOwnAudioAndReturnToSongSelectKeepsOwnSong()
+        {
+            RequireSound();
+            string dataRoot = Path.Combine(library.Root, "data");
+            var playStore = Get<PlayStore>("playStore");
+
+            // Give Other real VSRG notes + its own ChartTimingPoints so it has a distinct current reading.
+            Other.OverallDifficulty = 7.0;
+            Other.Notes = new List<HitNote> { new() { Column = 1, Time = TimeSpan.FromMilliseconds(1000), TypeString = "tap" } };
+            Other.ChartTimingPoints = new List<TimingPoint> { new() { Time = TimeSpan.FromMilliseconds(500), Bpm = 200.0, TimeSignature = new[] { 4, 4 } } };
+            Other.TimingPoints = new List<TimingPoint>(Other.ChartTimingPoints);
+            Other.Summarize();
+            Other.IsLoaded = true;
+            NotesIdentity.Give(Other);
+
+            // Earlier reading of Other with a different ChartHash (lane 0 at 1000ms), stored in chart_notes.
+            var earlier = new BeatmapDifficulty
+            {
+                Name = Other.Name,
+                Mode = GameMode.Vsrg,
+                KeyCount = 4,
+                OverallDifficulty = 7.0,
+                Notes = { new HitNote { Column = 0, Time = TimeSpan.FromMilliseconds(1000), TypeString = "tap" } },
+                TimingPoints = { new TimingPoint { Time = TimeSpan.Zero, Bpm = 120.0 } },
+                IsLoaded = true
+            };
+            earlier.Summarize();
+            NotesIdentity.Give(earlier);
+            Assert.That(earlier.ChartHash, Is.Not.EqualTo(Other.ChartHash));
+            playStore.ChartNotes.SaveAsync(earlier).GetAwaiter().GetResult();
+
+            var pressW = RhythmJudgeRules.PressWindows(7, 1000);
+            var relW = RhythmJudgeRules.ReleaseWindows(7, 1000);
+            var replay = new OrtrReplay
+            {
+                Version = OrtrPackage.Version,
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = Convert.FromHexString(earlier.ChartHash),
+                FirstTicks = earlier.FirstTicks,
+                ChartName = earlier.Name,
+                ProfileId = "0123456789abcdef0123456789abcdef",
+                PlayedAtUnixSeconds = 1_784_116_800UL,
+                GameVersion = "0.1.0",
+                Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
+                RulesVersion = VsrgRhythmJudgeRuleset.Version,
+                KeyCount = 4,
+                RatePermille = 1000,
+                RhythmJudgeLevel = 7,
+                WindowsTicks = new[] { pressW.Marvelous, pressW.Perfect, pressW.Great, pressW.Good, pressW.Bad, pressW.Miss },
+                ReleaseWindowsTicks = new[] { relW.Marvelous, relW.Perfect, relW.Great, relW.Good, relW.Bad, relW.Miss },
+                Events =
+                {
+                    new OrtrEvent(10_000_000L, 0, OrtrEventKind.Press),
+                    new OrtrEvent(10_500_000L, 0, OrtrEventKind.Release)
+                }
+            };
+            var written = ReplayPath.WriteAtomic(dataRoot, replay, "Pack");
+
+            var target = Game.ResolveReplayPlaybackTarget(dataRoot, written.RelativePath, pack, Other, playStore.ChartNotes);
+            Assert.That(target.LoadResult.Succeeded, Is.True);
+            Assert.That((target.UsedKeptNotes, target.IsEarlierReading), Is.EqualTo((true, true)));
+            Assert.That(target.Difficulty!.Song, Is.Not.Null);
+            Assert.That(target.Set!.SongKeyOf(target.Difficulty), Is.EqualTo(pack.SongKeyOf(Other)));
+            Assert.That(target.Difficulty.ChartTimingPoints, Has.Count.EqualTo(1));
+
+            // Starting replay playback plays Other's own audio (40s), not the set's audio (60s).
+            Set("replayOriginChart", (pack, Other));
+            Call("BeginReplayGameplay", target.LoadResult.Player!, target.LoadResult.NormalizedRelativePath, target.Set!, target.Difficulty!, PlayStart.First);
+            Assert.That(Track!.Length, Is.EqualTo(OtherSongMs).Within(1.0));
+
+            // Returning to Song Select keeps Other's own song.
+            Call("ReturnToSongSelect");
+            Assert.That(Track!.Length, Is.EqualTo(OtherSongMs).Within(1.0));
+
+            // Even if currentTrack held the set's song while replayOriginChart points to Other, ReturnToSongSelect
+            // must switch back to Other's own song instead of reusing the set's track.
+            Select(Easy);
+            Assert.That(Track!.Length, Is.EqualTo(SetSongMs).Within(1.0));
+            Set("replayOriginChart", (pack, Other));
+            Call("ReturnToSongSelect");
+            Assert.That(Track!.Length, Is.EqualTo(OtherSongMs).Within(1.0));
+        }
+
+        [Test]
+        public void ApplyChartAppliesPlaybackRateToPreviewClipWithoutAudioFile()
+        {
+            RequireSound();
+            const double clipMs = 10_000;
+            var clip = library.Song("ClipOnly", (int)(clipMs / 1000));
+            AddDifficulty("ClipOnly", new DifficultySong
+            {
+                AudioName = "missing-own.wav",
+                AudioPath = null,
+                AudioMissing = true,
+                ClipName = "clip.wav",
+                ClipPath = clip.AudioFilePath
+            });
+            var clipOnly = pack.Difficulties[^1];
+            clipOnly.PlaysNoMusic = false;
+            Assert.That(pack.AudioFileOf(clipOnly), Is.Null);
+            Assert.That(BeatmapSet.ClipOf(clipOnly), Is.EqualTo(clip.AudioFilePath));
+
+            var mods = Get<ModManager>("modManager");
+            mods.ToggleMod("double-time");
+            Select(clipOnly);
+            Assert.That(Track, Is.Not.Null);
+            Assert.That(Track!.Length, Is.EqualTo(clipMs).Within(1.0));
+            Assert.That(Track.Rate, Is.EqualTo(1.5).Within(1e-6));
+
+            mods.ToggleMod("half-time");
+            Select(Easy);
+            Select(clipOnly);
+            Assert.That(Track!.Length, Is.EqualTo(clipMs).Within(1.0));
+            Assert.That(Track.Rate, Is.EqualTo(0.75).Within(1e-6));
+        }
+
+        [Test]
+        public void LiveAndReplayEvaluationMatchForOwnSongWithOwnChartTimingPoints()
+        {
+            var own = SearchTestData.Diff("OwnTimed");
+            own.Mode = GameMode.Vsrg;
+            own.KeyCount = 4;
+            own.OverallDifficulty = 7.0;
+            own.Song = new DifficultySong
+            {
+                AudioName = "other.wav",
+                AudioPath = Other.Song!.AudioPath,
+                Bpm = 200.0,
+                Title = "Second"
+            };
+            own.ChartTimingPoints = new List<TimingPoint>
+            {
+                new() { Time = TimeSpan.FromMilliseconds(500), Bpm = 200.0, TimeSignature = new[] { 4, 4 } }
+            };
+            own.TimingPoints = new List<TimingPoint>(own.ChartTimingPoints);
+            own.Notes = new List<HitNote>
+            {
+                new() { Column = 0, Time = TimeSpan.FromMilliseconds(1000), TypeString = "tap" },
+                new() { Column = 1, Time = TimeSpan.FromMilliseconds(1300), TypeString = "tap" },
+                new() { Column = 2, Time = TimeSpan.FromMilliseconds(1600), TypeString = "tap" }
+            };
+            own.Summarize();
+            own.IsLoaded = true;
+            NotesIdentity.Give(own);
+            SearchTestData.With(pack, own);
+
+            var recorder = new ReplayRecorder();
+            var mode = new VsrgGameMode(Get<SkinManager>("skinManager"), library.Audio, new ScoreProcessor());
+            mode.BeginSession(new GameModeSessionConfig
+            {
+                Set = pack,
+                Difficulty = own,
+                ReplayRecorder = recorder,
+                RecordReplay = true,
+                PlaybackRate = 1.0,
+                VsrgRulesetId = OrtrReplay.RulesetRhythmJudgeLanes,
+                JudgeLevel = 7
+            });
+
+            (byte Col, double PressMs)[] hits = { (0, 1005.0), (1, 1290.0), (2, 1612.0) };
+            foreach (var (col, pressMs) in hits)
+            {
+                mode.Update(pressMs, 16.0);
+                mode.HandleColumnPress(col, ChartTime.FromMilliseconds(pressMs).Ticks);
+                mode.Update(pressMs + 40.0, 40.0);
+                mode.HandleColumnRelease(col, ChartTime.FromMilliseconds(pressMs + 40.0).Ticks);
+            }
+            mode.Update(2500.0, 100.0);
+            VsrgJudgeSummary live = mode.GetCurrentSummary()!;
+            OrtrReplay replay = mode.Finish(2500.0, 2500.0)!;
+
+            PlayEvaluation eval = PlayEvaluator.EvaluateDetailed(replay, "replays/own-timed.ortr", "", 0, 0, pack, own);
+            Assert.That(eval.Record.Score, Is.EqualTo(live.Score));
+            Assert.That(eval.Record.Accuracy, Is.EqualTo(live.AccuracyPercent).Within(1e-4));
+            Assert.That(eval.Record.MaxCombo, Is.EqualTo(live.MaxCombo));
+            Assert.That((eval.Record.Marvelous, eval.Record.Perfect, eval.Record.Great, eval.Record.Good, eval.Record.Bad, eval.Record.Miss),
+                Is.EqualTo((live.Marvelous, live.Perfect, live.Great, live.Good, live.Bad, live.Miss)));
+            Assert.That(eval.HitErrorsMs, Has.Count.EqualTo(3));
+            Assert.That(eval.HitErrorsMs[0], Is.EqualTo(5.0).Within(0.5));
+            Assert.That(eval.HitErrorsMs[1], Is.EqualTo(-10.0).Within(0.5));
+            Assert.That(eval.HitErrorsMs[2], Is.EqualTo(12.0).Within(0.5));
         }
     }
 }
