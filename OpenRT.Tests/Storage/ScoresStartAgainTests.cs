@@ -76,7 +76,7 @@ namespace OpenRT.Tests.Storage
             var saved = await PlaySaver.SaveAsync(data, plays, play, _ => { });
             using var scanner = new ReplayRepairScanner(data, plays, report: _ => { });
             scanner.ScanOnce();
-            Assert.That(plays.CountPlays(), Is.EqualTo(seed), "the plays of this build alone");
+            Assert.That(plays.CountPlays(), Is.EqualTo(seed), "saved plays are kept once while earlier files stay untouched");
             return saved.Outcome;
         }
 
