@@ -20,6 +20,8 @@ namespace OpenRT.Beatmaps
         public bool NumberRowEnabled { get; set; }
         public bool SpacebarEnabled { get; set; }
         public bool CustomKeysEnabled { get; set; }
+        /// <summary>See <see cref="BeatmapDifficulty.TypingVariation"/>.</summary>
+        public TypingVariation TypingVariation => TypingVariations.Of(NumberRowEnabled, SpacebarEnabled);
         public int NoteCount { get; set; }
         public int TapCount { get; set; }
         public int HoldCount { get; set; }

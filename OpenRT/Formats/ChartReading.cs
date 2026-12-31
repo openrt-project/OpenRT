@@ -27,7 +27,7 @@ namespace OpenRT.Formats
         public const string FormatBms = "bms";
 
         // Per-format revisions. Bumping one invalidates only sets of that format in the library database.
-        public const int RtmRevision = 0;
+        public const int RtmRevision = 1;
         public const int OrtmRevision = 0;
         public const int OsuRevision = 0;
         public const int StepRevision = 0;

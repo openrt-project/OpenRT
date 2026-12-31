@@ -254,7 +254,12 @@ namespace OpenRT.Input
 
         public override bool HandleWheel(float notches, Vector2 point, ModifierKeys modifiers)
         {
-            if (!Host.IsSongSelectHeaderPopupOpen && Host.TryStepSongSelectSpeedWheel(notches, point, modifiers)) return true;
+            if (Host.IsSongSelectHeaderPopupOpen)
+            {
+                if (Host.IsSongSelectRulesetMenuOpen) Host.CloseSongSelectRulesetMenu();
+                return true;
+            }
+            if (Host.TryStepSongSelectSpeedWheel(notches, point, modifiers)) return true;
             if (!Host.TryScrollSongSelectOffset(notches, point) && !Host.TryScrollSongSelectScores(notches, point))
                 Host.ScrollSongList(notches);
             return true;

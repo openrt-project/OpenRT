@@ -139,10 +139,10 @@ namespace OpenRT.Tests.Library
             Directory.CreateDirectory(bare);
             File.WriteAllText(Path.Combine(bare, "chart.osu"), "not a chart");
 
-            static ChartReaderSpec Bump(string bumpedFormat, int rev, string format)
+            static ChartReaderSpec Bump(string bumpedFormat, int delta, string format)
             {
                 var spec = ChartReading.ReaderFor(format);
-                return format == bumpedFormat ? spec with { Revision = rev } : spec;
+                return format == bumpedFormat ? spec with { Revision = spec.Revision + delta } : spec;
             }
 
             Assert.That(folder.Load(out var first), Is.Empty);
@@ -154,7 +154,7 @@ namespace OpenRT.Tests.Library
             Assert.That(rtmUpdated, Is.EqualTo(new[] { broken }), "bumping rtm retries only broken.rtm");
 
             folder.Load(out var osuUpdated, format => Bump(ChartReading.FormatOsu, 1, format));
-            Assert.That(osuUpdated, Is.EquivalentTo(new[] { broken, bare }), "rtm reverted to rev 0 and osu advanced to rev 1");
+            Assert.That(osuUpdated, Is.EquivalentTo(new[] { broken, bare }), "rtm reverted to its current revision and osu advanced by 1");
 
             folder.Rtm("broken", "Mended");
             Assert.That(Titles(folder.Load(out var mended, format => Bump(ChartReading.FormatOsu, 1, format))), Is.EqualTo(new[] { "Mended" }));

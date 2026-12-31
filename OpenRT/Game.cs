@@ -3825,7 +3825,7 @@ namespace OpenRT
                     chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), chooses: true);
                     searchMatches = found.Sum(f => f.Difficulties.Count);
                     listedBySearch = true;
-                    if (stage3SavedSet != null && stage3SavedDiff != null && keymodeTabs.Choices.Shows(restoredKm, stage3SavedDiff.Keymode))
+                    if (stage3SavedSet != null && stage3SavedDiff != null && keymodeTabs.Choices.Shows(restoredKm, stage3SavedDiff))
                         chartList.Select(stage3SavedSet, stage3SavedDiff);
                 }
                 else
@@ -4338,6 +4338,11 @@ namespace OpenRT
                 vsrgSettings.ShowOpened(made, LibraryLayouts());
                 TakeLaneLayouts();
             }
+            else if (target.Mode == GameMode.Typing)
+            {
+                vsrgSettings.ShowOpenedTyping(target.TypingVariation);
+                TakeLaneLayouts();
+            }
             var shownIn = PlayKeymodeOf(target);
             keymodeTabs.SelectKeymode(shownIn);
             bool chosenBefore = ReferenceEquals(chartList.SelectedDifficulty, target);
@@ -4690,7 +4695,10 @@ namespace OpenRT
             keymodeTabs.Choices = choices;
             var after = keymodeTabs.Tabs[keymodeTabs.ActiveIndex];
             // Only the list of the tab shown can be out of date; another's is made when it is gone to.
-            listDue |= before.Keymode != after.Keymode || !(before.AlsoShow ?? []).SequenceEqual(after.AlsoShow ?? []);
+            listDue |= before.Keymode != after.Keymode
+                || !(before.AlsoShow ?? []).SequenceEqual(after.AlsoShow ?? [])
+                || before.TypingChoice != after.TypingChoice
+                || !(before.TypingAlsoShow ?? []).SequenceEqual(after.TypingAlsoShow ?? []);
             PublishKeymodeTabSnapshot();
             RefreshSongSelectRulesetSnapshot();
             // The rows of a keymode's own settings.
@@ -4713,6 +4721,13 @@ namespace OpenRT
             TakeLaneLayouts();
         }
 
+        private void ChooseTypingVariation(TypingVariation variation)
+        {
+            CloseSongSelectRulesetMenu();
+            vsrgSettings.ChooseTypingVariation(variation);
+            TakeLaneLayouts();
+        }
+
         // The tab wanted, while there is one, by the layout in use for its lanes. One whose songs are gone can be gone too: the
         // tab of the chosen chart takes its place, else the first with songs.
         private static KeymodeKey TabFor(KeymodeKey? wanted, KeymodeKey? chosen, SongSelectKeymodeTabs.Built tabs, LaneLayouts layouts)
@@ -4730,12 +4745,28 @@ namespace OpenRT
         {
             if (pick.Action == SongSelectHit.ModeToggleAction)
             {
+                if (pick.TypingVariation is { } otherTyping)
+                {
+                    if (keymodeTabs.ActiveKeymode is not { Mode: GameMode.Typing }) return;
+                    var primary = vsrgSettings.Layouts.TypingChoice;
+                    vsrgSettings.SetTypingShown(primary, otherTyping, !vsrgSettings.Layouts.ShowsTyping(primary, otherTyping));
+                    TakeLaneLayouts();
+                    RelistIfDue();
+                    return;
+                }
                 if (keymodeTabs.ActiveKeymode is not { Mode: GameMode.Vsrg } inUse || pick.Layout is not { } other
                     || !inUse.IsInterchangeableWith(other))
                     return;
                 vsrgSettings.SetShown(inUse, other, !vsrgSettings.Layouts.Shows(inUse, other));
                 TakeLaneLayouts();
                 RelistIfDue();
+                return;
+            }
+            if (pick.TypingVariation is { } chosenTyping)
+            {
+                ChooseTypingVariation(chosenTyping);
+                if (keymodeTabs.SelectKeymode(KeymodeKey.Typing)) ApplyActiveKeymodeSwitch();
+                else RelistIfDue();
                 return;
             }
             if (pick.Layout is not { } layout)
@@ -6511,6 +6542,8 @@ namespace OpenRT
             public bool IsSongSelectRulesetMenuOpen => game.rulesetMenuOpen;
 
             public bool HandleSongSelectRulesetMenuKey(Key key) => game.HandleSongSelectRulesetMenuKey(key);
+
+            public void CloseSongSelectRulesetMenu() => game.CloseSongSelectRulesetMenu();
 
             public bool MoveSongSelectTopControl(int direction) => game.MoveSongSelectTopControl(direction);
 
@@ -8781,7 +8814,7 @@ namespace OpenRT
             ReadAgain(loadedBeatmaps, set, difficulty) is { } chart && IsListedNow(chart.Difficulty) ? chart : null;
 
         private bool IsListedNow(BeatmapDifficulty chart) =>
-            keymodeTabs.ActiveKeymode is not { } mode || keymodeTabs.Choices.Shows(mode, chart.Keymode);
+            keymodeTabs.ActiveKeymode is not { } mode || keymodeTabs.Choices.Shows(mode, chart);
 
         private IReadOnlyList<RulesetEntry> RulesetsForMode(GameMode mode)
         {
@@ -9560,7 +9593,7 @@ namespace OpenRT
             var tabSnap = keymodeTabSnapshot;
             var rulesetSnap = songSelectRulesetSnapshot;
             KeymodeKey? activeKm = tabSnap.ActiveKeymode;
-            if (activeKm is KeymodeKey requiredKm && diff != null && !tabSnap.Layouts.Shows(requiredKm, diff.Keymode))
+            if (activeKm is KeymodeKey requiredKm && diff != null && !tabSnap.Layouts.Shows(requiredKm, diff))
             {
                 set = null;
                 diff = null;
@@ -9595,9 +9628,9 @@ namespace OpenRT
                 : (state == LibraryState.Loaded ? ReadingLine() : null) ?? Texts.SongSelect.LibraryCount(listed);
 
             var (scores, scoreState, scoreStatusText, r7Scores, allSpeeds, scoreChartKey) = ResolveSongSelectScores(state, diff);
-            // A layout that lists none of its mode's charts says where they are.
+            // A layout or RhythmTyper keymode filter that lists none of its mode's charts says where they are.
             string emptyHelp = difficulties > 0 && listed == 0
-                ? Texts.SongSelect.LayoutEmptyHelp()
+                ? (activeKm is { Mode: GameMode.Typing } ? Texts.SongSelect.TypingVariationEmptyHelp() : Texts.SongSelect.LayoutEmptyHelp())
                 : SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm);
             // A short wait for a tab's rows stays silent; a long one says that they are being read.
             var awaited = awaitedRows;

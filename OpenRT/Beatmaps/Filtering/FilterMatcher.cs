@@ -23,7 +23,7 @@ namespace OpenRT.Beatmaps.Filtering
             if (criteria.IsEmpty)
                 return true;
 
-            if (!MatchesKeymodeFilters(criteria, difficulty.Keymode))
+            if (!MatchesKeymodeFilters(criteria, difficulty.Keymode, difficulty.TypingVariation))
                 return false;
 
             context ??= SearchContext.Empty;
@@ -63,7 +63,7 @@ namespace OpenRT.Beatmaps.Filtering
             if (criteria.IsEmpty)
                 return true;
 
-            if (!MatchesKeymodeFilters(criteria, KeymodeKey.Own(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves)))
+            if (!MatchesKeymodeFilters(criteria, KeymodeKey.Own(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves), summary.TypingVariation))
                 return false;
 
             foreach (var criterion in criteria.Numeric)
@@ -96,9 +96,9 @@ namespace OpenRT.Beatmaps.Filtering
             own.IsDouble && !term.ExcludeTerm && string.Equals(term.SearchTerm, "double", StringComparison.OrdinalIgnoreCase);
 
         // The chosen layout takes what it lists; every other condition is about the chart's own layout.
-        private static bool MatchesKeymodeFilters(FilterCriteria criteria, KeymodeKey own)
+        private static bool MatchesKeymodeFilters(FilterCriteria criteria, KeymodeKey own, TypingVariation typingVariation)
         {
-            if (criteria.ActiveKeymode is KeymodeKey active && !criteria.Layouts.Shows(active, own))
+            if (criteria.ActiveKeymode is KeymodeKey active && !criteria.Layouts.Shows(active, own, typingVariation))
                 return false;
 
             if (criteria.ModeFilter is GameMode requiredMode && own.Mode != requiredMode)
@@ -124,7 +124,7 @@ namespace OpenRT.Beatmaps.Filtering
             NumericField.Notes => difficulty.NoteCount,
             NumericField.Holds => difficulty.HoldCount,
             NumericField.Typing => difficulty.TypingSectionCount,
-            NumericField.Keys => difficulty.KeyCount,
+            NumericField.Keys => difficulty.Mode == GameMode.Typing ? (int)difficulty.TypingVariation : difficulty.KeyCount,
             NumericField.Rolls => difficulty.RollCount,
             _ => null
         };
@@ -138,7 +138,7 @@ namespace OpenRT.Beatmaps.Filtering
             NumericField.Notes => summary.NoteCount,
             NumericField.Holds => summary.HoldCount,
             NumericField.Typing => summary.TypingSectionCount,
-            NumericField.Keys => summary.KeyCount,
+            NumericField.Keys => summary.Mode == GameMode.Typing ? (int)summary.TypingVariation : summary.KeyCount,
             NumericField.Rolls => summary.RollCount,
             _ => null
         };

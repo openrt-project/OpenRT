@@ -285,6 +285,13 @@ namespace OpenRT.Beatmaps.Filtering
                 return true;
             }
 
+            if (TypingVariations.IsValidKeyCount(keys))
+            {
+                criteria.RequireMode(GameMode.Typing);
+                criteria.Add(new NumericCriterion(NumericField.Keys, BuildRange(Operator.Equal, keys, 0)));
+                return true;
+            }
+
             if (keys < KeymodeKey.MinVsrgKeyCount || keys > KeymodeKey.MaxVsrgKeyCount)
                 return false;
 

@@ -168,6 +168,9 @@ namespace OpenRT.Input
         /// <summary>Handles a key press (Up, Down, Enter, Space, Esc) while the song select ruleset menu is open; false when closed.</summary>
         bool HandleSongSelectRulesetMenuKey(Key key) => false;
 
+        /// <summary>Closes the song select quick ruleset switcher menu when open.</summary>
+        void CloseSongSelectRulesetMenu() { }
+
         /// <summary>Takes a key for the list behind the header's More tab (which Down on the focused tabs opens); false otherwise.</summary>
         bool HandleSongSelectModeMenuKey(Key key) => false;
 
