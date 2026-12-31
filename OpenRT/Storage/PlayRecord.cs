@@ -5,7 +5,7 @@ using OpenRT.Formats;
 namespace OpenRT.Storage
 {
     /// <summary>An indexed play that has not been judged at R7 yet.</summary>
-    public readonly record struct PlayWithoutR7(string ReplayPath, string ChartHash, string ReplaySha256);
+    public readonly record struct PlayWithoutR7(string ReplayPath, string ChartHash, string? ChartName, string ReplaySha256);
 
     /// <summary>
     /// Cached file size and UTC write timestamp for an indexed <c>.ortr</c> replay, and the hash of the replay itself.
@@ -30,6 +30,13 @@ namespace OpenRT.Storage
         public long FileLength { get; init; }
         public long WriteTicks { get; init; }
         public string ChartHash { get; init; } = "";
+        /// <summary>When the first note of the chart started in the play (<see cref="OrtrReplay.FirstTicks"/>), or null when its replay does not say.</summary>
+        public long? FirstTicks { get; init; }
+        /// <summary>
+        /// The <see cref="BeatmapDifficulty.RatingHash"/> of the chart the play was judged on, which tells apart the ratings of
+        /// charts with one identity; empty while the chart is missing.
+        /// </summary>
+        public string RatingHash { get; init; } = "";
         public GameMode Mode { get; init; } = GameMode.Typing;
         public int KeyCount { get; init; } = FormatKeys.KeyCount;
         public ulong ScratchMask { get; init; }

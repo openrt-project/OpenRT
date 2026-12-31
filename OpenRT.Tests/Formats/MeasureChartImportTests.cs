@@ -346,52 +346,6 @@ namespace OpenRT.Tests.Formats
             Assert.That(map.Charts[1].Play.TimingPoints!.Single().Bpm, Is.EqualTo(150.0));
         }
 
-        [Test]
-        public void PlaysAndReplaysSavedUnderTheEarlierIdentityStillBelongToTheChart()
-        {
-            string songs = Path.Combine(root, "songs");
-            string folder = Folder(Path.Combine("songs", "set"));
-            Write(folder, "music.ogg", "music");
-            Write(folder, "a.bms", "#TITLE Set\n#BPM 120\n#WAV01 music.ogg\n#00001:01\n#00012:01\n");
-            Write(folder, "b.bms", "#TITLE Set\n#BPM 150\n#WAV01 music.ogg\n#00001:01\n#00011:0101\n");
-
-            // A package stores one timing list for its charts and hashes what it stores, which is the rule earlier
-            // builds applied to a mounted folder.
-            string package = Path.Combine(root, "set.ortm");
-            Assert.That(new MeasureChartImporter().ConvertToOrtm(folder, package).Succeeded, Is.True);
-            string earlier = OrtmPackage.Read(package).Map.Charts[1].ChartHash;
-
-            var set = new ExternalFolderChartSource(songs).ScanSets().Single();
-            var first = set.Difficulties[0];
-            var second = set.Difficulties[1];
-            Assert.That(first.EarlierChartHash, Is.Empty);
-            Assert.That(second.EarlierChartHash, Is.EqualTo(earlier));
-            Assert.That(second.ChartHash, Is.Not.EqualTo(earlier));
-            Assert.That(RtmParser.ReadDetached(second)!.EarlierChartHash, Is.EqualTo(earlier));
-
-            string dataRoot = Folder("data");
-            using var database = OpenRtDatabase.Open(dataRoot, writable: true);
-            var store = new PlayStore(database);
-            store.UpsertBatchAsync(new[]
-            {
-                Play("old.ortr", earlier, score: 900_000),
-                Play("new.ortr", second.ChartHash, score: 800_000)
-            }).GetAwaiter().GetResult();
-
-            Assert.That(store.GetTopPlaysForChart(second.ChartHash, earlierChartHash: second.EarlierChartHash).Select(p => p.ReplayPath),
-                Is.EqualTo(new[] { "old.ortr", "new.ortr" }));
-            Assert.That(store.GetTopPlaysForChart(first.ChartHash, earlierChartHash: first.EarlierChartHash), Is.Empty);
-
-            var profile = new ProfileSummaryService(store, earlierChartHashes: () => new Dictionary<string, string> { [earlier] = second.ChartHash });
-            var top = profile.GetModeSummary(second.Keymode).TopPlays;
-            Assert.That(top.Select(p => p.ChartHash), Is.EqualTo(new[] { second.ChartHash }));
-
-            var written = ReplayPath.WriteAtomic(dataRoot, Replay(earlier), "Set");
-            Assert.That(Game.TryLoadReplayForPlayback(dataRoot, written.RelativePath, second.ChartHash, second.EarlierChartHash).Succeeded, Is.True);
-            Assert.That(Game.TryLoadReplayForPlayback(dataRoot, written.RelativePath, first.ChartHash, first.EarlierChartHash).ErrorCode,
-                Is.EqualTo("ERR_REPLAY_CHART_MISMATCH"));
-        }
-
         // Each kind of id in two cases: tempos aa and AA, stops bb and BB, and the long note end ZZ beside the sound zz.
         private const string TwoCases =
             "#TITLE Cases\n#BPM 150\n#BPMaa 100\n#BPMAA 200\n#STOPbb 48\n#STOPBB 192\n#LNOBJ ZZ\n"
@@ -426,8 +380,8 @@ namespace OpenRT.Tests.Formats
         {
             var map = Import(Write(root, "cases.bms", TwoCases)).Map!;
 
-            // The later line of an id wins.
-            Assert.That(map.TimingPoints.Select(t => (t.TimeTicks, t.Bpm)), Is.EqualTo(new[] { (0L, 200.0), (12_000_000L, 200.0) }));
+            // The later line of an id wins, so both changes state one tempo, and the second is none.
+            Assert.That(map.TimingPoints.Select(t => (t.TimeTicks, t.Bpm)), Is.EqualTo(new[] { (0L, 200.0) }));
             Assert.That(NotesOf(map.Charts[0]), Is.EqualTo(new[]
             {
                 (0L, OrtmNoteKind.Hold, 6_000_000L),
@@ -435,18 +389,6 @@ namespace OpenRT.Tests.Formats
                 (36_000_000L, OrtmNoteKind.Tap, 0L),
                 (60_000_000L, OrtmNoteKind.Tap, 0L)
             }));
-        }
-
-        // Builds before base 62 ids were told apart read such a chart as one without the #BASE line.
-        [Test]
-        public void ABase62ChartKeepsTheIdentityItHadBeforeItsIdsWereToldApart()
-        {
-            var before = Import(Write(root, "before.bms", TwoCases));
-            var now = Import(Write(root, "now.bms", TwoCases + Base62Line));
-
-            Assert.That(before.EarlierChartHashes, Is.EqualTo(new string?[] { null }));
-            Assert.That(now.Map!.Charts[0].ChartHash, Is.Not.EqualTo(before.Map!.Charts[0].ChartHash));
-            Assert.That(now.EarlierChartHashes, Is.EqualTo(new[] { before.Map.Charts[0].ChartHash }));
         }
 
         [Test]
@@ -458,31 +400,9 @@ namespace OpenRT.Tests.Formats
             var now = Import(Write(root, "now.bms", plain + Base62Line));
 
             Assert.That(now.Map!.Charts[0].ChartHash, Is.EqualTo(before.Map!.Charts[0].ChartHash));
-            Assert.That(now.EarlierChartHashes, Is.EqualTo(new string?[] { null }));
         }
 
-        // A chart after another in its folder was once hashed against the first one's tempos, and has plays saved so.
-        [Test]
-        public void ANeighbourOfABase62ChartKeepsItsIdentities()
-        {
-            const string neighbour = "#BPM 120\n#00011:01\n";
-            string before = Folder("before");
-            Write(before, "a.bms", TwoCases);
-            Write(before, "b.bms", neighbour);
-            string now = Folder("now");
-            Write(now, "a.bms", TwoCases + Base62Line);
-            Write(now, "b.bms", neighbour);
-
-            var was = Import(before);
-            var result = Import(now);
-
-            Assert.That(was.EarlierChartHashes[1], Is.Not.Null);
-            Assert.That(result.Map!.Charts[1].ChartHash, Is.EqualTo(was.Map!.Charts[1].ChartHash));
-            Assert.That(result.EarlierChartHashes[1], Is.EqualTo(was.EarlierChartHashes[1]));
-            Assert.That(result.EarlierChartHashes[0], Is.EqualTo(was.Map.Charts[0].ChartHash));
-        }
-
-        // Very hard to very easy, then what is not a rank. Builds before very easy was told apart gave it the 5.5 of normal.
+        // Very hard to very easy, then what is not a rank.
         [TestCase("#RANK 0\n", 9.0, TestName = "rank 0 is very hard")]
         [TestCase("#RANK 1\n", 7.5, TestName = "rank 1 is hard")]
         [TestCase("#RANK 2\n", 5.5, TestName = "rank 2 is normal")]
@@ -498,95 +418,7 @@ namespace OpenRT.Tests.Formats
             var result = Import(Write(root, "rank.bms", "#BPM 120\n" + rank + "#00011:01\n"));
 
             Assert.That(result.Map!.Charts[0].OverallDifficulty, Is.EqualTo(od));
-            Assert.That(result.EarlierChartHashes[0], od == 1.5 ? Is.Not.Null : Is.Null);
         }
-
-        [TestCase(TwoCases + Base62Line, TwoCases, TestName = "a base 62 chart")]
-        [TestCase("#BPM 120\n#RANK 4\n#00011:01\n", "#BPM 120\n#RANK 2\n#00011:01\n", TestName = "a very easy chart")]
-        public void PlaysAndReplaysOfAChartThatIsReadAnotherWayStayWithIt(string chart, string readBefore)
-        {
-            string songs = Path.Combine(root, "songs");
-            Write(Folder(Path.Combine("songs", "set")), "a.bms", chart);
-            // The identity earlier builds gave the chart, which is that of what they read.
-            string earlier = Import(Write(root, "before.bms", readBefore)).Map!.Charts[0].ChartHash;
-
-            var listed = new ExternalFolderChartSource(songs).ScanSets().Single().Difficulties.Single();
-            Assert.That(listed.ChartHash, Is.Not.EqualTo(earlier));
-            Assert.That(listed.EarlierChartHash, Is.EqualTo(earlier));
-
-            string dataRoot = Folder("data");
-            using var database = OpenRtDatabase.Open(dataRoot, writable: true);
-            var store = new PlayStore(database);
-            store.UpsertBatchAsync(new[] { Play("old.ortr", earlier, score: 900_000) }).GetAwaiter().GetResult();
-            Assert.That(store.GetTopPlaysForChart(listed.ChartHash, earlierChartHash: listed.EarlierChartHash).Select(p => p.ReplayPath),
-                Is.EqualTo(new[] { "old.ortr" }));
-
-            var written = ReplayPath.WriteAtomic(dataRoot, Replay(earlier), "Set");
-            Assert.That(Game.TryLoadReplayForPlayback(dataRoot, written.RelativePath, listed.ChartHash, listed.EarlierChartHash).Succeeded, Is.True);
-        }
-
-        [Test]
-        public void TheModeRatingCountsOldAndNewPlaysOfAChartOnce()
-        {
-            using var database = OpenRtDatabase.Open(Folder("rating"), writable: true);
-            var store = new PlayStore(database);
-            store.UpsertBatchAsync(new[]
-            {
-                Play("old.ortr", "old-hash", score: 1) with { RhythmScore = 10.0, R7Grade = "A" },
-                Play("new.ortr", "new-hash", score: 1) with { RhythmScore = 20.0, R7Grade = "A" },
-                Play("other.ortr", "other-hash", score: 1) with { RhythmScore = 30.0, R7Grade = "A" }
-            }).GetAwaiter().GetResult();
-            var keymode = KeymodeKey.Vsrg(6, 1UL);
-            var renamed = new Dictionary<string, string> { ["old-hash"] = "new-hash" };
-
-            double? rating = Game.ReadModeRating(store, keymode, renamed);
-
-            Assert.That(rating, Is.EqualTo(25.0));
-            Assert.That(rating, Is.EqualTo(new ProfileSummaryService(store, earlierChartHashes: () => renamed).GetModeSummary(keymode).OverallRating));
-            Assert.That(Game.ReadModeRating(store, keymode, new Dictionary<string, string>()), Is.EqualTo(20.0));
-
-            // The map is not left behind on a pooled connection for a later caller.
-            using var connection = database.CreateConnection();
-            using var command = connection.CreateCommand();
-            command.CommandText = "SELECT current_chart_hash('old-hash');";
-            Assert.That(() => command.ExecuteScalar(), Throws.TypeOf<SqliteException>());
-        }
-
-        private static PlayRecord Play(string replayPath, string chartHash, long score) => new()
-        {
-            ReplayPath = replayPath,
-            ChartHash = chartHash,
-            Mode = GameMode.Vsrg,
-            KeyCount = 6,
-            ScratchMask = 1UL,
-            Score = score,
-            Accuracy = 95.0,
-            AccuracyE5 = 9_500_000,
-            // Only a play judged at R7 counts for a rating.
-            R7Grade = "S",
-            R7Score = score,
-            R7Accuracy = 95.0,
-            R7AccuracyE5 = 9_500_000,
-            R7Version = R7Evaluator.Version,
-            PlaybackRate = 1.0,
-            RatePermille = 1000,
-            PlayedAtUtc = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).ToString("O", CultureInfo.InvariantCulture)
-        };
-
-        private static OrtrReplay Replay(string chartHash) => new()
-        {
-            Origin = OrtrReplay.OriginOpenRt,
-            ChartHash = Convert.FromHexString(chartHash),
-            ChartName = "Set",
-            Player = "Mira",
-            PlayedAtUnixSeconds = 1_784_116_800UL,
-            GameVersion = "0.1.0",
-            Ruleset = OrtrReplay.RulesetOpenRt,
-            RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
-            RatePermille = 1000,
-            WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
-            Events = new List<OrtrEvent>()
-        };
 
         /// <summary>One measure per channel, in the order given, with <paramref name="count"/> taps in each.</summary>
         private static string OneMeasureEach(int count, params string[] channels) =>
@@ -734,10 +566,10 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void AChartWithSeveralTemposAndStopsKeepsTheIdentityEarlierReleasesGaveIt()
+        public void HalvesOfATickAreRoundedUpThroughSeveralTemposAndStops()
         {
-            // Notes on odd 2048ths of a measure at 150 BPM fall half way between two ticks, so the last bit of the sum of
-            // the tempo stretches and stops before a note decides which tick it takes. The tempos, written in hex, are
+            // Notes on odd 2048ths of a measure at 150 BPM fall half way between two ticks, so a sum that is off by its
+            // last bit gives some of them the tick before. The tempos, written in hex, are
             // 150 with stretches at 200, 100, 50 and 250 between, of uneven lengths.
             var text = new StringBuilder("#TITLE Pinned\n#BPM 150\n#STOP01 12\n");
             string tempos = "96009600000096C80000000096640000009600003200009600FA009664960000";
@@ -748,8 +580,20 @@ namespace OpenRT.Tests.Formats
 
             var chart = Import(Write(root, "pinned.bms", text.ToString())).Map!.Charts[0];
 
-            // Scores and replays are kept under this identity, so it must not change for this file.
-            Assert.That(chart.ChartHash, Is.EqualTo("61b1c04b20096be7dc95cc29a6777b800458526aead681c17bec24e1f089dac3"));
+            // A 2048th is a whole number of picoseconds at each of these tempos. A stop of 12 units lasts 128 of them.
+            var expected = new List<long>();
+            long picoseconds = 0, step = 0;
+            for (int place = 0; place < 8 * 2048; place++)
+            {
+                int row = place % 2048;
+                int tempo = row % 64 == 0 ? Convert.ToInt32(tempos.Substring(row / 32, 2), 16) : 0;
+                if (tempo > 0) step = 240_000_000_000_000 / 2048 / tempo;
+                if (row % 8 == 1) expected.Add((picoseconds + 50_000) / 100_000);
+                if (row % 512 == 0) picoseconds += 128 * step;
+                picoseconds += step;
+            }
+            Assert.That(expected, Has.Count.EqualTo(8 * 256));
+            Assert.That(chart.Notes.Select(note => note.StartTicks), Is.EqualTo(expected));
         }
 
         [Test]

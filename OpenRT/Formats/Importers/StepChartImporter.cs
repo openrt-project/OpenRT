@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using OpenRT.Beatmaps;
 using OpenRT.Library;
@@ -20,6 +18,8 @@ namespace OpenRT.Formats.Importers
         public const string SscExtension = ".ssc";
 
         private static readonly string[] Extensions = { SscExtension, SmExtension };
+
+        private const int RowsPerMeasure = 4 * StepTiming.RowsPerBeat;
 
         public string FormatId => "step";
 
@@ -121,7 +121,7 @@ namespace OpenRT.Formats.Importers
                 try
                 {
                     var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
-                    string content = ChartImportUtilities.ReadChartText(chartFile);
+                    string content = StepText.BytesOf(chartFile);
                     bool isSsc = string.Equals(Path.GetExtension(file), SscExtension, StringComparison.OrdinalIgnoreCase);
                     var song = ParseStepText(content, isSsc, Path.GetFileNameWithoutExtension(file), warnings);
                     primarySong ??= song;
@@ -159,7 +159,7 @@ namespace OpenRT.Formats.Importers
 
             try
             {
-                var songTimeline = BuildTimingProfile(primarySong.OffsetSeconds, primarySong.Bpms, primarySong.Stops, primarySong.Scrolls);
+                var songTimeline = primarySong.Timing.Timeline;
                 var map = new OrtmMap
                 {
                     Title = !string.IsNullOrWhiteSpace(primarySong.Title) ? primarySong.Title : primarySong.FallbackTitle,
@@ -201,10 +201,7 @@ namespace OpenRT.Formats.Importers
             public string Music { get; set; } = "";
             public string Background { get; set; } = "";
             public long? SampleStartTicks { get; set; }
-            public double OffsetSeconds { get; set; }
-            public List<(double Beat, double Bpm)> Bpms { get; set; } = new();
-            public List<(double Beat, double Duration)> Stops { get; set; } = new();
-            public List<(double Beat, double Multiplier)> Scrolls { get; set; } = new();
+            public required StepTiming Timing { get; init; }
             public List<(OrtmChart Chart, List<OrtmTimingPoint> TimingPoints)> Charts { get; } = new();
         }
 
@@ -215,153 +212,93 @@ namespace OpenRT.Formats.Importers
             public string ChartName { get; set; } = "";
             public string Difficulty { get; set; } = "";
             public string Meter { get; set; } = "";
-            public double? OffsetSeconds { get; set; }
-            public List<(double Beat, double Bpm)>? Bpms { get; set; }
-            public List<(double Beat, double Duration)>? Stops { get; set; }
-            public List<(double Beat, double Multiplier)>? Scrolls { get; set; }
-            public string? NoteData { get; set; }
+            public required StepTiming Timing { get; init; }
         }
 
         private static ParsedStepSong ParseStepText(string content, bool isSsc, string fallbackTitle, List<OrtmDiagnostic> warnings)
         {
-            var song = new ParsedStepSong { FallbackTitle = string.IsNullOrWhiteSpace(fallbackTitle) ? "Unknown Title" : fallbackTitle };
-            var tags = ParseTags(StripLineComments(content));
-            PendingSscChart? activeSsc = null;
-
-            void FlushSscChart()
+            var song = new ParsedStepSong
             {
-                if (activeSsc == null) return;
-                if (!string.IsNullOrWhiteSpace(activeSsc.NoteData))
-                {
-                    var built = BuildChart(
-                        activeSsc.StepsType,
-                        ResolveChartName(activeSsc.ChartName, activeSsc.Difficulty, activeSsc.Meter, activeSsc.Description),
-                        activeSsc.OffsetSeconds ?? song.OffsetSeconds,
-                        activeSsc.Bpms is { Count: > 0 } ? activeSsc.Bpms : song.Bpms,
-                        activeSsc.Stops is { Count: > 0 } ? activeSsc.Stops : song.Stops,
-                        activeSsc.Scrolls is { Count: > 0 } ? activeSsc.Scrolls : song.Scrolls,
-                        activeSsc.NoteData,
-                        warnings);
-                    if (built != null)
-                        song.Charts.Add(built.Value);
-                }
-                activeSsc = null;
-            }
+                FallbackTitle = string.IsNullOrWhiteSpace(fallbackTitle) ? "Unknown Title" : fallbackTitle,
+                Timing = new StepTiming()
+            };
+            // The charts are built at the end, because the timing of the song may stand behind them.
+            var found = new List<(string StepsType, string Name, StepTiming? Timing, string Notes)>();
+            // The chart whose tags are read: in a .ssc file those from #NOTEDATA to its #NOTES.
+            PendingSscChart? chart = null;
+            // From version 0.7 of .ssc on, charts have a timing of their own and a warp states its length instead of its end. A
+            // #VERSION counts from where it stands, also between the tags of a chart.
+            bool isOld = false;
 
-            foreach (var (rawKey, rawValue) in tags)
+            foreach (List<string> tag in StepText.Tags(content))
             {
-                string key = rawKey.ToUpperInvariant();
-                if (key == "NOTEDATA")
+                string key = tag[0].ToUpperInvariant();
+                string value = tag.Count > 1 ? tag[1] : "";
+                if (isSsc && key == "VERSION")
                 {
-                    FlushSscChart();
-                    activeSsc = new PendingSscChart();
-                    continue;
+                    isOld = (float)StepText.Number(value).Value < 0.7f;
                 }
-
-                if (activeSsc != null)
+                else if (chart != null)
                 {
                     switch (key)
                     {
-                        case "STEPSTYPE": activeSsc.StepsType = rawValue.Trim(); break;
-                        case "DESCRIPTION": activeSsc.Description = rawValue.Trim(); break;
-                        case "CHARTNAME": activeSsc.ChartName = rawValue.Trim(); break;
-                        case "DIFFICULTY": activeSsc.Difficulty = rawValue.Trim(); break;
-                        case "METER": activeSsc.Meter = rawValue.Trim(); break;
-                        case "OFFSET":
-                            if (TryParseFiniteDouble(rawValue, out double chartOffset))
-                                activeSsc.OffsetSeconds = chartOffset;
+                        case "STEPSTYPE": chart.StepsType = StepText.Words(value); break;
+                        case "DESCRIPTION": chart.Description = StepText.Words(value); break;
+                        case "CHARTNAME": chart.ChartName = StepText.Words(value); break;
+                        case "DIFFICULTY": chart.Difficulty = StepText.Words(value); break;
+                        case "METER": chart.Meter = StepText.Words(value); break;
+                        case "NOTES" or "NOTES2" or "STEPFILENAME":
+                            string name = ResolveChartName(chart.ChartName, chart.Difficulty, chart.Meter, chart.Description);
+                            if (key != "STEPFILENAME") found.Add((chart.StepsType, name, chart.Timing, value));
+                            chart = null;
                             break;
-                        case "BPMS":
-                        {
-                            var parsed = ParseBeatValuePairs(rawValue, requirePositiveValue: true);
-                            if (parsed.Count > 0) activeSsc.Bpms = parsed;
-                            break;
-                        }
-                        case "STOPS":
-                        {
-                            var parsed = ParseBeatValuePairs(rawValue, requirePositiveValue: true);
-                            if (parsed.Count > 0) activeSsc.Stops = parsed;
-                            break;
-                        }
-                        case "SCROLLS":
-                        {
-                            var parsed = ParseBeatValuePairs(rawValue, requirePositiveValue: false);
-                            if (parsed.Count > 0) activeSsc.Scrolls = parsed;
-                            break;
-                        }
-                        case "NOTES":
-                        case "NOTES2":
-                            activeSsc.NoteData = rawValue;
+                        default:
+                            if (!isOld) chart.Timing.ReadSsc(key, value, isOld);
+                            // A song without a tempo so far has those of this chart.
+                            if (key == "BPMS" && !song.Timing.HasTempos) song.Timing.ReadSsc(key, value, isOld);
                             break;
                     }
-                    continue;
                 }
-
-                switch (key)
+                else
                 {
-                    case "TITLE": song.Title = rawValue.Trim(); break;
-                    case "TITLETRANSLIT": song.TitleTranslit = rawValue.Trim(); break;
-                    case "ARTIST": song.Artist = rawValue.Trim(); break;
-                    case "ARTISTTRANSLIT": song.ArtistTranslit = rawValue.Trim(); break;
-                    case "CREDIT": song.Credit = rawValue.Trim(); break;
-                    case "MUSIC": song.Music = rawValue.Trim(); break;
-                    case "BACKGROUND": song.Background = rawValue.Trim(); break;
-                    case "SAMPLESTART":
-                        if (TryParseFiniteDouble(rawValue, out double sampleStart) && sampleStart > 0.0)
-                            song.SampleStartTicks = ChartTime.FromSeconds(sampleStart).Ticks;
-                        break;
-                    case "OFFSET":
-                        if (TryParseFiniteDouble(rawValue, out double songOffset))
-                            song.OffsetSeconds = songOffset;
-                        break;
-                    case "BPMS":
-                        song.Bpms = ParseBeatValuePairs(rawValue, requirePositiveValue: true);
-                        break;
-                    case "STOPS":
-                        song.Stops = ParseBeatValuePairs(rawValue, requirePositiveValue: true);
-                        break;
-                    case "SCROLLS":
-                        song.Scrolls = ParseBeatValuePairs(rawValue, requirePositiveValue: false);
-                        break;
-                    case "NOTES":
-                        if (!isSsc || activeSsc == null)
-                        {
-                            var built = ParseSmNotesBlock(rawValue, song, warnings);
-                            if (built != null)
-                                song.Charts.Add(built.Value);
-                        }
-                        break;
+                    // Words may hold a ':' that a careful file would write as '\:'.
+                    string Words() => StepText.Words(string.Join(':', tag.Skip(1)));
+                    switch (key)
+                    {
+                        case "TITLE": song.Title = Words(); break;
+                        case "TITLETRANSLIT": song.TitleTranslit = Words(); break;
+                        case "ARTIST": song.Artist = Words(); break;
+                        case "ARTISTTRANSLIT": song.ArtistTranslit = Words(); break;
+                        case "CREDIT": song.Credit = Words(); break;
+                        case "MUSIC": song.Music = Words(); break;
+                        case "BACKGROUND": song.Background = Words(); break;
+                        case "SAMPLESTART":
+                            if (ChartNumber.TryRead(value, out ChartNumber sampleStart) && sampleStart.Value > 0.0)
+                                song.SampleStartTicks = ChartTime.FromSeconds(sampleStart.Value).Ticks;
+                            break;
+                        case "NOTEDATA" when isSsc: chart = new PendingSscChart { Timing = song.Timing.ForChart() }; break;
+                        // A chart of a .sm file: its kind, description, difficulty, meter, radar values and notes.
+                        case "NOTES" or "NOTES2" when !isSsc:
+                            if (tag.Count < 7) break;
+                            string[] about = tag.GetRange(1, 4).Select(StepText.Words).ToArray();
+                            found.Add((about[0], ResolveChartName("", about[2], about[3], about[1]), null, tag[6]));
+                            break;
+                        default:
+                            if (isSsc) song.Timing.ReadSsc(key, value, isOld);
+                            else song.Timing.ReadSm(key, value);
+                            break;
+                    }
                 }
             }
 
-            FlushSscChart();
+            foreach (var (stepsType, name, timing, notes) in found)
+            {
+                if (string.IsNullOrWhiteSpace(notes)) continue;
+                var built = BuildChart(stepsType, name, timing == null ? song.Timing : song.Timing.Of(timing), notes, warnings);
+                if (built != null)
+                    song.Charts.Add(built.Value);
+            }
             return song;
-        }
-
-        private static (OrtmChart Chart, List<OrtmTimingPoint> TimingPoints)? ParseSmNotesBlock(
-            string rawValue,
-            ParsedStepSong song,
-            List<OrtmDiagnostic> warnings)
-        {
-            string[] fields = rawValue.Split(':');
-            if (fields.Length < 6)
-                return null;
-
-            string stepsType = fields[0].Trim();
-            string description = fields[1].Trim();
-            string difficulty = fields[2].Trim();
-            string meter = fields[3].Trim();
-            string noteData = string.Join(":", fields.Skip(5));
-
-            return BuildChart(
-                stepsType,
-                ResolveChartName("", difficulty, meter, description),
-                song.OffsetSeconds,
-                song.Bpms,
-                song.Stops,
-                song.Scrolls,
-                noteData,
-                warnings);
         }
 
         private static int? MapStepsTypeToKeyCount(string stepsType) => stepsType.Trim().ToLowerInvariant() switch
@@ -389,10 +326,7 @@ namespace OpenRT.Formats.Importers
         private static (OrtmChart Chart, List<OrtmTimingPoint> TimingPoints)? BuildChart(
             string stepsType,
             string chartName,
-            double offsetSeconds,
-            List<(double Beat, double Bpm)> bpms,
-            List<(double Beat, double Duration)> stops,
-            List<(double Beat, double Multiplier)> scrolls,
+            StepTiming timing,
             string noteData,
             List<OrtmDiagnostic> warnings)
         {
@@ -403,8 +337,17 @@ namespace OpenRT.Formats.Importers
                 return null;
             }
 
-            var timeline = BuildTimingProfile(offsetSeconds, bpms, stops, scrolls);
-            var notes = ParseNoteData(noteData, keyCount, timeline);
+            StepTimeline timeline = timing.Timeline;
+            var notes = ParseNoteData(noteData, keyCount, timeline, out int lifts, out int fakes);
+            string[] leftOut = new[] { (Count: lifts, Name: "lift note"), (Count: fakes, Name: "fake note") }
+                .Where(kind => kind.Count > 0)
+                .Select(kind => $"{kind.Count} {kind.Name}{(kind.Count == 1 ? "" : "s")}")
+                .ToArray();
+            if (leftOut.Length > 0)
+            {
+                warnings.Add(new OrtmDiagnostic("ERR_IMPORT_NOTES_LEFT_OUT",
+                    $"Left out {string.Join(" and ", leftOut)}, which OpenRT does not play.", chartName));
+            }
 
             var chart = new OrtmChart
             {
@@ -423,311 +366,106 @@ namespace OpenRT.Formats.Importers
             return (chart, timeline.TimingPoints);
         }
 
-        private static List<OrtmNote> ParseNoteData(string noteData, int keyCount, StepTimeline timeline)
+        // An object of a lane by its row; a hold or a roll has the row of its end once that is read. One without a kind is never
+        // judged.
+        private readonly record struct StepObject(long Row, byte Lane, OrtmNoteKind? Kind, long? EndRow = null);
+
+        private static List<OrtmNote> ParseNoteData(string noteData, int keyCount, StepTimeline timeline, out int lifts, out int fakes)
         {
-            var notes = new List<OrtmNote>();
-            var activeHoldStarts = new long?[keyCount];
-            string[] measures = noteData.Split(',');
+            lifts = 0;
+            fakes = 0;
+            var objects = new List<StepObject>();
+            // For each lane, where in that list its last object is, where the hold that has not ended, and where the one that had
+            // not when that hold began. -1 is nowhere.
+            var last = new int[keyCount];
+            var held = new int[keyCount];
+            var before = new int[keyCount];
+            Array.Fill(last, -1);
+            Array.Fill(held, -1);
+            Array.Fill(before, -1);
 
-            for (int measureIndex = 0; measureIndex < measures.Length; measureIndex++)
+            // A lane has room for one object on a row. Of two that fall on one, the later in the file stays.
+            void Place(long row, int lane, OrtmNoteKind? kind)
             {
-                var rows = measures[measureIndex]
-                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(r => r.Trim())
-                    .Where(r => r.Length > 0)
-                    .ToList();
-
-                if (rows.Count == 0) continue;
-
-                double measureStartBeat = measureIndex * 4.0;
-                for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+                if (last[lane] < 0 || objects[last[lane]].Row != row)
                 {
-                    string row = rows[rowIndex];
-                    if (row.Length < keyCount) continue;
+                    last[lane] = objects.Count;
+                    objects.Add(default);
+                }
+                objects[last[lane]] = new StepObject(row, (byte)lane, kind);
+                if (held[lane] == last[lane]) held[lane] = before[lane];
+                if (kind?.HasLength() != true) return;
+                before[lane] = held[lane];
+                held[lane] = last[lane];
+            }
 
-                    double beat = measureStartBeat + (4.0 * rowIndex) / rows.Count;
-                    long ticks = timeline.BeatToTicks(beat);
-
-                    for (int col = 0; col < keyCount; col++)
+            long measureStart = -RowsPerMeasure;
+            foreach (List<string> lines in StepText.Measures(noteData))
+            {
+                measureStart += RowsPerMeasure;
+                for (int lineIndex = 0; lineIndex < lines.Count; lineIndex++)
+                {
+                    string line = lines[lineIndex];
+                    // The nearest row, halves up.
+                    long row = measureStart + (2L * RowsPerMeasure * lineIndex + lines.Count) / (2L * lines.Count);
+                    // A short line fills the first lanes.
+                    for (int lane = 0, at = 0; lane < keyCount && at < line.Length; lane++)
                     {
-                        char ch = row[col];
-                        switch (ch)
+                        char sign = line[at++];
+                        // The number of a key sound may follow in brackets.
+                        if (at < line.Length && line[at] == '[')
+                        {
+                            int end = line.IndexOf(']', at);
+                            at = end < 0 ? line.Length : end + 1;
+                        }
+                        switch (sign)
                         {
                             case '1':
-                                notes.Add(new OrtmNote(ticks, (byte)col, OrtmNoteKind.Tap));
+                                Place(row, lane, OrtmNoteKind.Tap);
                                 break;
                             case '2':
-                            case '4':
-                                activeHoldStarts[col] = ticks;
+                                Place(row, lane, OrtmNoteKind.Hold);
                                 break;
+                            case '4':
+                                Place(row, lane, OrtmNoteKind.Roll);
+                                break;
+                            // An end belongs to a start on an earlier row, also when the next hold already begins on its own.
                             case '3':
-                                if (activeHoldStarts[col] is long startTicks)
-                                {
-                                    long length = ticks - startTicks;
-                                    notes.Add(length > 0
-                                        ? new OrtmNote(startTicks, (byte)col, OrtmNoteKind.Hold, length)
-                                        : new OrtmNote(startTicks, (byte)col, OrtmNoteKind.Tap));
-                                    activeHoldStarts[col] = null;
-                                }
+                                ref int ended = ref (held[lane] >= 0 && objects[held[lane]].Row == row ? ref before[lane] : ref held[lane]);
+                                if (ended < 0) break;
+                                objects[ended] = objects[ended] with { EndRow = row };
+                                ended = -1;
                                 break;
                             case 'M':
-                            case 'm':
-                                notes.Add(new OrtmNote(ticks, (byte)col, OrtmNoteKind.Mine));
+                                Place(row, lane, OrtmNoteKind.Mine);
+                                break;
+                            // A lift, a fake note and a sound that plays by itself are not judged here, but take the place of a note.
+                            case 'L' or 'F' or 'K':
+                                if (sign == 'L') lifts++;
+                                if (sign == 'F') fakes++;
+                                Place(row, lane, null);
                                 break;
                         }
                     }
                 }
             }
 
-            if (notes.Count > 1)
-                notes = notes.OrderBy(n => n.StartTicks).ToList();
-            return notes;
-        }
-
-        private sealed class StepTimeline
-        {
-            private readonly double offsetSeconds;
-            private readonly List<(double Beat, double Bpm)> bpms;
-            private readonly List<(double Beat, double Duration)> stops;
-
-            public List<OrtmTimingPoint> TimingPoints { get; }
-            public List<OrtmScrollVelocity> ScrollVelocities { get; }
-
-            /// <summary>Where the chart's beats stand: one anchor for each tempo change and one where each stop ends.</summary>
-            public List<BeatAnchor> BeatAnchors { get; } = new();
-
-            public StepTimeline(
-                double offsetSeconds,
-                List<(double Beat, double Bpm)> bpms,
-                List<(double Beat, double Duration)> stops,
-                List<OrtmTimingPoint> timingPoints,
-                List<OrtmScrollVelocity> scrollVelocities)
-            {
-                this.offsetSeconds = offsetSeconds;
-                this.bpms = bpms;
-                this.stops = stops;
-                TimingPoints = timingPoints;
-                ScrollVelocities = scrollVelocities;
-            }
-
-            public double BeatToSeconds(double targetBeat)
-            {
-                // Beat 0 occurs at -offsetSeconds; stops at beat b delay all beats strictly greater than b.
-                double seconds = -offsetSeconds;
-                double currentBeat = 0.0;
-                double currentBpm = bpms[0].Bpm;
-
-                if (targetBeat <= 0.0)
-                    return seconds + (targetBeat * 60.0 / currentBpm);
-
-                for (int i = 1; i < bpms.Count; i++)
+            // A hold or a roll without an end is no note, and neither is what Etterna does not judge: the start of one decides
+            // for all of it. Of notes that start together, the one that ends first comes first.
+            return objects
+                .Where(placed => placed.Kind is { } kind && (!kind.HasLength() || placed.EndRow != null) && timeline.IsJudged(placed.Row))
+                .OrderBy(placed => placed.EndRow ?? placed.Row)
+                .Select(placed =>
                 {
-                    if (bpms[i].Beat >= targetBeat)
-                        break;
-                    seconds += (bpms[i].Beat - currentBeat) * (60.0 / currentBpm);
-                    currentBeat = bpms[i].Beat;
-                    currentBpm = bpms[i].Bpm;
-                }
-                seconds += (targetBeat - currentBeat) * (60.0 / currentBpm);
-
-                for (int i = 0; i < stops.Count; i++)
-                {
-                    if (stops[i].Beat < targetBeat)
-                        seconds += stops[i].Duration;
-                    else
-                        break;
-                }
-
-                return seconds;
-            }
-
-            public long BeatToTicks(double beat) => ChartTime.FromSeconds(BeatToSeconds(beat)).Ticks;
+                    long start = timeline.TicksAt(placed.Row);
+                    if (placed.EndRow is not long endRow) return new OrtmNote(start, placed.Lane, placed.Kind!.Value);
+                    long length = timeline.TicksAt(endRow) - start;
+                    return length > 0
+                        ? new OrtmNote(start, placed.Lane, placed.Kind!.Value, length)
+                        : new OrtmNote(start, placed.Lane, OrtmNoteKind.Tap);
+                })
+                .OrderBy(note => note.StartTicks)
+                .ToList();
         }
-
-        private static StepTimeline BuildTimingProfile(
-            double offsetSeconds,
-            List<(double Beat, double Bpm)> rawBpms,
-            List<(double Beat, double Duration)> rawStops,
-            List<(double Beat, double Multiplier)> rawScrolls)
-        {
-            var bpms = NormalizeBeatPairs(rawBpms, defaultAtZero: 120.0);
-            var stops = NormalizeStops(rawStops);
-            var scrolls = NormalizeBeatPairs(rawScrolls, defaultAtZero: null);
-
-            var temp = new StepTimeline(offsetSeconds, bpms, stops, new List<OrtmTimingPoint>(), new List<OrtmScrollVelocity>());
-
-            var timingPoints = new List<OrtmTimingPoint>(bpms.Count);
-            var anchors = new List<BeatAnchor>(bpms.Count + stops.Count);
-            for (int i = 0; i < bpms.Count; i++)
-            {
-                long ticks = temp.BeatToTicks(bpms[i].Beat);
-                anchors.Add(new BeatAnchor(ticks, bpms[i].Beat, 60000.0 / bpms[i].Bpm));
-                timingPoints.Add(new OrtmTimingPoint
-                {
-                    TimeTicks = ticks,
-                    Bpm = bpms[i].Bpm,
-                    MeterNumerator = 4,
-                    MeterDenominator = 4
-                });
-            }
-            timingPoints = timingPoints.OrderBy(tp => tp.TimeTicks).ToList();
-
-            var svList = new List<OrtmScrollVelocity>();
-            for (int i = 0; i < scrolls.Count; i++)
-                svList.Add(new OrtmScrollVelocity(temp.BeatToTicks(scrolls[i].Beat), scrolls[i].Value));
-
-            int tempo = 0;
-            for (int i = 0; i < stops.Count; i++)
-            {
-                double stopStartSec = temp.BeatToSeconds(stops[i].Beat);
-                long startTicks = ChartTime.FromSeconds(stopStartSec).Ticks;
-                long endTicks = ChartTime.FromSeconds(stopStartSec + stops[i].Duration).Ticks;
-                double resumeMultiplier = ActiveScrollMultiplierAt(scrolls, stops[i].Beat);
-                svList.Add(new OrtmScrollVelocity(startTicks, 0.0));
-                if (endTicks > startTicks)
-                    svList.Add(new OrtmScrollVelocity(endTicks, resumeMultiplier));
-                while (tempo + 1 < bpms.Count && bpms[tempo + 1].Beat <= stops[i].Beat) tempo++;
-                anchors.Add(new BeatAnchor(endTicks, stops[i].Beat, 60000.0 / bpms[tempo].Bpm));
-            }
-
-            if (svList.Count > 1)
-                svList = svList.OrderBy(sv => sv.TimeTicks).ToList();
-
-            var timeline = new StepTimeline(offsetSeconds, bpms, stops, timingPoints, svList);
-            // Stable, so that of two anchors at one time the later beat stands last.
-            timeline.BeatAnchors.AddRange(anchors.OrderBy(a => a.TimeTicks).ThenBy(a => a.Beat));
-            return timeline;
-        }
-
-        private static List<(double Beat, double Bpm)> NormalizeBeatPairs(List<(double Beat, double Bpm)> raw, double defaultAtZero)
-        {
-            var byBeat = new SortedDictionary<double, double>();
-            foreach (var (beat, value) in raw)
-            {
-                if (double.IsFinite(beat) && beat >= 0.0 && double.IsFinite(value) && value > 0.0)
-                    byBeat[beat] = value;
-            }
-            if (byBeat.Count == 0)
-                byBeat[0.0] = defaultAtZero;
-            else if (!byBeat.ContainsKey(0.0))
-                byBeat[0.0] = byBeat.First().Value;
-
-            return byBeat.Select(kv => (kv.Key, kv.Value)).ToList();
-        }
-
-        private static List<(double Beat, double Value)> NormalizeBeatPairs(List<(double Beat, double Multiplier)> raw, double? defaultAtZero)
-        {
-            var byBeat = new SortedDictionary<double, double>();
-            foreach (var (beat, value) in raw)
-            {
-                if (double.IsFinite(beat) && beat >= 0.0 && double.IsFinite(value))
-                    byBeat[beat] = value;
-            }
-            if (byBeat.Count == 0 && defaultAtZero is double def)
-                byBeat[0.0] = def;
-            return byBeat.Select(kv => (kv.Key, kv.Value)).ToList();
-        }
-
-        private static List<(double Beat, double Duration)> NormalizeStops(List<(double Beat, double Duration)> raw)
-        {
-            var byBeat = new SortedDictionary<double, double>();
-            foreach (var (beat, duration) in raw)
-            {
-                if (double.IsFinite(beat) && beat >= 0.0 && double.IsFinite(duration) && duration > 0.0)
-                    byBeat[beat] = byBeat.TryGetValue(beat, out double existing) ? existing + duration : duration;
-            }
-            return byBeat.Select(kv => (kv.Key, kv.Value)).ToList();
-        }
-
-        private static double ActiveScrollMultiplierAt(List<(double Beat, double Value)> scrolls, double beat)
-        {
-            double active = 1.0;
-            for (int i = 0; i < scrolls.Count; i++)
-            {
-                if (scrolls[i].Beat <= beat)
-                    active = scrolls[i].Value;
-                else
-                    break;
-            }
-            return active;
-        }
-
-        private static string StripLineComments(string content)
-        {
-            var sb = new StringBuilder(content.Length);
-            using var reader = new StringReader(content);
-            string? line;
-            while ((line = reader.ReadLine()) != null)
-            {
-                int commentIndex = line.IndexOf("//", StringComparison.Ordinal);
-                sb.Append(commentIndex >= 0 ? line.AsSpan(0, commentIndex) : line.AsSpan());
-                sb.Append('\n');
-            }
-            return sb.ToString();
-        }
-
-        private static List<(string Key, string Value)> ParseTags(string content)
-        {
-            var tags = new List<(string, string)>();
-            int i = 0;
-            int len = content.Length;
-            while (i < len)
-            {
-                int hash = content.IndexOf('#', i);
-                if (hash < 0) break;
-
-                int colon = content.IndexOf(':', hash + 1);
-                if (colon < 0) break;
-
-                string key = content.Substring(hash + 1, colon - hash - 1).Trim();
-                int pos = colon + 1;
-                var valueBuilder = new StringBuilder();
-                while (pos < len)
-                {
-                    char ch = content[pos];
-                    if (ch == '\\' && pos + 1 < len)
-                    {
-                        valueBuilder.Append(content[pos + 1]);
-                        pos += 2;
-                        continue;
-                    }
-                    if (ch == ';')
-                    {
-                        pos++;
-                        break;
-                    }
-                    valueBuilder.Append(ch);
-                    pos++;
-                }
-
-                if (key.Length > 0)
-                    tags.Add((key, valueBuilder.ToString()));
-                i = pos;
-            }
-            return tags;
-        }
-
-        private static List<(double Beat, double Value)> ParseBeatValuePairs(string raw, bool requirePositiveValue)
-        {
-            var list = new List<(double, double)>();
-            if (string.IsNullOrWhiteSpace(raw)) return list;
-
-            string[] entries = raw.Split(',', StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < entries.Length; i++)
-            {
-                string entry = entries[i].Trim();
-                int eq = entry.IndexOf('=');
-                if (eq <= 0 || eq >= entry.Length - 1) continue;
-                if (!TryParseFiniteDouble(entry[..eq], out double beat)) continue;
-                if (!TryParseFiniteDouble(entry[(eq + 1)..], out double value)) continue;
-                if (requirePositiveValue && value <= 0.0) continue;
-                list.Add((beat, value));
-            }
-            return list;
-        }
-
-        private static bool TryParseFiniteDouble(string raw, out double value) =>
-            double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
-            && double.IsFinite(value);
     }
 }

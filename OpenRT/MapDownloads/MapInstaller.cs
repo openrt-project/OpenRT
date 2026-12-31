@@ -162,7 +162,7 @@ namespace OpenRT.MapDownloads
             }
         }
 
-        // A set whose charts have no identity yet cannot be compared and counts as the same.
+        // A set whose charts have no identity cannot be compared and counts as the same.
         private static bool Matches(BeatmapSet held, List<string> listed)
         {
             var hashes = held.Difficulties.Select(d => d.ChartHash).Where(h => !string.IsNullOrEmpty(h)).ToHashSet(StringComparer.Ordinal);

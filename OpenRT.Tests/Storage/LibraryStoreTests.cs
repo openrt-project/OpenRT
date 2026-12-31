@@ -136,7 +136,8 @@ namespace OpenRT.Tests.Storage
                 Name = "Hard",
                 EntryName = "chart:0",
                 ChartHash = new string('a', 64),
-                EarlierChartHash = new string('b', 64),
+                FirstTicks = -1_234_567,
+                RatingHash = new string('b', 32),
                 BackgroundFilePath = set.BackgroundFilePath,
                 IsLoaded = false
             });
@@ -171,7 +172,8 @@ namespace OpenRT.Tests.Storage
             Assert.That(set.BackgroundFilePath, Is.EqualTo(Path.Combine(song, "art", "bg.png")));
             Assert.That(difficulty.BackgroundFilePath, Is.EqualTo(set.BackgroundFilePath));
             Assert.That(set.AudioIsKeySound, Is.True);
-            Assert.That(difficulty.EarlierChartHash, Is.EqualTo(new string('b', 64)));
+            Assert.That(difficulty.FirstTicks, Is.EqualTo(-1_234_567));
+            Assert.That(difficulty.RatingHash, Is.EqualTo(new string('b', 32)));
             Assert.That(store.GetConversionStates().Keys, Is.EqualTo(new[] { archive }), "a song folder has nothing to convert");
 
             store.ApplyChanges(

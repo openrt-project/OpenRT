@@ -47,8 +47,8 @@ namespace OpenRT.Tests.Library
             {
                 var listed = remembered.Single(s => s.Meta.SongName == direct.Meta.SongName);
                 Assert.That(listed.SetKey, Is.EqualTo(direct.SetKey), "likes find the song");
-                Assert.That(listed.Difficulties.Select(d => (d.ChartHash, d.EarlierChartHash)),
-                    Is.EqualTo(direct.Difficulties.Select(d => (d.ChartHash, d.EarlierChartHash))), "scores find the chart");
+                Assert.That(listed.Difficulties.Select(d => (d.ChartHash, d.FirstTicks, d.RatingHash)),
+                    Is.EqualTo(direct.Difficulties.Select(d => (d.ChartHash, d.FirstTicks, d.RatingHash))), "scores find the chart");
             }
         }
 

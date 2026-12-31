@@ -35,8 +35,8 @@ namespace OpenRT.Formats.Importers
 
         private static readonly string[] Extensions = { BmsExtension, BmeExtension, BmlExtension, PmsExtension };
 
-        // Placing a note walks the stops before it, so the two counts multiply. This many steps take a few seconds.
-        private const long MaxStopSteps = 2_000_000_000;
+        // The stops of a chart times its objects in lanes. Real charts stay far below this, and one above is damaged.
+        private const long MaxStopsTimesObjects = 2_000_000_000;
 
         // A note is made of two objects in lanes at most, the two ends of a long note or a note and its #LNOBJ marker, so a
         // chart with more objects than this has more notes than a map can hold.
@@ -129,11 +129,7 @@ namespace OpenRT.Formats.Importers
         private ChartImportResult Read(ISongFiles files, IReadOnlyList<string> charts, CancellationToken stop)
         {
             var warnings = new List<OrtmDiagnostic>();
-            // Own is the chart as earlier builds read it, with the identity its own tempos gave it, when that was another.
-            var playable = new List<(ParsedMeasureChart Parsed, OrtmChart Chart, (ParsedMeasureChart Parsed, OrtmChart Chart)? Own)>();
-            // The timing of the folder's first readable chart, playable or not: earlier builds hashed every chart of a
-            // folder against it, and plays saved by them carry those hashes.
-            List<OrtmTimingPoint>? firstFileTiming = null;
+            var playable = new List<(ParsedMeasureChart Parsed, OrtmChart Chart)>();
 
             foreach (string file in charts)
             {
@@ -144,13 +140,8 @@ namespace OpenRT.Formats.Importers
                     bool isBme = string.Equals(Path.GetExtension(file), BmeExtension, StringComparison.OrdinalIgnoreCase);
                     var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
                     string content = ChartText.Decode(ChartImportUtilities.ReadChartBytes(chartFile));
-                    string fallbackName = Path.GetFileNameWithoutExtension(file);
-                    var parsed = ParseMeasureText(content, fallbackName, isPms, isBme, earlierReading: false);
-                    var earlier = parsed.MayHaveBeenReadOtherwise ? ReadAsEarlier(content, fallbackName, isPms, isBme) : null;
-                    firstFileTiming ??= earlier?.Parsed.TimingPoints ?? parsed.TimingPoints;
-
-                    var chart = ToChart(parsed);
-                    playable.Add((parsed, chart, earlier?.Chart.ChartHash == chart.ChartHash ? null : earlier));
+                    var parsed = ParseMeasureText(content, Path.GetFileNameWithoutExtension(file), isPms, isBme);
+                    playable.Add((parsed, ToChart(parsed)));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
@@ -201,9 +192,8 @@ namespace OpenRT.Formats.Importers
 
             map.TimingPoints = new List<OrtmTimingPoint>(primary.TimingPoints);
             var addedBackgrounds = new HashSet<string>(StringComparer.Ordinal);
-            var earlierHashes = new List<string?>(playable.Count);
 
-            foreach (var (parsed, chart, own) in playable)
+            foreach (var (parsed, chart) in playable)
             {
                 string? resolvedBg = ResolveChartBackground(parsed, files);
                 string? rawBgName = parsed.StageFile ?? parsed.Banner ?? parsed.BackBmp;
@@ -218,21 +208,14 @@ namespace OpenRT.Formats.Importers
                         map.Backgrounds.Add(safeBg);
                 }
 
-                // Plays of a chart that is read another way were saved by the identity it had by its own tempos; the one
-                // against the folder's first chart is older still, and a chart has room for one.
-                string? earlier = own?.Chart.ChartHash;
-                if (earlier == null && firstFileTiming != null && !ChartImportUtilities.TimingPointsEqual(firstFileTiming, parsed.TimingPoints))
+                // A map holds one timing list, and a chart that differs from it keeps its own.
+                chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
+                // The song file is the music, so it is not a sound to play over itself.
+                if (!oneSong)
                 {
-                    chart.Play.TimingPoints = parsed.TimingPoints;
-                    earlier = ChartIdentity.ComputeFromModel(firstFileTiming, chart.Play);
-                }
-                earlierHashes.Add(earlier);
-
-                Complete(chart, parsed);
-                if (own is { } was)
-                {
-                    was.Chart.Background = chart.Background;
-                    Complete(was.Chart, was.Parsed);
+                    chart.Sounds = parsed.Sounds;
+                    chart.BackgroundSounds = parsed.BackgroundSounds;
+                    chart.PlaysNoMusic = parsed.Sounds.Count > 0;
                 }
                 map.Charts.Add(chart);
             }
@@ -248,22 +231,8 @@ namespace OpenRT.Formats.Importers
                 }
             }
 
-            // What a chart takes from its set, once its identity is made: a map holds one timing list, and a chart that
-            // differs from it keeps its own.
-            void Complete(OrtmChart chart, ParsedMeasureChart parsed)
-            {
-                chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
-                // The song file is the music, so it is not a sound to play over itself.
-                if (oneSong) return;
-                chart.Sounds = parsed.Sounds;
-                chart.BackgroundSounds = parsed.BackgroundSounds;
-                chart.PlaysNoMusic = parsed.Sounds.Count > 0;
-            }
-
             return new ChartImportResult(map, assetPaths, warnings, Array.Empty<OrtmDiagnostic>(), FormatId)
             {
-                EarlierChartHashes = earlierHashes,
-                EarlierCharts = playable.Select(p => p.Own?.Chart).ToList(),
                 AudioIsKeySound = resolvedAudio != null && !IsSongRecording(primary, files, resolvedAudio)
             };
         }
@@ -282,22 +251,8 @@ namespace OpenRT.Formats.Importers
                 ScrollVelocities = parsed.ScrollVelocities,
                 BeatAnchors = parsed.BeatAnchors
             };
-            chart.ChartHash = ChartIdentity.ComputeFromModel(parsed.TimingPoints, chart.Play);
+            NotesIdentity.Give(chart);
             return chart;
-        }
-
-        // The chart as earlier builds read it, or null when they could not.
-        private static (ParsedMeasureChart Parsed, OrtmChart Chart)? ReadAsEarlier(string content, string fallbackName, bool isPms, bool isBme)
-        {
-            try
-            {
-                var parsed = ParseMeasureText(content, fallbackName, isPms, isBme, earlierReading: true);
-                return (parsed, ToChart(parsed));
-            }
-            catch (Exception ex) when (ex is InvalidDataException || ex is OverflowException)
-            {
-                return null;
-            }
         }
 
         // The format has no notion of a song file: everything heard is a sound the chart places. A recording of the whole
@@ -381,17 +336,11 @@ namespace OpenRT.Formats.Importers
 
             // The #BPMxx, #STOPxx and #LNOBJ ids as the chart writes them, in its order. Whether two cases are one id is
             // known only once every line is read, since #BASE may come after them.
-            public List<(string Id, double Bpm)> TempoDefinitions { get; } = new();
-            public List<(string Id, double Units)> StopDefinitions { get; } = new();
+            public List<(string Id, ChartNumber Bpm)> TempoDefinitions { get; } = new();
+            public List<(string Id, ChartNumber Units)> StopDefinitions { get; } = new();
             public List<string> LongNoteEndIds { get; } = new();
             public bool Base62 { get; set; }
             public int? Rank { get; set; }
-
-            /// <summary>
-            /// Whether 0.1.0-alpha.1 and builds before it may have read the chart another way, and so given it another
-            /// identity.
-            /// </summary>
-            public bool MayHaveBeenReadOtherwise => Base62 || Rank == 4;
 
             public double? VolumeWav { get; set; }
             public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
@@ -407,15 +356,13 @@ namespace OpenRT.Formats.Importers
 
         private readonly record struct RawChannelLine(int Measure, string Channel, string Data);
 
-        // With earlierReading, a chart is read as 0.1.0-alpha.1 read it: tempo, stop and #LNOBJ ids that differ only in case
-        // are one id in every chart, and #RANK 4 has the difficulty of #RANK 2.
-        private static ParsedMeasureChart ParseMeasureText(string content, string fallbackName, bool isPms, bool isBme, bool earlierReading)
+        private static ParsedMeasureChart ParseMeasureText(string content, string fallbackName, bool isPms, bool isBme)
         {
             var chart = new ParsedMeasureChart { FallbackName = string.IsNullOrWhiteSpace(fallbackName) ? "Normal" : fallbackName };
-            double initialBpm = 130.0;
+            ChartNumber initialBpm = ChartNumber.Whole(130);
             int? difficultyCode = null;
             string playLevel = "";
-            var measureLengths = new Dictionary<int, double>();
+            var measureLengths = new Dictionary<int, ChartNumber>();
             var dataLines = new List<RawChannelLine>();
 
             var branches = new MeasureBranches();
@@ -437,8 +384,8 @@ namespace OpenRT.Formats.Importers
                 {
                     if (channel == "02")
                     {
-                        if (double.TryParse(data.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double mLen)
-                            && double.IsFinite(mLen) && mLen > 0.0 && mLen <= 1024.0)
+                        // A length above 0 can still round to 0: such a measure is over at once.
+                        if (ChartNumber.TryRead(data, out ChartNumber mLen) && mLen.Value > 0.0 && mLen.Exact <= 1024 * ChartNumber.One)
                             measureLengths[measure] = mLen;
                     }
                     else
@@ -452,7 +399,7 @@ namespace OpenRT.Formats.Importers
             }
 
             if (chart.Rank is { } rank)
-                chart.OverallDifficulty = MapRankToOverallDifficulty(earlierReading && rank == 4 ? 2 : rank);
+                chart.OverallDifficulty = MapRankToOverallDifficulty(rank);
 
             chart.ChartName = ResolveMeasureChartName(chart.Subtitle, difficultyCode, playLevel, chart.FallbackName);
 
@@ -460,11 +407,12 @@ namespace OpenRT.Formats.Importers
             foreach (var m in measureLengths.Keys) if (m > maxMeasure) maxMeasure = m;
             foreach (var dl in dataLines) if (dl.Measure > maxMeasure) maxMeasure = dl.Measure;
 
-            double[] measureStartBeats = new double[maxMeasure + 2];
+            // In trillionths of a beat.
+            var measureStarts = new Int128[maxMeasure + 2];
             for (int m = 0; m <= maxMeasure; m++)
             {
-                double length = measureLengths.TryGetValue(m, out double l) ? l : 1.0;
-                measureStartBeats[m + 1] = measureStartBeats[m] + (4.0 * length);
+                Int128 length = measureLengths.TryGetValue(m, out ChartNumber l) ? l.Exact : ChartNumber.One;
+                measureStarts[m + 1] = measureStarts[m] + 4 * length;
             }
 
             var lanes = MeasureLanes.Read(dataLines.Select(d => (d.Channel, d.Data)).ToList(), isPms, isBme);
@@ -473,14 +421,14 @@ namespace OpenRT.Formats.Importers
             chart.TwoHalves = lanes.TwoHalves;
 
             // Only a base 62 chart tells two cases of an id apart.
-            var ids = chart.Base62 && !earlierReading ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
-            var extendedBpms = new Dictionary<string, double>(ids);
+            var ids = chart.Base62 ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+            var extendedBpms = new Dictionary<string, ChartNumber>(ids);
             foreach (var (id, bpm) in chart.TempoDefinitions) extendedBpms[id] = bpm;
-            var stopDefs = new Dictionary<string, double>(ids);
+            var stopDefs = new Dictionary<string, ChartNumber>(ids);
             foreach (var (id, units) in chart.StopDefinitions) stopDefs[id] = units;
             var lnObjIds = new HashSet<string>(chart.LongNoteEndIds, ids);
 
-            BuildTimelineAndNotes(chart, initialBpm, extendedBpms, stopDefs, lnObjIds, measureStartBeats, dataLines, lanes);
+            BuildTimelineAndNotes(chart, initialBpm, extendedBpms, stopDefs, lnObjIds, measureStarts, dataLines, lanes);
             return chart;
         }
 
@@ -505,7 +453,7 @@ namespace OpenRT.Formats.Importers
         private static void ParseHeaderDirective(
             string line,
             ParsedMeasureChart chart,
-            ref double initialBpm,
+            ref ChartNumber initialBpm,
             ref int? difficultyCode,
             ref string playLevel)
         {
@@ -517,15 +465,13 @@ namespace OpenRT.Formats.Importers
 
             if (cmd.Length == 5 && cmd.StartsWith("BPM", StringComparison.Ordinal))
             {
-                if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double extBpm)
-                    && double.IsFinite(extBpm) && extBpm > 0.0)
+                if (ChartNumber.TryRead(val, out ChartNumber extBpm) && extBpm.Exact > 0)
                     chart.TempoDefinitions.Add((line.Substring(4, 2), extBpm));
                 return;
             }
             if (cmd.Length == 6 && cmd.StartsWith("STOP", StringComparison.Ordinal))
             {
-                if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double stopVal)
-                    && double.IsFinite(stopVal) && stopVal > 0.0)
+                if (ChartNumber.TryRead(val, out ChartNumber stopVal) && stopVal.Exact > 0)
                     chart.StopDefinitions.Add((line.Substring(5, 2), stopVal));
                 return;
             }
@@ -561,8 +507,7 @@ namespace OpenRT.Formats.Importers
                         difficultyCode = diff;
                     break;
                 case "BPM":
-                    if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double bpm)
-                        && double.IsFinite(bpm) && bpm > 0.0)
+                    if (ChartNumber.TryRead(val, out ChartNumber bpm) && bpm.Exact > 0)
                         initialBpm = bpm;
                     break;
                 case "RANK":
@@ -607,17 +552,17 @@ namespace OpenRT.Formats.Importers
             return fallbackName;
         }
 
-        private readonly record struct MeasureEvent(double Beat, double Bpm, double StopUnits, bool IsBpm);
+        private readonly record struct MeasureEvent(BeatPlace Beat, ChartNumber Value, bool IsBpm);
         // Written is the object's id in the case the chart writes it.
-        private readonly record struct RawLaneEvent(double Beat, int Lane, string Written);
+        private readonly record struct RawLaneEvent(BeatPlace Beat, int Lane, string Written);
 
         private static void BuildTimelineAndNotes(
             ParsedMeasureChart chart,
-            double initialBpm,
-            Dictionary<string, double> extendedBpms,
-            Dictionary<string, double> stopDefs,
+            ChartNumber initialBpm,
+            Dictionary<string, ChartNumber> extendedBpms,
+            Dictionary<string, ChartNumber> stopDefs,
             HashSet<string> lnObjIds,
-            double[] measureStartBeats,
+            Int128[] measureStarts,
             List<RawChannelLine> dataLines,
             MeasureLanes lanes)
         {
@@ -626,11 +571,11 @@ namespace OpenRT.Formats.Importers
             var lnEvents = new List<RawLaneEvent>();
             var mineEvents = new List<RawLaneEvent>();
             var sounds = new MeasureSounds(chart.SoundDefinitions, chart.Base62, chart.VolumeWav);
-            var background = new List<(double Beat, int Sound)>();
+            var background = new List<(BeatPlace Beat, int Sound)>();
             // Long note ends of channels that have no lane, with the channel in place of a lane.
             var leftOutLong = new List<RawLaneEvent>();
 
-            void PlaceInBackground(double beat, int sound)
+            void PlaceInBackground(BeatPlace beat, int sound)
             {
                 if (sound == 0) return;
                 RequireRoom(background.Count);
@@ -645,8 +590,8 @@ namespace OpenRT.Formats.Importers
 
             foreach (var dl in dataLines)
             {
-                double mStart = measureStartBeats[dl.Measure];
-                double mSpan = measureStartBeats[dl.Measure + 1] - mStart;
+                Int128 mStart = measureStarts[dl.Measure];
+                Int128 mSpan = measureStarts[dl.Measure + 1] - mStart;
                 int count = dl.Data.Length / 2;
                 if (count <= 0) continue;
 
@@ -656,7 +601,7 @@ namespace OpenRT.Formats.Importers
                     string token = written.ToUpperInvariant();
                     if (token == "00") continue;
 
-                    double beat = mStart + (mSpan * i) / count;
+                    BeatPlace beat = BeatPlace.InMeasure(mStart, mSpan, i, count);
                     if (dl.Channel == "01")
                     {
                         if (chart.BgmWavIds.Count < 8)
@@ -667,19 +612,19 @@ namespace OpenRT.Formats.Importers
                     if (dl.Channel == "03")
                     {
                         if (int.TryParse(token, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int hexBpm) && hexBpm > 0)
-                            timingEvents.Add(new MeasureEvent(beat, hexBpm, 0.0, IsBpm: true));
+                            timingEvents.Add(new MeasureEvent(beat, ChartNumber.Whole(hexBpm), IsBpm: true));
                         continue;
                     }
                     if (dl.Channel == "08")
                     {
-                        if (extendedBpms.TryGetValue(written, out double extBpm) && extBpm > 0.0)
-                            timingEvents.Add(new MeasureEvent(beat, extBpm, 0.0, IsBpm: true));
+                        if (extendedBpms.TryGetValue(written, out ChartNumber extBpm))
+                            timingEvents.Add(new MeasureEvent(beat, extBpm, IsBpm: true));
                         continue;
                     }
                     if (dl.Channel == "09")
                     {
-                        if (stopDefs.TryGetValue(written, out double stopUnits) && stopUnits > 0.0)
-                            timingEvents.Add(new MeasureEvent(beat, 0.0, stopUnits, IsBpm: false));
+                        if (stopDefs.TryGetValue(written, out ChartNumber stopUnits))
+                            timingEvents.Add(new MeasureEvent(beat, stopUnits, IsBpm: false));
                         continue;
                     }
 
@@ -705,97 +650,39 @@ namespace OpenRT.Formats.Importers
                 }
             }
 
-            // Sort timing events by beat; at identical beat, BPM updates apply before STOP duration is computed.
-            timingEvents.Sort((a, b) =>
+            var changes = new List<BeatChange> { new(BeatPlace.At(0), BeatChangeKind.Tempo, initialBpm) };
+            ChartNumber tempo = initialBpm;
+            // By beat. On one beat the tempos come first, because a stop lasts as long as its tempo says, and of several
+            // tempos the last one written counts. OrderBy keeps their order; List.Sort does not.
+            foreach (var ev in timingEvents.OrderBy(ev => ev.Beat).ThenBy(ev => ev.IsBpm ? 0 : 1))
             {
-                int c = a.Beat.CompareTo(b.Beat);
-                if (c != 0) return c;
-                return a.IsBpm == b.IsBpm ? 0 : (a.IsBpm ? -1 : 1);
-            });
-
-            var bpmSegments = new List<(double Beat, double TimeSec, double Bpm)> { (0.0, 0.0, initialBpm) };
-            var stopWindows = new List<(double Beat, double StartSec, double DurationSec)>();
-            double curBeat = 0.0;
-            double curTime = 0.0;
-            double curBpm = initialBpm;
-
-            foreach (var ev in timingEvents)
-            {
-                if (ev.Beat > curBeat)
+                if (!ev.IsBpm)
                 {
-                    curTime += (ev.Beat - curBeat) * (60.0 / curBpm);
-                    curBeat = ev.Beat;
+                    changes.Add(new BeatChange(ev.Beat, BeatChangeKind.Stop, Length: BeatClock.LengthOfStop(ev.Value, tempo)));
+                    continue;
                 }
-
-                if (ev.IsBpm)
-                {
-                    curBpm = ev.Bpm;
-                    if (bpmSegments[^1].Beat == curBeat)
-                        bpmSegments[^1] = (curBeat, curTime, curBpm);
-                    else
-                        bpmSegments.Add((curBeat, curTime, curBpm));
-                }
-                else
-                {
-                    // 192 stop units = 1 4/4 measure = 4 beats, so 1 beat = 48 stop units.
-                    double durationSec = (ev.StopUnits / 48.0) * (60.0 / curBpm);
-                    stopWindows.Add((curBeat, curTime, durationSec));
-                    curTime += durationSec;
-                }
+                tempo = ev.Value;
+                if (changes[^1].Beat.CompareTo(ev.Beat) == 0) changes.RemoveAt(changes.Count - 1);
+                changes.Add(new BeatChange(ev.Beat, BeatChangeKind.Tempo, tempo));
             }
+            int stops = changes.Count(change => change.Kind == BeatChangeKind.Stop), tempos = changes.Count - stops;
 
-            // A chart over the limit can never be kept, so no time is spent placing its notes.
-            if (bpmSegments.Count > OrtmPackage.MaxTimingPoints)
-                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: timing point count {bpmSegments.Count} exceeds limit {OrtmPackage.MaxTimingPoints}.");
+            // A chart that states more tempos than a map holds is damaged, so no time is spent placing its notes.
+            if (tempos > OrtmPackage.MaxTimingPoints)
+                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: timing point count {tempos} exceeds limit {OrtmPackage.MaxTimingPoints}.");
 
-            // Every stop writes at least one scroll change, so more stops than changes can never be kept either.
+            // Every stop writes at least one scroll change, so more stops than changes can never be kept.
             long placed = tapEvents.Count + lnEvents.Count + mineEvents.Count;
-            if (stopWindows.Count > OrtmPackage.MaxScrollVelocitiesPerChart || stopWindows.Count * placed > MaxStopSteps)
-                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: {stopWindows.Count} stops for {placed} objects exceed the limit.");
+            if (stops > OrtmPackage.MaxScrollVelocitiesPerChart || stops * placed > MaxStopsTimesObjects)
+                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: {stops} stops for {placed} objects exceed the limit.");
 
-            // Seconds at the start of each tempo segment, stops apart. They are added up one segment after another,
-            // which is what fixes the last bit of a note's time and so the chart's identity.
-            var segmentStarts = new double[bpmSegments.Count];
-            for (int i = 1; i < bpmSegments.Count; i++)
-                segmentStarts[i] = segmentStarts[i - 1] + (bpmSegments[i].Beat - bpmSegments[i - 1].Beat) * (60.0 / bpmSegments[i - 1].Bpm);
-
-            double SecondsWithoutStops(double beat)
-            {
-                // The last segment that starts before the beat, or the first one.
-                int segment = 0;
-                for (int low = 1, high = bpmSegments.Count - 1; low <= high;)
+            var clock = new BeatClock(0, changes);
+            chart.TimingPoints = clock.Steps
+                .Where(step => step.Kind == BeatChangeKind.Tempo)
+                .Select(step => new OrtmTimingPoint
                 {
-                    int middle = low + (high - low) / 2;
-                    if (bpmSegments[middle].Beat < beat)
-                    {
-                        segment = middle;
-                        low = middle + 1;
-                    }
-                    else
-                    {
-                        high = middle - 1;
-                    }
-                }
-
-                return segmentStarts[segment] + (beat - bpmSegments[segment].Beat) * (60.0 / bpmSegments[segment].Bpm);
-            }
-
-            long BeatToTicks(double beat)
-            {
-                double t = SecondsWithoutStops(beat);
-                for (int i = 0; i < stopWindows.Count; i++)
-                {
-                    if (stopWindows[i].Beat < beat) t += stopWindows[i].DurationSec;
-                    else break;
-                }
-                return ChartTime.FromSeconds(t).Ticks;
-            }
-
-            chart.TimingPoints = bpmSegments
-                .Select(s => new OrtmTimingPoint
-                {
-                    TimeTicks = ChartTime.FromSeconds(s.TimeSec).Ticks,
-                    Bpm = s.Bpm,
+                    TimeTicks = step.EndTicks,
+                    Bpm = step.Bpm,
                     MeterNumerator = 4,
                     MeterDenominator = 4
                 })
@@ -803,18 +690,16 @@ namespace OpenRT.Formats.Importers
                 .ToList();
 
             var svs = new List<OrtmScrollVelocity>();
-            foreach (var sw in stopWindows)
+            foreach (var stop in clock.Steps.Where(step => step.Kind == BeatChangeKind.Stop))
             {
-                long startTicks = ChartTime.FromSeconds(sw.StartSec).Ticks;
-                long endTicks = ChartTime.FromSeconds(sw.StartSec + sw.DurationSec).Ticks;
-                svs.Add(new OrtmScrollVelocity(startTicks, 0.0));
-                if (endTicks > startTicks)
-                    svs.Add(new OrtmScrollVelocity(endTicks, 1.0));
+                svs.Add(new OrtmScrollVelocity(stop.StartTicks, 0.0));
+                if (stop.EndTicks > stop.StartTicks)
+                    svs.Add(new OrtmScrollVelocity(stop.EndTicks, 1.0));
             }
             if (svs.Count > 1)
                 svs = svs.OrderBy(sv => sv.TimeTicks).ToList();
             chart.ScrollVelocities = svs;
-            chart.BeatAnchors = BeatAnchorsOf(measureStartBeats, bpmSegments, stopWindows, SecondsWithoutStops);
+            chart.BeatAnchors = BeatAnchorsOf(measureStarts, clock);
 
             var notes = new List<OrtmNote>(tapEvents.Count + lnEvents.Count / 2 + mineEvents.Count);
 
@@ -825,7 +710,7 @@ namespace OpenRT.Formats.Importers
                 var laneNotes = new List<OrtmNote>(ordered.Count);
                 foreach (var ev in ordered)
                 {
-                    long ticks = BeatToTicks(ev.Beat);
+                    long ticks = clock.TicksAt(ev.Beat);
                     if (lnObjIds.Contains(ev.Written) && laneNotes.Count > 0)
                     {
                         var prev = laneNotes[^1];
@@ -853,11 +738,11 @@ namespace OpenRT.Formats.Importers
                 var ordered = group.OrderBy(e => e.Beat).ToList();
                 for (int i = 0; i < ordered.Count; i += 2)
                 {
-                    long startTicks = BeatToTicks(ordered[i].Beat);
+                    long startTicks = clock.TicksAt(ordered[i].Beat);
                     int sound = sounds.Use(ordered[i].Written);
                     if (i + 1 < ordered.Count)
                     {
-                        long endTicks = BeatToTicks(ordered[i + 1].Beat);
+                        long endTicks = clock.TicksAt(ordered[i + 1].Beat);
                         long length = endTicks - startTicks;
                         int end = EndSound(sound, ordered[i + 1].Written);
                         if (length > 0)
@@ -891,7 +776,7 @@ namespace OpenRT.Formats.Importers
             }
 
             foreach (var ev in mineEvents)
-                notes.Add(new OrtmNote(BeatToTicks(ev.Beat), (byte)ev.Lane, OrtmNoteKind.Mine));
+                notes.Add(new OrtmNote(clock.TicksAt(ev.Beat), (byte)ev.Lane, OrtmNoteKind.Mine));
 
             if (notes.Count > 1)
                 notes = notes.OrderBy(n => n.StartTicks).ThenBy(n => n.Key).ToList();
@@ -899,77 +784,32 @@ namespace OpenRT.Formats.Importers
             chart.Sounds = sounds.Used();
             if (background.Count == 0) return;
 
-            // A note adds the stops before it one by one, which fixes the last bit of its time and so the chart's
-            // identity. Sounds have no part in that and can be tens of thousands, so they take a running total.
-            var stopTotals = StopTotals(stopWindows);
-
             chart.BackgroundSounds = background
                 .OrderBy(sound => sound.Beat)
-                .Select(sound => new BackgroundSound(
-                    ChartTime.FromSeconds(SecondsWithoutStops(sound.Beat) + stopTotals[StopsBefore(stopWindows, sound.Beat)]).Ticks,
-                    sound.Sound,
-                    sounds.Volume))
+                .Select(sound => new BackgroundSound(clock.TicksAt(sound.Beat), sound.Sound, sounds.Volume))
                 .ToArray();
-        }
-
-        // The seconds of all stops before each stop, with the total of all of them at the end.
-        private static double[] StopTotals(List<(double Beat, double StartSec, double DurationSec)> stopWindows)
-        {
-            var totals = new double[stopWindows.Count + 1];
-            for (int i = 0; i < stopWindows.Count; i++)
-                totals[i + 1] = totals[i] + stopWindows[i].DurationSec;
-            return totals;
-        }
-
-        private static int StopsBefore(List<(double Beat, double StartSec, double DurationSec)> stopWindows, double beat)
-        {
-            int low = 0, high = stopWindows.Count;
-            while (low < high)
-            {
-                int middle = low + (high - low) / 2;
-                if (stopWindows[middle].Beat < beat) low = middle + 1;
-                else high = middle;
-            }
-            return low;
         }
 
         // Where the chart's beats stand: one anchor for each tempo change, one where each stop ends and one at each measure
         // line, where the beat starts anew. A measure need not hold a whole number of beats, and its own beats are the ones
         // its notes are written on.
-        private static List<BeatAnchor> BeatAnchorsOf(
-            double[] measureStartBeats,
-            List<(double Beat, double TimeSec, double Bpm)> bpmSegments,
-            List<(double Beat, double StartSec, double DurationSec)> stopWindows,
-            Func<double, double> secondsWithoutStops)
+        private static List<BeatAnchor> BeatAnchorsOf(Int128[] measureStarts, BeatClock clock)
         {
-            var stopTotals = StopTotals(stopWindows);
-            var anchors = new List<BeatAnchor>(measureStartBeats.Length + bpmSegments.Count + stopWindows.Count);
-            int measure = 0, tempo = 0;
-
-            void Add(double beat, int stopsPassed)
-            {
-                double seconds = secondsWithoutStops(beat) + stopTotals[stopsPassed];
-                anchors.Add(new BeatAnchor(
-                    ChartTime.FromSeconds(seconds).Ticks,
-                    beat - measureStartBeats[measure],
-                    60000.0 / bpmSegments[tempo].Bpm));
-            }
-
-            void MoveTo(double beat)
-            {
-                while (measure + 1 < measureStartBeats.Length && measureStartBeats[measure + 1] <= beat) measure++;
-                while (tempo + 1 < bpmSegments.Count && bpmSegments[tempo + 1].Beat <= beat) tempo++;
-            }
-
-            var places = measureStartBeats.Select(beat => (Beat: beat, Stop: -1))
-                .Concat(bpmSegments.Select(segment => (segment.Beat, Stop: -1)))
-                .Concat(stopWindows.Select((window, index) => (window.Beat, Stop: index)))
+            var measures = Array.ConvertAll(measureStarts, BeatPlace.At);
+            var anchors = new List<BeatAnchor>(measures.Length + clock.Steps.Count);
+            int measure = 0;
+            // The first step is the tempo of the first measure line.
+            double bpm = clock.Steps[0].Bpm;
+            var places = measures.Select(beat => (Beat: beat, Step: default(BeatStep?)))
+                .Concat(clock.Steps.Select(step => (step.Beat, Step: (BeatStep?)step)))
                 .OrderBy(place => place.Beat)
-                .ThenBy(place => place.Stop);
-            foreach (var (beat, stop) in places)
+                // A measure line is where the notes of its beat are: after a tempo and before a stop.
+                .ThenBy(place => place.Step?.Kind ?? BeatChangeKind.Delay);
+            foreach (var (beat, step) in places)
             {
-                MoveTo(beat);
-                Add(beat, stop < 0 ? StopsBefore(stopWindows, beat) : stop + 1);
+                while (measure + 1 < measures.Length && measures[measure + 1].CompareTo(beat) <= 0) measure++;
+                bpm = step?.Bpm ?? bpm;
+                anchors.Add(new BeatAnchor(step?.EndTicks ?? clock.TicksAt(beat), beat.Beats - measures[measure].Beats, 60000.0 / bpm));
             }
             return anchors;
         }

@@ -17,7 +17,7 @@ namespace OpenRT.Tests.Formats
     public class KeymodeFormatTests
     {
         private const string ExpectedWorkedExampleHash =
-            "3af1cd7973458c04fc1216f0798fd1095ab76db2a4f9a0091c75263f9936c5cf";
+            "21ed58bda61f5b5af815644c6f4c4bca3ac7bcd16259e5087f7dd41670d6a147";
 
         private string root = "";
 
@@ -114,7 +114,6 @@ namespace OpenRT.Tests.Formats
             byte[] cbor = OrtmPackage.EncodeMapCbor(map);
 
             Assert.That(map.Charts[0].ChartHash, Is.EqualTo(ExpectedWorkedExampleHash));
-            Assert.That(ChartIdentity.ComputeFromModel(map.TimingPoints, map.Charts[0].Play), Is.EqualTo(ExpectedWorkedExampleHash));
 
             var rootMap = ReadUIntMap(cbor);
             Assert.That(ReadVersionPair(rootMap[0]), Is.EqualTo((1, 0)));
@@ -237,24 +236,9 @@ namespace OpenRT.Tests.Formats
             Assert.That(c8.TimingPoints!.Select(tp => (tp.TimeTicks, tp.Bpm, tp.MeterNumerator, tp.MeterDenominator)).ToArray(),
                 Is.EqualTo(new[] { (0L, 175.0, 3, 4), (5_000_000L, 190.0, 4, 4) }));
 
-            // ChartIdentity.ComputeFromModel matches OrtmPackage.Read hashes byte-for-byte.
-            for (int i = 0; i < read.Map.Charts.Count; i++)
-            {
-                string fromModel = ChartIdentity.ComputeFromModel(map.TimingPoints, map.Charts[i].Play);
-                Assert.That(fromModel, Is.EqualTo(read.Map.Charts[i].ChartHash));
-            }
-
-            // Changing SV, scratch mask, or per-chart timing changes ChartIdentity.
-            var mutatedPlay = new OrtmPlay
-            {
-                OverallDifficulty = c8.OverallDifficulty,
-                Mode = c8.Mode,
-                KeyCount = c8.KeyCount,
-                ScratchMask = 1UL << 7,
-                Notes = new List<OrtmNote>(c8.Notes),
-                TimingPoints = new List<OrtmTimingPoint>(c8.TimingPoints!)
-            };
-            Assert.That(ChartIdentity.ComputeFromModel(map.TimingPoints, mutatedPlay), Is.Not.EqualTo(c8.ChartHash));
+            // The package gives the identities the encoder gave the charts it wrote.
+            Assert.That(read.Map.Charts.Select(c => (c.ChartHash, c.FirstTicks)), Is.EqualTo(map.Charts.Select(c => (c.ChartHash, c.FirstTicks))));
+            Assert.That(read.Map.Charts.Select(c => c.ChartHash), Is.Unique.And.All.Length.EqualTo(NotesIdentity.HexLength));
 
             // BuildBeatmapDifficulty populates Column and leaves Key empty for VSRG.
             var setLoaded = OrtmPackage.ToBeatmapSet(read, path, loadNotes: true);

@@ -21,19 +21,6 @@ namespace OpenRT.Formats
         string? FormatId = null)
     {
         /// <summary>
-        /// For each chart of <see cref="Map"/> in order, the identity an earlier build gave it when that differs from
-        /// <see cref="OrtmChart.ChartHash"/>, else null. Empty for formats whose identities never changed. Plays saved
-        /// under the earlier identity belong to the chart.
-        /// </summary>
-        public IReadOnlyList<string?> EarlierChartHashes { get; init; } = Array.Empty<string?>();
-
-        /// <summary>
-        /// For each chart of <see cref="Map"/> in order, the chart as the build behind its earlier identity read it, when
-        /// its notes, tempos or difficulty differed, else null. Empty for formats that were never read another way.
-        /// </summary>
-        public IReadOnlyList<OrtmChart?> EarlierCharts { get; init; } = Array.Empty<OrtmChart?>();
-
-        /// <summary>
         /// Whether the audio of <see cref="Map"/> is only one of the sounds a key-sounded chart is assembled from, not a
         /// recording of the song.
         /// </summary>
@@ -279,7 +266,7 @@ namespace OpenRT.Formats
                         ? null
                         : new List<OrtmTimingPoint>(perChartTimings[i]);
                 }
-                chart.ChartHash = ChartIdentity.ComputeFromModel(map.TimingPoints, chart.Play);
+                NotesIdentity.Give(chart);
             }
         }
 

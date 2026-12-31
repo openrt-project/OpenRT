@@ -83,11 +83,16 @@ namespace OpenRT.UI.Screens
         /// <summary>Whether each layout has a mode tab of its own; else those with a number of lanes share one.</summary>
         public Func<bool> RatesByLayout { get; init; } = () => false;
 
-        /// <summary>Shows a saved play's results, or starts its replay.</summary>
-        public Action<string, string, bool> OpenPlay { get; init; } = (_, _, _) => { };
+        /// <summary>
+        /// Shows a saved play's results, or starts its replay: the path of the replay, and the hash of its chart with the name
+        /// of the difficulty, because charts with the same notes share the hash.
+        /// </summary>
+        public Action<string, string, string?, bool> OpenPlay { get; init; } = (_, _, _, _) => { };
 
-        /// <summary>Leaves for song select on the chart of this hash, to play it in the page's keymode.</summary>
-        public Action<string, KeymodeKey> PlayChart { get; init; } = (_, _) => { };
+        /// <summary>
+        /// Leaves for song select on the chart of this hash and difficulty name, to play it in the page's keymode.
+        /// </summary>
+        public Action<string, string?, KeymodeKey> PlayChart { get; init; } = (_, _, _) => { };
 
         public Action Closed { get; init; } = () => { };
     }

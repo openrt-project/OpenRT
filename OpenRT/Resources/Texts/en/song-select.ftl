@@ -240,8 +240,3 @@ song-select-plays-unsavable = Plays on this chart can't be saved
 # Means: the saved results could not be loaded from disk
 # Room: about 60 letters, one line
 song-select-scores-unreadable = Scores unavailable
-
-# Where: Song Select, centre of the results panel
-# Means: the game is still preparing this chart in the background, so its results cannot be looked up for a moment
-# Room: about 60 letters, one line
-song-select-chart-preparing = Indexing chart…

@@ -135,6 +135,7 @@ namespace OpenRT.Judge.Judging
             ResultKind.Release => "release",
             ResultKind.Section => "section",
             ResultKind.Mine => "mine",
+            ResultKind.End => "end",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "ERR_JUDGE_INTERNAL: unknown kind of result")
         };
 

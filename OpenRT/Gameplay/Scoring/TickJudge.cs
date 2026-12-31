@@ -93,7 +93,8 @@ namespace OpenRT.Gameplay.Scoring
     }
 
     /// <summary>One chart note in exact 100 ns ticks for <see cref="TickJudge"/>.</summary>
-    public readonly record struct TickJudgeNote(long StartTicks, long EndTicks, byte Key, bool IsHold);
+    /// <param name="Rank">Which of two notes comes first where their times do not say it (<see cref="JudgingOrder"/>).</param>
+    public readonly record struct TickJudgeNote(long StartTicks, long EndTicks, byte Key, bool IsHold, int Rank = 0);
 
     /// <summary>One chart typing section in exact 100 ns ticks for <see cref="TickJudge"/>.</summary>
     public readonly record struct TickJudgeTypingSection(long StartTicks, long EndTicks, string Text);
@@ -256,6 +257,8 @@ namespace OpenRT.Gameplay.Scoring
         private readonly record struct SuspendedHold(int NoteIndex, long PausedAtJudgedTicks);
 
         private readonly TickJudgeNote[] notes;
+        private readonly int[] places;
+        private readonly Comparer<int> byPlace;
         private readonly bool[] noteHit;
         private readonly bool[] noteMissed;
         private readonly bool[] noteHolding;
@@ -337,7 +340,9 @@ namespace OpenRT.Gameplay.Scoring
             holdBroken = new bool[notes.Count];
             holdLetGo = new bool[notes.Count];
 
-            noteOrderByStart = BuildNoteOrderByStart(this.notes);
+            places = JudgingOrder.PlacesOf(this.notes);
+            byPlace = Comparer<int>.Create((a, b) => places[a].CompareTo(places[b]));
+            noteOrderByStart = BuildNoteOrderByStart(this.notes, places);
             notesByKey = BuildNotesByKey(this.notes, noteOrderByStart);
             nextStartByNote = BuildNextStarts(this.notes, notesByKey);
             firstPendingByKey = new int[256];
@@ -796,8 +801,8 @@ namespace OpenRT.Gameplay.Scoring
             }
         }
 
-        // The held or broken hold whose release window closes first, with the press-clock tick it closes at; the first in
-        // chart order on a tie.
+        // The held or broken hold whose release window closes first, with the press-clock tick it closes at; the first in the
+        // judging order on a tie.
         private bool NextRelease(RhythmJudgeTickRules rules, out int noteIndex, out Int128 expiry)
         {
             noteIndex = -1;
@@ -810,7 +815,7 @@ namespace OpenRT.Gameplay.Scoring
             void Consider(int index, ref int best, ref Int128 bestExpiry)
             {
                 Int128 closes = (Int128)notes[index].EndTicks + rules.ReleaseWindows.Miss + ReleaseOffsetTicks;
-                if (closes < bestExpiry || (closes == bestExpiry && index < best))
+                if (closes < bestExpiry || (closes == bestExpiry && places[index] < places[best]))
                 {
                     best = index;
                     bestExpiry = closes;
@@ -851,7 +856,7 @@ namespace OpenRT.Gameplay.Scoring
         }
 
         // Misses the release of every broken hold of the key that ended before a note that was hit, earliest start first
-        // and then in chart order.
+        // and then in the judging order.
         private void MissPassedHolds(byte key, long judgedTicks)
         {
             if (rhythmJudge is not { } rules) return;
@@ -863,7 +868,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     if (notes[index].Key != key || notes[index].EndTicks >= latestHit[key]) continue;
                     if (passed < 0 || notes[index].StartTicks < notes[passed].StartTicks
-                        || (notes[index].StartTicks == notes[passed].StartTicks && index < passed))
+                        || (notes[index].StartTicks == notes[passed].StartTicks && places[index] < places[passed]))
                         passed = index;
                 }
 
@@ -883,7 +888,7 @@ namespace OpenRT.Gameplay.Scoring
                     || !RhythmJudgeRules.TakesUpHold(judgedTicks, notes[index].EndTicks, nextStartByNote[index], rules.ReleaseWindows.Bad))
                     continue;
                 if (chosen < 0 || notes[index].StartTicks < notes[chosen].StartTicks
-                    || (notes[index].StartTicks == notes[chosen].StartTicks && index < chosen))
+                    || (notes[index].StartTicks == notes[chosen].StartTicks && places[index] < places[chosen]))
                     chosen = index;
             }
 
@@ -1420,18 +1425,18 @@ namespace OpenRT.Gameplay.Scoring
 
         private void InsertActiveHoldSorted(int noteIndex)
         {
-            int pos = activeHeldNotes.BinarySearch(noteIndex);
+            int pos = activeHeldNotes.BinarySearch(noteIndex, byPlace);
             if (pos < 0) activeHeldNotes.Insert(~pos, noteIndex);
         }
 
-        private static int[] BuildNoteOrderByStart(TickJudgeNote[] notes)
+        private static int[] BuildNoteOrderByStart(TickJudgeNote[] notes, int[] places)
         {
             var order = new int[notes.Length];
             for (int i = 0; i < notes.Length; i++) order[i] = i;
             Array.Sort(order, (a, b) =>
             {
                 int cmp = notes[a].StartTicks.CompareTo(notes[b].StartTicks);
-                return cmp != 0 ? cmp : a.CompareTo(b);
+                return cmp != 0 ? cmp : places[a].CompareTo(places[b]);
             });
             return order;
         }

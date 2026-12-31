@@ -226,18 +226,6 @@ namespace OpenRT.Tests.Formats
             Assert.That((chart.Keymode.Label, listed.Keymode.Label), Is.EqualTo((layout, layout)));
         }
 
-        [Test]
-        public void TheReadingOfAnEarlierBuildHasTheSameLayout()
-        {
-            // The times of a file this old are read differently today, so its saved plays are watched on the earlier reading.
-            string old = Write("old.osu", File.ReadAllText(Osu(8, "1")).Replace("osu file format v14", "osu file format v3"));
-
-            var imported = new ManiaChartImporter().ImportFile(old);
-
-            Assert.That(imported.EarlierCharts.Single()!.Keymode, Is.EqualTo(imported.Map!.Charts.Single().Keymode));
-            Assert.That(imported.Map.Charts.Single().Keymode.Label, Is.EqualTo("7K+1"));
-        }
-
         [TestCase("plain", false)]
         [TestCase("special style", true)]
         [TestCase("two halves", true)]
@@ -320,7 +308,8 @@ namespace OpenRT.Tests.Formats
             Assert.That(chart.Keymode.Label, Is.EqualTo("4K Double"));
             Assert.That((read.FormatMajorVersion, read.FormatMinorVersion), Is.EqualTo((2, OrtmPackage.LaneLayoutMinorVersion)));
             var oneBlock = new OrtmChart { Name = chart.Name, Play = chart.Play };
-            Assert.That(chart.ChartHash, Is.EqualTo(ChartIdentity.ComputeFromModel(read.TimingPoints, oneBlock.Play)));
+            NotesIdentity.Give(oneBlock);
+            Assert.That(chart.ChartHash, Is.EqualTo(oneBlock.ChartHash));
         }
 
         [Test]

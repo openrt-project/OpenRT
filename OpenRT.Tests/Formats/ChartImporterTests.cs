@@ -30,6 +30,12 @@ namespace OpenRT.Tests.Formats
                 Directory.Delete(root, recursive: true);
         }
 
+        private static string IdentityOf(OrtmPlay play)
+        {
+            Assert.That(NotesIdentity.TryCompute(JudgedChart.From(play), out NotesIdentity? identity, out string? fault), Is.True, fault);
+            return identity!.Hash;
+        }
+
         private static string WriteZip(string path, params (string Name, string Content)[] entries)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -177,7 +183,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(c4.Notes[1], Is.EqualTo(new OrtmNote(15_000_000L, 1, OrtmNoteKind.Hold, 7_500_000L)));
             Assert.That(c4.Notes[2], Is.EqualTo(new OrtmNote(20_000_000L, 2, OrtmNoteKind.Tap)));
             Assert.That(c4.Notes[3], Is.EqualTo(new OrtmNote(25_000_000L, 3, OrtmNoteKind.Tap)));
-            Assert.That(c4.ChartHash, Is.EqualTo(ChartIdentity.ComputeFromModel(map.TimingPoints, c4.Play)));
+            Assert.That(c4.ChartHash, Is.EqualTo(IdentityOf(c4.Play)));
 
             var c7 = map.Charts[1];
             Assert.That(c7.Name, Is.EqualTo("7K Expert"));
@@ -186,7 +192,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(c7.TimingPoints![0].Bpm, Is.EqualTo(150.0).Within(1e-9));
             Assert.That(c7.Notes[0].Key, Is.EqualTo(0));
             Assert.That(c7.Notes[1], Is.EqualTo(new OrtmNote(10_000_000L, 6, OrtmNoteKind.Hold, 5_000_000L)));
-            Assert.That(c7.ChartHash, Is.EqualTo(ChartIdentity.ComputeFromModel(map.TimingPoints, c7.Play)));
+            Assert.That(c7.ChartHash, Is.EqualTo(IdentityOf(c7.Play)));
 
             // Non-mode-3-only archive fails cleanly.
             string nonMode3Only = WriteZip(Path.Combine(root, "mode0.osz"), ("only.osu", SampleMode0Osu), ("track.ogg", "a"));
@@ -270,7 +276,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(c7.TimingPoints![0].Bpm, Is.EqualTo(150.0));
             Assert.That(c7.ScrollVelocities.Any(sv => sv.Multiplier == 2.0), Is.True);
             Assert.That(c7.Notes.Count(n => n.Kind == OrtmNoteKind.Mine), Is.EqualTo(1));
-            Assert.That(c7.Notes.Single(n => n.Kind == OrtmNoteKind.Hold).Key, Is.EqualTo(6));
+            Assert.That(c7.Notes.Single(n => n.Kind == OrtmNoteKind.Roll).Key, Is.EqualTo(6));
         }
 
         [Test]
@@ -320,6 +326,65 @@ namespace OpenRT.Tests.Formats
             Assert.That(map.Charts[0].Notes[1].StartTicks, Is.EqualTo(9_000_000L));
             Assert.That(map.Charts[1].KeyCount, Is.EqualTo(9));
             Assert.That(map.Charts[1].Notes.Select(n => n.Key), Is.EqualTo(new byte[] { 0, 8 }));
+        }
+
+        [Test]
+        public void StepImporterReadsRollsAndSaysWhatItLeavesOut()
+        {
+            string smPath = Path.Combine(root, "rolls.sm");
+            File.WriteAllText(Path.Combine(root, "audio.mp3"), "audio");
+            File.WriteAllText(smPath, """
+                #TITLE:Rolls;
+                #MUSIC:audio.mp3;
+                #BPMS:0.000=120.000;
+                #NOTES:
+                     dance-single:
+                     :
+                     Hard:
+                     9:
+                     0,0,0,0,0:
+                4200
+                00LF
+                3300
+                4000
+                ,
+                3000
+                0000
+                0000
+                0000
+                ;
+                """);
+
+            var result = ChartImporterRegistry.Default.ImportFile(smPath);
+
+            Assert.That(result.Succeeded, Is.True);
+            Assert.That(
+                result.Map!.Charts[0].Notes.Select(n => (n.Key, n.Kind, n.EndTicks - n.StartTicks)),
+                Is.EqualTo(new[]
+                {
+                    ((byte)0, OrtmNoteKind.Roll, 10_000_000L),
+                    ((byte)1, OrtmNoteKind.Hold, 10_000_000L),
+                    ((byte)0, OrtmNoteKind.Roll, 5_000_000L)
+                }));
+            var leftOut = result.Warnings.Single(w => w.Code == "ERR_IMPORT_NOTES_LEFT_OUT");
+            Assert.That(leftOut.Message, Does.StartWith("Left out 1 lift note and 1 fake note, "));
+        }
+
+        [TestCase("L001", "Left out 1 lift note, ")]
+        [TestCase("LL01", "Left out 2 lift notes, ")]
+        [TestCase("0FF1", "Left out 2 fake notes, ")]
+        [TestCase("LFF1", "Left out 1 lift note and 2 fake notes, ")]
+        public void StepImporterNamesOnlyWhatItLeftOut(string row, string message)
+        {
+            string smPath = Path.Combine(root, "left-out.sm");
+            File.WriteAllText(Path.Combine(root, "audio.mp3"), "audio");
+            File.WriteAllText(smPath,
+                "#TITLE:Left out;\n#MUSIC:audio.mp3;\n#BPMS:0.000=120.000;\n#NOTES:\ndance-single:\n:\nHard:\n9:\n0,0,0,0,0:\n" + row + "\n;\n");
+
+            var result = ChartImporterRegistry.Default.ImportFile(smPath);
+
+            Assert.That(result.Map!.Charts[0].Notes.Select(n => (n.Key, n.Kind)), Is.EqualTo(new[] { ((byte)3, OrtmNoteKind.Tap) }));
+            Assert.That(result.Warnings.Single(w => w.Code == "ERR_IMPORT_NOTES_LEFT_OUT").Message, Does.StartWith(message));
         }
 
         [Test]
@@ -440,7 +505,7 @@ namespace OpenRT.Tests.Formats
             var scanned = source.ScanSets();
             Assert.That(scanned, Has.Count.EqualTo(2));
 
-            // Verify zero-copy SourceKind=3 properties and byte-for-byte ChartIdentity parity with .ortm export.
+            // Verify zero-copy SourceKind=3 properties and chart identity parity with .ortm export.
             var osuSet = scanned.Single(s => s.Meta.SongName == "Pulse Grid");
             Assert.That(osuSet.SourceKind, Is.EqualTo(3));
             Assert.That(osuSet.ArchivePath, Is.Null);

@@ -435,6 +435,13 @@ namespace OpenRT.Formats
         /// </summary>
         public int? Halves { get; set; }
 
+        /// <summary>
+        /// When the first judged note or typing section of the chart started in the play (key 28,
+        /// <see cref="NotesIdentity.FirstTicks"/>), or null in a replay that does not say it. Charts with one identity can lie
+        /// at different times in their song, and the times of a replay are those of the chart it was played on.
+        /// </summary>
+        public long? FirstTicks { get; set; }
+
         /// <summary>Whether <see cref="Ruleset"/> is one of the VSRG rulesets (2, 3 or 5), which count keys as lanes.</summary>
         public bool IsVsrgRuleset => Ruleset is RulesetVsrgContinuous or RulesetVsrgTimedOd or RulesetRhythmJudgeLanes;
 
@@ -462,8 +469,8 @@ namespace OpenRT.Formats
                     return;
                 }
 
-                if (value.Length != ChartIdentity.HexLength)
-                    throw new ArgumentException($"ERR_ORTR_FIELD_INVALID: chartHash hex must be {ChartIdentity.HexLength} characters.", nameof(value));
+                if (value.Length != NotesIdentity.HexLength)
+                    throw new ArgumentException($"ERR_ORTR_FIELD_INVALID: chartHash hex must be {NotesIdentity.HexLength} characters.", nameof(value));
 
                 byte[] decoded;
                 try
@@ -475,10 +482,41 @@ namespace OpenRT.Formats
                     throw new ArgumentException("ERR_ORTR_FIELD_INVALID: chartHash hex contains non-hex characters.", nameof(value), ex);
                 }
 
-                if (decoded.Length != ChartIdentity.DigestByteLength)
-                    throw new ArgumentException($"ERR_ORTR_FIELD_INVALID: chartHash must decode to {ChartIdentity.DigestByteLength} bytes.", nameof(value));
+                if (decoded.Length != NotesIdentity.DigestByteLength)
+                    throw new ArgumentException($"ERR_ORTR_FIELD_INVALID: chartHash must decode to {NotesIdentity.DigestByteLength} bytes.", nameof(value));
 
                 ChartHash = decoded;
+            }
+        }
+
+        /// <summary>
+        /// This play on the chart with the identity <paramref name="chartHash"/> whose first note starts at
+        /// <paramref name="firstTicks"/>: a copy with every input and pause moved by as much as the notes lie elsewhere, or the
+        /// replay itself when nothing moves, because the notes lie where they were played, the replay does not say where that
+        /// was, or it is of another chart.
+        /// </summary>
+        /// <exception cref="System.IO.InvalidDataException">A moved time is beyond what a replay can hold.</exception>
+        public OrtrReplay MovedTo(string? chartHash, long firstTicks)
+        {
+            if (FirstTicks is not long played || played == firstTicks
+                || !string.Equals(ChartHashHex, chartHash, StringComparison.OrdinalIgnoreCase))
+            {
+                return this;
+            }
+
+            var moved = (OrtrReplay)MemberwiseClone();
+            moved.FirstTicks = firstTicks;
+            moved.Events = Events.ConvertAll(e => e with { TimeTicks = Moved(e.TimeTicks) });
+            moved.Typing = Typing.ConvertAll(t => t with { TimeTicks = Moved(t.TimeTicks) });
+            moved.Pauses = Pauses.ConvertAll(p => p with { TimeTicks = Moved(p.TimeTicks) });
+            return moved;
+
+            long Moved(long ticks)
+            {
+                Int128 there = (Int128)ticks + firstTicks - played;
+                return Int128.Abs(there) <= OrtrPackage.MaxTimeMagnitudeTicks
+                    ? (long)there
+                    : throw new System.IO.InvalidDataException("ERR_ORTR_FIELD_INVALID: an input lies beyond the range of times on this chart.");
             }
         }
     }

@@ -24,11 +24,11 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | Re-judging a Typing replay | Only the first time a hold is let go early sets the combo to 0. | `typing-first-break` |
 | Re-judging a Typing replay | A missed press is not a time the hold was let go early. | `typing-missed-press` |
 | Re-judging a Typing replay | Of several holds that can be taken up, the earliest start is taken. | `typing-takeup-earliest` |
-| Re-judging a Typing replay | Of equal starts the hold first in chart order is taken up. | `typing-takeup-equal-starts` |
+| Re-judging a Typing replay | Of equal starts the hold first in the judging order is taken up. | `typing-takeup-equal-starts` |
 | Re-judging a Typing replay | After the last event everything still open is settled by the rules of expiry. | `typing-end` |
 | Re-judging a Typing replay | What is overdue is settled earliest deadline first. | `typing-end` |
-| Re-judging a Typing replay | Of notes not pressed with one deadline, the earlier start and then chart order goes first. | `typing-expiry-order` |
-| Re-judging a Typing replay | Of held holds with one release deadline, chart order decides. | `typing-expiry-order` |
+| Re-judging a Typing replay | Of notes not pressed with one deadline, the earlier start and then the judging order goes first. | `typing-expiry-order` |
+| Re-judging a Typing replay | Of held holds with one release deadline, the judging order decides. | `typing-expiry-order` |
 | Re-judging a Typing replay | Holds set aside go by the earlier pause, then in the order they were set aside. | `typing-aside-order` |
 | Re-judging a Typing replay | A release in a pause sets the hold aside at the pause's judged tick and judges nothing. | `typing-aside-early` |
 | Re-judging a Typing replay | A hold set aside before note.end - R.Miss and not pressed again is let go early. | `typing-aside-early` |
@@ -39,7 +39,7 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | Re-judging a Typing replay | A press is judged less the audio offset, a release less the audio and release offsets. | `typing-offsets` |
 | Re-judging a Typing replay | The release window of a held hold passes on the release clock. | `typing-offsets` |
 | Re-judging a Typing replay | With no result and no mine hit the accuracy is 10000000. | `typing-empty` |
-| Re-judging a Typing replay | Tap, catch and typing notes are judged as taps, as is every other kind but a hold. | `typing-kinds` |
+| Re-judging a Typing replay | Tap, catch and typing notes are judged as taps. | `typing-kinds` |
 | Re-judging a Typing replay | Typing inputs and events are merged by raw tick, typing first on a tie. | `typing-tie` |
 | Re-judging a Typing replay | A section typed in full is Marvelous at once. | `typing-tie` |
 | Re-judging a Typing replay | A typing section is worth 10000000 when Marvelous. | `typing-tie` |
@@ -76,7 +76,7 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | The note a press counts for | Between two notes the older one keeps the press while (s - a.start) x 10 < (b.start - a.start) x 7. | `typing-choice-older`, `mania-choice-older` |
 | The note a press counts for | At seven tenths of the gap the press counts for the newer note. | `typing-choice-newer`, `mania-choice-newer` |
 | The note a press counts for | A note passed over stays open for a later press until its window ends. | `typing-choice-newer`, `mania-choice-newer` |
-| The note a press counts for | Of equal starts the first in chart order is taken. | `typing-choice-equal-starts`, `mania-choice-equal-starts` |
+| The note a press counts for | Of equal starts the first in the judging order is taken. | `typing-choice-equal-starts`, `mania-choice-equal-starts` |
 | The note a press counts for | With only one candidate the press takes it. | `typing-choice-equal-starts`, `mania-choice-equal-starts` |
 | The note a press counts for | The candidates are the notes of the key not yet judged and within W.Miss of the press. | `typing-choice-window`, `mania-choice-window` |
 | The note a press counts for | Mines are not candidates. | `mania-mine-passed` |
@@ -97,9 +97,11 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | A dropped hold that a later note passes | A missed note ends no hold: the hold misses its release when its window ends. | `typing-passed-missed`, `mania-passed-missed` |
 | A dropped hold that a later note passes | A hold that comes to wait after such a hit misses its release at that moment. | `typing-passed-later`, `mania-passed-later` |
 | A dropped hold that a later note passes | A hold that comes to wait after the hit that passes it misses at the tick it came to wait, even before that hit. | `typing-passed-before`, `mania-passed-before` |
-| A dropped hold that a later note passes | Of several passed holds the earlier start misses first, then chart order. | `typing-passed-order`, `mania-passed-order` |
+| A dropped hold that a later note passes | Of several passed holds the earlier start misses first, then the judging order. | `typing-passed-order`, `mania-passed-order` |
 | Grade | S starts at an accuracy of 9499500. | `typing-grade-border`, `mania-grade-border` |
 | Grade | From 95 % the grade is S, and SS only with no Great or worse and no mine hit. | `typing-grade`, `mania-grade` |
+| The judging order | The judging order is that of the identity's text, not that of the chart. | `typing-judging-order`, `mania-judging-order` |
+| The judging order | A note keeps the place it had before the chart mods. | `mania-judging-order-mirror` |
 | Re-judging a VSRG replay | The offsets in ticks are the milliseconds times ratePermille times 10. | `mania-speed` |
 | Re-judging a VSRG replay | A press is ignored when the key is already down. | `mania-press-down` |
 | Re-judging a VSRG replay | A release is ignored when the key is up, as every key is at the start. | `mania-release-up` |
@@ -114,9 +116,9 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | Re-judging a VSRG replay | Of equal starts the hold waiting longest is taken up. | `mania-takeup-equal-starts` |
 | Re-judging a VSRG replay | After the last event everything still open is settled by the rules of expiry. | `mania-end` |
 | Re-judging a VSRG replay | What is overdue is settled earliest deadline first. | `mania-end` |
-| Re-judging a VSRG replay | Of notes not pressed with one deadline, the earlier start and then chart order goes first. | `mania-expiry-order` |
-| Re-judging a VSRG replay | Of held holds with one release deadline, chart order decides. | `mania-expiry-order` |
-| Re-judging a VSRG replay | Holds set aside with one deadline go by chart order, after the earlier pause. | `mania-aside-order` |
+| Re-judging a VSRG replay | Of notes not pressed with one deadline, the earlier start and then the judging order goes first. | `mania-expiry-order` |
+| Re-judging a VSRG replay | Of held holds with one release deadline, the judging order decides. | `mania-expiry-order` |
+| Re-judging a VSRG replay | Holds set aside with one deadline go by the judging order, after the earlier pause. | `mania-aside-order` |
 | Re-judging a VSRG replay | A release in a pause sets the hold aside at the pause's judged tick and judges nothing. | `mania-aside-early` |
 | Re-judging a VSRG replay | A hold set aside before note.end - R.Miss and not pressed again is let go early. | `mania-aside-early` |
 | Re-judging a VSRG replay | A hold set aside is settled after q + W.Miss as a release at q less the release offset. | `mania-aside-release` |
@@ -165,6 +167,31 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | Re-judging a VSRG replay | The events of a pause happen at the pause's tick, whatever their own stored ticks say. | `mania-pause-clock` |
 | Re-judging a VSRG replay | Of equal deadlines the order is: the note not yet pressed, the holds, the holds set aside. | `mania-equal-deadline` |
 | Re-judging a VSRG replay | Each window is inclusive, at every level. | `mania-edges-r01` to `mania-edges-r13` |
+| Re-judging a VSRG replay | no-ln turns every hold and roll into a tap at its start. | `mania-roll-no-ln` |
+| Rolls | Every later press of its lane at s makes the deadline max(deadline, s + L). | `mania-roll-kept` |
+| Rolls | With deadline >= end the roll is kept, and is settled at the tick end once end < s. | `mania-roll-kept` |
+| Rolls | A kept roll's end has the judgment and the worth of its head. | `mania-roll-worth` |
+| Rolls | The head is judged by its press as a tap is. | `mania-roll-worth` |
+| Rolls | With deadline < end it is dropped, and is settled at the tick deadline once deadline < s. | `mania-roll-dropped` |
+| Rolls | A dropped roll cannot be pressed up again. | `mania-roll-dropped` |
+| Rolls | The combo ends at the drop, not at the end of the roll. | `mania-roll-dropped` |
+| Rolls | A press judged at the deadline itself still counts. | `mania-roll-deadline` |
+| Rolls | A head hit at s makes the roll alive, with the deadline max(start, s) + L. | `mania-roll-start` |
+| Rolls | A press before the roll's start does not shorten its life. | `mania-roll-start` |
+| Rolls | A release does nothing to a roll, and neither does holding the key. | `mania-roll-held` |
+| Rolls | A press while the key is down is ignored. | `mania-roll-held` |
+| Rolls | A head that is missed ends the roll in a miss at that moment, and the roll is never alive. | `mania-roll-missed-head` |
+| Rolls | While a roll of a lane is alive, a note of that lane is a candidate of a press only when s and note.start are at most G apart. | `mania-roll-reach` |
+| Rolls | A press with no candidate only keeps the roll alive: it is no result. | `mania-roll-reach` |
+| Rolls | A press that takes a note fills the roll up as well. | `mania-roll-reach` |
+| Rolls | L = 5000 x ratePermille ticks and G = 1350 x ratePermille ticks: both are real time. | `mania-roll-speed` |
+| Rolls | A press fills a roll up whatever else it does, such as hitting a mine. | `mania-roll-mine` |
+| Rolls | A press in a pause's slice only marks the key down. | `mania-roll-pause` |
+| Rolls | The release offset plays no part, as nothing the player does judges a roll's end. | `mania-roll-offsets` |
+| Rolls | Of everything overdue on one raw tick, rolls are settled last, and among themselves in the judging order. | `mania-roll-order` |
+| Rolls | A press that only keeps a roll alive takes up no dropped hold. | `mania-roll-dropped-hold` |
+| Rolls | A roll's head is a hit like any other for a dropped hold that a later note passes. | `mania-roll-passes` |
+| Rolls | A roll's end passes no dropped hold. | `mania-roll-end-passes` |
 
 ## Rules no file can reach
 

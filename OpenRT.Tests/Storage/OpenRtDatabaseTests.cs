@@ -92,8 +92,8 @@ namespace OpenRT.Tests.Storage
                 "overall_difficulty", "star_rating", "star_rating_nc", "star_rating_ht",
                 "bg_file", "background_entry_name", "custom_keys_enabled",
                 "number_row_enabled", "spacebar_enabled", "note_count", "tap_count",
-                "hold_count", "catch_count", "mine_count", "typing_section_count", "length_ticks",
-                "mode", "key_count", "scratch_mask", "earlier_chart_hash", "two_halves"
+                "hold_count", "catch_count", "mine_count", "roll_count", "typing_section_count", "length_ticks",
+                "mode", "key_count", "scratch_mask", "two_halves", "first_ticks", "rating_hash"
             }));
             Assert.That(ReadColumns(conn, "chart_ratings"), Is.EquivalentTo(new[]
             {
@@ -113,7 +113,7 @@ namespace OpenRT.Tests.Storage
                 "rhythm_score", "pp", "mean_error_ms", "unstable_rate",
                 "r7_score", "r7_accuracy", "r7_accuracy_e5", "r7_grade",
                 "r7_marvelous", "r7_perfect", "r7_great", "r7_good", "r7_bad", "r7_miss",
-                "mode", "key_count", "scratch_mask", "r7_version", "rhythm_judge_level", "halves"
+                "mode", "key_count", "scratch_mask", "r7_version", "rhythm_judge_level", "halves", "first_ticks", "rating_hash"
             }));
         }
 

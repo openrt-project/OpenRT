@@ -81,6 +81,44 @@ namespace OpenRT.Tests.Formats
             }));
         }
 
+        // 120 BPM, eight rows a measure. The warp from beat 1 to beat 2.5 has a stop of 100 ms on beat 1.5, and beat 3 has a delay
+        // of 50 ms.
+        [Test]
+        public void AStepChartCountsItsBeatsThroughWarpsAndDelays()
+        {
+            var chart = Played("warps.ssc", """
+                #VERSION:0.83;
+                #TITLE:Warps;
+                #ARTIST:Made Up;
+                #MUSIC:audio.ogg;
+                #OFFSET:0;
+                #BPMS:0=120;
+                #WARPS:1=1.5;
+                #STOPS:1.5=0.1;
+                #DELAYS:3=0.05;
+                #NOTEDATA:;
+                #STEPSTYPE:dance-single;
+                #DIFFICULTY:Hard;
+                #METER:9;
+                #NOTES:
+                1000
+                0100
+                0010
+                0001
+                1000
+                0100
+                0010
+                0001
+                ;
+                """);
+
+            // Beats 0, 0.5, 1.5, 2.5, 3 and 3.5. Beats 1 and 2 are left out.
+            Assert.That(Places(chart), Is.EqualTo(new (double, int?)[]
+            {
+                (0.0, 1), (250.0, 2), (500.0, 2), (600.0, 2), (900.0, 1), (1150.0, 2)
+            }));
+        }
+
         [Test]
         public void AModdedChartKeepsItsBeatCount()
         {

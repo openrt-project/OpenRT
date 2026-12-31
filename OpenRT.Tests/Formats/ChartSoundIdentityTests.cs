@@ -8,7 +8,6 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Formats.Importers;
-using OpenRT.Gameplay.Recording;
 
 namespace OpenRT.Tests.Formats
 {
@@ -86,12 +85,9 @@ namespace OpenRT.Tests.Formats
             var buttons = new MeasureChartImporter().ImportDirectory(Folder("buttons", ("chart.pms", Buttons)));
 
             AssertIdentities(
-                keys.Map!.Charts.Select(c => c.ChartHash).Concat(keys.EarlierChartHashes)
-                    .Concat(buttons.Map!.Charts.Select(c => c.ChartHash)),
+                keys.Map!.Charts.Concat(buttons.Map!.Charts).Select(c => c.ChartHash),
                 "BMS",
                 "BMS at another tempo",
-                null,
-                "BMS at another tempo, as an earlier build saw it",
                 "PMS");
         }
 
@@ -102,10 +98,9 @@ namespace OpenRT.Tests.Formats
             var steps = new StepChartImporter().ImportDirectory(Folder("steps", ("chart.sm", Steps)));
 
             AssertIdentities(
-                mania.Map!.Charts.Concat(steps.Map!.Charts).Select(c => c.ChartHash).Concat(mania.EarlierChartHashes),
+                mania.Map!.Charts.Concat(steps.Map!.Charts).Select(c => c.ChartHash),
                 "osu!mania",
-                "StepMania",
-                "osu!mania, as an earlier build saw it");
+                "StepMania");
         }
 
         [Test]
@@ -141,29 +136,26 @@ namespace OpenRT.Tests.Formats
             Assert.That(OrtmConverter.ConvertRtmToOrtm(archive, package).Succeeded, Is.True);
 
             AssertIdentities(
-                new[] { ChartHashResolver.Resolve(set, difficulty), OrtmPackage.Read(package).Map.Charts.Single().ChartHash },
+                new[] { NotesIdentity.Resolve(difficulty), OrtmPackage.Read(package).Map.Charts.Single().ChartHash },
                 "read from the .rtm",
                 "read from the .ortm");
         }
 
-        // A null name stands for a chart that must have no identity at that place.
-        private static void AssertIdentities(IEnumerable<string?> actual, params string?[] charts)
+        private static void AssertIdentities(IEnumerable<string?> actual, params string[] charts)
         {
             var pinned = new Dictionary<string, string>
             {
-                ["BMS"] = "f50847c4776a68217f32fbf20545cb06a826652aa4953907961657a1d50a786d",
-                ["BMS at another tempo"] = "222660894b288cec942d2504d8fa582ca16506284a765093c8de4ea79c4fffa0",
-                ["BMS at another tempo, as an earlier build saw it"] = "1b002f3b74ecaab20c605ab74a6a2423549275e2e67b320168a2f88a96c14a4e",
-                ["PMS"] = "426b5b761c33737d443cb7f49a7fe36025131b78eeb746e81d40f53cd8f16e0e",
-                ["osu!mania"] = "bf2e06dc08adc6fd92024ec0b7c0b927c74bd9f1a9ff09b6e1f7dad221371bc2",
-                ["osu!mania, as an earlier build saw it"] = "d72ec6bbfc33c9ceadd023ee48f4b0ffb3a10ef6e3fa4d208fadc7d35089ee29",
-                ["StepMania"] = "73c35ee7523f870e5cfe11371e12aed0a51d6b599051cc7551ee1100f0828362",
-                ["read from the .rtm"] = "535687f47e40e0bb8f93df4be4526cb42dc7a32074c6ef4ffa6758628e8fe45e",
-                ["read from the .ortm"] = "535687f47e40e0bb8f93df4be4526cb42dc7a32074c6ef4ffa6758628e8fe45e"
+                ["BMS"] = "8d724d102b8ab61e3f4894509b357bfbb121a897e5ad6d661a7e491109c88e52",
+                ["BMS at another tempo"] = "d9089ef1958c2cee6bd58156bc3b094fc9d71c6391158dd8c70beff44a581b0c",
+                ["PMS"] = "0a607c0fb289e4d16d4a00632e683900f0b91e96ee1fbc344351087cb16870e9",
+                ["osu!mania"] = "c38ce6af6b346917bacb9a14b66ea9e5138bfc13a382edea7d7d3e02a0d3a530",
+                ["StepMania"] = "870b5e689a96495081b1b2a538bcc7010eb77e07cfe244ad5e45b5b1e6e7564a",
+                ["read from the .rtm"] = "e8b7dc90a5f2745f5633cbdbd68a4fdf2cc21885776ed5de4db07ea0a0fef5e7",
+                ["read from the .ortm"] = "e8b7dc90a5f2745f5633cbdbd68a4fdf2cc21885776ed5de4db07ea0a0fef5e7"
             };
             var found = actual.ToArray();
 
-            Assert.That(found, Is.EqualTo(charts.Select(chart => chart == null ? null : pinned[chart])),
+            Assert.That(found, Is.EqualTo(charts.Select(chart => pinned[chart])),
                 () => "found " + string.Join(" ", found.Select(hash => hash ?? "none")));
         }
     }

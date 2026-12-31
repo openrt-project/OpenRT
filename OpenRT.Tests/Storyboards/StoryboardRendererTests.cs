@@ -535,7 +535,7 @@ namespace OpenRT.Tests.Storyboards
             string storyboards = Path.Combine(root, "data", "Storyboards");
             Directory.CreateDirectory(storyboards);
             OrtbPackage.Write(Path.Combine(storyboards, "00-another.ortb"), new OrtbStoryboard { Name = "Another" });
-            string named = Path.Combine(storyboards, ChartHashResolver.Resolve(set, diff) + ".ortb");
+            string named = Path.Combine(storyboards, NotesIdentity.Resolve(diff) + ".ortb");
             OrtbPackage.Write(named, new OrtbStoryboard { Name = "Named" });
 
             var bypassed = Game.TryLoadGameplayStoryboard(set, diff, Path.Combine(root, "data"), storyboardVisualsEnabled: false, textureManager: null);

@@ -35,7 +35,16 @@ namespace OpenRT.Storage
         // Before versions were dates they were numbers, of which this is the last.
         private const int LastNumberedVersion = 8;
 
-        public static DatabaseSchema Current { get; } = new(OpenRtDatabase.CurrentSchemaVersion, TablesSql, Array.Empty<UpgradeStep>());
+        public static DatabaseSchema Current { get; } = new(OpenRtDatabase.CurrentSchemaVersion, TablesSql, [
+            new UpgradeStep(2026123101, """
+                ALTER TABLE charts ADD COLUMN roll_count INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE charts DROP COLUMN earlier_chart_hash;
+                ALTER TABLE charts ADD COLUMN first_ticks INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE charts ADD COLUMN rating_hash TEXT NOT NULL DEFAULT '';
+                ALTER TABLE plays ADD COLUMN first_ticks INTEGER;
+                ALTER TABLE plays ADD COLUMN rating_hash TEXT NOT NULL DEFAULT '';
+                """)
+        ]);
 
         /// <summary>What a database with <paramref name="version"/> in its header is to this schema.</summary>
         public StoredDatabase Judge(int version)
@@ -127,13 +136,15 @@ namespace OpenRT.Storage
                 hold_count INTEGER NOT NULL DEFAULT 0,
                 catch_count INTEGER NOT NULL DEFAULT 0,
                 mine_count INTEGER NOT NULL DEFAULT 0,
+                roll_count INTEGER NOT NULL DEFAULT 0,
                 typing_section_count INTEGER NOT NULL DEFAULT 0,
                 length_ticks INTEGER NOT NULL DEFAULT 0,
                 mode INTEGER NOT NULL DEFAULT 0,
                 key_count INTEGER NOT NULL DEFAULT 41,
                 scratch_mask INTEGER NOT NULL DEFAULT 0,
-                earlier_chart_hash TEXT NOT NULL DEFAULT '',
-                two_halves INTEGER NOT NULL DEFAULT 0
+                two_halves INTEGER NOT NULL DEFAULT 0,
+                first_ticks INTEGER NOT NULL DEFAULT 0,
+                rating_hash TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX idx_charts_hash ON charts(chart_hash);
             CREATE INDEX idx_charts_map_set ON charts(map_set_id);
@@ -217,7 +228,9 @@ namespace OpenRT.Storage
                 scratch_mask INTEGER NOT NULL DEFAULT 0,
                 r7_version INTEGER NOT NULL DEFAULT 0,
                 rhythm_judge_level INTEGER,
-                halves INTEGER NOT NULL DEFAULT 0
+                halves INTEGER NOT NULL DEFAULT 0,
+                first_ticks INTEGER,
+                rating_hash TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
             CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);

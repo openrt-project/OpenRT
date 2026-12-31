@@ -9,7 +9,7 @@ namespace OpenRT.Judge.CaseMaking
     internal sealed record CaseFiles(string Id, string Group, string Purpose, byte[] Chart, byte[] Replay);
 
     /// <summary>
-    /// Puts a made-up chart and play together. Notes and typing sections are given in chart order by start. Inputs are given
+    /// Puts a made-up chart and play together. Equal starts keep the order the notes and sections are given in. Inputs are given
     /// in the order a recorder would store them, at their raw ticks, which never go back. A column is an index into the keys
     /// of the builder: a lane of a Mania chart, or one of the chosen keys of a RhythmTyper chart.
     /// </summary>
@@ -62,6 +62,9 @@ namespace OpenRT.Judge.CaseMaking
 
         public void Hold(int column, long start, long end) =>
             notes.Add(new OrtmNote(start, keys[column], OrtmNoteKind.Hold, end - start));
+
+        public void Roll(int column, long start, long end) =>
+            notes.Add(new OrtmNote(start, keys[column], OrtmNoteKind.Roll, end - start));
 
         public void Section(long start, long end, string text) =>
             sections.Add(new OrtmTypingSection(start, end - start, text));
@@ -117,6 +120,7 @@ namespace OpenRT.Judge.CaseMaking
                 MajorVersion = Lanes ? 2 : 1,
                 MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
                 ChartHash = Convert.FromHexString(chart.ChartHash!),
+                FirstTicks = chart.FirstTicks,
                 // A fixed text, not the game's version: the same seed gives the same bytes under every version of the game.
                 GameVersion = "cases",
                 Ruleset = Lanes ? OrtrReplay.RulesetRhythmJudgeLanes : OrtrReplay.RulesetRhythmJudgeTyping,

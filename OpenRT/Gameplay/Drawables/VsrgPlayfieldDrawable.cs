@@ -426,7 +426,7 @@ namespace OpenRT.Gameplay.Drawables
 
     /// <summary>
     /// Vertical-scrolling VSRG playfield drawable supporting 1K..18K layouts, distinct scratch lanes,
-    /// upscroll and downscroll, tap notes, long notes (pending, active, and dropped), mines,
+    /// upscroll and downscroll, tap notes, long notes and rolls (pending, active, and dropped), mines,
     /// pressed lane illumination, receptor hit lighting, and OpenRT's HUD/UR bar children.
     /// </summary>
     public sealed class VsrgPlayfieldDrawable : CompositeDrawable, IPlayfield
@@ -441,13 +441,18 @@ namespace OpenRT.Gameplay.Drawables
         private const float LanePopupRise = 35f;
 
         private sealed record ReceptorFlash(double SpawnTimeMs, Colour4 Colour);
+
+        // What a long note is beyond where it lies: a roll is cut into rungs and fades as its life runs out, from 1 to 0.
+        private readonly record struct LongNoteKind(bool Roll, float Life);
+
         private readonly record struct ShapedHead(
             NoteType Type,
             VsrgColumnRect Column,
             VsrgNotePlacement Placement,
             Colour4 Colour,
             float Size,
-            VsrgNoteForm Form);
+            VsrgNoteForm Form,
+            LongNoteKind Long);
 
         private sealed record ShownJudgment(HitResult Result, bool IsMineHit, double SpawnTimeMs);
 
@@ -458,6 +463,9 @@ namespace OpenRT.Gameplay.Drawables
         {
             public bool LightsTakenAgain => HeldAgain is not (ManiaHeldAgainLook.AsLetGo or ManiaHeldAgainLook.OwnColour);
         }
+
+        // The share of its colours a live roll keeps when its life has all but run out, as in Etterna's noteskins.
+        private const float RollDarkestShare = 0.25f;
 
         private readonly SkinManager skinManager;
         private readonly ScoreProcessor scoreProcessor;
@@ -913,6 +921,8 @@ namespace OpenRT.Gameplay.Drawables
                     holdOverrides,
                     hiddenNotes,
                     renderTicks,
+                    // The judge's clock, which no visual offset moves: how long a roll still lives is counted on it.
+                    InputTiming.MillisecondsToTicks(CurrentTrackTime),
                     rate,
                     style,
                     looks);
@@ -1300,7 +1310,8 @@ namespace OpenRT.Gameplay.Drawables
                 DrawLongNote(
                     renderer, col, placement.Hold, ResolveNoteColor(col, style, hold.Index, colouring), noteH,
                     shaped ? ShapeSize(style.NoteShape, col, layout, style) : 0f, layout.FormOf(col), layout.Upscroll, style,
-                    takenAgain && looks.HeldAgain == ManiaHeldAgainLook.OwnColour ? looks.Own : looks.LetGo);
+                    takenAgain && looks.HeldAgain == ManiaHeldAgainLook.OwnColour ? looks.Own : looks.LetGo,
+                    new LongNoteKind(hold.Type == NoteType.Roll, 1f));
             }
         }
 
@@ -1314,6 +1325,7 @@ namespace OpenRT.Gameplay.Drawables
             Dictionary<int, VsrgHoldOverride>? holdOverrides,
             HashSet<int>? hiddenNotes,
             long renderTicks,
+            long clockTicks,
             double rate,
             in VsrgResolvedSkinStyle style,
             in HoldLooks looks)
@@ -1345,14 +1357,22 @@ namespace OpenRT.Gameplay.Drawables
                 float shapeSize = shaped ? ShapeSize(style.NoteShape, col, layout, style) : 0f;
                 VsrgNoteForm form = layout.FormOf(col);
 
+                LongNoteKind kind = default;
+                if (note.Type == NoteType.Roll)
+                {
+                    // Only a live roll rests at the receptor in its own color.
+                    bool alive = placement.Hold.IsClampedToReceptor && !placement.Hold.IsDimmed && session != null;
+                    kind = new LongNoteKind(true, alive ? (float)session!.RollLifeLeft(note.Index, clockTicks) : 1f);
+                }
+
                 if (shaped)
                 {
-                    if (note.Type == NoteType.Hold)
-                        DrawShapedLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style, looks.LetGo, body: true, head: false);
-                    shapedHeads.Add(new ShapedHead(note.Type, col, placement, baseColor, shapeSize, form));
+                    if (note.Type.HasLength())
+                        DrawShapedLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style, looks.LetGo, kind, body: true, head: false);
+                    shapedHeads.Add(new ShapedHead(note.Type, col, placement, baseColor, shapeSize, form, kind));
                 }
-                else if (note.Type == NoteType.Hold)
-                    DrawLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style, looks.LetGo);
+                else if (note.Type.HasLength())
+                    DrawLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style, looks.LetGo, kind);
                 else if (note.Type == NoteType.Mine)
                     DrawMine(renderer, col, placement.NoteY, noteH, shapeSize, style.MineColor);
                 else
@@ -1361,8 +1381,8 @@ namespace OpenRT.Gameplay.Drawables
 
             foreach (ShapedHead note in shapedHeads)
             {
-                if (note.Type == NoteType.Hold)
-                    DrawShapedLongNote(renderer, note.Column, note.Placement.Hold, note.Colour, noteH, note.Size, note.Form, layout.Upscroll, style, looks.LetGo, body: false, head: true);
+                if (note.Type.HasLength())
+                    DrawShapedLongNote(renderer, note.Column, note.Placement.Hold, note.Colour, noteH, note.Size, note.Form, layout.Upscroll, style, looks.LetGo, note.Long, body: false, head: true);
                 else if (note.Type == NoteType.Mine)
                     DrawMine(renderer, note.Column, note.Placement.NoteY, noteH, note.Size, style.MineColor);
                 else
@@ -1371,11 +1391,18 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         // A shape size of 0 draws a bar.
-        private void DrawTapNote(VeldridRenderer renderer, VsrgColumnRect col, float centerY, float noteHeight, float shapeSize, VsrgNoteForm form, Colour4 color)
+        // share darkens the whole note, its rim and highlight too.
+        private void DrawTapNote(
+            VeldridRenderer renderer, VsrgColumnRect col, float centerY, float noteHeight, float shapeSize, VsrgNoteForm form,
+            Colour4 color, float share = 1f)
         {
             if (shapeSize > 0f)
             {
-                VsrgNoteShapes.Note(renderer, form, new Vector2(col.CenterX, centerY), shapeSize, color, Alpha);
+                var centre = new Vector2(col.CenterX, centerY);
+                VsrgNoteShapes.Note(renderer, form, centre, shapeSize, color, Alpha);
+                // The shader's rim is always white, so a shaped note is darkened by black laid over it.
+                if (share < 1f)
+                    VsrgNoteShapes.Cover(renderer, form, centre, shapeSize, Colour4.Black.MultiplyAlpha((1f - share) * Alpha));
                 return;
             }
 
@@ -1383,13 +1410,14 @@ namespace OpenRT.Gameplay.Drawables
             float w = MathF.Max(6f, col.Width - padX * 2f);
             float y = centerY - noteHeight * 0.5f;
             Quad noteQuad = Quad.FromRectangle(col.X + padX, y, w, noteHeight);
-            renderer.DrawRoundedRectangle(noteQuad, color.MultiplyAlpha(Alpha), cornerRadius: 5f);
+            renderer.DrawRoundedRectangle(noteQuad, Darkened(color, share).MultiplyAlpha(Alpha), cornerRadius: 5f);
 
             // Crisp top specular highlight band for readability at high scroll speeds
             float coreH = MathF.Max(3f, noteHeight * 0.24f);
             Quad coreQuad = Quad.FromRectangle(col.X + padX + 4f, y + 3f, MathF.Max(2f, w - 8f), coreH);
-            renderer.DrawRoundedRectangle(coreQuad, Colour4.White.MultiplyAlpha(0.42f * Alpha), cornerRadius: 2f);
-            renderer.DrawRoundedBorder(noteQuad, Colour4.White.MultiplyAlpha(0.32f * Alpha), cornerRadius: 5f, thickness: 1.2f);
+            Colour4 white = Darkened(Colour4.White, share);
+            renderer.DrawRoundedRectangle(coreQuad, white.MultiplyAlpha(0.42f * Alpha), cornerRadius: 2f);
+            renderer.DrawRoundedBorder(noteQuad, white.MultiplyAlpha(0.32f * Alpha), cornerRadius: 5f, thickness: 1.2f);
         }
 
         private void DrawLongNote(
@@ -1402,11 +1430,12 @@ namespace OpenRT.Gameplay.Drawables
             VsrgNoteForm form,
             bool upscroll,
             in VsrgResolvedSkinStyle style,
-            in VsrgLetGoColours dimmed)
+            in VsrgLetGoColours dimmed,
+            LongNoteKind kind)
         {
             if (shapeSize > 0f)
             {
-                DrawShapedLongNote(renderer, col, geom, baseColor, noteHeight, shapeSize, form, upscroll, style, dimmed, body: true, head: true);
+                DrawShapedLongNote(renderer, col, geom, baseColor, noteHeight, shapeSize, form, upscroll, style, dimmed, kind, body: true, head: true);
                 return;
             }
 
@@ -1415,6 +1444,7 @@ namespace OpenRT.Gameplay.Drawables
             float bodyW = MathF.Max(6f, col.Width - bodyInset * 2f);
             Colour4 bodySource = style.HoldBodyColor ?? baseColor;
             Colour4 tailSource = style.HoldTailColor ?? bodySource;
+            float share = ColourShare(kind);
 
             Colour4 bodyFill;
             Colour4 bodyEdge;
@@ -1425,8 +1455,8 @@ namespace OpenRT.Gameplay.Drawables
             }
             else
             {
-                bodyFill = bodySource.MultiplyAlpha((geom.IsClampedToReceptor ? 0.80f : 0.66f) * Alpha);
-                bodyEdge = BlendTowardWhite(bodySource, 0.40f).MultiplyAlpha(0.82f * Alpha);
+                bodyFill = Darkened(bodySource, share).MultiplyAlpha((geom.IsClampedToReceptor ? 0.80f : 0.66f) * Alpha);
+                bodyEdge = Darkened(BlendTowardWhite(bodySource, 0.40f), share).MultiplyAlpha(0.82f * Alpha);
             }
 
             if (geom.DrawBody && geom.BodyHeight > 0.5f)
@@ -1437,6 +1467,8 @@ namespace OpenRT.Gameplay.Drawables
                 const float edgeW = 2.2f;
                 renderer.DrawQuad(Quad.FromRectangle(bodyX, geom.BodyTopY, edgeW, geom.BodyHeight), bodyEdge);
                 renderer.DrawQuad(Quad.FromRectangle(bodyX + bodyW - edgeW, geom.BodyTopY, edgeW, geom.BodyHeight), bodyEdge);
+                if (kind.Roll)
+                    DrawRollRungs(renderer, col.CenterX, bodyW, geom, noteHeight, style);
             }
 
             if (geom.DrawTail)
@@ -1445,7 +1477,7 @@ namespace OpenRT.Gameplay.Drawables
                 Quad tailQuad = Quad.FromRectangle(bodyX - 1f, geom.TailY - capH * 0.5f, bodyW + 2f, capH);
                 Colour4 tailColor = geom.IsDimmed
                     ? dimmed.BarEnd.MultiplyAlpha(Alpha)
-                    : tailSource.MultiplyAlpha(0.92f * Alpha);
+                    : Darkened(tailSource, share).MultiplyAlpha(0.92f * Alpha);
                 renderer.DrawRoundedRectangle(tailQuad, tailColor, cornerRadius: 4f);
                 renderer.DrawRoundedBorder(tailQuad, bodyEdge, cornerRadius: 4f, thickness: 1.4f);
             }
@@ -1453,7 +1485,62 @@ namespace OpenRT.Gameplay.Drawables
             if (geom.DrawHead)
             {
                 Colour4 headColor = geom.IsClampedToReceptor ? BlendTowardWhite(baseColor, 0.25f) : baseColor;
-                DrawTapNote(renderer, col, geom.HeadY, noteHeight, 0f, form, headColor);
+                DrawTapNote(renderer, col, geom.HeadY, noteHeight, 0f, form, headColor, share);
+                if (kind.Roll)
+                    DrawRollMark(renderer, col.CenterX, geom.HeadY, col.Width * 0.5f, MathF.Max(3f, noteHeight * 0.2f), style);
+            }
+        }
+
+        // What a note keeps of its colours: all of them, and a live roll less as its life runs out, down to the darkest
+        // share. Head, body and tail are darkened alike, rim and highlight included, and keep their opacity.
+        private static float ColourShare(LongNoteKind kind) =>
+            kind.Roll ? RollDarkestShare + (1f - RollDarkestShare) * Math.Clamp(kind.Life, 0f, 1f) : 1f;
+
+        private static Colour4 Darkened(Colour4 colour, float share) =>
+            new(colour.R * share, colour.G * share, colour.B * share, colour.A);
+
+        // What cuts a roll: the lane's own dark, so that the body shows as rungs and the head as split.
+        private Colour4 RollGap(in VsrgResolvedSkinStyle style) =>
+            new(style.LaneBackground.R, style.LaneBackground.G, style.LaneBackground.B, 0.92f * Alpha);
+
+        private void DrawRollMark(
+            VeldridRenderer renderer, float centreX, float centreY, float width, float height, in VsrgResolvedSkinStyle style) =>
+            renderer.DrawQuad(Quad.FromRectangle(centreX - width * 0.5f, centreY - height * 0.5f, width, height), RollGap(style));
+
+        // Gaps across a roll's body, which tell it from a long note long before it arrives. They are counted from the tail, so
+        // they travel with the note also while its head rests at the receptor.
+        private void DrawRollRungs(
+            VeldridRenderer renderer,
+            float centreX,
+            float width,
+            in VsrgHoldBodyGeometry geom,
+            float noteHeight,
+            in VsrgResolvedSkinStyle style)
+        {
+            // A scroll speed can put an end infinitely far away, and nothing can be counted from there.
+            if (!float.IsFinite(geom.HeadY) || !float.IsFinite(geom.TailY)) return;
+
+            float spacing = MathF.Max(14f, noteHeight * 0.8f);
+            float gap = spacing * 0.4f;
+            float towardHead = geom.HeadY >= geom.TailY ? 1f : -1f;
+
+            // A very long roll reaches far past the screen: only the gaps on it are drawn. They are placed in double and
+            // counted, because far from zero a float cannot tell one gap from the next.
+            double tail = geom.TailY;
+            double onScreenA = (-gap - tail) * towardHead;
+            double onScreenB = (renderer.ViewportHeight + gap - tail) * towardHead;
+            double from = Math.Max(spacing * 0.75f, Math.Min(onScreenA, onScreenB));
+            double to = Math.Min(Math.Abs(geom.HeadY - tail) - gap, Math.Max(onScreenA, onScreenB));
+            double first = Math.Ceiling(from / spacing - 0.75);
+            int most = (int)(renderer.ViewportHeight / spacing) + 3;
+
+            Colour4 colour = RollGap(style);
+            for (int i = 0; i < most; i++)
+            {
+                double at = (first + i + 0.75) * spacing;
+                if (at > to) break;
+                float y = (float)(tail + towardHead * at);
+                renderer.DrawQuad(Quad.FromRectangle(centreX - width * 0.5f, y - gap * 0.5f, width, gap), colour);
             }
         }
 
@@ -1469,12 +1556,14 @@ namespace OpenRT.Gameplay.Drawables
             bool upscroll,
             in VsrgResolvedSkinStyle style,
             in VsrgLetGoColours dimmed,
+            LongNoteKind kind,
             bool body,
             bool head)
         {
             float width = VsrgNoteShapes.BodyWidth(shapeSize);
             Colour4 bodySource = style.HoldBodyColor ?? baseColor;
             Colour4 tailSource = style.HoldTailColor ?? bodySource;
+            float share = ColourShare(kind);
 
             if (body && (geom.DrawBody || geom.DrawTail))
             {
@@ -1488,21 +1577,25 @@ namespace OpenRT.Gameplay.Drawables
                 else
                 {
                     float strength = geom.IsClampedToReceptor ? 0.62f : 0.46f;
-                    fill = Quiet(bodySource, strength);
-                    edge = Quiet(bodySource, 0.85f);
-                    end = Quiet(tailSource, strength);
+                    fill = Quiet(bodySource, strength * share);
+                    edge = Quiet(bodySource, 0.85f * share);
+                    end = Quiet(tailSource, strength * share);
                 }
 
                 float away = upscroll ? 1f : -1f;
                 // A tail that is not to be drawn has its end past the receptor already.
                 float tailY = geom.DrawTail ? geom.TailY : geom.HeadY;
                 VsrgNoteShapes.LongNoteBody(renderer, form, col.CenterX, geom.HeadY, tailY, away, width, fill, edge, end);
+                if (kind.Roll && geom.DrawBody)
+                    DrawRollRungs(renderer, col.CenterX, width, geom, noteHeight, style);
             }
 
             if (head && geom.DrawHead)
             {
                 Colour4 headColor = geom.IsClampedToReceptor ? BlendTowardWhite(baseColor, 0.25f) : baseColor;
-                DrawTapNote(renderer, col, geom.HeadY, noteHeight, shapeSize, form, headColor);
+                DrawTapNote(renderer, col, geom.HeadY, noteHeight, shapeSize, form, headColor, share);
+                if (kind.Roll)
+                    DrawRollMark(renderer, col.CenterX, geom.HeadY, shapeSize * 0.46f, MathF.Max(3f, shapeSize * 0.13f), style);
             }
         }
 

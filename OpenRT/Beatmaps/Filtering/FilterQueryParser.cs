@@ -52,6 +52,7 @@ namespace OpenRT.Beatmaps.Filtering
             ["od"] = new NumericKeyword(NumericField.OverallDifficulty, OverallDifficultyTolerance),
             ["notes"] = new NumericKeyword(NumericField.Notes, 0),
             ["holds"] = new NumericKeyword(NumericField.Holds, 0),
+            ["rolls"] = new NumericKeyword(NumericField.Rolls, 0),
             ["typing"] = new NumericKeyword(NumericField.Typing, 0),
             ["key"] = new NumericKeyword(NumericField.Keys, 0),
             ["keys"] = new NumericKeyword(NumericField.Keys, 0),

@@ -9,7 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenRT.Accounts;
 using OpenRT.Beatmaps;
-using OpenRT.Gameplay.Recording;
+using OpenRT.Formats;
 using OpenRT.MapDownloads;
 using OpenRT.Tests.Accounts;
 using OpenRT.Tests.Library;
@@ -252,13 +252,13 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         /// <summary>A Rhythm Typer map with one chart, a song and a picture in a folder of its own.</summary>
-        public static FakeMap RhythmTyper(long number = 4821, long version = 1, string mapsetId = "invented-set", int audioBytes = 20_000, int noteAt = 1000)
+        public static FakeMap RhythmTyper(long number = 4821, long version = 1, string mapsetId = "invented-set", int audioBytes = 20_000, int noteAt = 1000, int od = 7)
         {
             var files = new List<(string, byte[])>
             {
                 ("meta.json", Utf8("{ 'mapsetId': '" + mapsetId + "', 'songName': 'Invented Song', 'audioFile': 'audio.mp3', " +
                                    "'difficulties': [ { 'name': 'Hard', 'filename': 'song-Hard.rtm.json' } ] }")),
-                ("song-Hard.rtm.json", Utf8("{ 'name': 'Hard', 'overallDifficulty': 7, 'notes': [ { 'key': 'a', 'time': " + noteAt +
+                ("song-Hard.rtm.json", Utf8("{ 'name': 'Hard', 'overallDifficulty': " + od + ", 'notes': [ { 'key': 's', 'time': 500, 'type': 'tap' }, { 'key': 'a', 'time': " + noteAt +
                                             ", 'type': 'tap' } ] }")),
                 ("audio.mp3", Noise(audioBytes, (int)number)),
                 ("art/background.png", Noise(3_000, (int)number + 1))
@@ -291,7 +291,7 @@ namespace OpenRT.Tests.MapDownloads
                 foreach (var (name, content) in files.Where(f => f.Name.EndsWith(".json", StringComparison.Ordinal)))
                     File.WriteAllBytes(Path.Combine(folder, name), content);
                 var set = RtmParser.LoadFromDirectory(folder)!;
-                return ChartHashResolver.Resolve(set, set.Difficulties[0])!;
+                return NotesIdentity.Resolve(set.Difficulties[0])!;
             }
             finally
             {

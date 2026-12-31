@@ -277,8 +277,8 @@ namespace OpenRT.Tests.Storage
         public async Task FullDbRebuildMatchesAllPlayRecordFieldsBitForBitAcrossJ4ToJ9OfficialOdAndOdOverride()
         {
             var (set, diff) = CreateRatableChart();
-            string chartHash = ChartHashResolver.Resolve(set, diff)!;
-            Assert.That(ChartHashResolver.IsValidHex(chartHash), Is.True);
+            string chartHash = NotesIdentity.Resolve(diff)!;
+            Assert.That(NotesIdentity.IsValidHex(chartHash), Is.True);
 
             var scenarios = new (int? JudgeLevel, double? OdOverride, double Rate, int AudioOffsetMs, int ReleaseOffsetMs, int MinuteOffset)[]
             {
@@ -389,7 +389,7 @@ namespace OpenRT.Tests.Storage
         public async Task RepairScannerSkipsUnchangedKeepsLostAndCorruptAndIndexesMissingChartCleanly()
         {
             var (set, diff) = CreateRatableChart();
-            string chartHash = ChartHashResolver.Resolve(set, diff)!;
+            string chartHash = NotesIdentity.Resolve(diff)!;
             DateTimeOffset ts = new DateTimeOffset(2026, 9, 2, 10, 0, 0, TimeSpan.Zero);
 
             var replay1 = SimulateHumanPlay(set, diff, judgeLevel: 4, null, 1.0, 0, 0, 0, ts, "Mira");

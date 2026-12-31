@@ -168,11 +168,22 @@ namespace OpenRT.Storage
             R7Judgement? judged = null,
             string? playerName = null)
         {
+            ArgumentNullException.ThrowIfNull(replay);
+            // The hash is that of the replay as it is saved, so it comes before the replay is moved to where the chart lies.
+            if (string.IsNullOrEmpty(replaySha256))
+                replaySha256 = OrtrPackage.ComputeReplaySha256(OrtrPackage.EncodeReplayCbor(replay));
+            long? firstTicks = replay.FirstTicks;
+            if (difficulty != null) replay = replay.MovedTo(difficulty.ChartHash, difficulty.FirstTicks);
+
             PlayEvaluation played = EvaluateAsPlayed(
                 replay, replayRelativePath, replaySha256, fileLength, writeTicks, set, difficulty, odOverride,
                 fallbackPlayedAtUtc);
             BeatmapSet? resolvedSet = set ?? difficulty?.ParentSet;
-            PlayRecord withR7 = WithR7(played.Record, replay, resolvedSet, difficulty, precomputedRhythmRating, precomputedLaneRating, judged);
+            PlayRecord withR7 = WithR7(played.Record, replay, resolvedSet, difficulty, precomputedRhythmRating, precomputedLaneRating, judged) with
+            {
+                FirstTicks = firstTicks,
+                RatingHash = difficulty?.RatingHash ?? ""
+            };
             string normalizedPlayer = SkinManager.NormalizePlayerName(playerName);
             return played with
             {
@@ -192,13 +203,10 @@ namespace OpenRT.Storage
             double? odOverride,
             DateTimeOffset? fallbackPlayedAtUtc)
         {
-            ArgumentNullException.ThrowIfNull(replay);
             ArgumentException.ThrowIfNullOrWhiteSpace(replayRelativePath);
 
             string normalizedPath = replayRelativePath.Replace('\\', '/');
-            string sha256 = string.IsNullOrEmpty(replaySha256)
-                ? OrtrPackage.ComputeReplaySha256(OrtrPackage.EncodeReplayCbor(replay))
-                : replaySha256.ToLowerInvariant();
+            string sha256 = replaySha256.ToLowerInvariant();
 
             int ratePermille = replay.RatePermille > 0 && replay.RatePermille <= int.MaxValue
                 ? (int)replay.RatePermille
@@ -215,6 +223,8 @@ namespace OpenRT.Storage
 
             BeatmapSet? resolvedSet = set ?? difficulty?.ParentSet;
             double chartOd = difficulty?.OverallDifficulty ?? effectiveOdOverride ?? OdOverrideMod.DefaultValue;
+            // The chart can have another overall difficulty now than when it was played.
+            if (effectiveOdOverride is null) chartOd = OrtrPackage.OdPlayed(replay, chartOd);
             string chartHash = replay.ChartHashHex ?? difficulty?.ChartHash ?? "";
             DateTimeOffset? fallbackTime = fallbackPlayedAtUtc
                 ?? (writeTicks > 0 ? new DateTimeOffset(writeTicks, TimeSpan.Zero) : null);
@@ -547,7 +557,7 @@ namespace OpenRT.Storage
             for (int i = 0; i < summary.Events.Count; i++)
             {
                 var ev = summary.Events[i];
-                if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
+                if (!ev.IsMineHit && !ev.IsRollEnd && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
                     && !(ev.IsRelease && replay.IsRhythmJudgeRuleset))
                     hitErrorsMs.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / playbackRate);
             }
@@ -879,7 +889,7 @@ namespace OpenRT.Storage
                 var n = difficulty.Notes[i];
                 if (!FormatKeys.TryFromPlayfield(n.Key, out byte key))
                     throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chart note {i} key '{n.Key}' is outside the 41 positional keys.");
-                notes[i] = new TickJudgeNote(n.StartTime.Ticks, n.EffectiveEndTime.Ticks, key, n.Type == NoteType.Hold);
+                notes[i] = new TickJudgeNote(n.StartTime.Ticks, n.EffectiveEndTime.Ticks, key, n.Type == NoteType.Hold, n.JudgingRank);
             }
             return notes;
         }

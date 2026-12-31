@@ -35,6 +35,7 @@ namespace OpenRT.Gameplay.Recording
         private int? activeHalves;
         private byte[]? chartHashBytes;
         private string? activeChartHash;
+        private long firstTicks;
         private string? mapId;
         private string? chartId;
         private string? chartName;
@@ -153,7 +154,7 @@ namespace OpenRT.Gameplay.Recording
 
         /// <summary>
         /// Begins a new recording session of a typing play of <paramref name="diff"/>. Discards any prior session first.
-        /// Returns <c>false</c> without starting when autoplay is active or <see cref="ChartHashResolver.Resolve"/>
+        /// Returns <c>false</c> without starting when autoplay is active or <see cref="NotesIdentity.Resolve"/>
         /// cannot derive a valid chart identity. With <paramref name="rhythmJudgeLevel"/> the play is recorded as Rhythm Judge
         /// (<see cref="OrtrReplay.RulesetRhythmJudgeTyping"/>): <paramref name="windows"/> are then that level's press windows,
         /// and the replay stores the level with its release windows.
@@ -189,13 +190,14 @@ namespace OpenRT.Gameplay.Recording
             int permille = InputTiming.RateToPermille(playbackRate);
             ValidateOffsetProducts(permille, audioOffsetMs, visualOffsetMs, releaseOffsetMs);
 
-            string? hashHex = ChartHashResolver.Resolve(set, diff);
+            string? hashHex = NotesIdentity.Resolve(diff);
             if (hashHex is null)
                 return false;
 
             BeatmapSet? effectiveSet = set ?? diff.ParentSet;
             chartHashBytes = Convert.FromHexString(hashHex);
             activeChartHash = hashHex;
+            firstTicks = diff.FirstTicks;
             mapId = NullIfEmpty(effectiveSet?.Meta.MapsetId);
             chartId = NullIfEmpty(diff.DiffId);
             chartName = NullIfEmpty(diff.Name);
@@ -294,13 +296,14 @@ namespace OpenRT.Gameplay.Recording
                 release = RhythmJudgeRules.ReleaseWindows(level, permille);
             }
 
-            string? hashHex = ChartHashResolver.Resolve(set, diff);
+            string? hashHex = NotesIdentity.Resolve(diff);
             if (hashHex is null)
                 return false;
 
             BeatmapSet? effectiveSet = set ?? diff.ParentSet;
             chartHashBytes = Convert.FromHexString(hashHex);
             activeChartHash = hashHex;
+            firstTicks = diff.FirstTicks;
             mapId = NullIfEmpty(effectiveSet?.Meta.MapsetId);
             chartId = NullIfEmpty(diff.DiffId);
             chartName = NullIfEmpty(diff.Name);
@@ -491,6 +494,7 @@ namespace OpenRT.Gameplay.Recording
 
             chartHashBytes = null;
             activeChartHash = null;
+            firstTicks = 0;
             mapId = null;
             chartId = null;
             chartName = null;
@@ -596,6 +600,7 @@ namespace OpenRT.Gameplay.Recording
                 MinorVersion = activeRhythmJudgeLevel is null ? OrtrPackage.CurrentMinorVersion : OrtrPackage.RhythmJudgeMinorVersion,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = chartHashBytes!.ToArray(),
+                FirstTicks = firstTicks,
                 MapId = mapId,
                 ChartId = chartId,
                 ChartName = chartName,

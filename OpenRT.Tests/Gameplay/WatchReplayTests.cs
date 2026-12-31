@@ -52,7 +52,7 @@ namespace OpenRT.Tests.Gameplay
         }
 
         private static string SampleChartHash(byte fill = 0x3C) =>
-            Convert.ToHexStringLower(Enumerable.Repeat(fill, ChartIdentity.DigestByteLength).ToArray());
+            Convert.ToHexStringLower(Enumerable.Repeat(fill, NotesIdentity.DigestByteLength).ToArray());
 
         private static OrtrReplay CreateReplay(
             byte fillHash = 0x3C,
@@ -61,7 +61,7 @@ namespace OpenRT.Tests.Gameplay
             params string[] mods) => new()
             {
                 Origin = OrtrReplay.OriginOpenRt,
-                ChartHash = Enumerable.Repeat(fillHash, ChartIdentity.DigestByteLength).ToArray(),
+                ChartHash = Enumerable.Repeat(fillHash, NotesIdentity.DigestByteLength).ToArray(),
                 ChartName = "Orbit",
                 Player = player,
                 PlayedAtUnixSeconds = 1_784_116_800UL,

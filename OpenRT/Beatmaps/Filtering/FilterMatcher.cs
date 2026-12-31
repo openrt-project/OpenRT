@@ -123,6 +123,7 @@ namespace OpenRT.Beatmaps.Filtering
             NumericField.Holds => difficulty.HoldCount,
             NumericField.Typing => difficulty.TypingSectionCount,
             NumericField.Keys => difficulty.KeyCount,
+            NumericField.Rolls => difficulty.RollCount,
             _ => null
         };
 
@@ -136,6 +137,7 @@ namespace OpenRT.Beatmaps.Filtering
             NumericField.Holds => summary.HoldCount,
             NumericField.Typing => summary.TypingSectionCount,
             NumericField.Keys => summary.KeyCount,
+            NumericField.Rolls => summary.RollCount,
             _ => null
         };
 

@@ -581,7 +581,7 @@ namespace OpenRT.Tests
             Call("ApplyLibrary", LayoutsLibrary(), true);
             Call("OpenProfile");
 
-            Call("PlayChartFromProfile", "hash-Delta", FourDouble);
+            Call("PlayChartFromProfile", "hash-Delta", "Normal", FourDouble);
 
             var chart = List.SelectedDifficulty!;
             Assert.That((Chosen, Tabs.ActiveKeymode!.Value.Label, ((KeymodeKey)Call("PlayKeymodeOf", chart)!).Label),
@@ -596,7 +596,7 @@ namespace OpenRT.Tests
             Call("ApplyLibrary", LayoutsLibrary(), true);
             Call("OpenProfile");
 
-            Call("PlayChartFromProfile", "hash-Echo", EightK);
+            Call("PlayChartFromProfile", "hash-Echo", "Normal", EightK);
 
             Assert.That((Chosen, Tabs.ActiveKeymode, Settings.Layouts.Choices.Single()),
                 Is.EqualTo(("Echo", (KeymodeKey?)EightK, EightK)), "the layout stays the one chosen");
@@ -727,7 +727,7 @@ namespace OpenRT.Tests
             Call("OpenProfile");
 
             if (find) Call("FindChartFromProfile", SevenOne);
-            else Call("PlayChartFromProfile", "hash-Delta", SevenOne);
+            else Call("PlayChartFromProfile", "hash-Delta", "Normal", SevenOne);
 
             Assert.That((Tabs.ActiveKeymode, Settings.Layouts.Choices.Single()), Is.EqualTo(((KeymodeKey?)EightK, EightK)));
         }
@@ -1595,7 +1595,7 @@ namespace OpenRT.Tests
             Search();
             Call("OpenProfile");
 
-            Call("PlayChartFromProfile", chart, KeymodeKey.Vsrg(4));
+            Call("PlayChartFromProfile", chart, "Normal", KeymodeKey.Vsrg(4));
 
             Assert.That((Query, Chosen, Listed.Length), Is.EqualTo((query, song, listed)));
         }
@@ -1612,12 +1612,28 @@ namespace OpenRT.Tests
             Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Charlie" }), "only the hard charts match");
             Call("OpenProfile");
 
-            Call("PlayChartFromProfile", "hash-Charlie", KeymodeKey.Vsrg(4));
+            Call("PlayChartFromProfile", "hash-Charlie", "Normal", KeymodeKey.Vsrg(4));
 
             Assert.That((Query, Chosen, List.SelectedDifficulty?.Name), Is.EqualTo(("od>8", "Charlie", "Normal")));
             // The arrows go on from the song's row, not from the one chosen before.
             Press(Key.Up);
             Assert.That(List.SelectedDifficulty, Is.SameAs(first));
+        }
+
+        [TestCase("Hard", "Hard")]
+        [TestCase("Normal", "Normal")]
+        [TestCase("renamed since", "Normal")]
+        [TestCase(null, "Normal")]
+        public void OfTwoChartsWithTheSameNotesTheOneThatThePlayNamesIsChosen(string? played, string chosen)
+        {
+            var read = ReadLibrary();
+            AddHard(read[2]).ChartHash = read[2].Difficulties[0].ChartHash;
+            Call("ApplyLibrary", read, true);
+            Call("OpenProfile");
+
+            Call("PlayChartFromProfile", "hash-Charlie", played, KeymodeKey.Vsrg(4));
+
+            Assert.That((Chosen, List.SelectedDifficulty?.Name), Is.EqualTo(("Charlie", chosen)));
         }
 
         [TestCase("hash-Bravo", "Bravo", 3)]
@@ -1628,7 +1644,7 @@ namespace OpenRT.Tests
             Search();
             Call("OpenProfile");
 
-            Call("PlayChartFromProfile", chart, KeymodeKey.Vsrg(4));
+            Call("PlayChartFromProfile", chart, "Normal", KeymodeKey.Vsrg(4));
 
             Assert.That((Query, Chosen, Listed.Length), Is.EqualTo(("", song, listed)));
         }

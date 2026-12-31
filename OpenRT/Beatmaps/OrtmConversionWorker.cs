@@ -12,7 +12,7 @@ namespace OpenRT.Beatmaps
 {
     /// <summary>
     /// Converts legacy <c>.rtm</c> archives to <c>.ortm</c> packages under <c>Cache/Maps/</c> on a single background
-    /// thread and records the converted paths and chart identities in SQLite. Pauses between archives during play and
+    /// thread and records the converted paths in SQLite. Pauses between archives during play and
     /// prunes orphaned <c>.ortm</c> files whose source <c>.rtm</c> archives have been removed.
     /// </summary>
     public sealed class OrtmConversionWorker : IDisposable
@@ -24,7 +24,6 @@ namespace OpenRT.Beatmaps
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
         private sealed record WorkItem(
-            BeatmapSet Set,
             string SourcePath,
             string OutputPath,
             long Length,
@@ -148,7 +147,7 @@ namespace OpenRT.Beatmaps
                     long length = info.Length;
                     long writeTicks = info.LastWriteTimeUtc.Ticks;
                     string outputPath = Path.GetFullPath(ConvertedPathFor(dataRoot, fullPath, set.Meta.HasCustomHitsounds));
-                    var item = new WorkItem(set, fullPath, outputPath, length, writeTicks);
+                    var item = new WorkItem(fullPath, outputPath, length, writeTicks);
                     if (!candidates.TryAdd(fullPath, item)) continue;
                     wantedPaths.Add(fullPath);
                     expectedOutputs.Add(outputPath);
@@ -393,15 +392,7 @@ namespace OpenRT.Beatmaps
                     FileReplacement.Move(tempPath, item.OutputPath, overwrite: true);
                 }
 
-                var chartHashes = new List<(string Name, string ChartHash)>(result.Map.Charts.Count);
-                for (int i = 0; i < result.Map.Charts.Count; i++)
-                {
-                    var chart = result.Map.Charts[i];
-                    chartHashes.Add((chart.Name ?? "", chart.ChartHash ?? ""));
-                }
-
-                store.RecordConversion(item.SourcePath, item.OutputPath, length, writeTicks, chartHashes);
-                ApplyChartHashesInMemory(item.Set, chartHashes);
+                store.RecordConversion(item.SourcePath, item.OutputPath, length, writeTicks);
                 Interlocked.Increment(ref converted);
                 return false;
             }
@@ -515,46 +506,6 @@ namespace OpenRT.Beatmaps
             {
                 Console.WriteLine($"[WARN] ERR_ORTM_STATE_CLEAR_FAILED: {sourcePath}: {ex.Message}");
             }
-        }
-
-        private static void ApplyChartHashesInMemory(BeatmapSet set, List<(string Name, string ChartHash)> chartHashes)
-        {
-            var diffs = set.Difficulties;
-            if (diffs.Count == 0 || chartHashes.Count == 0)
-                return;
-
-            bool exactOrder = diffs.Count == chartHashes.Count;
-            for (int i = 0; exactOrder && i < diffs.Count; i++)
-                exactOrder = string.Equals(diffs[i].Name, chartHashes[i].Name, StringComparison.OrdinalIgnoreCase);
-
-            var used = new bool[diffs.Count];
-            for (int i = 0; i < chartHashes.Count; i++)
-            {
-                int target = exactOrder ? i : FindMemoryChartIndex(diffs, used, chartHashes[i].Name, i, diffs.Count == chartHashes.Count);
-                if (target < 0) continue;
-                used[target] = true;
-                diffs[target].ChartHash = chartHashes[i].ChartHash;
-            }
-        }
-
-        private static int FindMemoryChartIndex(
-            List<BeatmapDifficulty> diffs,
-            bool[] used,
-            string name,
-            int fallbackIndex,
-            bool allowFallback)
-        {
-            for (int j = 0; j < diffs.Count; j++)
-            {
-                if (!used[j] && string.Equals(diffs[j].Name, name, StringComparison.Ordinal))
-                    return j;
-            }
-            for (int j = 0; j < diffs.Count; j++)
-            {
-                if (!used[j] && string.Equals(diffs[j].Name, name, StringComparison.OrdinalIgnoreCase))
-                    return j;
-            }
-            return allowFallback && fallbackIndex < diffs.Count && !used[fallbackIndex] ? fallbackIndex : -1;
         }
 
         private static string BuildSlug(string? rawName)

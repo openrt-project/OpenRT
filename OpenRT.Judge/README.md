@@ -32,9 +32,10 @@ rule) and `r7` (judged at R7, with the `version` of that evaluation; `null` for 
 sections). Both hold:
 
 - `results`, in the order made, each `[note, on, judgment, ticks, worth, at]`. `note` is the place in the chart of the note, or of
-  the typing section when `on` is `"section"`. `on` is `"press"`, `"release"`, `"section"` or `"mine"` (a mine hit, which is no
+  the typing section when `on` is `"section"`. `on` is `"press"`, `"release"`, `"end"` (the end of a
+  [roll](../docs/formats/ortr.md#rolls)), `"section"` or `"mine"` (a mine hit, which is no
   result but stands where it ends the combo). `judgment` is `"marvelous"` to `"miss"`, `null` for a mine. `ticks` is the signed
-  distance, negative when early, `null` for a miss and a section. `worth` is `null` for a mine. `at` is
+  distance, negative when early, `null` for a miss, a section and the end of a roll. `worth` is `null` for a mine. `at` is
   [the tick of the result](../docs/formats/ortr.md#the-tick-of-a-result).
 - `counts` (Marvelous to Miss), `score`, `maxCombo`, `accuracy` (hundred-thousandths of a percent), `mineHits` and `grade`.
 
@@ -44,7 +45,7 @@ All numbers are whole. Only Rhythm Judge is offered: rulesets `4` and `5`, rules
 | Code | Meaning |
 |---|---|
 | `ERR_JUDGE_JOB_INVALID` | The line is not a job. |
-| `ERR_JUDGE_CHART_UNREADABLE` | The chart package cannot be read. |
+| `ERR_JUDGE_CHART_UNREADABLE` | The chart package cannot be read, or the chart has no [identity](../docs/formats/notes-identity.md). |
 | `ERR_JUDGE_NO_SUCH_CHART` | The package has no chart at `index`. |
 | `ERR_JUDGE_REPLAY_UNREADABLE` | The replay cannot be read, or breaks the rules of its format. |
 | `ERR_JUDGE_RULESET_UNSUPPORTED` | Another ruleset (`0` to `3`) or rules version. |

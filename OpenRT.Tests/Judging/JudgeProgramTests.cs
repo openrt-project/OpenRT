@@ -70,6 +70,7 @@ namespace OpenRT.Tests.Judging
                 ResultKind.Press => "+",
                 ResultKind.Release => "-",
                 ResultKind.Section => "=",
+                ResultKind.End => ">",
                 _ => "*"
             };
             string token = $"{result.Note}{symbol}{result.Judgment?.ToString().ToLowerInvariant()}";
@@ -104,6 +105,13 @@ namespace OpenRT.Tests.Judging
             other.ReleaseWindowsTicks = null;
             other.RhythmJudgeLevel = null;
             OrtrPackage.Write(Path.Combine(temporary, "other.ortr"), other);
+
+            // The keyboard has no mines, so a chart with one has no identity to name in the answer.
+            OrtmMap mined = OrtmPackage.Read(Path.Combine(temporary, chart)).Map;
+            mined.Charts[0].Play.Notes = mined.Charts[0].Play.Notes
+                .Select(note => new OrtmNote(note.StartTicks, note.Key, OrtmNoteKind.Mine)).ToList();
+            File.WriteAllBytes(Path.Combine(temporary, "mined.ortm"), StoredZip.Pack(
+                (OrtmPackage.MapEntryName, OrtmPackage.EncodeMapCbor(mined)), (mined.Audio, Array.Empty<byte>())));
             string Job(string name, string chartPath, int index, string replayPath) =>
                 $"{{\"id\":\"{name}\",\"chart\":\"{chartPath}\",\"index\":{index},\"replay\":\"{replayPath}\"}}";
             string jobs = string.Join('\n',
@@ -112,6 +120,7 @@ namespace OpenRT.Tests.Judging
                 "{\"id\":\"half-a-pair\",\"chart\":\"\\ud800\",\"replay\":\"x\"}",
                 Job("missing", "nothing.ortm", 0, replay),
                 Job("swapped", replay, 0, replay),
+                Job("mined", "mined.ortm", 0, replay),
                 Job("index", chart, 1, replay),
                 Job("replay", chart, 0, chart),
                 Job("ruleset", chart, 0, "other.ortr"),
@@ -125,19 +134,20 @@ namespace OpenRT.Tests.Judging
 
             string[] lines = Encoding.UTF8.GetString(output.ToArray()).TrimEnd('\n').Split('\n');
             Assert.That(exit, Is.EqualTo(JudgeCommand.ExitSomeFailed));
-            Assert.That(lines.Take(8), Is.EqualTo(new[]
+            Assert.That(lines.Take(9), Is.EqualTo(new[]
             {
                 "{\"id\":null,\"program\":1,\"error\":\"ERR_JUDGE_JOB_INVALID\"}",
                 "{\"id\":\"no-chart\",\"program\":1,\"error\":\"ERR_JUDGE_JOB_INVALID\"}",
                 "{\"id\":\"half-a-pair\",\"program\":1,\"error\":\"ERR_JUDGE_JOB_INVALID\"}",
                 "{\"id\":\"missing\",\"program\":1,\"error\":\"ERR_JUDGE_CHART_UNREADABLE\"}",
                 "{\"id\":\"swapped\",\"program\":1,\"error\":\"ERR_JUDGE_CHART_UNREADABLE\"}",
+                "{\"id\":\"mined\",\"program\":1,\"error\":\"ERR_JUDGE_CHART_UNREADABLE\"}",
                 "{\"id\":\"index\",\"program\":1,\"error\":\"ERR_JUDGE_NO_SUCH_CHART\"}",
                 "{\"id\":\"replay\",\"program\":1,\"error\":\"ERR_JUDGE_REPLAY_UNREADABLE\"}",
                 "{\"id\":\"ruleset\",\"program\":1,\"error\":\"ERR_JUDGE_RULESET_UNSUPPORTED\"}"
             }));
-            Assert.That(lines, Has.Length.EqualTo(9));
-            Assert.That(lines[8], Is.EqualTo(File.ReadLines(Path.Combine(temporary, CasesCommand.ExpectedFile)).First()));
+            Assert.That(lines, Has.Length.EqualTo(10));
+            Assert.That(lines[9], Is.EqualTo(File.ReadLines(Path.Combine(temporary, CasesCommand.ExpectedFile)).First()));
         }
 
         [Test]

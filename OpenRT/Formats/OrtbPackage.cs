@@ -271,7 +271,7 @@ namespace OpenRT.Formats
                 throw new OrtbInvalidException("format.cbor", $"ERR_ORTB_CBOR_INVALID: root must be a CBOR map, found {reader.PeekState()}.");
 
             int fieldCount = DeterministicCbor.ReadDefiniteMapLength(reader, MaxCborDepth);
-            var known = new Dictionary<int, ReadOnlyMemory<byte>>(12);
+            var known = new Dictionary<int, ReadOnlyMemory<byte>>(13);
             var sb = new OrtbStoryboard();
             for (int i = 0; i < fieldCount; i++)
             {
@@ -279,7 +279,7 @@ namespace OpenRT.Formats
                 {
                     ulong key = reader.ReadUInt64();
                     ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
-                    if (key <= 11) known[(int)key] = rawVal;
+                    if (key <= 12) known[(int)key] = rawVal;
                     else sb.UnknownKeys[key] = rawVal.ToArray();
                 }
                 else
@@ -343,6 +343,11 @@ namespace OpenRT.Formats
                 sb.UnknownKeys[11] = shadersRaw.ToArray();
                 warnings.Add(new OrtbDiagnostic("format.reserved_shaders", "Key 11 (shaders) is reserved and was ignored."));
             }
+            if (known.TryGetValue(12, out var firstTimesRaw))
+            {
+                sb.FirstTimes = ParseFirstTimes(firstTimesRaw);
+                RequireOneFirstTimePerChart(sb);
+            }
 
             return sb;
         }
@@ -379,10 +384,30 @@ namespace OpenRT.Formats
                 if (reader.PeekState() != CborReaderState.ByteString)
                     throw new OrtbInvalidException("format.invalid", $"ERR_ORTB_FIELD_INVALID: charts[{i}] must be a 32-byte string.");
                 byte[] hash = reader.ReadByteString();
-                if (hash.Length != ChartIdentity.DigestByteLength)
+                if (hash.Length != NotesIdentity.DigestByteLength)
                     throw new OrtbInvalidException("format.invalid", $"ERR_ORTB_FIELD_INVALID: charts[{i}] must be 32 bytes, found {hash.Length}.");
                 list.Add(hash);
             }
+            reader.ReadEndArray();
+            return list;
+        }
+
+        private static void RequireOneFirstTimePerChart(OrtbStoryboard sb)
+        {
+            int charts = sb.Charts?.Count ?? 0;
+            if (sb.FirstTimes != null && sb.FirstTimes.Count != charts)
+                throw new OrtbInvalidException("format.invalid", $"ERR_ORTB_FIELD_INVALID: key 12 (firstTimes) holds {sb.FirstTimes.Count} times for {charts} charts.");
+        }
+
+        private static List<long> ParseFirstTimes(ReadOnlyMemory<byte> raw)
+        {
+            var reader = DeterministicCbor.CreateReader(raw, requireCanonical: false);
+            if (reader.PeekState() != CborReaderState.StartArray)
+                throw new OrtbInvalidException("format.invalid", "ERR_ORTB_FIELD_INVALID: key 12 (firstTimes) must be a CBOR array.");
+            int count = DeterministicCbor.ReadDefiniteArrayLength(reader, MaxCborDepth);
+            var list = new List<long>(count);
+            for (int i = 0; i < count; i++)
+                list.Add(ReadTick(reader, $"firstTimes[{i}]"));
             reader.ReadEndArray();
             return list;
         }
@@ -1313,9 +1338,12 @@ namespace OpenRT.Formats
             if (sb.Charts != null)
             {
                 for (int i = 0; i < sb.Charts.Count; i++)
-                    if (sb.Charts[i] is null || sb.Charts[i].Length != ChartIdentity.DigestByteLength)
+                    if (sb.Charts[i] is null || sb.Charts[i].Length != NotesIdentity.DigestByteLength)
                         throw new OrtbInvalidException("format.invalid", $"ERR_ORTB_FIELD_INVALID: charts[{i}] must be 32 bytes.");
             }
+            RequireOneFirstTimePerChart(sb);
+            for (int i = 0; i < (sb.FirstTimes?.Count ?? 0); i++)
+                ValidateTickBounds(sb.FirstTimes![i], $"firstTimes[{i}]");
             if (sb.Assets.Count > limits.MaxAssets)
                 throw new OrtbInvalidException("limit.timeline", $"ERR_ORTB_LIMIT_EXCEEDED: asset count {sb.Assets.Count} exceeds limit {limits.MaxAssets}.");
             int fontCount = 0;
@@ -1536,6 +1564,7 @@ namespace OpenRT.Formats
                 ApiVersion = sb.ApiVersion,
                 Name = sb.Name,
                 Charts = sb.Charts,
+                FirstTimes = sb.FirstTimes,
                 Seed = sb.Seed,
                 Assets = sb.Assets,
                 Scripts = omitScripts ? new List<string>() : sb.Scripts,
@@ -1548,7 +1577,7 @@ namespace OpenRT.Formats
             if (err != null)
                 throw new InvalidDataException($"{err.Code}: {err.Message}");
 
-            var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(11)
+            var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(12)
             {
                 (0, w => { w.WriteStartArray(2); w.WriteUInt64((ulong)sb.FormatMajorVersion); w.WriteUInt64((ulong)sb.FormatMinorVersion); w.WriteEndArray(); })
             };
@@ -1572,6 +1601,8 @@ namespace OpenRT.Formats
                 fields.Add((9, w => WriteReactions(w, sb.Reactions)));
             if (sb.TypingStyles.Count > 0)
                 fields.Add((10, w => WriteTypingStyles(w, sb.TypingStyles)));
+            if (sb.FirstTimes is { Count: > 0 })
+                fields.Add((12, w => { w.WriteStartArray(sb.FirstTimes.Count); foreach (long t in sb.FirstTimes) w.WriteInt64(t); w.WriteEndArray(); }));
 
             byte[] encoded = DeterministicCbor.Encode(w =>
                 DeterministicCbor.WriteSortedUIntMap(w, fields, ToReadOnlyUnknowns(sb.UnknownKeys), sb.ExtraUnknownEntries));

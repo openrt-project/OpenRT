@@ -48,6 +48,7 @@ namespace OpenRT.UI.Screens
 
         public IReadOnlyList<ProfileSkillsetValue>? GetSkillsets(
             string chartHash,
+            string ratingHash,
             KeymodeKey keymode,
             double playbackRate,
             double accuracyPercent)
@@ -70,7 +71,7 @@ namespace OpenRT.UI.Screens
                     calcId,
                     calcVersion,
                     safeRate,
-                    keymode);
+                    ratingHash);
             }
             catch (Exception ex) when (ex is SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {

@@ -73,18 +73,6 @@ namespace OpenRT.Tests.Formats
             Assert.That(Ms(imported.Map.PreviewTimeTicks!.Value), Is.EqualTo(600.0 + moved));
         }
 
-        [Test]
-        public void PlaysOfAnOldFileStayWithTheChart()
-        {
-            // The same file as a later version reads as every build before read the old one.
-            var later = Import(Map(OneTempo, TapAndHold, version: 14));
-            var old = Import(Map(OneTempo, TapAndHold, version: 4));
-
-            Assert.That(later.EarlierChartHashes.Where(hash => hash != null), Is.Empty);
-            Assert.That(old.EarlierChartHashes, Is.EqualTo(new[] { later.Map!.Charts.Single().ChartHash }));
-            Assert.That(old.Map!.Charts.Single().ChartHash, Is.Not.EqualTo(later.Map.Charts.Single().ChartHash));
-        }
-
         // A tempo of 500 ms a beat and a slider multiplier of 1.4 run a path at 0.28 px a millisecond, and twice that
         // under the speed change at 3000.
         private const string SliderTiming = "500,500,4,1,0,100,1,0\n3000,-50,4,1,0,100,0,0\n";
@@ -151,22 +139,6 @@ namespace OpenRT.Tests.Formats
             Assert.That(chart.Notes.Select(n => (int)n.Key), Is.EqualTo(columns));
             Assert.That(chart.Notes.Select(n => Ms(n.EndTicks - n.StartTicks)),
                 Is.EqualTo(lengths.Select(length => length >= 100 ? (double)length : 0.0)));
-        }
-
-        // Every build before read a slider or spinner as a single note at the place the line writes, as this map has it.
-        private const string AsCircles = "64,192,1000,1,0,0:0:0:0:\n256,192,3000,1,0,0:0:0:0:\n";
-
-        private const string AsSliderAndSpinner = "64,192,1000,2,0,L|64:332,1,140\n256,192,3000,12,0,4000,0:0:0:0:\n";
-
-        [TestCase(14)]
-        [TestCase(4)]
-        public void PlaysOfAMapWithSlidersAndSpinnersStayWithIt(int version)
-        {
-            var before = Import(Map(OneTempo, AsCircles));
-            var imported = Import(Map(OneTempo, AsSliderAndSpinner, version));
-
-            Assert.That(imported.Map!.Charts.Single().Notes.Count(n => n.Kind == OrtmNoteKind.Hold), Is.EqualTo(2));
-            Assert.That(imported.EarlierChartHashes, Is.EqualTo(new[] { before.Map!.Charts.Single().ChartHash }));
         }
 
         // The scroll speed the playfield has at each time.
@@ -241,7 +213,6 @@ namespace OpenRT.Tests.Formats
             Assert.That(imported.Map!.Charts.Single().ScrollVelocities, Is.Empty);
         }
 
-        // Maps that scrolled right keep what was stored of them, and so their identity.
         [TestCase("500,500,4,1,0,100,1,0\n", TestName = "OneTempo")]
         [TestCase("500,500,4,1,0,100,1,0\n2500,500,4,1,0,100,1,0\n", TestName = "OneTempoWrittenTwice")]
         [TestCase("500,500,4,1,0,100,1,0\n1000,-50,4,1,0,100,0,0\n3000,-100,4,1,0,100,0,0\n", TestName = "OneTempoWithGreenLines")]
@@ -249,7 +220,6 @@ namespace OpenRT.Tests.Formats
         {
             var imported = Import(Map(timing, TapAndHold));
 
-            Assert.That(imported.EarlierChartHashes.Where(hash => hash != null), Is.Empty);
             Assert.That(imported.Map!.Charts.Single().ScrollVelocities.Count,
                 Is.EqualTo(timing.Split('\n').Count(line => line.Contains(",-", StringComparison.Ordinal))));
         }
@@ -345,27 +315,6 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void NotesOnlyTheEarlierReadingHasCountAgainstTheSong()
-        {
-            // Three sliders osu! cannot read beside two notes and one timing point.
-            string chart = Map(OneTempo, TapAndHold + "0,0,0,2\n0,0,0,2\n0,0,0,2\n");
-
-            AssertTooLargeForASong(Both(new ManiaChartImporter { MaxSongParts = 5 }, chart));
-            Assert.That(Both(new ManiaChartImporter { MaxSongParts = 6 }, chart).Select(r => r.Succeeded), Is.All.True);
-        }
-
-        [Test]
-        public void SpeedsOnlyTheEarlierReadingHasCountAgainstTheSong()
-        {
-            // Beside two notes and two tempos, three speeds after the last note, for which one of the tempo stands now.
-            string chart = Map(OneTempo + "1200,300,4,1,0,100,1,0\n" + Lines(3, i => $"{9000 + i},{-50 + i},4,1,0,100,0,0"), TapAndHold);
-            Assert.That(Import(chart).Map!.Charts.Single().ScrollVelocities, Has.Count.EqualTo(1));
-
-            AssertTooLargeForASong(Both(new ManiaChartImporter { MaxSongParts = 6 }, chart));
-            Assert.That(Both(new ManiaChartImporter { MaxSongParts = 7 }, chart).Select(r => r.Succeeded), Is.All.True);
-        }
-
-        [Test]
         public void TheManyPartsOfASpinnerLineAreNotHeld()
         {
             string Spinners(string rest) => Map(OneTempo, Lines(20, i => $"256,192,{1000 + i * 1000},8,0,{1500 + i * 1000},0:0:0:0:a.wav:{rest}"));
@@ -391,7 +340,7 @@ namespace OpenRT.Tests.Formats
         public void TheChartFilesOfASongMayHaveOnlySoMuchText()
         {
             string chart = Map(OneTempo, TapAndHold);
-            // Sliders osu! cannot read: a note each as 0.1.0-alpha.1 read them, and none now.
+            // Sliders osu! cannot read.
             string unreadable = Map(OneTempo, TapAndHold + string.Concat(Enumerable.Repeat("0,0,0,2\n", 1000)));
             // Left out, and read all the same.
             string otherMode = chart.Replace("Mode: 3", "Mode: 0", StringComparison.Ordinal);

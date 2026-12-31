@@ -33,7 +33,10 @@ namespace OpenRT.Beatmaps.Filtering
         Typing,
 
         /// <summary>The number of keys or lanes in a difficulty (<c>key</c>, <c>keys</c>, <c>k</c>).</summary>
-        Keys
+        Keys,
+
+        /// <summary>The number of rolls in a difficulty (<c>rolls</c>).</summary>
+        Rolls
     }
 
     /// <summary>A text property a search keyword can constrain.</summary>

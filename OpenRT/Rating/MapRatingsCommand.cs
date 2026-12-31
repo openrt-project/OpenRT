@@ -18,8 +18,9 @@ namespace OpenRT.Rating
     /// and only reads the folder.
     /// </summary>
     /// <remarks>
-    /// The file is UTF-8 with LF line ends, one JSON object per chart, sorted by chart identity:
-    /// <c>{"chart": "&lt;identity&gt;", "formula": "&lt;formula&gt;", "rating": 4.25}</c>. The rating is unrounded and
+    /// The file is UTF-8 with LF line ends, one JSON object per chart, sorted by chart identity and <see cref="RatingHash"/>:
+    /// <c>{"chart": "&lt;identity&gt;", "ratingHash": "&lt;rating hash&gt;", "formula": "&lt;formula&gt;", "rating": 4.25}</c>.
+    /// Charts with one identity can have several ratings, one for each rating hash. The rating is unrounded and
     /// <c>null</c> when the formula gives no number. The formula is equal for two files only when their numbers come from the
     /// same calculator and model.
     /// </remarks>
@@ -124,10 +125,13 @@ namespace OpenRT.Rating
                 if (count % ProgressEvery == 0) log($"[INFO] {count} of {maps.Count} maps");
             });
 
-            var charts = run.Ratings.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToList();
+            var charts = run.Ratings
+                .OrderBy(entry => entry.Key.Chart, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Key.RatingHash, StringComparer.Ordinal)
+                .ToList();
             try
             {
-                WriteFile(output, charts.Select(entry => Line(entry.Key, formula, entry.Value.Rating)));
+                WriteFile(output, charts.Select(entry => Line(entry.Key.Chart, entry.Key.RatingHash, formula, entry.Value.Rating)));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -140,11 +144,11 @@ namespace OpenRT.Rating
             return run.LeftOut == 0 ? 0 : ExitLeftOut;
         }
 
-        /// <summary>One line of the file. The identity and the formula hold no character that JSON escapes.</summary>
-        internal static string Line(string chart, string formula, double? rating)
+        /// <summary>One line of the file. The hashes and the formula hold no character that JSON escapes.</summary>
+        internal static string Line(string chart, string ratingHash, string formula, double? rating)
         {
             string number = rating is double value ? value.ToString("R", CultureInfo.InvariantCulture) : "null";
-            return $"{{\"chart\": \"{chart}\", \"formula\": \"{formula}\", \"rating\": {number}}}";
+            return $"{{\"chart\": \"{chart}\", \"ratingHash\": \"{ratingHash}\", \"formula\": \"{formula}\", \"rating\": {number}}}";
         }
 
         /// <summary>
@@ -201,7 +205,7 @@ namespace OpenRT.Rating
             }
 
             /// <summary>Each chart's rating, and the place in the list of maps it was taken from.</summary>
-            public Dictionary<string, (int Map, double? Rating)> Ratings { get; } = new(StringComparer.Ordinal);
+            public Dictionary<(string Chart, string RatingHash), (int Map, double? Rating)> Ratings { get; } = new();
 
             public int LeftOut => leftOut;
 
@@ -296,15 +300,22 @@ namespace OpenRT.Rating
 
                 foreach (var (entry, reason) in identities.Refused) LeaveOut($"{path} ({entry})", reason.Code, reason.Message);
 
-                var rated = new List<(string Chart, double? Rating)>();
+                var rated = new List<((string Chart, string RatingHash) Key, double? Rating)>();
                 foreach (var (entry, chart) in identities.Charts)
                 {
-                    lock (gate)
+                    if (chart.Length == 0)
                     {
-                        if (Ratings.TryGetValue(chart, out var earlier) && earlier.Map <= index) continue;
+                        LeaveOut($"{path} ({entry})", "ERR_RATINGS_NO_IDENTITY", "the difficulty has notes that no identity can stand for");
+                        continue;
                     }
 
                     var listed = set.Difficulties.FirstOrDefault(d => d.EntryName == entry);
+                    var key = (chart, listed?.RatingHash ?? "");
+                    lock (gate)
+                    {
+                        if (Ratings.TryGetValue(key, out var earlier) && earlier.Map <= index) continue;
+                    }
+
                     var full = listed == null ? null : RtmParser.ReadDetached(listed);
                     if (full == null)
                     {
@@ -312,7 +323,7 @@ namespace OpenRT.Rating
                         continue;
                     }
 
-                    rated.Add((chart, RatingOf(set, full, model)));
+                    rated.Add((key, RatingOf(set, full, model)));
                 }
 
                 // The identities and the notes are read one after the other, so they belong together only in an unchanged file.
@@ -323,9 +334,9 @@ namespace OpenRT.Rating
                 }
                 lock (gate)
                 {
-                    foreach (var (chart, rating) in rated)
+                    foreach (var (key, rating) in rated)
                     {
-                        if (!Ratings.TryGetValue(chart, out var earlier) || index < earlier.Map) Ratings[chart] = (index, rating);
+                        if (!Ratings.TryGetValue(key, out var earlier) || index < earlier.Map) Ratings[key] = (index, rating);
                     }
                 }
             }

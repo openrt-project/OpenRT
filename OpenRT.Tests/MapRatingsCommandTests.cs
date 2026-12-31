@@ -109,7 +109,7 @@ namespace OpenRT.Tests
 
             var line = Lines().Single();
             string formula = RhythmRating.FormulaOf(File.ReadAllBytes(RhythmRatingModel.DefaultPath));
-            Assert.That(line.Properties().Select(p => p.Name), Is.EqualTo(new[] { "chart", "formula", "rating" }));
+            Assert.That(line.Properties().Select(p => p.Name), Is.EqualTo(new[] { "chart", "ratingHash", "formula", "rating" }));
             Assert.That((string?)line["chart"], Is.EqualTo(ConvertedIdentities(map).Single()).And.Match("^[0-9a-f]{64}$"));
             Assert.That((string?)line["formula"], Is.EqualTo(formula).And.Match("^rr[0-9]+-[0-9a-f]{16}$"));
             Assert.That(line["rating"]!.Type, Is.EqualTo(JTokenType.Float).Or.EqualTo(JTokenType.Integer));
@@ -266,8 +266,7 @@ namespace OpenRT.Tests
             string difficulty = large == "meta.json" ? "large.rtm.json" : large;
             // Spaces pack to almost nothing and unpack to more than a map may state.
             string padding = new(' ', 65 * 1024 * 1024);
-            // The name is spelled as the library also reads it.
-            string meta = "{\"audioFile\":\"audio.ogg\",\"Difficulties\":[{\"FileName\":\"" + difficulty + "\"}]}";
+            string meta = "{\"audioFile\":\"audio.ogg\",\"difficulties\":[{\"filename\":\"" + difficulty + "\"}]}";
             string chart = "{\"name\":\"Large\",\"notes\":[]}";
             WriteArchive("large.rtm",
                 ("meta.json", large == "meta.json" ? meta + padding : meta),

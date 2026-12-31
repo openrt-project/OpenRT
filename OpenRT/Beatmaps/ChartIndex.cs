@@ -26,6 +26,7 @@ namespace OpenRT.Beatmaps
         public int HoldCount { get; set; }
         public int CatchCount { get; set; }
         public int MineCount { get; set; }
+        public int RollCount { get; set; }
         public int TypingSectionCount { get; set; }
         public GameMode Mode { get; set; } = GameMode.Typing;
         public int KeyCount { get; set; } = FormatKeys.KeyCount;
@@ -33,9 +34,12 @@ namespace OpenRT.Beatmaps
         /// <summary>See <see cref="BeatmapDifficulty.TwoHalves"/>.</summary>
         public bool TwoHalves { get; set; }
         public TimeSpan Length { get; set; }
+        /// <summary>See <see cref="BeatmapDifficulty.ChartHash"/>.</summary>
         public string ChartHash { get; set; } = "";
-        /// <summary>See <see cref="BeatmapDifficulty.EarlierChartHash"/>; charts of song folders and .osz archives can have one.</summary>
-        public string EarlierChartHash { get; set; } = "";
+        /// <summary>See <see cref="BeatmapDifficulty.FirstTicks"/>.</summary>
+        public long FirstTicks { get; set; }
+        /// <summary>See <see cref="BeatmapDifficulty.RatingHash"/>.</summary>
+        public string RatingHash { get; set; } = "";
     }
 
     /// <summary>Whether a song the library remembers can be listed.</summary>
@@ -117,7 +121,8 @@ namespace OpenRT.Beatmaps
                 DiffId = d.DiffId,
                 Name = d.Name,
                 ChartHash = d.ChartHash ?? "",
-                EarlierChartHash = d.EarlierChartHash,
+                FirstTicks = d.FirstTicks,
+                RatingHash = d.RatingHash ?? "",
                 OverallDifficulty = d.OverallDifficulty,
                 StarRating = d.StarRating,
                 StarRatingNC = d.StarRatingNC,
@@ -132,6 +137,7 @@ namespace OpenRT.Beatmaps
                 HoldCount = d.HoldCount,
                 CatchCount = d.CatchCount,
                 MineCount = d.MineCount,
+                RollCount = d.RollCount,
                 TypingSectionCount = d.TypingSectionCount,
                 Mode = d.Mode,
                 KeyCount = d.KeyCount,
@@ -177,7 +183,9 @@ namespace OpenRT.Beatmaps
                     DiffId = s.DiffId,
                     Name = s.Name,
                     ChartHash = s.ChartHash ?? "",
-                    EarlierChartHash = s.EarlierChartHash,
+                    FirstTicks = s.FirstTicks,
+                    RatingHash = s.RatingHash ?? "",
+                    HasNoIdentity = string.IsNullOrEmpty(s.ChartHash),
                     OverallDifficulty = s.OverallDifficulty,
                     StarRating = s.StarRating,
                     StarRatingNC = s.StarRatingNC,
@@ -193,6 +201,7 @@ namespace OpenRT.Beatmaps
                     HoldCount = s.HoldCount,
                     CatchCount = s.CatchCount,
                     MineCount = s.MineCount,
+                    RollCount = s.RollCount,
                     TypingSectionCount = s.TypingSectionCount,
                     Mode = s.Mode,
                     KeyCount = s.Mode == GameMode.Typing && s.KeyCount <= 0 ? FormatKeys.KeyCount : s.KeyCount,

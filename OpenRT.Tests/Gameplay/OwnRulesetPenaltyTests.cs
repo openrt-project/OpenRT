@@ -136,6 +136,51 @@ namespace OpenRT.Tests.Gameplay
             });
         }
 
+        // What a hold let go at one moment and a roll whose life ran out at one cost, after twenty hits.
+        private static int ScoreOfADrop(CustomRulesetDefinition rules, NoteType type, double endMs, double letGoMs)
+        {
+            var notes = new List<VsrgNoteEntry> { new(0, 0, type, Ms(3000), Ms(endMs)) };
+            for (int i = 0; i < 20; i++) notes.Add(new(1 + i, 1, NoteType.Tap, Ms(500 + i * 100), Ms(500 + i * 100)));
+            var session = new CustomRulesetSession(notes, rules, FourKeys());
+            for (int i = 0; i < 20; i++)
+            {
+                session.Press(1, Ms(500 + i * 100));
+                session.Release(1, Ms(550 + i * 100));
+            }
+            session.Press(0, Ms(3000));
+            session.Release(0, Ms(letGoMs));
+
+            var summary = session.FinishCustom();
+            Assert.That((summary.BaseSummary.HoldDrops, summary.TierCounts[4]), Is.EqualTo((1, 1)), type.ToString());
+            if (type == NoteType.Roll)
+            {
+                CustomJudgeEvent end = summary.CustomEvents[^1];
+                Assert.That((end.TierIndex, end.ErrorTicks, end.HasTiming), Is.EqualTo((4, 0L, false)), "the end of a roll names no distance");
+            }
+            return summary.BaseSummary.Score;
+        }
+
+        // A roll pressed once at 3000 ms is dropped at 3500 ms. A hold let go within the grace is kept, so the third roll, 10 ms
+        // from its end, costs what the hold let go as late as one can be dropped does.
+        [TestCase(CustomHoldKind.HeadOrDropPenalty, 5000.0, 3500.0, 1_000_000)]
+        [TestCase(CustomHoldKind.HeadOrDropPenalty, 3620.0, 3500.0, 1_000_000)]
+        [TestCase(CustomHoldKind.HeadOrDropPenalty, 3510.0, 3409.99, 1_000_000)]
+        [TestCase(CustomHoldKind.JudgeReleasesSeparately, 5000.0, 3500.0, 954_545)]
+        public void ADroppedRollCostsWhatADroppedHoldCosts(CustomHoldKind kind, double endMs, double holdLetGoMs, int hitsAlone)
+        {
+            var rules = OwnRules(CustomAccuracyKind.ContinuousCurve);
+            rules.HoldMechanics = kind == CustomHoldKind.JudgeReleasesSeparately
+                ? CustomRulesetPresets.VsrgTimedOd(8.0).HoldMechanics.Clone()
+                : new CustomHoldMechanics { Kind = kind, ReleaseGraceMs = 100.0, OverheldJudgement = 4 };
+            rules.HoldMechanics.DroppedJudgement = 4;
+
+            int hold = ScoreOfADrop(rules, NoteType.Hold, endMs, holdLetGoMs);
+            int roll = ScoreOfADrop(rules, NoteType.Roll, endMs, 3010);
+
+            Assert.That(roll, Is.EqualTo(hold).Within(100));
+            Assert.That(roll, Is.LessThan(hitsAlone - 10_000), "a drop takes points away");
+        }
+
         [Test]
         public void AReleaseThatNeverCameHasNoTimingError()
         {

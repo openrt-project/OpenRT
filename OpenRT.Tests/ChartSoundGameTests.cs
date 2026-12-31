@@ -630,72 +630,6 @@ namespace OpenRT.Tests
             Assert.That(OnsetTimes(Sounds.Music!), Is.EqualTo(BmsTestSong.BackgroundTimes));
         }
 
-        // A background sound and two notes under a tempo in two cases, which 0.1.0-alpha.1 read as one: it read this file
-        // without its last line.
-        private const string TwoTempoSounds =
-            "#BPM 120\n#BPMaa 60\n#BPMAA 240\n#WAV01 a.wav\n#WAV02 b.wav\n#00008:aa\n#00001:0002\n#00111:01\n#00211:01\n";
-
-        // The same in an osu! file. 0.1.0-alpha.1 read one of format version 4 as it reads one of version 14: 24 ms early.
-        private static string OsuSounds(int version) =>
-            $"osu file format v{version}\n\n[General]\nAudioFilename: virtual\nMode: 3\n\n[Metadata]\nTitle:Made Up\nVersion:4K\n\n"
-            + "[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n\n[Events]\nSample,500,0,\"a.wav\",100\n\n"
-            + "[TimingPoints]\n0,500,4,1,0,100,1,0\n\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:b.wav\n64,192,2000,1,0,0:0:0:0:b.wav\n";
-
-        private static IEnumerable<TestCaseData> ReadAnotherWay()
-        {
-            yield return new TestCaseData("chart.bms", TwoTempoSounds, TwoTempoSounds + "#BASE 62\n", new[] { 4000.0, 8000.0 })
-                .SetName("a watched replay of a base 62 chart plays on what it was played on");
-            yield return new TestCaseData("chart.osu", OsuSounds(14), OsuSounds(4), new[] { 1024.0, 2024.0 })
-                .SetName("a watched replay of an old osu map plays on what it was played on");
-        }
-
-        [TestCaseSource(nameof(ReadAnotherWay))]
-        public void AReplayMadeBeforeAChartWasReadAnotherWayPlaysOnWhatItWasPlayedOn(
-            string chart, string asReadThen, string asReadNow, double[] noteTimesNow)
-        {
-            string songs = Path.Combine(library.Root, "reread");
-            string folder = Path.Combine(songs, "set");
-            Directory.CreateDirectory(folder);
-            foreach (string sound in new[] { "a.wav", "b.wav" })
-                File.WriteAllBytes(Path.Combine(folder, sound), KeySoundTestKit.Wave(KeySoundTestKit.Click(0, BmsTestSong.SoundFrames)));
-            File.WriteAllText(Path.Combine(folder, chart), asReadThen);
-            BeatmapSet then = BmsTestSong.Read(songs);
-            string dataRoot = Path.Combine(library.Root, "data");
-            var written = ReplayPath.WriteAtomic(dataRoot, LaneReplays.Late(then, dataRoot, lateMs: 55), "Play");
-
-            File.WriteAllText(Path.Combine(folder, chart), asReadNow);
-            BeatmapSet now = new ExternalFolderChartSource(songs).ScanSets().Single();
-            BeatmapDifficulty listed = now.Difficulties[0];
-            Set("loadedBeatmaps", new List<BeatmapSet> { now });
-            Set("currentBeatmapSet", now);
-            Set("currentDifficulty", listed);
-            Set("rulesetLibrary", new RulesetLibrary(dataRoot));
-            double[] NoteTimesNow() => Mode.ActiveDifficulty!.Notes.Select(note => note.StartTime.TotalMilliseconds).ToArray();
-
-            Call("StartReplayPlayback", written.RelativePath);
-            WaitFor(() => !Waiting, "the sounds to load");
-
-            Assert.That(NoteTimesNow(), Is.EqualTo(new[] { 1000.0, 2000.0 }));
-            Assert.That(OnsetTimes(Sounds.Music!), Is.EqualTo(new[] { 500.0, 1000.0, 2000.0 }), "the sounds follow those notes");
-            Call("RetryPlay");
-            Assert.That(NoteTimesNow(), Is.EqualTo(new[] { 1000.0, 2000.0 }), "the replay from its start again");
-
-            // A new play is of the chart as it is read now.
-            Call("ReturnToSongSelect");
-            Assert.That(Field("currentDifficulty").GetValue(game), Is.SameAs(listed));
-            Call("StartGameplay", now, listed, PlayStart.First);
-            Assert.That(NoteTimesNow(), Is.EqualTo(noteTimesNow));
-
-            // The results of the old play are worked out on its own notes: every press is as late as it was.
-            string path = ReplayPath.ResolveFullPath(dataRoot, written.RelativePath);
-            var read = OrtrPackage.Read(path);
-            PlayRecord record = PlayEvaluator.Evaluate(read.Replay, written.RelativePath, read.ReplaySha256,
-                new FileInfo(path).Length, File.GetLastWriteTimeUtc(path).Ticks, then, then.Difficulties[0]);
-            Set("playResult", Game.BuildPastPlayResult(record, preferR7: false, canExport: true, DateTimeOffset.UtcNow));
-            Call("HydratePastPlayTiming", Get<int>("resultsGeneration"), record, now, listed);
-            Assert.That(Get<PlayResult>("playResult").HitErrors, Has.Count.EqualTo(2).And.All.EqualTo(55.0).Within(1.0));
-        }
-
         [Test, NonParallelizable] // The line is read from the console.
         public void APreviewThatFailsToLoadIsLoggedWithoutThePlayersFolders()
         {
@@ -736,6 +670,50 @@ namespace OpenRT.Tests
             Assert.That(OnsetTimes(Sounds.Music!),
                 Is.EqualTo(BmsTestSong.BackgroundTimes.Concat(BmsTestSong.NoteTimes).Order()));
             Assert.That(Track!.Length, Is.EqualTo(MixLengthMs).Within(1.0));
+        }
+
+        // One map read as one of format version 14 and as one of version 4, whose notes lie 24 ms later.
+        private static string OsuSounds(int version) =>
+            $"osu file format v{version}\n\n[General]\nAudioFilename: virtual\nMode: 3\n\n[Metadata]\nTitle:Made Up\nVersion:4K\n\n"
+            + "[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n\n[Events]\nSample,500,0,\"a.wav\",100\n\n"
+            + "[TimingPoints]\n0,500,4,1,0,100,1,0\n\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:b.wav\n64,192,2000,1,0,0:0:0:0:b.wav\n";
+
+        [Test]
+        public void AWatchedReplayFollowsTheNotesOfItsMapToWhereTheyLieNow()
+        {
+            string songs = Path.Combine(library.Root, "moved"), folder = Path.Combine(songs, "set");
+            Directory.CreateDirectory(folder);
+            foreach (string sound in new[] { "a.wav", "b.wav" })
+                File.WriteAllBytes(Path.Combine(folder, sound), KeySoundTestKit.Wave(KeySoundTestKit.Click(0, BmsTestSong.SoundFrames)));
+            File.WriteAllText(Path.Combine(folder, "chart.osu"), OsuSounds(14));
+            BeatmapSet then = BmsTestSong.Read(songs);
+            string dataRoot = Path.Combine(library.Root, "data");
+            var written = ReplayPath.WriteAtomic(dataRoot, LaneReplays.Late(then, dataRoot, lateMs: 55), "Play");
+            string path = ReplayPath.ResolveFullPath(dataRoot, written.RelativePath);
+            byte[] saved = File.ReadAllBytes(path);
+
+            File.WriteAllText(Path.Combine(folder, "chart.osu"), OsuSounds(4));
+            BeatmapSet now = BmsTestSong.Read(songs);
+            BeatmapDifficulty chart = now.Difficulties[0];
+            Assert.That(chart.ChartHash, Is.EqualTo(then.Difficulties[0].ChartHash));
+            Assert.That(chart.Notes.Select(note => note.StartTime.TotalMilliseconds), Is.EqualTo(new[] { 1024.0, 2024.0 }));
+
+            // Watched: the presses lie as late on the notes as they were.
+            var loaded = Game.TryLoadReplayForPlayback(dataRoot, written.RelativePath, chart.ChartHash, chart.FirstTicks);
+            Assert.That(loaded.Player!.Replay.Events.Where(e => e.Kind == OrtrEventKind.Press).Select(e => e.TimeTicks / 10_000.0),
+                Is.EqualTo(new[] { 1079.0, 2079.0 }));
+
+            // In the results of the old play too.
+            Set("loadedBeatmaps", new List<BeatmapSet> { now });
+            Set("currentBeatmapSet", now);
+            Set("currentDifficulty", chart);
+            var read = OrtrPackage.Read(path);
+            PlayRecord record = PlayEvaluator.Evaluate(read.Replay, written.RelativePath, read.ReplaySha256,
+                saved.Length, File.GetLastWriteTimeUtc(path).Ticks, now, chart);
+            Set("playResult", Game.BuildPastPlayResult(record, preferR7: false, canExport: true, DateTimeOffset.UtcNow));
+            Call("HydratePastPlayTiming", Get<int>("resultsGeneration"), record, now, chart);
+            Assert.That(Get<PlayResult>("playResult").HitErrors, Has.Count.EqualTo(2).And.All.EqualTo(55.0).Within(1.0));
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(saved), "the file stays as it was recorded");
         }
     }
 }

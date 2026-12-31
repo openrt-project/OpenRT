@@ -68,7 +68,7 @@ namespace OpenRT.UI.Screens
         private sealed record SelectionBookmark(
             BeatmapDifficulty? Difficulty,
             string? ChartHash,
-            string? ArchivePath,
+            string? Place,
             string DifficultyName);
 
         private readonly Dictionary<KeymodeKey, SelectionBookmark> rememberedByKeymode = new();
@@ -294,7 +294,7 @@ namespace OpenRT.UI.Screens
             rememberedByKeymode[TabOf(difficulty.Keymode)] = new SelectionBookmark(
                 difficulty,
                 string.IsNullOrEmpty(difficulty.ChartHash) ? null : difficulty.ChartHash,
-                string.IsNullOrEmpty(set?.ArchivePath) ? null : set.ArchivePath,
+                set?.Place,
                 difficulty.Name);
         }
 
@@ -315,20 +315,23 @@ namespace OpenRT.UI.Screens
                         return items[i];
                 }
 
-                if (!string.IsNullOrEmpty(bookmark.ChartHash))
+                // Charts of one song can hold the same notes: the one that was chosen has its place and its name.
+                ChartListItem? alike = null;
+                bool alikeNamed = false;
+                for (int i = 0; i < items.Count && !string.IsNullOrEmpty(bookmark.ChartHash); i++)
                 {
-                    for (int i = 0; i < items.Count; i++)
-                    {
-                        if (string.Equals(items[i].Difficulty.ChartHash, bookmark.ChartHash, StringComparison.OrdinalIgnoreCase))
-                            return items[i];
-                    }
+                    if (!string.Equals(items[i].Difficulty.ChartHash, bookmark.ChartHash, StringComparison.OrdinalIgnoreCase)) continue;
+                    bool named = string.Equals(items[i].Difficulty.Name, bookmark.DifficultyName, StringComparison.Ordinal);
+                    if (named && string.Equals(items[i].Set.Place, bookmark.Place, StringComparison.Ordinal)) return items[i];
+                    if (alike == null || (named && !alikeNamed)) (alike, alikeNamed) = (items[i], named);
                 }
+                if (alike != null) return alike;
 
-                if (!string.IsNullOrEmpty(bookmark.ArchivePath))
+                if (bookmark.Place != null)
                 {
                     for (int i = 0; i < items.Count; i++)
                     {
-                        if (string.Equals(items[i].Set.ArchivePath, bookmark.ArchivePath, StringComparison.Ordinal)
+                        if (string.Equals(items[i].Set.Place, bookmark.Place, StringComparison.Ordinal)
                             && string.Equals(items[i].Difficulty.Name, bookmark.DifficultyName, StringComparison.Ordinal))
                             return items[i];
                     }

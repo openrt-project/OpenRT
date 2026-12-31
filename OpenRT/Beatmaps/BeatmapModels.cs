@@ -181,6 +181,13 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public bool TwoHalves { get; set; }
 
+        /// <summary>
+        /// Whether the chart's package says more about how it is played than this version knows. Its notes are then not
+        /// known to be all that is judged.
+        /// </summary>
+        [JsonIgnore]
+        public bool HasUnknownPlayData { get; set; }
+
         /// <summary>The chart's own layout, the one it was made for.</summary>
         [JsonIgnore]
         public KeymodeKey Keymode => KeymodeKey.Own(Mode, KeyCount, ScratchMask, TwoHalves);
@@ -204,10 +211,10 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public IReadOnlyList<BeatAnchor>? BeatAnchors { get; set; }
 
-        [JsonProperty("notes")]
+        [JsonProperty("notes", NullValueHandling = NullValueHandling.Include)]
         public List<HitNote> Notes { get; set; } = new();
 
-        [JsonProperty("typingSections")]
+        [JsonProperty("typingSections", NullValueHandling = NullValueHandling.Include)]
         public List<TypingSection> TypingSections { get; set; } = new();
 
         /// <summary>
@@ -242,37 +249,33 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public string? BackgroundEntryName { get; set; }
 
-        /// <summary>64-character lowercase SHA-256 chart identity when known, or empty for unconverted .rtm charts.</summary>
+        /// <summary>
+        /// The identity of the chart's notes (<see cref="NotesIdentity.Hash"/>), or empty when it has none. A listed chart has
+        /// that of the notes its file held when it was listed, a loaded one that of the notes it holds.
+        /// </summary>
         [JsonIgnore]
         public string ChartHash { get; set; } = "";
 
         /// <summary>
-        /// Whether the chart was read and no identity can be made for it, because something in its file has no place in the
-        /// map format: no play on it can be saved. Set by <c>ChartHashResolver</c>.
+        /// When the first judged note or typing section starts, in chart ticks (<see cref="NotesIdentity.FirstTicks"/>), or 0
+        /// for a chart without an identity. Charts with one <see cref="ChartHash"/> are this far apart.
+        /// </summary>
+        [JsonIgnore]
+        public long FirstTicks { get; set; }
+
+        /// <summary>
+        /// What a rating reads of the chart and <see cref="ChartHash"/> leaves out (<see cref="OpenRT.Rating.RatingHash"/>), or
+        /// empty for a chart without an identity.
+        /// </summary>
+        [JsonIgnore]
+        public string RatingHash { get; set; } = "";
+
+        /// <summary>
+        /// Whether the chart was read and has no identity, because its file says something that no identity can stand for: no
+        /// play on it can be saved. Set by <see cref="NotesIdentity.Give(BeatmapDifficulty)"/>.
         /// </summary>
         [JsonIgnore]
         public bool HasNoIdentity { get; set; }
-
-        /// <summary>
-        /// The identity an earlier build gave this chart, when it differs from <see cref="ChartHash"/>, else empty.
-        /// Plays and replays saved under it belong to this chart.
-        /// </summary>
-        [JsonIgnore]
-        public string EarlierChartHash { get; set; } = "";
-
-        /// <summary>
-        /// The chart as replays under <see cref="EarlierChartHash"/> were played, when its notes, tempos or difficulty
-        /// were read another way, else null. Only a chart read with its notes has it.
-        /// </summary>
-        [JsonIgnore]
-        public BeatmapDifficulty? EarlierReading { get; set; }
-
-        /// <summary>
-        /// The chart a play under <paramref name="chartHash"/> was made on: <see cref="EarlierReading"/> when that is its
-        /// identity, else this one.
-        /// </summary>
-        public BeatmapDifficulty ReadingOf(string? chartHash) =>
-            EarlierReading is { } was && string.Equals(was.ChartHash, chartHash, StringComparison.OrdinalIgnoreCase) ? was : this;
 
         /// <summary>
         /// Whether <see cref="Notes"/>, <see cref="TypingSections"/>, <see cref="Sounds"/>, <see cref="BackgroundSounds"/>,
@@ -288,6 +291,7 @@ namespace OpenRT.Beatmaps
         [JsonIgnore] public int HoldCount { get; set; }
         [JsonIgnore] public int CatchCount { get; set; }
         [JsonIgnore] public int MineCount { get; set; }
+        [JsonIgnore] public int RollCount { get; set; }
         [JsonIgnore] public int TypingSectionCount { get; set; }
 
         /// <summary>Time from the start of the audio to the end of the last note.</summary>
@@ -296,7 +300,7 @@ namespace OpenRT.Beatmaps
         /// <summary>Recomputes the counts and length from the loaded notes and typing sections.</summary>
         public void Summarize()
         {
-            int taps = 0, holds = 0, catches = 0, mines = 0;
+            int taps = 0, holds = 0, catches = 0, mines = 0, rolls = 0;
             var end = TimeSpan.Zero;
             foreach (var note in Notes)
             {
@@ -305,6 +309,7 @@ namespace OpenRT.Beatmaps
                     case NoteType.Hold: holds++; break;
                     case NoteType.Catch: catches++; break;
                     case NoteType.Mine: mines++; break;
+                    case NoteType.Roll: rolls++; break;
                     default: taps++; break;
                 }
                 if (note.EffectiveEndTime > end) end = note.EffectiveEndTime;
@@ -319,6 +324,7 @@ namespace OpenRT.Beatmaps
             HoldCount = holds;
             CatchCount = catches;
             MineCount = mines;
+            RollCount = rolls;
             TypingSectionCount = TypingSections.Count;
             Length = end;
         }
@@ -332,24 +338,41 @@ namespace OpenRT.Beatmaps
         Hold = 1,
         Catch = 2,
         Typing = 3,
-        Mine = 4
+        Mine = 4,
+
+        /// <summary>A long note that is kept alive by pressing its key again and again. Mania only.</summary>
+        Roll = 5
+    }
+
+    public static class NoteTypes
+    {
+        /// <summary>Whether notes of this type have a length: they start at one time and end at a later one.</summary>
+        public static bool HasLength(this NoteType type) => type is NoteType.Hold or NoteType.Roll;
     }
 
     public class HitNote
     {
-        [JsonProperty("key")]
+        [JsonProperty("key", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmTextConverter))]
         public string Key { get; set; } = "";
 
         /// <summary>Zero-based lane index for VSRG charts (<c>0..KeyCount-1</c>), or positional key index when populated.</summary>
         [JsonIgnore]
         public byte Column { get; set; }
 
+        /// <summary>
+        /// The place of the note in the order the chart is judged in (<see cref="Gameplay.Scoring.JudgingOrder"/>), which mods that move notes
+        /// to other lanes keep; 0 on every note of a chart that lists them in that order.
+        /// </summary>
+        [JsonIgnore]
+        public int JudgingRank { get; set; }
+
         /// <summary>A tap or catch note's time.</summary>
-        [JsonProperty("time")]
+        [JsonProperty("time", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
         public TimeSpan? Time { get; set; }
 
-        [JsonProperty("startTime")]
+        [JsonProperty("startTime", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
         public TimeSpan? RawStartTime { get; set; }
 
@@ -361,16 +384,17 @@ namespace OpenRT.Beatmaps
             set => RawStartTime = value;
         }
 
-        [JsonProperty("endTime")]
+        [JsonProperty("endTime", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
         public TimeSpan? EndTime { get; set; }
 
         /// <summary>Length of a hold, used when the chart gives no end time.</summary>
-        [JsonProperty("duration")]
+        [JsonProperty("duration", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
         public TimeSpan? Duration { get; set; }
 
-        [JsonProperty("type")]
+        [JsonProperty("type", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmTextConverter))]
         public string? TypeString { get; set; } = "tap";
 
         public NoteType Type => (TypeString ?? "tap").ToLowerInvariant() switch
@@ -379,15 +403,18 @@ namespace OpenRT.Beatmaps
             "catch" => NoteType.Catch,
             "typing" => NoteType.Typing,
             "mine" => NoteType.Mine,
+            "roll" => NoteType.Roll,
             _ => NoteType.Tap
         };
 
         /// <summary>A hold whose head only needs the key to be down, not a fresh press.</summary>
-        [JsonProperty("catchStart")]
+        [JsonProperty("catchStart", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmSwitchConverter))]
         public bool CatchStart { get; set; }
 
         /// <summary>A hold whose tail only needs the key to be down at the end, not a timed release.</summary>
-        [JsonProperty("catchEnd")]
+        [JsonProperty("catchEnd", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmSwitchConverter))]
         public bool CatchEnd { get; set; }
 
         [JsonProperty("hitsound")]
@@ -500,15 +527,16 @@ namespace OpenRT.Beatmaps
 
     public class TypingSection
     {
-        [JsonProperty("text")]
+        [JsonProperty("text", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmTextConverter))]
         public string Text { get; set; } = "";
 
-        [JsonProperty("startTime")]
-        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        [JsonProperty("startTime", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmSectionTimeConverter))]
         public TimeSpan StartTime { get; set; }
 
-        [JsonProperty("endTime")]
-        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        [JsonProperty("endTime", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmSectionTimeConverter))]
         public TimeSpan EndTime { get; set; }
     }
 
@@ -538,6 +566,13 @@ namespace OpenRT.Beatmaps
         /// stay null until <see cref="RtmParser.ExtractMedia"/> unpacks them.
         /// </summary>
         public string? ArchivePath { get; set; }
+
+        /// <summary>
+        /// The file or folder the set is read from, which tells two copies of one song apart: its archive, or its folder when
+        /// it has none. Null for a set that was read from neither.
+        /// </summary>
+        [JsonIgnore] public string? Place =>
+            !string.IsNullOrEmpty(ArchivePath) ? ArchivePath : !string.IsNullOrEmpty(FolderPath) ? FolderPath : null;
 
         /// <summary>
         /// The size and write time the archive had when the set's summaries were read from it; null for a folder.

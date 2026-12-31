@@ -109,7 +109,7 @@ namespace OpenRT.Formats
             new("ERR_ORTM_LIMIT_EXCEEDED", $"The map's JSON files are {stated} bytes, over the limit of {limit}.");
 
         // The stated size of every entry a reader of the archive can take as JSON: the *.json entries and whatever meta.json
-        // lists as a difficulty. The library matches the names of those members without regard to case, so this does too.
+        // lists as a difficulty. Every value of a name that stands twice is counted, which can only state too much.
         private static long StatedJsonBytes(JsonElement? metaRoot, ISongFiles files)
         {
             var names = files.Names.Where(n => n.EndsWith(".json", StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.Ordinal);
@@ -126,7 +126,7 @@ namespace OpenRT.Formats
 
         private static IEnumerable<JsonElement> MembersNamed(JsonElement? parent, string name) =>
             parent is { ValueKind: JsonValueKind.Object } obj
-                ? obj.EnumerateObject().Where(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(p => p.Value)
+                ? obj.EnumerateObject().Where(p => p.NameEquals(name)).Select(p => p.Value)
                 : Enumerable.Empty<JsonElement>();
 
         // Opens the archive and its meta.json, and hands both to read while they are open. Null when the archive or its
@@ -691,8 +691,8 @@ namespace OpenRT.Formats
                         return false;
                     if (holdLengthTicks <= 0)
                         emptyHolds.Add($"#{fileIndex} key='{rawKey}' start={ChartTime.FormatMilliseconds(TimeSpan.FromTicks(startTicks))}ms length={holdLengthTicks}");
-                    if (GetBool(noteEl, "catchStart")) holdFlags |= OrtmHoldFlags.CatchStart;
-                    if (GetBool(noteEl, "catchEnd")) holdFlags |= OrtmHoldFlags.CatchEnd;
+                    if (IsSet(noteEl, "catchStart")) holdFlags |= OrtmHoldFlags.CatchStart;
+                    if (IsSet(noteEl, "catchEnd")) holdFlags |= OrtmHoldFlags.CatchEnd;
                 }
 
                 OrtmHitsoundEntry hsEntry = OrtmHitsoundEntry.Null;
@@ -1028,6 +1028,16 @@ namespace OpenRT.Formats
                         "ERR_ORTM_EXPORT_HITSOUNDS_LEFT_OUT", $"{leftOut} hit sound files are too large or too many and are left out."));
                 }
 
+                foreach (var chart in map.Charts)
+                {
+                    int rolls = chart.Notes.Count(note => note.Kind == OrtmNoteKind.Roll);
+                    if (rolls > 0)
+                    {
+                        warnings.Add(new OrtmDiagnostic("ERR_ORTM_EXPORT_ROLL_AS_HOLD",
+                            $"{rolls} rolls are written as holds: .rtm has no rolls.", chart.Name));
+                    }
+                }
+
                 var diffFileNames = BuildExportDifficultyFilenames(map);
                 var starRatings = new double[map.Charts.Count];
                 var starRatingsNc = new double[map.Charts.Count];
@@ -1193,8 +1203,8 @@ namespace OpenRT.Formats
                 var n = chart.Notes[i];
                 w.WriteStartObject();
                 w.WriteString("key", FormatKeys.ToRtmKey(n.Key));
-                w.WriteString("type", OrtmPackage.NoteKindToRtmType(n.Kind));
-                if (n.Kind == OrtmNoteKind.Hold)
+                w.WriteString("type", OrtmPackage.NoteKindToRtmType(n.Kind == OrtmNoteKind.Roll ? OrtmNoteKind.Hold : n.Kind));
+                if (n.Kind.HasLength())
                 {
                     WriteRawMillisecondsProperty(w, "startTime", n.StartTicks);
                     WriteRawMillisecondsProperty(w, "endTime", n.EndTicks);
@@ -1336,7 +1346,7 @@ namespace OpenRT.Formats
             try
             {
                 using var reader = new StreamReader(entry.OpenRead(ChartImportUtilities.MaxRhythmTyperFileBytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-                text = reader.ReadToEnd();
+                text = WithWholeCharacters(reader.ReadToEnd());
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException)
             {
@@ -1351,8 +1361,9 @@ namespace OpenRT.Formats
             }
             catch (JsonException ex)
             {
-                // Some .rtm tools emit unquoted NaN/Infinity literals; quote bare tokens so field-level validation reports ERR_ORTM_IMPORT_TIME_INVALID.
-                if (TryQuoteNonFiniteLiterals(text, out string sanitized))
+                // Some .rtm tools write bare NaN/Infinity. "true" stands in for it: it is no time, so the field is refused
+                // with ERR_ORTM_IMPORT_TIME_INVALID, and no text, as for a map read in place.
+                if (TryReplaceNonFiniteLiterals(text, out string sanitized))
                 {
                     try
                     {
@@ -1366,7 +1377,50 @@ namespace OpenRT.Formats
             }
         }
 
-        private static bool TryQuoteNonFiniteLiterals(string json, out string result)
+        // JSON can escape one half of a character that takes two, such as an emoji that a text field cut in half. No text of a
+        // package can hold that, and reading it from the document throws. U+FFFD stands in for it, as for broken bytes; like
+        // the half, it is not typed.
+        private static string WithWholeCharacters(string json)
+        {
+            StringBuilder? result = null;
+            int copied = 0;
+            for (int i = json.IndexOf('\\'); i >= 0 && i + 1 < json.Length; i = json.IndexOf('\\', i))
+            {
+                if (!TryReadEscapedUnit(json, i, out char unit))
+                {
+                    // One escaped character, which can be a backslash itself.
+                    i += 2;
+                    continue;
+                }
+                if (char.IsHighSurrogate(unit) && TryReadEscapedUnit(json, i + EscapedUnitLength, out char next) && char.IsLowSurrogate(next))
+                {
+                    i += 2 * EscapedUnitLength;
+                    continue;
+                }
+                if (char.IsSurrogate(unit))
+                {
+                    result ??= new StringBuilder(json.Length);
+                    result.Append(json, copied, i - copied).Append("\\uFFFD");
+                    copied = i + EscapedUnitLength;
+                }
+                i += EscapedUnitLength;
+            }
+            return result == null ? json : result.Append(json, copied, json.Length - copied).ToString();
+        }
+
+        // A backslash, a u and four hexadecimal digits.
+        private const int EscapedUnitLength = 6;
+
+        private static bool TryReadEscapedUnit(string json, int index, out char unit)
+        {
+            unit = '\0';
+            if (index + EscapedUnitLength > json.Length || json[index] != '\\' || json[index + 1] != 'u') return false;
+            if (!ushort.TryParse(json.AsSpan(index + 2, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort value)) return false;
+            unit = (char)value;
+            return true;
+        }
+
+        private static bool TryReplaceNonFiniteLiterals(string json, out string result)
         {
             var sb = new StringBuilder(json.Length + 16);
             bool inString = false;
@@ -1390,12 +1444,19 @@ namespace OpenRT.Formats
                     sb.Append(c);
                     continue;
                 }
+                if (CommentLength(json, i) is > 0 and int comment)
+                {
+                    // Neither a quote nor a word in it means anything.
+                    sb.Append(json, i, comment);
+                    i += comment - 1;
+                    continue;
+                }
                 if (TryMatchBareToken(json, i, "NaN", out int len) ||
                     TryMatchBareToken(json, i, "Infinity", out len) ||
                     TryMatchBareToken(json, i, "-Infinity", out len) ||
                     TryMatchBareToken(json, i, "+Infinity", out len))
                 {
-                    sb.Append('"').Append(json, i, len).Append('"');
+                    sb.Append("true");
                     i += len - 1;
                     changed = true;
                     continue;
@@ -1405,6 +1466,23 @@ namespace OpenRT.Formats
 
             result = changed ? sb.ToString() : json;
             return changed;
+        }
+
+        // The length of the comment that starts at index, up to the end of its line or its closing mark; 0 where none starts.
+        private static int CommentLength(string json, int index)
+        {
+            ReadOnlySpan<char> rest = json.AsSpan(index);
+            if (rest.StartsWith("//"))
+            {
+                int end = rest.IndexOfAny('\r', '\n');
+                return end < 0 ? rest.Length : end;
+            }
+            if (rest.StartsWith("/*"))
+            {
+                int end = rest[2..].IndexOf("*/");
+                return end < 0 ? rest.Length : end + 4;
+            }
+            return 0;
         }
 
         private static bool TryMatchBareToken(string s, int index, string token, out int length)
@@ -1582,6 +1660,16 @@ namespace OpenRT.Formats
 
         private static bool GetBool(JsonElement? parent, string propertyName) =>
             TryGetProperty(parent, propertyName, out var el) && el.ValueKind == JsonValueKind.True;
+
+        // The rules of RtmSwitchConverter, which reads the same switches of a map that is not converted.
+        private static bool IsSet(JsonElement parent, string propertyName) =>
+            TryGetProperty(parent, propertyName, out var el) && el.ValueKind switch
+            {
+                JsonValueKind.True or JsonValueKind.Object or JsonValueKind.Array => true,
+                JsonValueKind.Number => !el.TryGetDouble(out double number) || number != 0.0,
+                JsonValueKind.String => el.GetString() is { Length: > 0 },
+                _ => false
+            };
 
         private static string NonEmptyOrDefault(string? value, string fallback) =>
             string.IsNullOrEmpty(value) ? fallback : value;

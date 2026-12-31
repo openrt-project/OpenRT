@@ -170,7 +170,7 @@ namespace OpenRT.Tests.Library
             set.AudioFilePath, set.BackgroundFilePath, set.VideoFilePath, set.AudioEntryName, set.BackgroundEntryName,
             string.Join(";", set.TimingPoints.Select(t => $"{t.Time.Ticks},{t.Bpm}")),
             string.Join(";", set.Difficulties.Select(d => string.Join(",",
-                d.Name, d.ChartHash, d.EarlierChartHash, d.EntryName, d.DiffId, d.Mode, d.KeyCount, d.ScratchMask,
+                d.Name, d.ChartHash, d.FirstTicks, d.RatingHash, d.EntryName, d.DiffId, d.Mode, d.KeyCount, d.ScratchMask,
                 d.NoteCount, d.TapCount, d.HoldCount, d.Length.Ticks, d.OverallDifficulty, d.StarRating,
                 d.BackgroundFilePath, d.BackgroundEntryName))));
 

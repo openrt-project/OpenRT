@@ -19,18 +19,20 @@ namespace OpenRT.Storyboards
         /// <summary>
         /// Computes the 64-character lowercase hexadecimal SHA-256 cache key over the 8-byte big-endian
         /// length-prefixed sequence: <c>apiVersion</c> (4B BE), <c>[major, minor]</c> (2B+2B BE),
-        /// <c>chartHash</c> (32B), raw <c>storyboard.cbor</c>, and each script's raw bytes in list order.
+        /// <c>chartHash</c> (32B), what the timeline reads of the chart (<see cref="StoryboardChartData.TimelineInput"/>), raw
+        /// <c>storyboard.cbor</c>, and each script's raw bytes in list order.
         /// </summary>
         public static string ComputeKey(
             uint apiVersion,
             ushort dataMajorVersion,
             ushort dataMinorVersion,
             ReadOnlySpan<byte> chartHash32,
+            ReadOnlySpan<byte> timelineInput,
             ReadOnlySpan<byte> storyboardCborBytes,
             IReadOnlyList<byte[]> scriptBytesInOrder)
         {
-            if (chartHash32.Length != ChartIdentity.DigestByteLength)
-                throw new ArgumentException($"ERR_ORTB_CACHE_KEY_INVALID: chartHash must be {ChartIdentity.DigestByteLength} bytes.", nameof(chartHash32));
+            if (chartHash32.Length != NotesIdentity.DigestByteLength)
+                throw new ArgumentException($"ERR_ORTB_CACHE_KEY_INVALID: chartHash must be {NotesIdentity.DigestByteLength} bytes.", nameof(chartHash32));
             ArgumentNullException.ThrowIfNull(scriptBytesInOrder);
 
             using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -45,6 +47,7 @@ namespace OpenRT.Storyboards
             AppendPrefixed(hasher, versionBytes);
 
             AppendPrefixed(hasher, chartHash32);
+            AppendPrefixed(hasher, timelineInput);
             AppendPrefixed(hasher, storyboardCborBytes);
 
             for (int i = 0; i < scriptBytesInOrder.Count; i++)
@@ -53,7 +56,7 @@ namespace OpenRT.Storyboards
                 AppendPrefixed(hasher, script);
             }
 
-            Span<byte> digest = stackalloc byte[ChartIdentity.DigestByteLength];
+            Span<byte> digest = stackalloc byte[NotesIdentity.DigestByteLength];
             hasher.GetHashAndReset(digest);
             return Convert.ToHexStringLower(digest);
         }

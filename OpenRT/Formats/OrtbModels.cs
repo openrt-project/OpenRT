@@ -381,6 +381,15 @@ namespace OpenRT.Formats
         public OrtbShapeKind Shape { get; set; } = OrtbShapeKind.Square;
         public Dictionary<ulong, byte[]> UnknownKeys { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownEntries { get; set; }
+
+        /// <summary>A copy that is drawn from <paramref name="startTicks"/> to <paramref name="endTicks"/>.</summary>
+        internal OrtbObject WithTimes(long startTicks, long endTicks)
+        {
+            var copy = (OrtbObject)MemberwiseClone();
+            copy.StartTicks = startTicks;
+            copy.EndTicks = endTicks;
+            return copy;
+        }
     }
 
     /// <summary>One decoded change in a track; stored in CBOR as <c>[delta, duration, value]</c> or with <c>ease</c>.</summary>
@@ -399,6 +408,14 @@ namespace OpenRT.Formats
         public List<OrtbKeyframe> Keyframes { get; set; } = new();
         public Dictionary<ulong, byte[]> UnknownKeys { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownEntries { get; set; }
+
+        /// <summary>A copy with <paramref name="keyframes"/> as its changes.</summary>
+        internal OrtbTrack WithKeyframes(List<OrtbKeyframe> keyframes)
+        {
+            var copy = (OrtbTrack)MemberwiseClone();
+            copy.Keyframes = keyframes;
+            return copy;
+        }
     }
 
     /// <summary>One envelope effect inside a reaction (<c>reaction[4]</c>).</summary>
@@ -427,6 +444,15 @@ namespace OpenRT.Formats
         public long? UntilTicks { get; set; }
         public Dictionary<ulong, byte[]> UnknownKeys { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownEntries { get; set; }
+
+        /// <summary>A copy that reacts from <paramref name="fromTicks"/> until <paramref name="untilTicks"/>.</summary>
+        internal OrtbReaction WithTimes(long? fromTicks, long? untilTicks)
+        {
+            var copy = (OrtbReaction)MemberwiseClone();
+            copy.FromTicks = fromTicks;
+            copy.UntilTicks = untilTicks;
+            return copy;
+        }
     }
 
     /// <summary>Static text styling for typing sections (<c>storyboard.cbor</c> key 10).</summary>
@@ -449,6 +475,13 @@ namespace OpenRT.Formats
         public int ApiVersion { get; set; } = 1;
         public string? Name { get; set; }
         public List<byte[]>? Charts { get; set; }
+
+        /// <summary>
+        /// When the first note of each chart in <see cref="Charts"/> started, in ticks, when the fixed times of this storyboard
+        /// were written, or null when the file does not say (<see cref="MovedTo"/>).
+        /// </summary>
+        public List<long>? FirstTimes { get; set; }
+
         public ulong Seed { get; set; }
         public List<OrtbAsset> Assets { get; set; } = new();
         public List<string> Scripts { get; set; } = new();
@@ -477,7 +510,7 @@ namespace OpenRT.Formats
         {
             if (Charts is null || Charts.Count == 0)
                 return true;
-            if (string.IsNullOrEmpty(chartHashHex) || chartHashHex.Length != ChartIdentity.HexLength)
+            if (string.IsNullOrEmpty(chartHashHex) || chartHashHex.Length != NotesIdentity.HexLength)
                 return false;
             try
             {
@@ -487,6 +520,37 @@ namespace OpenRT.Formats
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// This storyboard on the chart with the identity <paramref name="chartHash"/> whose first note starts at
+        /// <paramref name="firstTicks"/>: a copy with every fixed song time moved by as much as the notes lie elsewhere than
+        /// <see cref="FirstTimes"/> says, and without <see cref="FirstTimes"/>, so nothing moves twice. It is the storyboard
+        /// itself when it names no first time for the chart. A time that would leave the range of times stays at its edge.
+        /// </summary>
+        public OrtbStoryboard MovedTo(ReadOnlySpan<byte> chartHash, long firstTicks)
+        {
+            if (Charts is null || FirstTimes is null)
+                return this;
+            int chart = 0;
+            while (chart < Charts.Count && !Charts[chart].AsSpan().SequenceEqual(chartHash)) chart++;
+            if (chart >= Charts.Count || chart >= FirstTimes.Count)
+                return this;
+
+            long madeAt = FirstTimes[chart];
+            var moved = (OrtbStoryboard)MemberwiseClone();
+            moved.FirstTimes = null;
+            if (madeAt == firstTicks)
+                return moved;
+            moved.Objects = Objects.ConvertAll(o => o.WithTimes(Moved(o.StartTicks), Moved(o.EndTicks)));
+            moved.Tracks = Tracks.ConvertAll(t => t.WithKeyframes(t.Keyframes.ConvertAll(k => k with { StartTicks = Moved(k.StartTicks) })));
+            moved.Reactions = Reactions.ConvertAll(r => r.WithTimes(
+                r.FromTicks is long start ? Moved(start) : null,
+                r.UntilTicks is long end ? Moved(end) : null));
+            return moved;
+
+            long Moved(long ticks) => (long)Int128.Clamp(
+                (Int128)ticks + firstTicks - madeAt, -OrtbLimits.MaxTimeMagnitudeTicks, OrtbLimits.MaxTimeMagnitudeTicks);
         }
     }
 

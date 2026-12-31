@@ -225,7 +225,7 @@ namespace OpenRT.Beatmaps
             return shown;
         }
 
-        // Charts an earlier build identified differently keep their plays; one hash is counted once per set.
+        // Charts with the same notes share their plays, so one hash is counted once per set.
         private static (int Count, DateTime? Last) PlaysOf(
             BeatmapSet set,
             IReadOnlyDictionary<string, ChartPlays> plays,
@@ -239,7 +239,6 @@ namespace OpenRT.Beatmaps
             foreach (var difficulty in set.Difficulties)
             {
                 Add(difficulty.ChartHash);
-                Add(difficulty.EarlierChartHash);
             }
             return (count, last);
 

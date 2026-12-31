@@ -8,8 +8,8 @@ namespace OpenRT.Judge.CaseMaking
     /// <param name="Expect">
     /// What the play judged by its own rule gives, worked out from the document: one token for each result in order, then
     /// totals after <c>|</c>. A token is the place of the note or section in the chart, then <c>+</c> for a
-    /// press, <c>-</c> for a release, <c>=</c> for a section or <c>*</c> for a mine, the judgment, and where the case turns on
-    /// it <c>:worth</c> or <c>@tick</c>. The totals are <c>combo</c>, <c>score</c>, <c>accuracy</c>, <c>mines</c> and
+    /// press, <c>-</c> for a release, <c>&gt;</c> for the end of a roll, <c>=</c> for a section or <c>*</c> for a mine, the
+    /// judgment, and where the case turns on it <c>:worth</c> or <c>@tick</c>. The totals are <c>combo</c>, <c>score</c>, <c>accuracy</c>, <c>mines</c> and
     /// <c>grade</c>.
     /// </param>
     internal sealed record RuleCase(string Id, IReadOnlyList<(string Heading, string Rule)> Rules, string Expect, CaseBuilder Play)
@@ -25,6 +25,7 @@ namespace OpenRT.Judge.CaseMaking
     /// </summary>
     internal static class RuleCases
     {
+        private const string Order = "The judging order";
         private const string Typing = "Re-judging a Typing replay";
         private const string Lanes = "Re-judging a VSRG replay";
         private const string Worth = "What one hit is worth";
@@ -33,6 +34,7 @@ namespace OpenRT.Judge.CaseMaking
         private const string Passed = "A dropped hold that a later note passes";
         private const string AfterBreak = "A release after a break";
         private const string Grade = "Grade";
+        private const string Rolls = "Rolls";
 
         // The rules no file can reach, and why.
         public static readonly IReadOnlyList<(string Heading, string Rule, string Why)> Unreachable = new[]
@@ -48,7 +50,8 @@ namespace OpenRT.Judge.CaseMaking
                 .Concat(Shared("mania", () => CaseBuilder.Mania(4)))
                 .Concat(TypingOnly())
                 .Concat(ManiaOnly())
-                .Concat(EveryWindowEdge());
+                .Concat(EveryWindowEdge())
+                .Concat(ManiaRolls());
 
         private static long Ms(long milliseconds) => milliseconds * 10_000;
 
@@ -124,7 +127,7 @@ namespace OpenRT.Judge.CaseMaking
             c.Release(0, Ms(1005));
             c.Press(0, Ms(1010));
             yield return Case($"{mode}-choice-equal-starts", c, "0+marvelous:10000000@10000000 1+marvelous:9950713@10100000",
-                (NoteChoice, "Of equal starts the first in chart order is taken."),
+                (NoteChoice, "Of equal starts the first in the judging order is taken."),
                 (NoteChoice, "With only one candidate the press takes it."));
 
             c = make();
@@ -385,7 +388,7 @@ namespace OpenRT.Judge.CaseMaking
             c.Press(1, Ms(5200));
             yield return Case($"{mode}-passed-order", c,
                 "0+marvelous:10000000@10000000 1+marvelous:10000000@12000000 2+marvelous:10000000@21800000 0-miss:0@21800000 1-miss:0@21800000 3+good:620183@39000000 4+good:2649442@39200000 5+marvelous:10000000@52000000 3-miss:0@52000000 4-miss:0@52000000",
-                (Passed, "Of several passed holds the earlier start misses first, then chart order."));
+                (Passed, "Of several passed holds the earlier start misses first, then the judging order."));
 
             c = make();
             c.Hold(0, Ms(1000), Ms(3000));
@@ -399,7 +402,7 @@ namespace OpenRT.Judge.CaseMaking
             yield return Case($"{mode}-takeup-earliest", c, "0+marvelous:10000000@10000000 1+good:620183@11000000 0-bad:591958@30000000 1-miss:0@32047500",
                 (mode == "typing" ? Typing : Lanes, "Of several holds that can be taken up, the earliest start is taken."));
 
-            // Equal starts: RhythmTyper then takes chart order, Mania the hold waiting longest.
+            // Equal starts: RhythmTyper then takes the judging order, Mania the hold waiting longest.
             c = make();
             c.Hold(0, Ms(1000), Ms(3000));
             c.Hold(0, Ms(1000), Ms(3000));
@@ -416,7 +419,7 @@ namespace OpenRT.Judge.CaseMaking
                     ? "0+good:620183@9000000 1+good:2649442@9200000 0-bad:591958@30000000 1-miss:0@32047500"
                     : "0+good:620183@9000000 1+good:2649442@9200000 1-bad:591958@30000000 0-miss:0@32047500",
                 mode == "typing"
-                    ? (Typing, "Of equal starts the hold first in chart order is taken up.")
+                    ? (Typing, "Of equal starts the hold first in the judging order is taken up.")
                     : (Lanes, "Of equal starts the hold waiting longest is taken up."));
 
             c = make();
@@ -452,8 +455,19 @@ namespace OpenRT.Judge.CaseMaking
             c.Press(1, Ms(2000));
             c.Press(0, Ms(2000));
             yield return Case($"{mode}-expiry-order", c, "0+miss:0@10245000 1+miss:0@11245000 2+miss:0@11245000 4+marvelous:10000000@20000000 3+marvelous:10000000@20000000 3-miss:0@32047500 4-miss:0@32047500",
-                (mode == "typing" ? Typing : Lanes, "Of notes not pressed with one deadline, the earlier start and then chart order goes first."),
-                (mode == "typing" ? Typing : Lanes, "Of held holds with one release deadline, chart order decides."));
+                (mode == "typing" ? Typing : Lanes, "Of notes not pressed with one deadline, the earlier start and then the judging order goes first."),
+                (mode == "typing" ? Typing : Lanes, "Of held holds with one release deadline, the judging order decides."));
+
+            c = make();
+            c.Tap(1, Ms(1000));
+            c.Tap(0, Ms(1000));
+            c.Tap(2, Ms(3000));
+            c.Hold(2, Ms(3000), Ms(4000));
+            c.Press(2, Ms(3000));
+            c.Release(2, Ms(4000));
+            yield return Case($"{mode}-judging-order", c,
+                "1+miss:0@11245000 0+miss:0@11245000 3+marvelous:10000000@30000000 2+miss:0@31245000 3-marvelous:10000000@40000000",
+                (Order, "The judging order is that of the identity's text, not that of the chart."));
 
             c = make();
             c.Hold(0, Ms(1000), Ms(1700));
@@ -479,7 +493,7 @@ namespace OpenRT.Judge.CaseMaking
                         + "2+marvelous:10000000@30000000 3+marvelous:10000000@30000000 3-bad:21435@35000000 2-great:5898214@36000000",
                 mode == "typing"
                     ? (Typing, "Holds set aside go by the earlier pause, then in the order they were set aside.")
-                    : (Lanes, "Holds set aside with one deadline go by chart order, after the earlier pause."));
+                    : (Lanes, "Holds set aside with one deadline go by the judging order, after the earlier pause."));
 
             c = make();
             c.Hold(0, Ms(1000), Ms(3000));
@@ -563,15 +577,14 @@ namespace OpenRT.Judge.CaseMaking
             c.Note(0, Ms(1000));
             c.Note(1, Ms(1500), OrtmNoteKind.Catch);
             c.Note(2, Ms(2000), OrtmNoteKind.Typing);
-            c.Note(3, Ms(2500), OrtmNoteKind.Mine);
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 3; i++)
             {
                 c.Press(i, Ms(1000 + (500 * i)));
                 c.Release(i, Ms(1030 + (500 * i)));
             }
             yield return Case("typing-kinds", c,
-                "0+marvelous:10000000@10000000 1+marvelous:10000000@15000000 2+marvelous:10000000@20000000 3+marvelous:10000000@25000000",
-                (Typing, "Tap, catch and typing notes are judged as taps, as is every other kind but a hold."));
+                "0+marvelous:10000000@10000000 1+marvelous:10000000@15000000 2+marvelous:10000000@20000000",
+                (Typing, "Tap, catch and typing notes are judged as taps."));
 
             c = Make();
             c.Section(Ms(1000), Ms(3000), "a");
@@ -844,6 +857,13 @@ namespace OpenRT.Judge.CaseMaking
             yield return Case("mania-no-ln", c, "0+marvelous:10000000@10000000",
                 (Lanes, "no-ln turns every hold into a tap at its start."));
 
+            c = Make();
+            c.Mods.Add("mirror");
+            c.Tap(3, Ms(1000));
+            c.Tap(0, Ms(1000));
+            yield return Case("mania-judging-order-mirror", c, "1+miss:0@11245000 0+miss:0@11245000",
+                (Order, "A note keeps the place it had before the chart mods."));
+
             // Where the notes of each lane end up, by the document: the press of lane i's note goes to the lane at place i.
             foreach (var (id, mods, lanes, rule) in new[]
             {
@@ -1047,6 +1067,208 @@ namespace OpenRT.Judge.CaseMaking
             c.Press(0, Ms(7000));
             yield return Case("mania-equal-deadline", c, "0+marvelous:10000000@30000000 1+marvelous:10000000@30000000 2+miss:0@50000000 1-miss:0@50000000 0-marvelous:9897379@48755000",
                 (Lanes, "Of equal deadlines the order is: the note not yet pressed, the holds, the holds set aside."));
+        }
+
+        // Rolls stand only in Mania charts. One press keeps a roll alive for 500 ms at normal speed, and a note takes a press
+        // from it from 135 ms away.
+        private static IEnumerable<RuleCase> ManiaRolls()
+        {
+            CaseBuilder Make() => CaseBuilder.Mania(4);
+
+            // A press and its release, the key let go 10 ms later.
+            void Tapped(CaseBuilder play, int column, long raw)
+            {
+                play.Press(column, raw);
+                play.Release(column, raw + Ms(10));
+            }
+
+            var c = Make();
+            c.Roll(0, Ms(1000), Ms(2000));
+            Tapped(c, 0, Ms(1000));
+            Tapped(c, 0, Ms(1400));
+            Tapped(c, 0, Ms(1800));
+            yield return Case("mania-roll-kept", c, "0+marvelous:10000000@10000000 0>marvelous:10000000@20000000 | combo=2 score=1000000",
+                (Rolls, "Every later press of its lane at s makes the deadline max(deadline, s + L)."),
+                (Rolls, "With deadline >= end the roll is kept, and is settled at the tick end once end < s."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(2000));
+            Tapped(c, 0, Ms(1000) + 1);
+            Tapped(c, 0, Ms(1400));
+            Tapped(c, 0, Ms(1800));
+            yield return Case("mania-roll-worth", c, "0+marvelous:9999999@10000001 0>marvelous:9999999@20000000",
+                (Rolls, "A kept roll's end has the judgment and the worth of its head."),
+                (Rolls, "The head is judged by its press as a tap is."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(3000));
+            c.Tap(1, Ms(2600));
+            Tapped(c, 0, Ms(1000));
+            Tapped(c, 0, Ms(1200));
+            Tapped(c, 0, Ms(2000));
+            Tapped(c, 1, Ms(2600));
+            yield return Case("mania-roll-dropped", c, "0+marvelous:10000000@10000000 0>miss:0@17000000 1+marvelous:10000000@26000000 | combo=1",
+                (Rolls, "With deadline < end it is dropped, and is settled at the tick deadline once deadline < s."),
+                (Rolls, "A dropped roll cannot be pressed up again."),
+                (Rolls, "The combo ends at the drop, not at the end of the roll."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(2000));
+            c.Roll(1, Ms(3000), Ms(4000));
+            Tapped(c, 0, Ms(1000));
+            Tapped(c, 0, Ms(1500));
+            Tapped(c, 1, Ms(3000));
+            Tapped(c, 1, Ms(3500) + 1);
+            yield return Case("mania-roll-deadline", c, "0+marvelous:10000000@10000000 0>marvelous:10000000@20000000 1+marvelous:10000000@30000000 1>miss:0@35000000",
+                (Rolls, "A press judged at the deadline itself still counts."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(1520));
+            c.Roll(1, Ms(3000), Ms(3600));
+            c.Roll(2, Ms(5000), Ms(5500));
+            Tapped(c, 0, Ms(900));
+            Tapped(c, 1, Ms(3100));
+            Tapped(c, 2, Ms(4900));
+            Tapped(c, 2, Ms(4920));
+            yield return Case("mania-roll-start", c,
+                "0+good:620183@9000000 0>miss:0@15000000 1+good:620183@31000000 1>good:620183@36000000 "
+                    + "2+good:620183@49000000 2>good:620183@55000000",
+                (Rolls, "A head hit at s makes the roll alive, with the deadline max(start, s) + L."),
+                (Rolls, "A press before the roll's start does not shorten its life."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(2000));
+            c.Press(0, Ms(1000));
+            c.Press(0, Ms(1200));
+            c.Release(0, Ms(1900));
+            yield return Case("mania-roll-held", c, "0+marvelous:10000000@10000000 0>miss:0@15000000",
+                (Rolls, "A release does nothing to a roll, and neither does holding the key."),
+                (Rolls, "A press while the key is down is ignored."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(3000));
+            c.Tap(0, Ms(4000));
+            Tapped(c, 0, Ms(2000));
+            Tapped(c, 0, Ms(4000));
+            yield return Case("mania-roll-missed-head", c,
+                "0+miss:0@11245000 0>miss:0@11245000 1+marvelous:10000000@40000000 | combo=1",
+                (Rolls, "A head that is missed ends the roll in a miss at that moment, and the roll is never alive."));
+
+            // At R1 the press windows are wider than the reach of a note, so the reach decides.
+            c = Make();
+            c.Level = 1;
+            c.Roll(0, Ms(1000), Ms(2000));
+            c.Tap(0, Ms(2000));
+            c.Roll(1, Ms(3000), Ms(4000));
+            c.Tap(1, Ms(4000));
+            Tapped(c, 0, Ms(1000));
+            Tapped(c, 0, Ms(1400));
+            Tapped(c, 0, Ms(2000) - 1_350_000);
+            Tapped(c, 1, Ms(3000));
+            Tapped(c, 1, Ms(3400));
+            Tapped(c, 1, Ms(4000) - 1_350_001);
+            Tapped(c, 1, Ms(4000));
+            yield return Case("mania-roll-reach", c,
+                "0+marvelous:10000000@10000000 1+great:4718383@18650000 0>marvelous:10000000@20000000 "
+                    + "2+marvelous:10000000@30000000 3+marvelous:10000000@40000000 2>marvelous:10000000@40000000",
+                (Rolls, "While a roll of a lane is alive, a note of that lane is a candidate of a press only when s and note.start are at most G apart."),
+                (Rolls, "A press with no candidate only keeps the roll alive: it is no result."),
+                (Rolls, "A press that takes a note fills the roll up as well."));
+
+            c = Make();
+            c.Level = 1;
+            c.RatePermille = 1500;
+            c.Roll(0, Ms(1000), Ms(2000));
+            c.Tap(0, Ms(2000));
+            c.Roll(1, Ms(3000), Ms(4500));
+            Tapped(c, 0, Ms(1000));
+            Tapped(c, 0, Ms(1500));
+            Tapped(c, 0, Ms(2000) - 2_025_000);
+            Tapped(c, 1, Ms(3000));
+            Tapped(c, 1, Ms(3750));
+            yield return Case("mania-roll-speed", c,
+                "0+marvelous:10000000@10000000 1+great:4718383@17975000 0>marvelous:10000000@20000000 "
+                    + "2+marvelous:10000000@30000000 2>marvelous:10000000@45000000",
+                (Rolls, "L = 5000 x ratePermille ticks and G = 1350 x ratePermille ticks: both are real time."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(1900));
+            c.Mine(0, Ms(1450));
+            Tapped(c, 0, Ms(1000));
+            Tapped(c, 0, Ms(1450));
+            yield return Case("mania-roll-mine", c, "0+marvelous:10000000@10000000 1*@14500000 0>marvelous:10000000@19000000 | combo=1 mines=1",
+                (Rolls, "A press fills a roll up whatever else it does, such as hitting a mine."));
+
+            c = Make();
+            c.Roll(1, Ms(3000), Ms(4000));
+            Tapped(c, 1, Ms(3000));
+            c.Pause(Ms(3200), () => c.Press(1, Ms(3200)));
+            c.Release(1, Ms(3600));
+            // The press in the pause would otherwise keep the roll alive past 3500 ms.
+            yield return Case("mania-roll-pause", c, "0+marvelous:10000000@30000000 0>miss:0@35000000",
+                (Rolls, "A press in a pause's slice only marks the key down."));
+
+            // A tap whose miss falls between the roll's end on the press clock and on the release clock.
+            c = Make();
+            c.AudioOffsetMs = 30;
+            c.ReleaseOffsetMs = 100;
+            c.Roll(0, Ms(1000), Ms(2000));
+            c.Tap(1, Ms(2050) - 1_245_000);
+            c.Tap(2, Ms(5000));
+            Tapped(c, 0, Ms(1030));
+            Tapped(c, 0, Ms(1530));
+            Tapped(c, 2, Ms(5030));
+            yield return Case("mania-roll-offsets", c,
+                "0+marvelous:10000000@10000000 0>marvelous:10000000@20000000 1+miss:0@20500000 2+marvelous:10000000@50000000 | combo=2",
+                (Rolls, "The release offset plays no part, as nothing the player does judges a roll's end."));
+
+            // Two rolls kept to one tick at which a note's window passes as well.
+            c = Make();
+            c.Roll(2, Ms(1000), Ms(2000));
+            c.Roll(3, Ms(1000), Ms(2000));
+            c.Tap(1, Ms(2000) - 1_245_000);
+            c.Press(2, Ms(1000));
+            c.Press(3, Ms(1000));
+            c.Release(2, Ms(1010));
+            c.Release(3, Ms(1010));
+            c.Press(2, Ms(1500));
+            c.Press(3, Ms(1500));
+            yield return Case("mania-roll-order", c,
+                "0+marvelous:10000000@10000000 1+marvelous:10000000@10000000 2+miss:0@20000000 "
+                    + "0>marvelous:10000000@20000000 1>marvelous:10000000@20000000 | combo=2",
+                (Rolls, "Of everything overdue on one raw tick, rolls are settled last, and among themselves in the judging order."));
+
+            // A hold inside a roll of its lane, which the roll's presses leave alone.
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(3000));
+            c.Hold(0, Ms(1300), Ms(2500));
+            foreach (long at in new long[] { 1000, 1440, 1900, 2350, 2600 }) Tapped(c, 0, Ms(at));
+            yield return Case("mania-roll-dropped-hold", c,
+                "0+marvelous:10000000@10000000 1+miss:0@14245000 1-miss:0@27047500 0>marvelous:10000000@30000000",
+                (Rolls, "A press that only keeps a roll alive takes up no dropped hold."));
+
+            c = Make();
+            c.Hold(0, Ms(500), Ms(800));
+            c.Roll(0, Ms(900), Ms(1300));
+            Tapped(c, 0, Ms(900));
+            yield return Case("mania-roll-passes", c,
+                "0+miss:0@6245000 1+marvelous:10000000@9000000 0-miss:0@9000000 1>marvelous:10000000@13000000",
+                (Rolls, "A roll's head is a hit like any other for a dropped hold that a later note passes."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(2000));
+            c.Hold(0, Ms(1200), Ms(1900));
+            foreach (long at in new long[] { 1000, 1450, 1800 }) Tapped(c, 0, Ms(at));
+            yield return Case("mania-roll-end-passes", c,
+                "0+marvelous:10000000@10000000 1+miss:0@13245000 0>marvelous:10000000@20000000 1-miss:0@21047500",
+                (Rolls, "A roll's end passes no dropped hold."));
+
+            c = Make();
+            c.Roll(0, Ms(1000), Ms(3000));
+            c.Mods.Add("no-ln");
+            Tapped(c, 0, Ms(1000));
+            yield return Case("mania-roll-no-ln", c, "0+marvelous:10000000@10000000",
+                (Lanes, "no-ln turns every hold and roll into a tap at its start."));
         }
 
         // Every window edge of every level, one tick before, on and after it, early and late, for presses and releases.

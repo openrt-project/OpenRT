@@ -223,7 +223,7 @@ namespace OpenRT.Gameplay
             for (int i = 0; i < activeDifficulty.Notes.Count; i++)
             {
                 HitNote n = activeDifficulty.Notes[i];
-                noteEntries[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks);
+                noteEntries[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks, n.JudgingRank);
             }
 
             if (watchingReplay && activeReplayPlayer!.Replay.WindowsTicks is { Length: 6 } storedWt)
@@ -282,7 +282,7 @@ namespace OpenRT.Gameplay
             }
             else if (isAutoplay)
             {
-                autoplayEngine = new VsrgAutoplayEngine(activeDifficulty.Notes);
+                autoplayEngine = new VsrgAutoplayEngine(activeDifficulty.Notes, ratePermille: ratePermille);
                 replayRecorder?.Discard();
             }
             else
@@ -611,7 +611,7 @@ namespace OpenRT.Gameplay
             for (int i = 0; i < summary.Events.Count; i++)
             {
                 var ev = summary.Events[i];
-                if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
+                if (!ev.IsMineHit && !ev.IsRollEnd && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
                     && !(ev.IsRelease && isRhythmJudge))
                     hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
             }
@@ -748,7 +748,8 @@ namespace OpenRT.Gameplay
                 }
                 else if (ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None)
                 {
-                    if (!playsNoteSounds) audioManager.PlaySample("hitsound");
+                    // The end of a roll is no hit of the player's.
+                    if (!playsNoteSounds && !ev.IsRollEnd) audioManager.PlaySample("hitsound");
                 }
                 else if (brokeCombo)
                 {
@@ -767,8 +768,9 @@ namespace OpenRT.Gameplay
                         $"C{ev.Column}",
                         note,
                         ev.ErrorTicks,
-                        // Rhythm Judge releases have windows of their own, so they stay off the timing bar.
-                        isRelease: ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes,
+                        // Rhythm Judge releases have windows of their own, so they stay off the timing bar, and so does the
+                        // end of a roll, which nothing timed.
+                        isRelease: ev.IsRollEnd || (ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes),
                         mode: GameMode.Vsrg);
                 }
             }

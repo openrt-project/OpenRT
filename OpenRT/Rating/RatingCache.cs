@@ -166,20 +166,15 @@ namespace OpenRT.Rating
         }
 
         /// <summary>
-        /// The key of a difficulty's ratings: its chart identity, which names its notes wherever the song lies, with the
-        /// scratch lanes and halves of its own layout where it has any, or <see cref="PlaceKeyOf"/> while it has no identity.
+        /// The key of a difficulty's ratings, wherever the song lies: its chart identity with <see cref="RatingHash"/>, which
+        /// tells apart the ratings of charts that have the same notes but another overall difficulty, tempo or layout. A
+        /// difficulty without an identity has <see cref="PlaceKeyOf"/>.
         /// </summary>
         public static string KeyOf(BeatmapDifficulty difficulty) =>
-            string.IsNullOrEmpty(difficulty.ChartHash) ? PlaceKeyOf(difficulty) : KeyOf(difficulty.ChartHash, difficulty.Keymode);
+            string.IsNullOrEmpty(difficulty.ChartHash) ? PlaceKeyOf(difficulty) : KeyOf(difficulty.ChartHash, difficulty.RatingHash);
 
-        // Which hand and finger plays a lane follows from the scratches and halves, and both can stand beside the notes,
-        // outside the identity. So copies of one chart that differ in them are rated each on its own.
-        internal static string KeyOf(string chartHash, KeymodeKey layout) => (layout.ScratchMask, layout.StoredHalves) switch
-        {
-            (0UL, 0) => chartHash,
-            (var scratches, 0) => string.Create(CultureInfo.InvariantCulture, $"{chartHash}|{scratches:X}"),
-            var (scratches, halves) => string.Create(CultureInfo.InvariantCulture, $"{chartHash}|{scratches:X}|{halves}")
-        };
+        internal static string KeyOf(string chartHash, string ratingHash) =>
+            string.IsNullOrEmpty(ratingHash) ? chartHash : $"{chartHash}:{ratingHash}";
 
         /// <summary>The archive (or folder) of a difficulty and its entry in it.</summary>
         internal static string PlaceKeyOf(BeatmapDifficulty difficulty) =>
@@ -188,7 +183,7 @@ namespace OpenRT.Rating
         /// <summary>The ratings of <paramref name="difficulty"/> when they are known (cheap: one lookup, safe on any thread).</summary>
         public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings) =>
             entries.TryGetValue(KeyOf(difficulty), out ratings!)
-            // A chart can get its identity after it was rated, when its package is made in the background.
+            // A rating of a file that was replaced since it was listed is kept by the place alone (KeyFor).
             || (!string.IsNullOrEmpty(difficulty.ChartHash) && entries.TryGetValue(PlaceKeyOf(difficulty), out ratings!));
 
         /// <summary>
@@ -339,13 +334,13 @@ namespace OpenRT.Rating
         }
 
         // A rating of notes that may not be the listed chart's belongs to the place only, and the next Start replaces it:
-        // notes that name themselves otherwise, or an archive that is no longer the file that was listed. Call it after
-        // the read, so that a file replaced while it was read counts too. A .rtm names no notes of its own, and a hash
-        // worked out from them does not always equal the one its package gives, so the file is what gets compared.
+        // notes or rating inputs other than the listed ones, or an archive that is no longer the file that was listed.
+        // Call it after the read, so that a file replaced while it was read counts too.
         private static string KeyFor(BeatmapDifficulty difficulty, string key, ChartRatings ratings)
         {
             bool otherNotes = !string.IsNullOrEmpty(ratings.ChartHash) && !string.IsNullOrEmpty(difficulty.ChartHash)
-                && !string.Equals(ratings.ChartHash, difficulty.ChartHash, StringComparison.Ordinal);
+                && (!string.Equals(ratings.ChartHash, difficulty.ChartHash, StringComparison.Ordinal)
+                    || (ratings.RatingHash.Length > 0 && !string.Equals(ratings.RatingHash, difficulty.RatingHash, StringComparison.Ordinal)));
             var set = difficulty.ParentSet;
             bool otherFile = set?.ListedFile is { } listed && listed != Stamp(set);
             return otherNotes || otherFile ? PlaceKeyOf(difficulty) : key;
@@ -436,7 +431,8 @@ namespace OpenRT.Rating
                     return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
 
                 string chartHash = !string.IsNullOrEmpty(full.ChartHash) ? full.ChartHash : (difficulty.ChartHash ?? "");
-                var vsrgRatings = new ChartRatings { Length = length, WriteTicks = ticks, ChartHash = chartHash };
+                string ratingHash = !string.IsNullOrEmpty(full.ChartHash) ? full.RatingHash : difficulty.RatingHash;
+                var vsrgRatings = new ChartRatings { Length = length, WriteTicks = ticks, ChartHash = chartHash, RatingHash = ratingHash };
                 if (calculator is ISkillsetRatingCalculator skillsetCalculator)
                 {
                     for (int i = 0; i < Rates.Count; i++)
@@ -475,7 +471,7 @@ namespace OpenRT.Rating
             if (set == null || full == null) return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
 
             var results = RhythmRating.RateAt(set, full, Rates);
-            var ratings = new ChartRatings { Length = length, WriteTicks = ticks, ChartHash = full.ChartHash };
+            var ratings = new ChartRatings { Length = length, WriteTicks = ticks, ChartHash = full.ChartHash, RatingHash = full.RatingHash };
             bool loggedFailure = false;
             for (int i = 0; i < Rates.Count; i++)
             {
@@ -613,7 +609,7 @@ namespace OpenRT.Rating
             return (null, "", 0);
         }
 
-        // The key is taken once here: a chart can get its identity while it is rated.
+        // The key is taken once here: the identity of a chart changes when its replaced file is loaded while it is rated.
         private bool Claim(BeatmapDifficulty difficulty, out string key, out int generation)
         {
             key = KeyOf(difficulty);

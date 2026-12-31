@@ -1,8 +1,8 @@
 # Map format (`.ortm`)
 
-An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0, 2.1 and 2.2 of the format.
+An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0, 2.1, 2.2 and 2.3 of the format.
 
-Pure Typing maps (no VSRG charts, no mines, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, and a map with a chart that states `halves` or `layoutScratches` writes `[2, 2]`. Readers accept major versions `1` and `2` and refuse any major version above `2`.
+Pure Typing maps (no VSRG charts, no mines or rolls, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, a map with a chart that states `halves` or `layoutScratches` writes `[2, 2]`, and a map with a roll writes `[2, 3]`. Of several, the highest counts. Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
 The rules every OpenRT format shares (zip packages, CBOR encoding, integer keys, versions, ticks, delta-encoded time lists, key numbers, chart identity) are on the [formats overview](README.md). This page does not repeat them. It lists what is specific to maps.
 
@@ -61,7 +61,7 @@ A reader that meets a larger value refuses the map (`ERR_ORTM_LIMIT_EXCEEDED`). 
 
 ## `map.cbor`
 
-`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`, and one with a chart that states `halves` or `layoutScratches` minor version `2`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
+`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, rolls, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`, one with a chart that states `halves` or `layoutScratches` minor version `2`, and one with a roll minor version `3`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
 
 - **Floats.** The format uses floating-point numbers in four places: the tempo of a timing point (`bpm`), a chart's `overallDifficulty`, the `exactSeconds` of a timing point, and the multiplier of a scroll velocity point (`scrollVelocities`). A writer always writes these as CBOR floats, even when the value is whole (`120.0`, not `120`), so one value has exactly one encoding. Writers normalize `-0.0` to `+0.0` (`0xF90000`), and finite floats use the shortest lossless IEEE-754 width per [RFC 8949, section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1). NaN and infinity are not allowed. The one other place is the copied [hitsounds](#hitsounds) column, which keeps whatever numbers Rhythm Typer wrote: a whole number is a CBOR integer, any other number is a CBOR float.
 
@@ -108,7 +108,7 @@ A map with `audioReader` `1` is played that way. In an MP3:
 - A first frame with an `Info` or `VBRI` tag is played as one frame of silence.
 - A first frame with a `Xing` tag is not played. One with a `Xing` tag and a frame checksum is played.
 
-Other audio formats are not affected. A reader that does not know the key, or a value other than `1`, ignores it and plays the audio as it decodes it. The key is outside the play map and the timing points, so it is not part of a chart's identity.
+Other audio formats are not affected. A reader that does not know the key, or a value other than `1`, ignores it and plays the audio as it decodes it. It is not part of a chart's identity.
 
 ## Timing points
 
@@ -151,7 +151,7 @@ Each entry of `charts` is a CBOR map. The tick `0` of a chart is the start of th
 
 A chart has two parts:
 
-- The **play data** decides how the chart plays: the overall difficulty, the notes and the typing sections. It sits in one nested map under chart key 4, called the **play map**. The play map, together with the map's timing points, is what the chart's [identity](#chart-identity) is made from.
+- The **play data** decides how the chart plays: the overall difficulty, the notes and the typing sections. It sits in one nested map under chart key 4, called the **play map**. The chart's [identity](#chart-identity) is made from its notes and typing sections.
 - Everything else about the chart sits beside the play map in the chart map: its name, ids, background, hitsounds, the two halves of its lanes and the scratch lanes of its layout. These do not change the chart's identity.
 
 ### Chart keys
@@ -191,8 +191,8 @@ The play map is a CBOR map with its own integer keys, numbered from 1.
 | 2 | `noteStarts` | array of int | Yes | Start times of the notes, as differences. Empty when the chart has no notes. |
 | 3 | `noteKeys` | bytes | Yes | The key number of each note, one byte per note. |
 | 4 | `noteKinds` | bytes | No | The kind of each note, one byte per note. Left out when every note is a tap. |
-| 5 | `holdLengths` | array of uint | When the chart has holds | The length of each hold, in ticks. |
-| 6 | `holdFlags` | bytes | No | Flags of each hold, one byte per hold. Left out when every flag byte is 0. |
+| 5 | `holdLengths` | array of uint | When the chart has holds or rolls | The length of each hold and roll, in ticks. |
+| 6 | `holdFlags` | bytes | No | Flags of each hold and roll, one byte each. Left out when every flag byte is 0. |
 | 7 | `typingStarts` | array of int | When the chart has typing sections | Start times of the typing sections, as differences. |
 | 8 | `typingLengths` | array of uint | Same | The length of each typing section, in ticks. |
 | 9 | `typingTexts` | array of text | Same | The text of each typing section. |
@@ -202,9 +202,9 @@ The play map is a CBOR map with its own integer keys, numbered from 1.
 | 13 | `timingPoints` | array of maps | No (v2.0+) | Per-chart timing point override using the same map layout as `map[17]`. Omitted when the chart inherits `map[17]`. |
 | 14 | `laneRoles` | array of uint | No (v2.0+) | Per-lane roles for VSRG charts, length `keyCount`, each entry `0` (normal) or `1` (scratch). Omitted when no lane is a scratch lane (`scratchMask == 0`). |
 
-Keys 2 and 3 are always present, even for a chart with no notes (an empty array and an empty byte string). Keys 5 and 6 are left out when the chart has no holds, and keys 7 to 9 when it has no typing sections. In version `[1, 0]` files, keys 10 to 14 are undefined and treated as unknown keys. In version `[2, 0]` files, pure Typing charts omit keys 10 to 14.
+Keys 2 and 3 are always present, even for a chart with no notes (an empty array and an empty byte string). Keys 5 and 6 are left out when the chart has no holds and no rolls, and keys 7 to 9 when it has no typing sections. In version `[1, 0]` files, keys 10 to 14 are undefined and treated as unknown keys. In version `[2, 0]` files, pure Typing charts omit keys 10 to 14.
 
-A reader skips keys it does not know in the chart map and in the play map. Unknown keys in the play map are part of the identity; unknown keys in the chart map are not.
+A reader skips keys it does not know in the chart map and in the play map. A chart with an unknown key in its play map has no [identity](#chart-identity); an unknown key in the chart map changes nothing about it.
 
 ### Hitsounds
 
@@ -214,7 +214,7 @@ Rhythm Typer stores a hitsound with every note. A hitsound does not change how a
 - Each item is the note's Rhythm Typer `hitsound` value, copied value by value: whole numbers, other numbers, text, booleans, lists and maps. A note without a hitsound gets `null`.
 - Because the items are copies, their maps may use text keys, and the copy counts toward the nesting limit above.
 - The key is left out when no note has a hitsound. Export then writes `null` for every note.
-- The hitsounds are outside the play map, so they are not part of the chart's identity.
+- The hitsounds are not part of the chart's identity.
 
 ### Hit sound files
 
@@ -250,10 +250,11 @@ The notes are in order of start time. Notes with the same start time keep a fixe
 | 2 | Catch | A note at one time, like a tap, that keeps Rhythm Typer's note type `catch`. |
 | 3 | Typing note | A single-key note that is judged but not drawn as a note, and answered with the typing sound. |
 | 4 | Mine | (v2.0+) A hazard note that must not be hit. Has no hold length. |
+| 5 | Roll (`roll`) | (v2.3+, VSRG charts only) A long note that is kept alive by pressing its key again and again; the [replay format](ortr.md#rolls) says how it is judged. Has an entry in `holdLengths`. |
 
-Any other byte (or kind `4` in a version `[1, 0]` map) makes the chart invalid.
+Any other byte (or kind `4` or `5` in a version `[1, 0]` map, or kind `5` in a Typing chart) makes the chart invalid. A version of OpenRT that does not know a kind leaves the chart out.
 
-`holdFlags`, one byte per hold. Each flag is one bit of the byte:
+`holdFlags`, one byte per hold and roll. A roll's byte is `0`. Each flag of a hold is one bit of the byte:
 
 | Bit | Value | Name | Meaning |
 |---|---|---|---|
@@ -276,7 +277,7 @@ for i = 0 to n - 1:
     note.key   = noteKeys[i]
     note.kind  = noteKinds[i], or 0 (tap) when noteKinds is absent
     note.start = time
-    if note.kind is hold:
+    if note.kind is hold or roll:
         note.end   = time + holdLengths[holdIndex]
         note.flags = holdFlags[holdIndex], or 0 when holdFlags is absent
         holdIndex  = holdIndex + 1
@@ -286,7 +287,7 @@ Rules that follow from this:
 
 - `noteStarts[0]` is a time and can be negative. Every later item is a difference and is 0 or more, so the start times never go back.
 - `noteStarts` and `noteKeys` have the same length. `noteKinds`, when present, has that length too.
-- `holdLengths` has exactly one item per note of kind 1, and `holdFlags`, when present, has the same length. The holds are matched to the lengths in note order, not by start time.
+- `holdLengths` has exactly one item per note of kind 1 or 5, and `holdFlags`, when present, has the same length. Holds and rolls are matched to the lengths in note order, not by start time.
 - **Notes with the same start time.** Item `i` comes before item `i + 1`. The list order is the order in which the notes are read, and it is part of the chart: the star rating reads the keys of a chord in that order, and a different order can give a different rating. A writer must therefore write notes with equal start times in the order they should be read; when it sorts, it uses a stable sort. A reader must not reorder them.
 
 ### Typing sections
@@ -312,18 +313,12 @@ Rhythm Typer does not store breaks, and neither does this version of the map for
 
 ## Chart identity
 
-The identity of a chart is the SHA-256 hash of two byte strings, joined in this order:
+A package does not hold the identities of its charts. A reader works them out as the page [Notes identity](notes-identity.md) says.
 
-1. The exact stored bytes of the map's `timingPoints` array (map key 17): from the array's header byte to the last byte of its last item.
-2. The exact stored bytes of the chart's play map (chart key 4): from the map's header byte to the last byte of its last value.
-
-Nothing else goes into the hash, and no length or separator is added. Each part is one complete CBOR item, so the joined bytes can be read only one way. The timing points are included because the rhythm of a chart, and so its star rating and snap colors, depends on them.
-
-- The hash covers every key inside the two items, including keys this version does not define. A program that re-saves a map keeps them.
-- The hash covers the stored bytes, not a re-encoding. A reader locates the two items in `map.cbor` and hashes those bytes. A program that re-saves a map writes deterministic encoding. A file that was not written deterministically therefore changes its bytes when it is re-saved, and so changes its identity.
-- Changing a note, a typing section, the overall difficulty or any timing point gives a new identity. A new timing point list gives a new identity to every chart of the map.
-- Renaming a chart, changing its online id, its background or its hitsounds, changing the map's title or other metadata, and changing another chart keep the identity.
-- The identity is written as 64 lowercase hexadecimal characters wherever it is shown.
+- Changing a note or a typing section gives a new identity.
+- Changing the overall difficulty, a timing point, a scroll speed, the scratch lanes, the name, the id, the background, the hitsounds, the map's metadata or another chart keeps it. So does moving all notes and typing sections by the same time.
+- A map that is converted or saved again keeps the identities, whatever bytes it is written with.
+- A chart whose play map has a key that the reader does not know has none, because that key can change how the chart is played. The chart can be played, but no play of it is saved.
 
 ## Converting to and from Rhythm Typer
 
@@ -357,7 +352,7 @@ Key text is lowercased and then matched to a position: `qwertyuiop` are 0 to 9, 
 
 Note types are matched without regard to case: `tap` is kind 0, `hold` kind 1, `catch` kind 2, `typing` kind 3. A note with no type is a tap. A note with any other type is imported as a tap and reported as a warning.
 
-A hold's end is its `endTime`, else its start plus its `duration`.
+A hold's end is its `endTime`, else its start plus its `duration`, and at most 2^61 - 1 ticks.
 
 The checks of step 5 are the chart rules of [Validation](#validation), applied to Rhythm Typer's values before they are written:
 
@@ -424,18 +419,20 @@ On export, `time` is `exactSeconds` when the point has one, else the ticks divid
 
 ### Note fields
 
+A map is read by these rules when it is converted and when it is played from its `.rtm` file. Names and switches are read as Rhythm Typer reads them: a name counts only as it is spelled here, so `Type` is an unknown field, and of a name that stands twice in a note the last counts, also when it is `null`.
+
 | Rhythm Typer field | OpenRT | Notes |
 |---|---|---|
 | `key` | play map 3 `noteKeys` | Key number, 0 to 40. Export writes `qwertyuiop`, `asdfghjkl;`, `zxcvbnm,./` for 0 to 29, `1234567890` for 30 to 39, and `" "` for 40. |
 | `type` | play map 4 `noteKinds` | `tap` 0, `hold` 1, `catch` 2, `typing` 3. |
 | `startTime`, else `time` | play map 2 `noteStarts` | Start in ticks, then written as a difference. |
 | `endTime`, else `startTime` + `duration` | play map 5 `holdLengths` | Holds only: end minus start, in ticks. |
-| `catchStart`, `catchEnd` | play map 6 `holdFlags` | Holds only: bit 0 and bit 1. On other notes the two fields have no effect and are not kept. |
+| `catchStart`, `catchEnd` | play map 6 `holdFlags` | Holds only: bit 0 and bit 1. Every value sets the bit except `false`, `null`, `0` and an empty text. On other notes the two fields have no effect and are not kept. |
 | `endTime`, `duration` on a note that is not a hold | none | No effect. Not kept. |
 | `hitsound` | 5 `hitsounds` | Copied value by value, one item per note; see [Hitsounds](#hitsounds). |
 | `layer` | none | Editor data. Not kept. |
 
-On export a tap, catch or typing note is written with `key`, `time` and `type`. A hold is written with `key`, `startTime`, `endTime` and `type: "hold"`, plus `catchStart` or `catchEnd` set to `true` when the flag is set. Each note also gets its `hitsound`: the copied value when the chart has a `hitsounds` column, else `null`, as Rhythm Typer writes for a note without one. The notes are written in the chart's order, so notes with equal start times keep it.
+On export a tap, catch or typing note is written with `key`, `time` and `type`. A hold is written with `key`, `startTime`, `endTime` and `type: "hold"`, plus `catchStart` or `catchEnd` set to `true` when the flag is set. `.rtm` has no rolls: a roll is written as a hold, and the exporter says how many (`ERR_ORTM_EXPORT_ROLL_AS_HOLD`). Each note also gets its `hitsound`: the copied value when the chart has a `hitsounds` column, else `null`, as Rhythm Typer writes for a note without one. The notes are written in the chart's order, so notes with equal start times keep it.
 
 ### Typing section fields
 
@@ -443,7 +440,7 @@ On export a tap, catch or typing note is written with `key`, `time` and `type`. 
 |---|---|---|
 | `startTime` | play map 7 `typingStarts` | Ticks, as a difference. |
 | `endTime` | play map 8 `typingLengths` | End minus start, in ticks. An end before the start makes the chart not convertible (`ERR_ORTM_IMPORT_TIME_INVALID`). |
-| `text` | play map 9 `typingTexts` | Unchanged. |
+| `text` | play map 9 `typingTexts` | Unchanged, but half of a character that JSON escapes as two, such as an emoji cut in half, becomes U+FFFD, as in every text of the map. |
 | `layer` | none | Editor data. Not kept. |
 
 ### What is not kept
@@ -459,7 +456,7 @@ Everything that decides what the player does and what the star rating reads is k
 | Files under `hitsounds/` that are not named like a [hit sound](#hit-sound-files) | No note can name them. | None of them, except one the map uses as its song, video or background. |
 | Hit sound files that are not used: all of them when `hasCustomHitsounds` is not `true`, a second file for one sound, in another format or folder, one past the [limits](#hit-sound-files), or one of 100 bytes or more that cannot be unpacked | The notes sound the same without them, with one exception. When every file a reader takes is damaged and so left out, the map counts as one without hit sound files from then on. A chart in which no note chooses more than the plain hit sound can then sound different, such as at the end of a hold. | None of them, except one the map uses as its song, video or background. |
 
-Converting a map that came from Rhythm Typer to `.rtm` and back to `.ortm` gives the same timing points and play maps, and so the same identities. A timing point written without `time`, and the point made from `bpm` and `offset` when a map has none, come back with a `time` that equals their ticks divided by 10,000,000, so the writer leaves `exactSeconds` out again. `titleRomanized`, `artistRomanized` and `source` have no Rhythm Typer field and do not survive a trip through `.rtm`.
+Converting a map that came from Rhythm Typer to `.rtm` and back to `.ortm` gives the same timing points and play maps. A timing point written without `time`, and the point made from `bpm` and `offset` when a map has none, come back with a `time` that equals their ticks divided by 10,000,000, so the writer leaves `exactSeconds` out again. `titleRomanized`, `artistRomanized` and `source` have no Rhythm Typer field and do not survive a trip through `.rtm`.
 
 Storyboards are left out of an export, as the [overview](README.md#converting-to-and-from-rhythm-typer) says.
 
@@ -548,7 +545,7 @@ In the timing points, the first one has an `offset`, so key 1 holds it in ticks,
 
 The preview time, key 16, is 20 seconds (200,000,000 ticks). The chart has no key 2 or key 3, because it has no online id and no background of its own, and no key 5, because the example has no hitsounds.
 
-The package holds `map.cbor`, `audio.ogg` and `bg.png`. The chart's identity is the SHA-256 hash of two things, one after the other: the bytes of the timing point list (the array under map key 17, with its two points), then the bytes of the play map (the map under chart key 4, with nine keys, that starts at `1: 5.0` above). Renaming the chart from `Normal` to `Easy` would keep the identity. Moving the second note by one tick, or changing the tempo of the second timing point, would change it.
+The package holds `map.cbor`, `audio.ogg` and `bg.png`. The chart's [identity](#chart-identity) is `21ed58bda61f5b5af815644c6f4c4bca3ac7bcd16259e5087f7dd41670d6a147` in version `2026-12-31` of its calculation. Renaming the chart from `Normal` to `Easy` or changing the tempo of the second timing point would keep it. Moving the second note by one tick would change it.
 
 ## Validation
 
@@ -569,14 +566,14 @@ A reader checks a map in this order. A failure in the package or the map stops t
 | In `noteStarts`, every item after the first is 0 or more. | The chart is left out. |
 | `noteStarts` and `noteKeys` have the same length, and `noteKinds`, when present, has it too. | The chart is left out. |
 | Every key number is `0` to `40` for Typing (`mode` `0`), or `0` to `keyCount - 1` for VSRG (`mode` `1`). | The chart is left out. |
-| Every kind byte is `0` to `3` in version 1, or `0` to `4` in version 2. | The chart is left out. |
+| Every kind byte is `0` to `3` in version 1, or `0` to `5` in version 2 (kind `5` since 2.3). Kind `5` stands only in a VSRG chart. | The chart is left out. |
 | In version 2: `mode` (when present) is `0` or `1`; VSRG charts require `keyCount` in `1..18`; Typing charts omit `keyCount` and `laneRoles`; `scrollVelocities` (when present) is non-empty with non-decreasing tick deltas and finite multipliers; `timingPoints` (when present) follows the map timing point rules; `laneRoles` (when present) has length `keyCount` with values `0` or `1`. | The chart is left out. |
-| `holdLengths` has one item per hold. Every length is above 0. `holdFlags`, when present, has the same length, and uses bits 0 and 1 only. | The chart is left out. |
-| `holdLengths` is absent when the chart has no holds, and `holdFlags` is absent when there is no `holdLengths`. | The chart is left out. |
+| `holdLengths` has one item per hold and roll. Every length is above 0. `holdFlags`, when present, has the same length, and uses bits 0 and 1 only, none of them for a roll. | The chart is left out. |
+| `holdLengths` is absent when the chart has no holds and no rolls, and `holdFlags` is absent when there is no `holdLengths`. | The chart is left out. |
 | The three typing columns are either all present or all absent, have the same length, and have at least one item. Every item after the first of `typingStarts` is 0 or more. | The chart is left out. |
 | `halves`, when present, is `2`, on a VSRG chart with an even number of lanes whose two halves have mirrored lane roles. | The chart is left out. |
 | `layoutScratches`, when present, is an unsigned integer with no bit at or above `keyCount`, on a VSRG chart without `laneRoles`. | The chart is left out. |
 | The chart's `name` is text, and `overallDifficulty` is a finite float. | The chart is left out (a non-finite `overallDifficulty` drops only that chart). |
 | `hitsounds`, when present, has one item per note. | The chart is left out. |
 
-A reader skips keys it does not know, in the map and in every chart, play map and timing point, and a program that re-saves the map writes them back unchanged ([versions](README.md#versions)). A reader that finds a map that is not in deterministic CBOR still reads it. It computes each chart's identity from the stored bytes of the timing points and the play map, as described in [Chart identity](#chart-identity).
+A reader skips keys it does not know, in the map and in every chart, play map and timing point, and a program that re-saves the map writes them back unchanged ([versions](README.md#versions)). A reader that finds a map that is not in deterministic CBOR still reads it. A chart with such a key in its play map has no [identity](#chart-identity).

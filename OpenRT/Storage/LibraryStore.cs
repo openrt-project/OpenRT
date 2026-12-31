@@ -91,8 +91,10 @@ namespace OpenRT.Storage
                 mode,
                 key_count,
                 scratch_mask,
-                earlier_chart_hash,
-                two_halves
+                two_halves,
+                roll_count,
+                first_ticks,
+                rating_hash
             FROM charts
             ORDER BY map_set_id, sort_order, id;
             """;
@@ -124,28 +126,21 @@ namespace OpenRT.Storage
                 map_set_id, chart_hash, sort_order, diff_id, entry_name, name, overall_difficulty,
                 star_rating, star_rating_nc, star_rating_ht, bg_file, background_entry_name,
                 custom_keys_enabled, number_row_enabled, spacebar_enabled,
-                note_count, tap_count, hold_count, catch_count, mine_count, typing_section_count, length_ticks,
-                mode, key_count, scratch_mask, earlier_chart_hash, two_halves
+                note_count, tap_count, hold_count, catch_count, mine_count, roll_count, typing_section_count, length_ticks,
+                mode, key_count, scratch_mask, two_halves, first_ticks, rating_hash
             ) VALUES (
                 $map_set_id, $chart_hash, $sort_order, $diff_id, $entry_name, $name, $overall_difficulty,
                 $star_rating, $star_rating_nc, $star_rating_ht, $bg_file, $background_entry_name,
                 $custom_keys_enabled, $number_row_enabled, $spacebar_enabled,
-                $note_count, $tap_count, $hold_count, $catch_count, $mine_count, $typing_section_count, $length_ticks,
-                $mode, $key_count, $scratch_mask, $earlier_chart_hash, $two_halves
+                $note_count, $tap_count, $hold_count, $catch_count, $mine_count, $roll_count, $typing_section_count, $length_ticks,
+                $mode, $key_count, $scratch_mask, $two_halves, $first_ticks, $rating_hash
             );
             """;
 
         private const string SelectExistingSetSql = """
-            SELECT id, file_length, write_ticks, converted_ortm_path, converted_length, converted_write_ticks
+            SELECT file_length, write_ticks, converted_ortm_path, converted_length, converted_write_ticks
             FROM map_sets
             WHERE source_path = $source_path;
-            """;
-
-        private const string SelectExistingChartHashesSql = """
-            SELECT sort_order, entry_name, name, chart_hash
-            FROM charts
-            WHERE map_set_id = $map_set_id
-            ORDER BY sort_order, id;
             """;
 
         private const string SelectConversionStatesSql = """
@@ -162,16 +157,6 @@ namespace OpenRT.Storage
                 converted_write_ticks = $converted_write_ticks
             WHERE source_path = $source_path;
             """;
-
-        private const string SelectChartsForSetPathSql = """
-            SELECT c.id, c.name
-            FROM charts c
-            INNER JOIN map_sets m ON m.id = c.map_set_id
-            WHERE m.source_path = $source_path
-            ORDER BY c.sort_order, c.id;
-            """;
-
-        private const string UpdateChartHashSql = "UPDATE charts SET chart_hash = $chart_hash WHERE id = $id;";
 
         private const string ClearConversionSql = """
             UPDATE map_sets
@@ -302,17 +287,12 @@ namespace OpenRT.Storage
                 existingSetCmd.CommandText = SelectExistingSetSql;
                 var existingSetPath = existingSetCmd.Parameters.Add("$source_path", SqliteType.Text);
 
-                using var existingChartsCmd = connection.CreateCommand();
-                existingChartsCmd.Transaction = transaction;
-                existingChartsCmd.CommandText = SelectExistingChartHashesSql;
-                var existingChartsSetId = existingChartsCmd.Parameters.Add("$map_set_id", SqliteType.Integer);
-
                 using var insertSetCmd = CreateInsertSetCommand(connection, transaction, out var setParams);
                 using var insertChartCmd = CreateInsertChartCommand(connection, transaction, out var chartParams);
 
                 foreach (var (sourcePath, entry) in upserts)
                 {
-                    var preserved = ReadPreservedIfUnchanged(existingSetCmd, existingSetPath, existingChartsCmd, existingChartsSetId, sourcePath, entry);
+                    var preserved = ReadPreservedIfUnchanged(existingSetCmd, existingSetPath, sourcePath, entry);
 
                     deletePath.Value = sourcePath;
                     deleteCmd.ExecuteNonQuery();
@@ -322,14 +302,12 @@ namespace OpenRT.Storage
 
                     var difficulties = entry.Difficulties;
                     if (difficulties == null) continue;
-                    var usedPreserved = preserved.ChartHashes != null ? new bool[preserved.ChartHashes.Count] : null;
                     int sortOrder = 0;
                     for (int i = 0; i < difficulties.Count; i++)
                     {
                         var difficulty = difficulties[i]
                             ?? throw new ArgumentException("ERR_LIBRARY_STORE_INVALID_ENTRY: difficulty entry cannot be null.", nameof(upserts));
-                        string chartHash = ResolvePreservedChartHash(difficulty, sortOrder, preserved.ChartHashes, usedPreserved);
-                        BindChart(chartParams, mapSetId, sortOrder++, difficulty, chartHash);
+                        BindChart(chartParams, mapSetId, sortOrder++, difficulty);
                         insertChartCmd.ExecuteNonQuery();
                     }
                 }
@@ -359,13 +337,12 @@ namespace OpenRT.Storage
             return states;
         }
 
-        /// <summary>Records a completed <c>.rtm</c> to <c>.ortm</c> conversion and updates chart hashes.</summary>
+        /// <summary>Records a completed <c>.rtm</c> to <c>.ortm</c> conversion.</summary>
         public void RecordConversion(
             string sourcePath,
             string convertedOrtmPath,
             long convertedLength,
-            long convertedWriteTicks,
-            IReadOnlyList<(string Name, string ChartHash)>? chartHashes = null)
+            long convertedWriteTicks)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
             ArgumentException.ThrowIfNullOrWhiteSpace(convertedOrtmPath);
@@ -374,54 +351,14 @@ namespace OpenRT.Storage
 
             ExecuteWrite((connection, transaction) =>
             {
-                using (var updateSetCmd = connection.CreateCommand())
-                {
-                    updateSetCmd.Transaction = transaction;
-                    updateSetCmd.CommandText = UpdateConversionSql;
-                    updateSetCmd.Parameters.AddWithValue("$source_path", sourcePath);
-                    updateSetCmd.Parameters.AddWithValue("$converted_ortm_path", convertedOrtmPath);
-                    updateSetCmd.Parameters.AddWithValue("$converted_length", convertedLength);
-                    updateSetCmd.Parameters.AddWithValue("$converted_write_ticks", convertedWriteTicks);
-                    updateSetCmd.ExecuteNonQuery();
-                }
-
-                if (chartHashes == null || chartHashes.Count == 0)
-                    return;
-
-                var dbCharts = new List<(long Id, string Name)>();
-                using (var selectCmd = connection.CreateCommand())
-                {
-                    selectCmd.Transaction = transaction;
-                    selectCmd.CommandText = SelectChartsForSetPathSql;
-                    selectCmd.Parameters.AddWithValue("$source_path", sourcePath);
-                    using var reader = selectCmd.ExecuteReader();
-                    while (reader.Read())
-                        dbCharts.Add((reader.GetInt64(0), reader.GetString(1)));
-                }
-
-                if (dbCharts.Count == 0)
-                    return;
-
-                using var updateChartCmd = connection.CreateCommand();
-                updateChartCmd.Transaction = transaction;
-                updateChartCmd.CommandText = UpdateChartHashSql;
-                var hashParam = updateChartCmd.Parameters.Add("$chart_hash", SqliteType.Text);
-                var idParam = updateChartCmd.Parameters.Add("$id", SqliteType.Integer);
-
-                bool exactOrder = dbCharts.Count == chartHashes.Count;
-                for (int i = 0; exactOrder && i < dbCharts.Count; i++)
-                    exactOrder = string.Equals(dbCharts[i].Name, chartHashes[i].Name, StringComparison.OrdinalIgnoreCase);
-
-                var used = new bool[dbCharts.Count];
-                for (int i = 0; i < chartHashes.Count; i++)
-                {
-                    int target = exactOrder ? i : FindMatchingChartIndex(dbCharts, used, chartHashes[i].Name, i, dbCharts.Count == chartHashes.Count);
-                    if (target < 0) continue;
-                    used[target] = true;
-                    hashParam.Value = chartHashes[i].ChartHash ?? "";
-                    idParam.Value = dbCharts[target].Id;
-                    updateChartCmd.ExecuteNonQuery();
-                }
+                using var updateSetCmd = connection.CreateCommand();
+                updateSetCmd.Transaction = transaction;
+                updateSetCmd.CommandText = UpdateConversionSql;
+                updateSetCmd.Parameters.AddWithValue("$source_path", sourcePath);
+                updateSetCmd.Parameters.AddWithValue("$converted_ortm_path", convertedOrtmPath);
+                updateSetCmd.Parameters.AddWithValue("$converted_length", convertedLength);
+                updateSetCmd.Parameters.AddWithValue("$converted_write_ticks", convertedWriteTicks);
+                updateSetCmd.ExecuteNonQuery();
             });
         }
 
@@ -453,108 +390,26 @@ namespace OpenRT.Storage
                 Database.ExecuteWriteTransaction(work);
         }
 
-        private readonly record struct PreservedChart(int SortOrder, string EntryName, string Name, string ChartHash);
-
         private readonly record struct PreservedConversion(
             string? ConvertedOrtmPath,
             long? ConvertedLength,
-            long? ConvertedWriteTicks,
-            List<PreservedChart>? ChartHashes);
+            long? ConvertedWriteTicks);
 
         private static PreservedConversion ReadPreservedIfUnchanged(
             SqliteCommand existingSetCmd,
             SqliteParameter existingSetPath,
-            SqliteCommand existingChartsCmd,
-            SqliteParameter existingChartsSetId,
             string sourcePath,
             ChartIndexEntry entry)
         {
             existingSetPath.Value = sourcePath;
-            long existingId;
-            string? convertedPath;
-            long? convertedLength;
-            long? convertedWriteTicks;
-            using (var reader = existingSetCmd.ExecuteReader())
-            {
-                if (!reader.Read())
-                    return default;
-                if (reader.GetInt64(1) != entry.Length || reader.GetInt64(2) != entry.WriteTicks)
-                    return default;
+            using var reader = existingSetCmd.ExecuteReader();
+            if (!reader.Read() || reader.GetInt64(0) != entry.Length || reader.GetInt64(1) != entry.WriteTicks)
+                return default;
 
-                existingId = reader.GetInt64(0);
-                convertedPath = reader.IsDBNull(3) ? null : reader.GetString(3);
-                convertedLength = reader.IsDBNull(4) ? null : reader.GetInt64(4);
-                convertedWriteTicks = reader.IsDBNull(5) ? null : reader.GetInt64(5);
-            }
-
-            List<PreservedChart>? hashes = null;
-            existingChartsSetId.Value = existingId;
-            using (var chartReader = existingChartsCmd.ExecuteReader())
-            {
-                while (chartReader.Read())
-                {
-                    string hash = chartReader.GetString(3);
-                    if (string.IsNullOrEmpty(hash)) continue;
-                    hashes ??= new List<PreservedChart>();
-                    hashes.Add(new PreservedChart(chartReader.GetInt32(0), chartReader.GetString(1), chartReader.GetString(2), hash));
-                }
-            }
-
-            return new PreservedConversion(convertedPath, convertedLength, convertedWriteTicks, hashes);
-        }
-
-        private static string ResolvePreservedChartHash(
-            DifficultySummary difficulty,
-            int sortOrder,
-            List<PreservedChart>? preserved,
-            bool[]? used)
-        {
-            if (!string.IsNullOrEmpty(difficulty.ChartHash))
-                return difficulty.ChartHash;
-            if (preserved == null || used == null)
-                return "";
-
-            for (int i = 0; i < preserved.Count; i++)
-            {
-                if (used[i]) continue;
-                if (!string.IsNullOrEmpty(difficulty.EntryName) && string.Equals(preserved[i].EntryName, difficulty.EntryName, StringComparison.Ordinal))
-                {
-                    used[i] = true;
-                    return preserved[i].ChartHash;
-                }
-            }
-            for (int i = 0; i < preserved.Count; i++)
-            {
-                if (used[i]) continue;
-                if (preserved[i].SortOrder == sortOrder && string.Equals(preserved[i].Name, difficulty.Name ?? "", StringComparison.OrdinalIgnoreCase))
-                {
-                    used[i] = true;
-                    return preserved[i].ChartHash;
-                }
-            }
-            return "";
-        }
-
-        private static int FindMatchingChartIndex(
-            List<(long Id, string Name)> dbCharts,
-            bool[] used,
-            string chartName,
-            int fallbackIndex,
-            bool allowFallbackIndex)
-        {
-            for (int j = 0; j < dbCharts.Count; j++)
-            {
-                if (!used[j] && string.Equals(dbCharts[j].Name, chartName, StringComparison.Ordinal))
-                    return j;
-            }
-            for (int j = 0; j < dbCharts.Count; j++)
-            {
-                if (!used[j] && string.Equals(dbCharts[j].Name, chartName, StringComparison.OrdinalIgnoreCase))
-                    return j;
-            }
-            if (allowFallbackIndex && fallbackIndex < dbCharts.Count && !used[fallbackIndex])
-                return fallbackIndex;
-            return -1;
+            return new PreservedConversion(
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetInt64(3),
+                reader.IsDBNull(4) ? null : reader.GetInt64(4));
         }
 
         private static ChartIndexEntry ReadEntry(SqliteDataReader reader) => new()
@@ -629,8 +484,10 @@ namespace OpenRT.Storage
                 Mode = mode,
                 KeyCount = keyCount,
                 ScratchMask = unchecked((ulong)reader.GetInt64(23)),
-                EarlierChartHash = reader.GetString(24),
-                TwoHalves = reader.GetInt64(25) != 0
+                TwoHalves = reader.GetInt64(24) != 0,
+                RollCount = reader.GetInt32(25),
+                FirstTicks = reader.GetInt64(26),
+                RatingHash = reader.GetString(27)
             };
         }
 
@@ -748,9 +605,9 @@ namespace OpenRT.Storage
             SqliteParameter BgFile, SqliteParameter BackgroundEntryName, SqliteParameter CustomKeysEnabled,
             SqliteParameter NumberRowEnabled, SqliteParameter SpacebarEnabled, SqliteParameter NoteCount,
             SqliteParameter TapCount, SqliteParameter HoldCount, SqliteParameter CatchCount,
-            SqliteParameter MineCount, SqliteParameter TypingSectionCount, SqliteParameter LengthTicks,
-            SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask, SqliteParameter EarlierChartHash,
-            SqliteParameter TwoHalves);
+            SqliteParameter MineCount, SqliteParameter RollCount, SqliteParameter TypingSectionCount, SqliteParameter LengthTicks,
+            SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
+            SqliteParameter TwoHalves, SqliteParameter FirstTicks, SqliteParameter RatingHash);
 
         private static SqliteCommand CreateInsertChartCommand(SqliteConnection connection, SqliteTransaction transaction, out ChartParameters p)
         {
@@ -778,20 +635,22 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$hold_count", SqliteType.Integer),
                 cmd.Parameters.Add("$catch_count", SqliteType.Integer),
                 cmd.Parameters.Add("$mine_count", SqliteType.Integer),
+                cmd.Parameters.Add("$roll_count", SqliteType.Integer),
                 cmd.Parameters.Add("$typing_section_count", SqliteType.Integer),
                 cmd.Parameters.Add("$length_ticks", SqliteType.Integer),
                 cmd.Parameters.Add("$mode", SqliteType.Integer),
                 cmd.Parameters.Add("$key_count", SqliteType.Integer),
                 cmd.Parameters.Add("$scratch_mask", SqliteType.Integer),
-                cmd.Parameters.Add("$earlier_chart_hash", SqliteType.Text),
-                cmd.Parameters.Add("$two_halves", SqliteType.Integer));
+                cmd.Parameters.Add("$two_halves", SqliteType.Integer),
+                cmd.Parameters.Add("$first_ticks", SqliteType.Integer),
+                cmd.Parameters.Add("$rating_hash", SqliteType.Text));
             return cmd;
         }
 
-        private static void BindChart(ChartParameters p, long mapSetId, int sortOrder, DifficultySummary diff, string chartHash)
+        private static void BindChart(ChartParameters p, long mapSetId, int sortOrder, DifficultySummary diff)
         {
             p.MapSetId.Value = mapSetId;
-            p.ChartHash.Value = chartHash ?? "";
+            p.ChartHash.Value = diff.ChartHash ?? "";
             p.SortOrder.Value = sortOrder;
             p.DiffId.Value = diff.DiffId ?? "";
             p.EntryName.Value = diff.EntryName ?? "";
@@ -810,13 +669,15 @@ namespace OpenRT.Storage
             p.HoldCount.Value = diff.HoldCount;
             p.CatchCount.Value = diff.CatchCount;
             p.MineCount.Value = diff.MineCount;
+            p.RollCount.Value = diff.RollCount;
             p.TypingSectionCount.Value = diff.TypingSectionCount;
             p.LengthTicks.Value = diff.Length.Ticks;
             p.Mode.Value = (int)diff.Mode;
             p.KeyCount.Value = diff.Mode == GameMode.Typing && diff.KeyCount <= 0 ? FormatKeys.KeyCount : diff.KeyCount;
             p.ScratchMask.Value = unchecked((long)diff.ScratchMask);
-            p.EarlierChartHash.Value = diff.EarlierChartHash ?? "";
             p.TwoHalves.Value = diff.TwoHalves ? 1 : 0;
+            p.FirstTicks.Value = diff.FirstTicks;
+            p.RatingHash.Value = diff.RatingHash ?? "";
         }
 
         private static string SerializeBackgroundFiles(List<string>? files) =>

@@ -283,7 +283,7 @@ namespace OpenRT.Tests
                 // Mirror reverses 4K columns 0..3 -> 3..0; player presses mirrored columns on-time.
                 var mirroredReplay = new OrtrReplay
                 {
-                    ChartHash = new byte[ChartIdentity.DigestByteLength],
+                    ChartHash = new byte[NotesIdentity.DigestByteLength],
                     GameVersion = "0.4.0",
                     Ruleset = OrtrReplay.RulesetVsrgContinuous,
                     RulesVersion = 1,

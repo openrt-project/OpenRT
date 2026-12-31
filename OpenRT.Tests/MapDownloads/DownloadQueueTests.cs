@@ -44,7 +44,7 @@ namespace OpenRT.Tests.MapDownloads
             var difficulty = set.Difficulties.Single();
             Assert.That(Path.GetFileName(InstalledFile()), Is.EqualTo("Invented Artist - Invented Song [4821].rtm"));
             Assert.That(RtmParser.LoadDifficulty(difficulty), Is.True);
-            Assert.That(difficulty.Notes, Has.Count.EqualTo(1));
+            Assert.That(difficulty.Notes, Has.Count.EqualTo(2));
             using (var zip = ZipFile.OpenRead(InstalledFile()))
                 Assert.That(zip.Entries.Select(e => e.FullName), Is.EqualTo(map.Files.Select(f => f.Name)));
             Assert.That(Directory.GetDirectories(world.Staging), Is.Empty, "nothing is left of the download");

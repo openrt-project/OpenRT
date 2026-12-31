@@ -4,7 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
-using OpenRT.Gameplay.Recording;
+using OpenRT.Formats;
 using OpenRT.Tests.Library;
 
 namespace OpenRT.Tests
@@ -52,6 +52,23 @@ namespace OpenRT.Tests
             }
         }
 
+        [TestCase("Mine")]
+        [TestCase("roll")]
+        public void ATypeOfTheLanesIsUnknownAndReadAsATap(string type)
+        {
+            string difficulty = Difficulty("Normal", $"{{ 'key': 'a', 'time': 1000, 'type': '{type}' }}, {{ 'key': 's', 'time': 2000, 'type': 'hold', 'endTime': 3000 }}");
+            string folder = WriteSet("mine", "{ 'difficulties': [ { 'filename': 'a.rtm.json' } ] }", ("a.rtm.json", difficulty));
+            string archive = Path.Combine(root, "mine.rtm");
+            WriteArchive(archive, ("meta.json", "{ 'difficulties': [ { 'filename': 'a.rtm.json' } ] }"), ("a.rtm.json", difficulty));
+
+            BeatmapDifficulty listed = RtmParser.ReadArchive(archive)!.Difficulties.Single();
+            BeatmapDifficulty[] read = { RtmParser.LoadFromDirectory(folder)!.Difficulties.Single(), RtmParser.ReadDetached(listed)! };
+
+            Assert.That((listed.TapCount, listed.MineCount, listed.RollCount), Is.EqualTo((1, 0, 0)));
+            foreach (BeatmapDifficulty chart in read)
+                Assert.That(chart.Notes.Select(note => note.Type), Is.EqualTo(new[] { NoteType.Tap, NoteType.Hold }));
+        }
+
         [Test]
         public void ADifficultyOfAFolderSetListedWithoutNotesIsReadFromItsFolder()
         {
@@ -82,7 +99,7 @@ namespace OpenRT.Tests
                 ("a.rtm.json", Difficulty("Hard", "{ 'key': 'a', 'time': 1000, 'type': 'tap' }")));
             var set = RtmParser.LoadFromDirectory(dir)!;
             var listed = set.Difficulties.Single();
-            string identity = ChartHashResolver.Resolve(set, listed)!;
+            string identity = NotesIdentity.Resolve(listed)!;
             listed.Notes.Clear();
             listed.IsLoaded = false;
             File.WriteAllText(Path.Combine(dir, "a.rtm.json"), Difficulty("Hard", "{ 'key': 's', 'time': 2000, 'type': 'tap' }"));

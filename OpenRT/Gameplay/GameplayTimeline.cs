@@ -28,7 +28,8 @@ namespace OpenRT.Gameplay
             var first = TimeSpan.MaxValue;
             foreach (var note in notes)
             {
-                if (note.Type is NoteType.Tap or NoteType.Hold or NoteType.Catch) first = ChartTime.Min(first, note.StartTime);
+                if (note.Type is NoteType.Tap or NoteType.Hold or NoteType.Roll or NoteType.Catch)
+                    first = ChartTime.Min(first, note.StartTime);
             }
             foreach (var section in typingSections) first = ChartTime.Min(first, section.StartTime);
             if (first == TimeSpan.MaxValue || first <= SkipThreshold) return null;

@@ -135,11 +135,11 @@ namespace OpenRT.Gameplay.Mods
                     continue;
 
                 byte mappedColumn = entry.Column < columnMap.Length ? columnMap[entry.Column] : entry.Column;
-                bool flattenHold = options.NoLongNotes && entry.Type == NoteType.Hold;
+                bool flattenHold = options.NoLongNotes && entry.Type.HasLength();
                 NoteType newType = flattenHold ? NoteType.Tap : entry.Type;
                 long newEndTicks = flattenHold ? entry.StartTicks : entry.EndTicks;
 
-                result.Add(new VsrgNoteEntry(result.Count, mappedColumn, newType, entry.StartTicks, newEndTicks));
+                result.Add(new VsrgNoteEntry(result.Count, mappedColumn, newType, entry.StartTicks, newEndTicks, entry.Rank));
             }
 
             return result;
@@ -253,6 +253,7 @@ namespace OpenRT.Gameplay.Mods
                 KeyCount = source.KeyCount,
                 ScratchMask = source.ScratchMask,
                 TwoHalves = source.TwoHalves,
+                HasUnknownPlayData = source.HasUnknownPlayData,
                 ScrollVelocities = new List<ScrollVelocityPoint>(source.ScrollVelocities),
                 BeatAnchors = source.BeatAnchors,
                 ChartTimingPoints = source.ChartTimingPoints != null ? new List<TimingPoint>(source.ChartTimingPoints) : null,
@@ -268,7 +269,9 @@ namespace OpenRT.Gameplay.Mods
                 EntryName = source.EntryName,
                 BackgroundEntryName = source.BackgroundEntryName,
                 ChartHash = source.ChartHash,
-                EarlierChartHash = source.EarlierChartHash,
+                FirstTicks = source.FirstTicks,
+                RatingHash = source.RatingHash,
+                HasNoIdentity = source.HasNoIdentity,
                 IsLoaded = source.IsLoaded,
                 ParentSet = source.ParentSet
             };
@@ -279,7 +282,7 @@ namespace OpenRT.Gameplay.Mods
 
         private static HitNote CloneNote(HitNote note, byte mappedColumn, bool convertHoldToTap)
         {
-            bool flattenHold = convertHoldToTap && note.Type == NoteType.Hold;
+            bool flattenHold = convertHoldToTap && note.Type.HasLength();
             NoteSound? sound = note.Sound;
             if (flattenHold && sound is { EndSoundId: > 0 })
                 sound = sound.SoundId > 0 ? sound with { EndSoundId = 0, EndVolume = 0f } : null;
@@ -287,6 +290,7 @@ namespace OpenRT.Gameplay.Mods
             {
                 Key = note.Key,
                 Column = mappedColumn,
+                JudgingRank = note.JudgingRank,
                 Time = note.Time,
                 RawStartTime = note.RawStartTime,
                 EndTime = flattenHold ? note.StartTime : note.EndTime,

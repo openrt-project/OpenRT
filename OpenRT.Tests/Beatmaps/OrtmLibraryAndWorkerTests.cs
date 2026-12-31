@@ -91,12 +91,22 @@ namespace OpenRT.Tests.Beatmaps
             return path;
         }
 
+        // The identity of the first chart once the archive is converted.
+        private string OrtmHashOf(string rtmPath)
+        {
+            string package = Path.Combine(root, "compared", Guid.NewGuid().ToString("N") + ".ortm");
+            Directory.CreateDirectory(Path.GetDirectoryName(package)!);
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtmPath, package).Succeeded, Is.True);
+            return OrtmPackage.Read(package).Map.Charts[0].ChartHash;
+        }
+
         private static string WriteRtm(
             string path,
             string title = "Legacy Song",
             string mapsetId = "ms-rtm-1",
             int noteTimeMs = 1000,
-            double od = 5.0)
+            double od = 5.0,
+            int? secondNoteMs = null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (File.Exists(path)) File.Delete(path);
@@ -113,7 +123,7 @@ namespace OpenRT.Tests.Beatmaps
                 "\"difficulties\":[{\"diffId\":\"d-rtm\",\"name\":\"Hard\",\"filename\":\"song-Hard.rtm.json\"}]}");
             Add("song-Hard.rtm.json",
                 "{\"diffId\":\"d-rtm\",\"name\":\"Hard\",\"overallDifficulty\":" + od.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," +
-                "\"notes\":[{\"key\":\"f\",\"time\":" + noteTimeMs + ",\"type\":\"tap\"},{\"key\":\"j\",\"time\":" + (noteTimeMs + 500) + ",\"type\":\"tap\"}]}");
+                "\"notes\":[{\"key\":\"f\",\"time\":" + noteTimeMs + ",\"type\":\"tap\"},{\"key\":\"j\",\"time\":" + (secondNoteMs ?? noteTimeMs + 500) + ",\"type\":\"tap\"}]}");
             Add("audio.ogg", "rtm-audio");
             Add("bg.png", "rtm-bg");
             return path;
@@ -226,7 +236,7 @@ namespace OpenRT.Tests.Beatmaps
             Assert.That(reader.GetInt64(4), Is.EqualTo(12_500_000L));
             Assert.That(reader.GetInt64(5), Is.EqualTo(1L));
             Assert.That(QuerySingleChartHash(reopened, ortmPath), Is.EqualTo(expectedOrtmHash));
-            Assert.That(QuerySingleChartHash(reopened, rtmPath), Is.EqualTo(""));
+            Assert.That(QuerySingleChartHash(reopened, rtmPath), Is.EqualTo(OrtmHashOf(rtmPath)), "a chart has its identity before it is converted");
         }
 
         [Test]
@@ -319,7 +329,7 @@ namespace OpenRT.Tests.Beatmaps
             Assert.That(QuerySingleChartHash(db, rtmPath), Is.EqualTo(initialHash));
 
             // Play edit changes stat, re-converts atomically, and updates chart_hash in SQLite and memory.
-            WriteRtm(rtmPath, title: "Track One Renamed Metadata", noteTimeMs: 1250);
+            WriteRtm(rtmPath, title: "Track One Renamed Metadata", noteTimeMs: 1000, secondNoteMs: 1750);
             File.SetLastWriteTimeUtc(rtmPath, DateTime.UtcNow.AddSeconds(10));
             var setsPlayEdit = ChartLibrary.LoadAll(root, store);
             using (var worker4 = new OrtmConversionWorker(root, store))
@@ -622,7 +632,7 @@ namespace OpenRT.Tests.Beatmaps
                 Assert.That(nonPersistent.Converted, Is.EqualTo(0));
                 Assert.That(calls, Is.EqualTo(0));
                 Assert.That(Directory.Exists(mapsDir), Is.False);
-                Assert.That(QuerySingleChartHash(db, rtmPath), Is.EqualTo(""));
+                Assert.That(QuerySingleChartHash(db, rtmPath), Is.EqualTo(OrtmHashOf(rtmPath)));
             }
 
             using (var roDb = OpenRtDatabase.Open(root, writable: false))

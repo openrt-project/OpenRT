@@ -40,7 +40,8 @@ namespace OpenRT.Rating
                     "ERR_RATING_INVALID_RATE: rate must be finite and greater than 0.");
             }
 
-            List<HitNote>? notes = diff.Notes;
+            // A roll counts as the presses it asks for at this speed.
+            List<HitNote>? notes = RollPresses.AsTaps(diff.Notes, rate);
             if (notes == null || notes.Count == 0)
                 return ChartRatingResult.Zero;
 

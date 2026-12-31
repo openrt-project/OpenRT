@@ -60,6 +60,7 @@ namespace OpenRT.UI.Preview
                         ChartHash = $"sample-{chart}-{(int)difficulty}",
                         Title = Charts[chart].Title,
                         Level = Charts[chart].Level,
+                        ChartName = Charts[chart].Level,
                         // Charts are not rated at every speed, so some plays have no difficulty.
                         Difficulty = i % 5 == 4 ? null : difficulty,
                         OtherSpeed = i % 5 == 4,

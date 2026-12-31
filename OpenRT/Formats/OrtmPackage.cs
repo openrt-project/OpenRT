@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using OpenRT.Beatmaps;
 using OpenRT.Library;
+using OpenRT.Rating;
 using OpenRT.Storage;
 
 namespace OpenRT.Formats
@@ -33,6 +34,9 @@ namespace OpenRT.Formats
         /// that states either is written at it.
         /// </summary>
         public const int LaneLayoutMinorVersion = 2;
+
+        /// <summary>The minor version that defines note kind 5, the roll; a map with a chart that has one is written at it.</summary>
+        public const int RollMinorVersion = 3;
 
         public const int MaxMapCborBytes = 64 * 1024 * 1024;
         public const int MaxCharts = 64;
@@ -248,7 +252,7 @@ namespace OpenRT.Formats
 
             if (!known.TryGetValue(18, out var chartsRaw))
                 throw new InvalidDataException("ERR_ORTM_FIELD_INVALID: map.cbor is missing key 18 (charts).");
-            ParseCharts(chartsRaw, timingPointsRaw, contains, map, warnings, missingAssets);
+            ParseCharts(chartsRaw, contains, map, warnings, missingAssets);
 
             if (map.Charts.Count == 0)
                 throw new InvalidDataException("ERR_ORTM_CHART_INVALID: map contains no valid charts.");
@@ -393,7 +397,6 @@ namespace OpenRT.Formats
 
         private static void ParseCharts(
             ReadOnlyMemory<byte> chartsRaw,
-            ReadOnlyMemory<byte> timingPointsRaw,
             Func<string, bool> contains,
             OrtmMap map,
             List<OrtmDiagnostic> warnings,
@@ -414,7 +417,7 @@ namespace OpenRT.Formats
                 string? chartName = TryPeekChartName(chartRaw);
                 try
                 {
-                    var chart = ParseChart(chartRaw, timingPointsRaw, i, map.FormatMajorVersion);
+                    var chart = ParseChart(chartRaw, i, map.FormatMajorVersion);
                     if (!string.IsNullOrEmpty(chart.Background) && !contains(chart.Background))
                     {
                         missingAssets.Add(chart.Background);
@@ -460,7 +463,7 @@ namespace OpenRT.Formats
             return null;
         }
 
-        private static OrtmChart ParseChart(ReadOnlyMemory<byte> chartRaw, ReadOnlyMemory<byte> timingPointsRaw, int chartIndex, int formatMajorVersion)
+        private static OrtmChart ParseChart(ReadOnlyMemory<byte> chartRaw, int chartIndex, int formatMajorVersion)
         {
             var reader = DeterministicCbor.CreateReader(chartRaw, requireCanonical: false);
             if (reader.PeekState() != CborReaderState.StartMap)
@@ -541,7 +544,7 @@ namespace OpenRT.Formats
             if (hitsoundsRaw is { } hsRaw)
                 chart.Hitsounds = ParseHitsounds(hsRaw, chart.Notes.Count, chartIndex);
 
-            chart.ChartHash = ChartIdentity.Compute(timingPointsRaw.Span, playRaw.Value.Span);
+            NotesIdentity.Give(chart);
             return chart;
         }
 
@@ -779,7 +782,8 @@ namespace OpenRT.Formats
             if (noteKinds != null && noteKinds.Length != noteCount)
                 throw new OrtmChartInvalidException($"chart[{chartIndex}].play noteKinds length {noteKinds.Length} does not match noteKeys length {noteCount}.");
 
-            byte maxKind = formatMajorVersion >= 2 ? (byte)OrtmNoteKind.Mine : (byte)OrtmNoteKind.Typing;
+            byte maxKind = formatMajorVersion >= 2 ? (byte)OrtmNoteKind.Roll : (byte)OrtmNoteKind.Typing;
+            // Holds and rolls share the two columns of long notes.
             int holdCount = 0;
             for (int i = 0; i < noteCount; i++)
             {
@@ -789,7 +793,9 @@ namespace OpenRT.Formats
                 {
                     if (noteKinds[i] > maxKind)
                         throw new OrtmChartInvalidException($"chart[{chartIndex}].play note {i} has invalid kind {noteKinds[i]}.");
-                    if (noteKinds[i] == (byte)OrtmNoteKind.Hold)
+                    if (noteKinds[i] == (byte)OrtmNoteKind.Roll && chart.Mode != GameMode.Vsrg)
+                        throw new OrtmChartInvalidException($"chart[{chartIndex}].play note {i} is a roll, which only a VSRG chart can hold.");
+                    if (((OrtmNoteKind)noteKinds[i]).HasLength())
                         holdCount++;
                 }
             }
@@ -813,7 +819,7 @@ namespace OpenRT.Formats
             {
                 long start = noteStarts[i];
                 var kind = noteKinds != null ? (OrtmNoteKind)noteKinds[i] : OrtmNoteKind.Tap;
-                if (kind == OrtmNoteKind.Hold)
+                if (kind.HasLength())
                 {
                     long len = holdLengths![holdIdx];
                     Int128 end = (Int128)start + len;
@@ -822,6 +828,8 @@ namespace OpenRT.Formats
                     byte flagByte = holdFlags != null ? holdFlags[holdIdx] : (byte)0;
                     if ((flagByte & ~0x03) != 0)
                         throw new OrtmChartInvalidException($"chart[{chartIndex}].play hold {holdIdx} has reserved flag bits 0x{flagByte:X2}.");
+                    if (kind == OrtmNoteKind.Roll && flagByte != 0)
+                        throw new OrtmChartInvalidException($"chart[{chartIndex}].play hold {holdIdx} is a roll, which has no flags.");
                     chart.Notes.Add(new OrtmNote(start, noteKeys[i], kind, len, (OrtmHoldFlags)flagByte));
                     holdIdx++;
                 }
@@ -1099,7 +1107,7 @@ namespace OpenRT.Formats
                 if (PlayRequiresV2(chart.Play))
                     requiresV2 = true;
                 playMaps[i] = EncodePlayMap(chart.Play, i);
-                chart.ChartHash = ChartIdentity.Compute(timingPointsBytes, playMaps[i]);
+                NotesIdentity.Give(chart);
             }
 
             int majorToWrite = requiresV2 && map.FormatMajorVersion <= 1
@@ -1112,6 +1120,8 @@ namespace OpenRT.Formats
                 minorToWrite = Math.Max(minorToWrite, AudioReaderMinorVersion);
             if (map.Charts.Any(c => c.TwoHalves || c.LayoutScratchMask != 0UL))
                 minorToWrite = Math.Max(minorToWrite, LaneLayoutMinorVersion);
+            if (map.Charts.Any(c => c.Play.Notes.Any(n => n.Kind == OrtmNoteKind.Roll)))
+                minorToWrite = Math.Max(minorToWrite, RollMinorVersion);
 
             var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(20)
             {
@@ -1201,7 +1211,7 @@ namespace OpenRT.Formats
             var notes = play.Notes;
             for (int i = 0; i < notes.Count; i++)
             {
-                if (notes[i].Kind == OrtmNoteKind.Mine)
+                if (notes[i].Kind is OrtmNoteKind.Mine or OrtmNoteKind.Roll)
                     return true;
             }
             return false;
@@ -1349,13 +1359,17 @@ namespace OpenRT.Formats
                     throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{chartIndex}].notes[{i}] start time precedes previous note.");
                 if (!FormatKeys.IsValidKeyForMode(play.Mode, play.KeyCount, n.Key))
                     throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{chartIndex}].notes[{i}] has invalid key {n.Key} for {play.Keymode.Label}.");
-                if ((byte)n.Kind > (byte)OrtmNoteKind.Mine)
+                if ((byte)n.Kind > (byte)OrtmNoteKind.Roll)
                     throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{chartIndex}].notes[{i}] has invalid kind {n.Kind}.");
+                if (n.Kind == OrtmNoteKind.Roll && play.Mode != GameMode.Vsrg)
+                    throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{chartIndex}].notes[{i}] is a roll, which only a VSRG chart can hold.");
+                if (n.Kind == OrtmNoteKind.Roll && n.HoldFlags != OrtmHoldFlags.None)
+                    throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{chartIndex}].notes[{i}] is a roll, which has no flags.");
 
                 noteKeys[i] = n.Key;
                 noteKinds[i] = (byte)n.Kind;
                 if (n.Kind != OrtmNoteKind.Tap) anyNonTap = true;
-                if (n.Kind == OrtmNoteKind.Hold)
+                if (n.Kind.HasLength())
                 {
                     if (n.HoldLengthTicks <= 0)
                         throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{chartIndex}].notes[{i}] hold length must be > 0.");
@@ -1733,7 +1747,11 @@ namespace OpenRT.Formats
             var diff = new BeatmapDifficulty
             {
                 DiffId = chart.OnlineId ?? "",
-                ChartHash = chart.ChartHash ?? "",
+                ChartHash = chart.ChartHash,
+                FirstTicks = chart.FirstTicks,
+                // The rating takes the timing from the set.
+                RatingHash = RatingHash.Of(chart, parentSet?.Meta ?? new BeatmapMeta { TimingPoints = timingPoints }),
+                HasNoIdentity = chart.ChartHash.Length == 0,
                 Name = chart.Name,
                 OverallDifficulty = chart.OverallDifficulty,
                 BgFile = chart.Background,
@@ -1742,6 +1760,7 @@ namespace OpenRT.Formats
                 KeyCount = isVsrg ? chart.KeyCount : FormatKeys.KeyCount,
                 ScratchMask = isVsrg ? chart.ScratchMask | chart.LayoutScratchMask : 0UL,
                 TwoHalves = isVsrg && chart.TwoHalves,
+                HasUnknownPlayData = chart.Play.HasUnknownKeys,
                 ParentSet = parentSet,
                 EntryName = $"chart:{chartIndex}",
                 BackgroundEntryName = chartBg
@@ -1764,18 +1783,20 @@ namespace OpenRT.Formats
         {
             bool isVsrg = chart.Mode == GameMode.Vsrg;
             var notes = new List<HitNote>(chart.Notes.Count);
+            int[]? ranks = NotesIdentity.RanksOf(JudgedChart.From(chart.Play));
             for (int i = 0; i < chart.Notes.Count; i++)
             {
                 var n = chart.Notes[i];
                 var hit = new HitNote
                 {
                     Column = n.Key,
+                    JudgingRank = ranks?[i] ?? 0,
                     Key = isVsrg ? "" : FormatKeys.ToRtmKey(n.Key),
                     TypeString = NoteKindToRtmType(n.Kind),
                     Sound = n.Sound,
                     Hitsound = chart.Hitsounds != null && i < chart.Hitsounds.Count ? ToNoteHitsound(chart.Hitsounds[i]) : null
                 };
-                if (n.Kind == OrtmNoteKind.Hold)
+                if (n.Kind.HasLength())
                 {
                     hit.RawStartTime = TimeSpan.FromTicks(n.StartTicks);
                     hit.EndTime = TimeSpan.FromTicks(n.EndTicks);
@@ -1828,7 +1849,7 @@ namespace OpenRT.Formats
         private static void SummarizeListed(BeatmapDifficulty diff, OrtmChart chart)
         {
             bool isVsrg = chart.Mode == GameMode.Vsrg;
-            int taps = 0, holds = 0, catches = 0, mines = 0;
+            int taps = 0, holds = 0, catches = 0, mines = 0, rolls = 0;
             long end = 0;
             foreach (var n in chart.Notes)
             {
@@ -1839,6 +1860,7 @@ namespace OpenRT.Formats
                     case OrtmNoteKind.Hold: holds++; break;
                     case OrtmNoteKind.Catch: catches++; break;
                     case OrtmNoteKind.Mine: mines++; break;
+                    case OrtmNoteKind.Roll: rolls++; break;
                     default: taps++; break;
                 }
                 end = Math.Max(end, n.EndTicks);
@@ -1850,6 +1872,7 @@ namespace OpenRT.Formats
             diff.HoldCount = holds;
             diff.CatchCount = catches;
             diff.MineCount = mines;
+            diff.RollCount = rolls;
             diff.TypingSectionCount = chart.TypingSections.Count;
             diff.Length = TimeSpan.FromTicks(end);
             diff.IsLoaded = false;
@@ -1861,6 +1884,7 @@ namespace OpenRT.Formats
             OrtmNoteKind.Catch => "catch",
             OrtmNoteKind.Typing => "typing",
             OrtmNoteKind.Mine => "mine",
+            OrtmNoteKind.Roll => "roll",
             _ => "tap"
         };
 
