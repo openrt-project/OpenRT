@@ -40,8 +40,9 @@ namespace OpenRT.Tests.Storage
             Assert.That(ScalarLong(conn, "PRAGMA foreign_keys;"), Is.EqualTo(1));
 
             var tables = ReadStrings(conn, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name;");
-            Assert.That(tables, Is.EquivalentTo(new[] { "chart_notes", "chart_ratings", "chart_readers", "charts", "map_sets", "music_queue", "music_state", "plays", "rating_calculators", "song_state" }));
+            Assert.That(tables, Is.EquivalentTo(new[] { "chart_notes", "chart_ratings", "chart_readers", "chart_state", "charts", "map_sets", "music_queue", "music_state", "plays", "rating_calculators", "song_state" }));
             Assert.That(ReadColumns(conn, "chart_readers"), Is.EqualTo(new[] { "reader_key", "format", "version", "revision" }));
+            Assert.That(ReadColumns(conn, "chart_state"), Is.EqualTo(new[] { "chart_hash", "audio_offset_ms" }));
             Assert.That(ReadColumns(conn, "song_state"), Is.EqualTo(new[] { "song_key", "title", "artist", "liked_at_utc", "listen_count", "last_listened_utc" }));
             Assert.That(ReadColumns(conn, "music_queue"), Is.EqualTo(new[] { "position", "song_key" }));
             Assert.That(ReadColumns(conn, "music_state"), Is.EqualTo(new[] { "id", "current_song_key", "position_ms", "shuffle", "repeat_mode", "speed" }));

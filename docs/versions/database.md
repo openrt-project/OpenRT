@@ -4,6 +4,15 @@ The tables of `playdata.db` in the data folder: songs, ratings, plays, likes, li
 
 In code: `OpenRT/Storage/OpenRtDatabase.cs`, `CurrentSchemaVersion`
 
+## 2026-12-31.10
+
+- Changed: adds `chart_state` (`STRICT, WITHOUT ROWID`) keyed by 32-byte binary `chart_hash` with `audio_offset_ms`.
+- Why: keeping per-difficulty local audio offsets in a table keyed by binary `chart_hash` without a foreign key to `charts` preserves saved offsets across library re-imports and folder renames.
+- Features: none
+- Old data: databases of 2026-12-31.9 are upgraded in place after a backup copy; existing songs, charts, ratings, plays, song states and music queue keep their rows, and `chart_state` starts empty.
+- Examples: OpenRT.Tests/Fixtures/Versions/database/2026-12-31.10/
+- Change: #345
+
 ## 2026-12-31.9
 
 - Changed: `plays` drops `playback_rate`, keeps `rate_permille` as its sole playback speed column, and adds `idx_plays_chart_rate_score` and `idx_plays_chart_rhythm_score`.

@@ -74,15 +74,16 @@ namespace OpenRT.Tests.Storage
         {
             var songs = new LibraryStore(database).LoadEntries();
             var states = new MusicStore(database).LoadSongs();
+            var chartOffsets = new ChartStateStore(database).LoadAudioOffsets();
             var plays = new PlayStore(database);
             var ratingStore = new RatingStore(database);
             var ratings = ratingStore.LoadValid("made-up", "made-up", new[] { 1.0 });
             if (version < 2026123108)
                 Assert.That(ratings, Is.Empty, "upgrading from per-rate chart_ratings clears cached ratings to recompute as packed blobs");
             var music = new MusicStore(database).LoadQueue();
-            return JToken.FromObject(new
+            var result = new JObject
             {
-                songs = songs.Select(song => new
+                ["songs"] = JToken.FromObject(songs.Select(song => new
                 {
                     path = song.Key,
                     key = song.Value.SetKey,
@@ -91,8 +92,8 @@ namespace OpenRT.Tests.Storage
                     bpm = song.Value.Meta.Bpm,
                     likedAt = states[song.Value.SetKey].LikedAtUtc?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
                     listens = states[song.Value.SetKey].ListenCount
-                }),
-                charts = songs.Values.SelectMany(song => song.Difficulties).Select(chart =>
+                })),
+                ["charts"] = JToken.FromObject(songs.Values.SelectMany(song => song.Difficulties).Select(chart =>
                 {
                     var item = new JObject
                     {
@@ -105,32 +106,38 @@ namespace OpenRT.Tests.Storage
                     item["lanes"] = chart.KeyCount;
                     item["twoHalves"] = chart.TwoHalves;
                     return item;
-                }),
-                ratings = ratings.Select(chart => new { chart = chart.Key.ToHex(), rating = chart.Value.RatingAt(1.0)?.Rr, stars = chart.Value.RatingAt(1.0)?.Sr }),
-                plays = plays.LoadFileStamps().Keys.Select(path => plays.GetByReplayPath(path)!).OrderBy(play => play.PlayedAtUtc, StringComparer.Ordinal)
-                    .Select(play => new
-                    {
-                        replay = play.ReplayPath,
-                        playedAt = play.PlayedAtUtc,
-                        score = play.Score,
-                        grade = play.Grade,
-                        r7Score = play.R7Score,
-                        r7Grade = play.R7Grade,
-                        level = play.RhythmJudgeLevel,
-                        mode = (int)play.Mode,
-                        lanes = play.KeyCount,
-                        halves = play.Halves
-                    }),
-                music = new
+                }))
+            };
+            if (version >= 2026123110)
+            {
+                result["chartOffsets"] = JToken.FromObject(chartOffsets.OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                    .Select(entry => new { chart = entry.Key, audioOffsetMs = entry.Value }));
+            }
+            result["ratings"] = JToken.FromObject(ratings.Select(chart => new { chart = chart.Key.ToHex(), rating = chart.Value.RatingAt(1.0)?.Rr, stars = chart.Value.RatingAt(1.0)?.Sr }));
+            result["plays"] = JToken.FromObject(plays.LoadFileStamps().Keys.Select(path => plays.GetByReplayPath(path)!).OrderBy(play => play.PlayedAtUtc, StringComparer.Ordinal)
+                .Select(play => new
                 {
-                    current = music.Current?.Key,
-                    upNext = music.UpNext.Select(song => song.Key),
-                    positionMs = music.PositionMs,
-                    shuffle = music.Shuffle,
-                    repeat = music.Repeat.ToString(),
-                    speed = music.Speed
-                }
+                    replay = play.ReplayPath,
+                    playedAt = play.PlayedAtUtc,
+                    score = play.Score,
+                    grade = play.Grade,
+                    r7Score = play.R7Score,
+                    r7Grade = play.R7Grade,
+                    level = play.RhythmJudgeLevel,
+                    mode = (int)play.Mode,
+                    lanes = play.KeyCount,
+                    halves = play.Halves
+                }));
+            result["music"] = JToken.FromObject(new
+            {
+                current = music.Current?.Key,
+                upNext = music.UpNext.Select(song => song.Key),
+                positionMs = music.PositionMs,
+                shuffle = music.Shuffle,
+                repeat = music.Repeat.ToString(),
+                speed = music.Speed
             });
+            return result;
         }
 
         [Test]
@@ -271,6 +278,36 @@ namespace OpenRT.Tests.Storage
                 Assert.That(store.GetTopPlaysForChartByRhythmScore(typing.ChartHash).Select(p => p.ReplayPath),
                     Is.EqualTo(new[] { "Replays/2026-12/typing.ortr" }));
             });
+        }
+
+        [Test]
+        public void UpgradeFrom2026123109CreatesChartStateAndPreservesExistingData()
+        {
+            string previous = Examples().Single(example => NumberOf(Path.GetFileName(example)) == 2026123109);
+            string folder = Restore(previous);
+
+            using var upgraded = OpenRtDatabase.Open(folder);
+            using var fresh = OpenRtDatabase.Open(Path.Combine(root, "fresh-2026123110"));
+            using var conn = upgraded.CreateConnection();
+
+            using (var verCmd = conn.CreateCommand())
+            {
+                verCmd.CommandText = "PRAGMA user_version;";
+                Assert.That(Convert.ToInt32(verCmd.ExecuteScalar(), CultureInfo.InvariantCulture), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
+            }
+
+            Assert.That(TablesOf(upgraded), Is.EqualTo(TablesOf(fresh)));
+
+            var chartState = new ChartStateStore(upgraded);
+            const string chartHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            Assert.That(chartState.LoadAudioOffsets(), Is.Empty);
+            Assert.That(chartState.TrySetAudioOffset(chartHash, -25), Is.True);
+            Assert.That(chartState.GetAudioOffset(chartHash), Is.EqualTo(-25));
+
+            var songs = new LibraryStore(upgraded).LoadEntries();
+            var plays = new PlayStore(upgraded);
+            Assert.That(songs.Count, Is.EqualTo(1));
+            Assert.That(plays.GetByReplayPath("Replays/2026-12/typing.ortr")?.Score, Is.EqualTo(912345));
         }
     }
 }
