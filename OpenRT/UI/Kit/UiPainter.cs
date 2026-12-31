@@ -734,25 +734,55 @@ namespace OpenRT.UI.Kit
 
         public void Divider(float x, float y, float width) => Fill(new RectangleF(x, y, width, 1f), C.Edge);
 
-        /// <summary>
-        /// A pill with text at half its height, never below <see cref="MinimumReadableTextSize"/>; returns its width.
-        /// </summary>
-        public float Chip(string text, float x, float y, float height, Colour4 foreground, Colour4 background, FontWeight weight = FontWeight.SemiBold, FontFace face = FontFace.Text, bool tabular = false)
+        /// <summary>The unconstrained width <see cref="Chip"/> draws for <paramref name="text"/> at <paramref name="height"/>.</summary>
+        public float ChipWidth(string text, float height, FontWeight weight = FontWeight.SemiBold, FontFace face = FontFace.Text, bool tabular = false)
         {
-            if (TryChip(text, x, y, height, foreground, background, weight, face, tabular) is { } drawn) return drawn;
             float size = Math.Max(MinimumReadableTextSize, height * 0.5f);
             return Measure(text, size, face, weight, tabular) + height * 0.9f;
         }
 
         /// <summary>
-        /// <see cref="Chip"/> for a caller that places more after it: null, with nothing drawn, while the text is not ready (see
-        /// <see cref="TextPriority"/>), since the chip is as wide as its text.
+        /// A pill with text at half its height, never below <see cref="MinimumReadableTextSize"/>; returns its width.
         /// </summary>
-        public float? TryChip(string text, float x, float y, float height, Colour4 foreground, Colour4 background, FontWeight weight = FontWeight.SemiBold, FontFace face = FontFace.Text, bool tabular = false)
+        public float Chip(string text, float x, float y, float height, Colour4 foreground, Colour4 background, FontWeight weight = FontWeight.SemiBold, FontFace face = FontFace.Text, bool tabular = false) =>
+            TryChip(text, x, y, height, foreground, background, weight, face, tabular) ?? ChipWidth(text, height, weight, face, tabular);
+
+        /// <summary>
+        /// <see cref="Chip"/> for a caller that places more after it: null, with nothing drawn, while the text is not ready (see
+        /// <see cref="TextPriority"/>), since the chip is as wide as its text. When <paramref name="maxWidth"/> is set, the text
+        /// is cut with an ellipsis to fit inside the chip's horizontal padding, the drawn pill never exceeds
+        /// <paramref name="maxWidth"/>, and null is returned without drawing when <paramref name="maxWidth"/> is too narrow to
+        /// render the chip cleanly.
+        /// </summary>
+        public float? TryChip(string text, float x, float y, float height, Colour4 foreground, Colour4 background, FontWeight weight = FontWeight.SemiBold, FontFace face = FontFace.Text, bool tabular = false, float? maxWidth = null)
         {
             float size = Math.Max(MinimumReadableTextSize, height * 0.5f);
-            if (GlyphOf(text, size, face, weight, tabular) is not { } glyph) return null;
-            float width = glyph.Width + height * 0.9f;
+            float pad = height * 0.9f;
+            bool capped = maxWidth is { } capValue && !float.IsPositiveInfinity(capValue);
+            TextGlyph? glyph;
+            if (capped)
+            {
+                float cap = maxWidth!.Value;
+                if (float.IsNaN(cap) || cap <= 0f || cap <= pad) return null;
+                float textBudget = cap - pad;
+                glyph = tabular && Measure(text, size, face, weight, tabular: true) <= textBudget
+                    ? GlyphOf(text, size, face, weight, tabular: true)
+                    : FittedGlyph(text, textBudget, size, face, weight);
+            }
+            else
+            {
+                glyph = GlyphOf(text, size, face, weight, tabular);
+            }
+
+            if (glyph == null) return null;
+            float width = glyph.Width + pad;
+            if (capped)
+            {
+                float cap = maxWidth!.Value;
+                // TextFit.End always returns at least "…", which can still exceed the pill when textBudget is tiny.
+                if (glyph.Width > cap - 4f) return null;
+                width = Math.Min(width, cap);
+            }
             float radius = Skin.Shape.Style == SurfaceStyle.Hairline ? Skin.Shape.Radius : height / 2f;
             Fill(new RectangleF(x, y, width, height), background, radius);
             DrawGlyph(glyph, x + width / 2f, y + height / 2f, TextAnchor.CapitalsMiddle, foreground, TextAlign.Centre);

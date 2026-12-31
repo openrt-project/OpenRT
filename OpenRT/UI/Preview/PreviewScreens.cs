@@ -116,6 +116,146 @@ namespace OpenRT.UI.Preview
             }
         }
 
+        internal const float HeroChipHeight = 32f;
+        internal const float HeroChipGap = 10f;
+        internal const float HeroMinMapperWithLanguage = 140f;
+        internal const float HeroMinMapperChipWidth = 64f;
+
+        internal readonly record struct HeroChipRowPlan(
+            bool ShowMapper,
+            float MapperMaxWidth,
+            bool ShowCount,
+            float CountMaxWidth,
+            bool ShowLanguage,
+            float LanguageMaxWidth);
+
+        /// <summary>
+        /// Budgets the width remaining in the Song Select hero chip row after any keymode chip so that the difficulty
+        /// count always fits inside the card, the optional language chip is kept only while the mapper chip still has
+        /// comfortable room, and the mapper chip truncates inside the leftover width.
+        /// </summary>
+        internal static HeroChipRowPlan PlanHeroChipRow(
+            float availableWidth,
+            float countNaturalWidth,
+            float languageNaturalWidth,
+            bool hasLanguage,
+            float? mapperNaturalWidth = null,
+            float chipGap = HeroChipGap,
+            float minMapperWithLanguage = HeroMinMapperWithLanguage,
+            float minMapperOnly = HeroMinMapperChipWidth)
+        {
+            if (!float.IsFinite(availableWidth) || availableWidth <= 0f)
+                return default;
+
+            float countWidth = Math.Max(0f, countNaturalWidth);
+            float languageWidth = hasLanguage ? Math.Max(0f, languageNaturalWidth) : 0f;
+            float mapperBudgetWithoutLang = availableWidth - chipGap - countWidth;
+
+            if (hasLanguage && languageWidth > 0f)
+            {
+                float mapperBudgetWithLang = mapperBudgetWithoutLang - chipGap - languageWidth;
+                bool keepLanguage;
+                if (mapperNaturalWidth is > 0f)
+                {
+                    float mapperNatural = mapperNaturalWidth.Value;
+                    bool fitsUncutWithLang = mapperNatural <= mapperBudgetWithLang;
+                    bool fitsUncutWithoutLang = mapperNatural <= mapperBudgetWithoutLang;
+                    // Keep Language when the mapper fits uncut alongside it, or when the mapper truncates either way
+                    // and still gets comfortable room (>= minMapperWithLanguage); never chop a mapper that fits whole without Language.
+                    keepLanguage = fitsUncutWithLang || (!fitsUncutWithoutLang && mapperBudgetWithLang >= minMapperWithLanguage);
+                }
+                else
+                {
+                    keepLanguage = mapperBudgetWithLang >= minMapperWithLanguage;
+                }
+
+                if (keepLanguage && mapperBudgetWithLang > 0f)
+                {
+                    return new HeroChipRowPlan(
+                        ShowMapper: true,
+                        MapperMaxWidth: mapperBudgetWithLang,
+                        ShowCount: true,
+                        CountMaxWidth: countWidth,
+                        ShowLanguage: true,
+                        LanguageMaxWidth: languageWidth);
+                }
+            }
+
+            float requiredOnly = mapperNaturalWidth is > 0f
+                ? Math.Min(minMapperOnly, mapperNaturalWidth.Value)
+                : minMapperOnly;
+            if (mapperBudgetWithoutLang >= requiredOnly && mapperBudgetWithoutLang > 0f)
+            {
+                return new HeroChipRowPlan(
+                    ShowMapper: true,
+                    MapperMaxWidth: mapperBudgetWithoutLang,
+                    ShowCount: true,
+                    CountMaxWidth: countWidth,
+                    ShowLanguage: false,
+                    LanguageMaxWidth: 0f);
+            }
+
+            return new HeroChipRowPlan(
+                ShowMapper: false,
+                MapperMaxWidth: 0f,
+                ShowCount: true,
+                CountMaxWidth: Math.Min(countWidth, availableWidth),
+                ShowLanguage: false,
+                LanguageMaxWidth: 0f);
+        }
+
+        private static void DrawHeroChipRow(UiPainter p, PreviewChart chart, float tx, float chipY, float chipRowRight)
+        {
+            if (chipRowRight <= tx) return;
+            var skin = p.Skin;
+            var c = skin.Colours;
+            float cx = tx;
+            var chipBg = UiPainter.Over(c.Text.MultiplyAlpha(0.08f), skin.Shape.Style == SurfaceStyle.Hairline ? c.Background : c.Surface);
+
+            if (chart.Keymode.Mode == GameMode.Vsrg)
+            {
+                if (p.TryChip(TextNames.Mode(chart.Keymode), cx, chipY, HeroChipHeight, c.OnAccent, c.Accent, FontWeight.Bold, maxWidth: chipRowRight - cx) is not { } kmWidth)
+                    return;
+                cx += kmWidth + HeroChipGap;
+                if (cx >= chipRowRight) return;
+            }
+
+            string mapperText = Texts.Common.ChartAuthor(chart.Mapper);
+            string countText = Texts.SongSelect.DifficultyCount(chart.DifficultiesInSet);
+            bool hasLanguage = !string.IsNullOrEmpty(chart.Language);
+
+            float remaining = chipRowRight - cx;
+            // Reserve 0.5 px slack for trailing chips so float accumulation cannot trim them by an ulp.
+            const float reserveSlack = 0.5f;
+            float mapperNatural = p.ChipWidth(mapperText, HeroChipHeight, FontWeight.Medium);
+            float countReserve = p.ChipWidth(countText, HeroChipHeight, FontWeight.Medium) + reserveSlack;
+            float langReserve = hasLanguage ? p.ChipWidth(chart.Language, HeroChipHeight, FontWeight.Medium) + reserveSlack : 0f;
+
+            var plan = PlanHeroChipRow(remaining, countReserve, langReserve, hasLanguage, mapperNatural);
+
+            if (plan.ShowMapper)
+            {
+                float mapperLimit = Math.Min(plan.MapperMaxWidth, chipRowRight - cx);
+                if (p.TryChip(mapperText, cx, chipY, HeroChipHeight, c.Text, chipBg, FontWeight.Medium, maxWidth: mapperLimit) is not { } mapperWidth)
+                    return;
+                cx += mapperWidth + HeroChipGap;
+            }
+
+            if (plan.ShowCount && cx < chipRowRight)
+            {
+                float countLimit = Math.Min(plan.CountMaxWidth, chipRowRight - cx);
+                if (p.TryChip(countText, cx, chipY, HeroChipHeight, c.Muted, chipBg, FontWeight.Medium, maxWidth: countLimit) is not { } countWidth)
+                    return;
+                cx += countWidth + HeroChipGap;
+            }
+
+            if (plan.ShowLanguage && cx < chipRowRight)
+            {
+                float langLimit = Math.Min(plan.LanguageMaxWidth, chipRowRight - cx);
+                p.TryChip(chart.Language, cx, chipY, HeroChipHeight, c.Muted, chipBg, FontWeight.Medium, maxWidth: langLimit);
+            }
+        }
+
         // The look's capitals are for the words around the name of the order, not for the name itself.
         private static string OrderLine(UiSkin skin, string order)
         {
@@ -417,18 +557,7 @@ namespace OpenRT.UI.Preview
                         if (skillY + 20f <= chipY - 4f && tw > 0f)
                             DrawHeroSkillsetStrip(p, chart.Keymode, heroSkillsets, tx, skillY, tw, c.Muted);
                     }
-                    float cx = tx;
-                    var chipBg = UiPainter.Over(c.Text.MultiplyAlpha(0.08f), skin.Shape.Style == SurfaceStyle.Hairline ? c.Background : c.Surface);
-                    if (chart.Keymode.Mode == GameMode.Vsrg)
-                    {
-                        if (p.TryChip(TextNames.Mode(chart.Keymode), cx, chipY, 32f, c.OnAccent, c.Accent, FontWeight.Bold) is not { } kmWidth) return;
-                        cx += kmWidth + 10f;
-                    }
-                    if (p.TryChip(Texts.Common.ChartAuthor(chart.Mapper), cx, chipY, 32f, c.Text, chipBg, FontWeight.Medium) is not { } mapperWidth) return;
-                    cx += mapperWidth + 10f;
-                    if (p.TryChip(Texts.SongSelect.DifficultyCount(chart.DifficultiesInSet), cx, chipY, 32f, c.Muted, chipBg, FontWeight.Medium) is not { } countWidth) return;
-                    cx += countWidth + 10f;
-                    if (!string.IsNullOrEmpty(chart.Language)) p.TryChip(chart.Language, cx, chipY, 32f, c.Muted, chipBg, FontWeight.Medium);
+                    DrawHeroChipRow(p, chart, tx, chipY, inner.Right);
                 }),
 
                 ["difficulties"] = new(_ => hasLibrary ? 52f : 0f, r =>
