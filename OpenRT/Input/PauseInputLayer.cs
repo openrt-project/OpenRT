@@ -1,4 +1,6 @@
+using System;
 using System.Numerics;
+using OpenRT.Storage;
 using OpenRT.UI.Screens;
 using Veldrid;
 
@@ -27,16 +29,31 @@ namespace OpenRT.Input
 
         public override bool HandleKeyDown(in TimestampedKeyEvent e)
         {
-            if (e.Repeat) return true;
             if (InputShortcuts.IsSettingsToggle(e))
             {
-                host.OpenSettingsSidebar();
+                if (!e.Repeat) host.OpenSettingsSidebar();
                 return true;
             }
             // The menu has no undo of its own, so the key is left for a message that offers one.
             if (e.Key == Key.Z && e.Modifiers.HasFlag(ModifierKeys.Control)) return false;
 
             var menu = host.PauseMenu;
+            if (menu.ShowLocalOffset && menu.AnswersKeysAt(e.TimestampMs))
+            {
+                if (GameplayInputLayer.OffsetDeltaOf(e) is int offsetDelta)
+                {
+                    host.AdjustPauseBeatmapOffset(offsetDelta);
+                    return true;
+                }
+                if (!e.Repeat && e.Key is Key.Number0 or Key.Keypad0
+                    && (e.Modifiers == ModifierKeys.None || e.Modifiers == ModifierKeys.Control))
+                {
+                    host.ResetPauseBeatmapOffset();
+                    return true;
+                }
+            }
+
+            if (e.Repeat) return true;
             if (e.Key == Key.Escape)
             {
                 if (!menu.AnswersKeysAt(e.TimestampMs)) return true;
@@ -72,11 +89,43 @@ namespace OpenRT.Input
         public override bool HandlePointerDown(Vector2 point, double timestampMs)
         {
             var menu = host.PauseMenu;
-            if (PauseMenu.ActionAt(host.ToCanvas(point, PauseMenu.CanvasWidth, PauseMenu.CanvasHeight)) is { } action)
+            var canvas = host.ToCanvas(point, PauseMenu.CanvasWidth, PauseMenu.CanvasHeight);
+            if (menu.OffsetControlAt(canvas) is { } offsetControl)
+            {
+                bool fine = host.CurrentModifiers.HasFlag(ModifierKeys.Alt) || host.CurrentModifiers.HasFlag(ModifierKeys.Shift);
+                int step = fine ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs;
+                switch (offsetControl)
+                {
+                    case PauseOffsetControl.Decrease:
+                        host.AdjustPauseBeatmapOffset(-step);
+                        break;
+                    case PauseOffsetControl.Increase:
+                        host.AdjustPauseBeatmapOffset(step);
+                        break;
+                    case PauseOffsetControl.Reset:
+                        host.ResetPauseBeatmapOffset();
+                        break;
+                }
+                return true;
+            }
+            if (PauseMenu.ActionAt(canvas) is { } action)
             {
                 menu.SetFocus(action);
                 Activate(action);
             }
+            return true;
+        }
+
+        public override bool HandleWheel(float notches, Vector2 point)
+        {
+            var menu = host.PauseMenu;
+            if (!float.IsFinite(notches) || notches == 0f || !menu.ShowLocalOffset) return true;
+            var canvas = host.ToCanvas(point, PauseMenu.CanvasWidth, PauseMenu.CanvasHeight);
+            if (!menu.IsOverOffsetRow(canvas)) return true;
+            bool fine = host.CurrentModifiers.HasFlag(ModifierKeys.Alt) || host.CurrentModifiers.HasFlag(ModifierKeys.Shift);
+            int step = fine ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs;
+            int count = Math.Max(1, (int)MathF.Round(MathF.Min(MathF.Abs(notches), 1000f)));
+            host.AdjustPauseBeatmapOffset((notches > 0f ? 1 : -1) * step * count);
             return true;
         }
 

@@ -55,6 +55,9 @@ namespace OpenRT.UI.Kit
         /// <summary>The ring key of the "Your best" selected score row when tracked as a single stop.</summary>
         internal const string Scores = "scores";
 
+        /// <summary>The ring key of the Song Select per-difficulty local offset stepper tile.</summary>
+        internal const string LocalOffset = "local-offset";
+
         /// <summary>The ring key of a menu rail entry, by its position in the rail.</summary>
         internal static string Rail(int index) => $"rail:{index}";
 
@@ -124,6 +127,14 @@ namespace OpenRT.UI.Kit
                         break;
                     case SongSelectHit.ScoreModeR7Action:
                         Segment(p, targets, ScoreModeR7, hit.Rect);
+                        break;
+                    case SongSelectHit.OffsetAreaAction:
+                        targets.AddFocus(LocalOffset, new FocusTarget(hit.Rect, radius, p.PanelDepth()));
+                        break;
+                    case SongSelectHit.OffsetDecreaseAction:
+                    case SongSelectHit.OffsetResetAction:
+                    case SongSelectHit.OffsetIncreaseAction:
+                        targets.AddHover(new FocusTarget(hit.Rect, radius, p.PanelDepth(true)));
                         break;
                     case SongSelectHit.ScoreAction:
                         var scoreRect = new RectangleF(hit.Rect.X, hit.Rect.Y + RowWashInset, hit.Rect.Width, Math.Max(0f, hit.Rect.Height - RowWashInset * 2f));

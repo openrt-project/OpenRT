@@ -356,6 +356,23 @@ namespace OpenRT.Gameplay
             }
         }
 
+        /// <summary>
+        /// Updates the active live session's audio offset (global + local beatmap offset), updating judging ticks
+        /// and playfield offsets immediately. No-op when watching a replay or running autoplay.
+        /// </summary>
+        public void UpdateSessionAudioOffset(int audioOffsetMs, int visualOffsetMs)
+        {
+            if (activeConfig == null || activeReplayPlayer != null || isAutoplay) return;
+            int ratePermille = activeConfig.RatePermille;
+            double rate = ratePermille / (double)InputTiming.RatePermilleScale;
+            long pressOffsetTicks = InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
+            sessionAudioOffsetMs = audioOffsetMs;
+            activeConfig = activeConfig with { PressOffsetTicks = pressOffsetTicks };
+            judgeSession?.SetPressOffsetTicks(pressOffsetTicks);
+            playfield.JudgementOffsetMs = InputTiming.JudgementOffset(audioOffsetMs, rate);
+            playfield.RenderOffsetMs = InputTiming.RenderOffset(audioOffsetMs, visualOffsetMs, rate);
+        }
+
         public void HandleKeyDown(Key key, bool repeat, long rawChartTicks, double judgedTimeMs)
         {
             if (repeat || isAutoplay || IsWatchingReplay || isPaused || judgeSession == null || keybindMap == null)

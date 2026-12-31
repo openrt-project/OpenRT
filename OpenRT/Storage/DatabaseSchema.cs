@@ -364,6 +364,13 @@ namespace OpenRT.Storage
                 ALTER TABLE plays DROP COLUMN playback_rate;
                 CREATE INDEX idx_plays_chart_rate_score ON plays(chart_hash, rate_permille, score DESC);
                 CREATE INDEX idx_plays_chart_rhythm_score ON plays(chart_hash, rhythm_score DESC, played_at_utc DESC);
+                """),
+            new UpgradeStep(2026123109, """
+                CREATE TABLE chart_state (
+                    chart_hash BLOB NOT NULL PRIMARY KEY,
+                    audio_offset_ms INTEGER NOT NULL DEFAULT 0,
+                    CHECK (length(chart_hash) = 32)
+                ) STRICT, WITHOUT ROWID;
                 """)
         ]);
 
@@ -395,7 +402,8 @@ namespace OpenRT.Storage
         //
         // Songs are keyed by BeatmapSet.SetKey in song_state and music_queue, never by map_sets.id, which a re-import
         // replaces, and for the same reason no foreign key ties these rows to map_sets. The title and artist find a song again
-        // after its file or folder is renamed.
+        // after its file or folder is renamed. Per-difficulty player state (such as local audio_offset_ms) lives in chart_state
+        // keyed by binary chart_hash with no foreign key to charts so settings survive library re-imports and folder renames.
         //
         // stored_files is only there for songs of an osu!lazer library: for each file its name and its SHA-256, as
         // LazerSongFiles packs them. source_path is then osu!'s folder and osu!'s ID of the set, and write_ticks when it was added.
@@ -495,6 +503,12 @@ namespace OpenRT.Storage
                 scratch_mask INTEGER NOT NULL DEFAULT 0,
                 two_halves INTEGER NOT NULL DEFAULT 0
             );
+
+            CREATE TABLE chart_state (
+                chart_hash BLOB NOT NULL PRIMARY KEY,
+                audio_offset_ms INTEGER NOT NULL DEFAULT 0,
+                CHECK (length(chart_hash) = 32)
+            ) STRICT, WITHOUT ROWID;
 
 
             CREATE TABLE rating_calculators (

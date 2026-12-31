@@ -15,6 +15,7 @@ using OpenRT.Graphics.Fonts;
 using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
+using OpenRT.Storage;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 
@@ -630,34 +631,102 @@ namespace OpenRT.UI.Preview
                         (RatingLabel(chart.Rating), RatingValue(chart.Rating), null)
                     };
                     float g = skin.Shape.Gap;
-                    float w = (r.Width - g * (tiles.Length - 1)) / tiles.Length;
                     float h = r.Height - p.PanelDepth();
                     var panelBg = p.PanelFace().Fill;
                     var subAccent = c.AccentOn(panelBg, UiContrastCheck.NormalText);
-                    for (int i = 0; i < tiles.Length; i++)
+                    void DrawStatTile(int i, RectangleF tile, float inset)
                     {
-                        var tile = new RectangleF(r.X + i * (w + g), r.Y, w, h);
                         p.Panel(tile);
                         if (!hasLibrary)
                         {
-                            p.Skeleton(new RectangleF(tile.X + 20f, tile.Y + 22f, w * 0.4f, 12f));
-                            p.Skeleton(new RectangleF(tile.X + 20f, tile.Y + 48f, w * 0.6f, 28f));
-                            continue;
+                            p.Skeleton(new RectangleF(tile.X + inset, tile.Y + 22f, tile.Width * 0.4f, 12f));
+                            p.Skeleton(new RectangleF(tile.X + inset, tile.Y + 48f, tile.Width * 0.6f, 28f));
+                            return;
                         }
                         if (tiles[i].BaseSub is { } baseSub)
                         {
                             p.Outline(tile, skin.Shape.Radius, 1.5f, c.Accent.MultiplyAlpha(0.6f));
-                            p.Label(tiles[i].Label, tile.X + 20f, tile.Y + 14f);
-                            p.Number(tiles[i].Value, tile.X + 20f, tile.Y + 34f, 28f, c.Text);
-                            p.Text(baseSub, tile.X + 20f, tile.Y + 70f, 14f, subAccent, FontFace.Mono, FontWeight.Medium, tabular: true);
-                            continue;
+                            p.Label(tiles[i].Label, tile.X + inset, tile.Y + 14f);
+                            p.Number(tiles[i].Value, tile.X + inset, tile.Y + 34f, 28f, c.Text);
+                            p.Text(baseSub, tile.X + inset, tile.Y + 70f, 14f, subAccent, FontFace.Mono, FontWeight.Medium, tabular: true);
+                            return;
                         }
-                        p.Label(tiles[i].Label, tile.X + 20f, tile.Y + 18f);
+                        p.Label(tiles[i].Label, tile.X + inset, tile.Y + 18f);
                         // Text in place of a number ("Unrated", "…") is set smaller, so "Unrated" stays inside its tile.
                         bool isRating = i == tiles.Length - 1;
                         float valueSize = isRating && chart.Rating.State != ShownState.Rated ? 22f : 32f;
-                        p.Number(tiles[i].Value, tile.X + 20f, tile.Y + 42f + (32f - valueSize) / 2f, valueSize, isRating ? RatingTint(skin, chart.Rating) : c.Text);
+                        p.Number(tiles[i].Value, tile.X + inset, tile.Y + 42f + (32f - valueSize) / 2f, valueSize, isRating ? RatingTint(skin, chart.Rating) : c.Text);
                     }
+
+                    bool showOffset = view.LocalOffsetMs.HasValue;
+                    if (!showOffset)
+                    {
+                        float w = (r.Width - g * (tiles.Length - 1)) / tiles.Length;
+                        for (int i = 0; i < tiles.Length; i++)
+                            DrawStatTile(i, new RectangleF(r.X + i * (w + g), r.Y, w, h), 20f);
+                        return;
+                    }
+
+                    // Six proportional tiles keep the rating tile full-width while giving the offset stepper room for [-], value, [+].
+                    float[] weights = { 0.85f, 0.75f, 0.90f, 0.75f, 1.20f, 1.55f };
+                    float weightSum = 6.0f;
+                    float available = Math.Max(0f, r.Width - g * (weights.Length - 1));
+                    float x = r.X;
+                    for (int i = 0; i < tiles.Length; i++)
+                    {
+                        float w = available * (weights[i] / weightSum);
+                        DrawStatTile(i, new RectangleF(x, r.Y, w, h), 16f);
+                        x += w + g;
+                    }
+
+                    float offsetW = Math.Max(0f, r.Right - x);
+                    var offsetTile = new RectangleF(x, r.Y, offsetW, h);
+                    p.Panel(offsetTile);
+                    if (!hasLibrary)
+                    {
+                        p.Skeleton(new RectangleF(offsetTile.X + 16f, offsetTile.Y + 22f, offsetW * 0.35f, 12f));
+                        p.Skeleton(new RectangleF(offsetTile.X + 16f, offsetTile.Y + 48f, offsetW * 0.7f, 28f));
+                        return;
+                    }
+
+                    float tileW = offsetTile.Width;
+                    float padX = MathF.Min(12f, tileW * 0.06f);
+                    float ctrlGap = MathF.Min(6f, tileW * 0.03f);
+                    float innerW = MathF.Max(0f, tileW - padX * 2f);
+                    float btnW = MathF.Min(32f, MathF.Max(0f, (innerW - ctrlGap * 2f) * 0.22f));
+                    float ctrlH = 34f;
+                    float ctrlY = offsetTile.Y + 46f;
+                    var decRect = new RectangleF(offsetTile.X + padX, ctrlY, btnW, ctrlH);
+                    var incRect = new RectangleF(offsetTile.Right - padX - btnW, ctrlY, btnW, ctrlH);
+                    float valX = decRect.Right + ctrlGap;
+                    float valW = MathF.Max(0f, incRect.X - ctrlGap - valX);
+                    var valRect = new RectangleF(valX, ctrlY, valW, ctrlH);
+
+                    p.Label(Texts.SongSelect.LocalOffset(), offsetTile.X + MathF.Min(16f, padX + 4f), offsetTile.Y + 18f);
+                    int offsetMs = view.LocalOffsetMs!.Value;
+
+                    p.Button(decRect, "-");
+                    p.Panel(valRect, raised: true);
+                    var valueColour = offsetMs != 0
+                        ? c.AccentOn(p.PanelFace(raised: true).Fill, UiContrastCheck.NormalText)
+                        : c.Text;
+                    float offsetValueSize = valW < 64f ? 11f : valW < 76f ? 13f : 16f;
+                    p.TextMiddle(
+                        ChartStateStore.FormatSignedMilliseconds(offsetMs),
+                        valRect.X + valRect.Width / 2f,
+                        valRect.Y + valRect.Height / 2f,
+                        offsetValueSize,
+                        valueColour,
+                        skin.Type.NumberFace,
+                        FontWeight.SemiBold,
+                        TextAlign.Centre,
+                        tabular: true);
+                    p.Button(incRect, "+");
+
+                    hits.Add(new SongSelectHit(SongSelectHit.OffsetAreaAction, -1, offsetTile));
+                    hits.Add(new SongSelectHit(SongSelectHit.OffsetDecreaseAction, -1, decRect));
+                    hits.Add(new SongSelectHit(SongSelectHit.OffsetResetAction, -1, valRect));
+                    hits.Add(new SongSelectHit(SongSelectHit.OffsetIncreaseAction, -1, incRect));
                 }),
 
                 ["scores"] = new(_ => 260f, r => DrawScoresSection(p, view, hasLibrary, pad, r, hits)),

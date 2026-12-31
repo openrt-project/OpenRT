@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using OpenRT.Gameplay.Mods;
+using OpenRT.Storage;
 using Veldrid;
 
 namespace OpenRT.Input
@@ -108,7 +109,10 @@ namespace OpenRT.Input
             if (e.Key is Key.Left or Key.Right)
             {
                 int direction = e.Key == Key.Left ? -1 : 1;
-                if (Host.MoveSongSelectTopControl(direction, e.Modifiers) || Host.MoveSongSelectDifficulty(direction) || Host.MoveSongSelectScoreMode(direction)) return true;
+                bool fine = e.Modifiers.HasFlag(ModifierKeys.Alt) || e.Modifiers.HasFlag(ModifierKeys.Shift);
+                int offsetDelta = direction * (fine ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs);
+                if (Host.MoveSongSelectTopControl(direction, e.Modifiers) || Host.MoveSongSelectDifficulty(direction)
+                    || Host.AdjustFocusedSongSelectOffset(offsetDelta) || Host.MoveSongSelectScoreMode(direction)) return true;
             }
 
             if (!Host.IsSongSelectRulesetMenuOpen && (e.Modifiers & (ModifierKeys.Alt | ModifierKeys.Gui)) == 0)
@@ -245,7 +249,7 @@ namespace OpenRT.Input
         public override bool HandleWheel(float notches, Vector2 point, ModifierKeys modifiers)
         {
             if (!Host.IsSongSelectHeaderPopupOpen && Host.TryStepSongSelectSpeedWheel(notches, point, modifiers)) return true;
-            if (!Host.TryScrollSongSelectScores(notches, point))
+            if (!Host.TryScrollSongSelectOffset(notches, point) && !Host.TryScrollSongSelectScores(notches, point))
                 Host.ScrollSongList(notches);
             return true;
         }
@@ -335,6 +339,22 @@ namespace OpenRT.Input
             _ => null
         };
 
+        /// <summary>
+        /// Local beatmap offset delta for <c>-</c>/<c>=</c> (and keypad <c>-</c>/<c>+</c>): <c>±5 ms</c> by default,
+        /// <c>±1 ms</c> when Alt is held, or null for other keys or when Ctrl is held.
+        /// </summary>
+        public static int? OffsetDeltaOf(in TimestampedKeyEvent e)
+        {
+            if (e.Modifiers.HasFlag(ModifierKeys.Control)) return null;
+            int step = e.Modifiers.HasFlag(ModifierKeys.Alt) ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs;
+            return e.Key switch
+            {
+                Key.Minus or Key.KeypadMinus => -step,
+                Key.Plus or Key.KeypadPlus => step,
+                _ => null
+            };
+        }
+
         protected override bool HandleScreenKeyDown(in TimestampedKeyEvent e)
         {
             if (HoldActionOf(e.Key) is { } action)
@@ -346,6 +366,12 @@ namespace OpenRT.Input
             if (e.Key == Key.Space && !Host.IsFreeTypingOpen && Host.TrySkipIntro()) return true;
             // Alt is held to turn the volume during a play; it is not a typing key, so it plays no keystroke sound.
             if (e.Key is Key.AltLeft or Key.AltRight) return true;
+            // Pre-first-note local beatmap offset adjustment; returns false once notes begin or in replays so keys pass through.
+            if (!Host.IsFreeTypingOpen && OffsetDeltaOf(e) is int offsetDelta && Host.TryAdjustGameplayBeatmapOffset(offsetDelta))
+            {
+                Host.DropTextOfKey(e);
+                return true;
+            }
             // A press of the free typing key that cannot toggle the box (a section is open or just ended, or autoplay) is an ordinary key, and
             // the key's auto-repeats never toggle: a held key would flicker the box.
             if (!e.Repeat && Host.FreeTypingKey == e.Key && Host.ToggleFreeTyping(e)) return true;

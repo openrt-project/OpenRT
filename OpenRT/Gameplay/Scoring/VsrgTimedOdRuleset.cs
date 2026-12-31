@@ -260,9 +260,9 @@ namespace OpenRT.Gameplay.Scoring
 
             private readonly int keyCount;
             private readonly int ratePermille;
-            private readonly long pressOffsetTicks;
+            private long pressOffsetTicks;
             private readonly long releaseOffsetTicks;
-            private readonly long releaseOffsetTotalTicks;
+            private long releaseOffsetTotalTicks;
             private readonly TickJudgeWindows tapWindows;
             private readonly TickJudgeWindows releaseWindows;
             private readonly long mineWindowTicks;
@@ -295,6 +295,12 @@ namespace OpenRT.Gameplay.Scoring
             private double unstableRate;
 
             public Action<VsrgJudgeEvent, long>? OnResult { private get; set; }
+
+            public void SetPressOffsetTicks(long newPressOffsetTicks)
+            {
+                pressOffsetTicks = newPressOffsetTicks;
+                releaseOffsetTotalTicks = checked(newPressOffsetTicks + releaseOffsetTicks);
+            }
 
             public TimedOdSession(
                 IReadOnlyList<VsrgNoteEntry> sourceNotes,

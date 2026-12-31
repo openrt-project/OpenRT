@@ -212,6 +212,12 @@ namespace OpenRT.Gameplay.Scoring
         /// it is dropped. It may be asked from the thread that draws.
         /// </summary>
         double RollLifeLeft(int noteIndex, long chartTicks) => 1.0;
+
+        /// <summary>
+        /// Updates the press timing offset in 100 ns ticks during an active session (for example when adjusting local
+        /// beatmap audio offset before the first note or from the pause menu).
+        /// </summary>
+        void SetPressOffsetTicks(long pressOffsetTicks) { }
     }
 
     /// <summary>A session that can tell each result and mine hit as it makes it.</summary>

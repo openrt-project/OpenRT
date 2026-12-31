@@ -66,6 +66,7 @@ namespace OpenRT.Gameplay
         private ReplayRecorder? replayRecorder;
         private ReplayPlayer? activeReplayPlayer;
         // The offsets of the session, which place the judged time of a recorded input at its stored tick.
+        private int sessionRatePermille = InputTiming.RatePermilleScale;
         private long pressOffsetTicks;
         private long releaseOffsetTotalTicks;
 
@@ -128,6 +129,7 @@ namespace OpenRT.Gameplay
                 playfield.ReleaseOffsetMs = isAuto ? 0.0 : config.ReleaseOffsetMs * config.PlaybackRate;
 
                 int permille = InputTiming.RateToPermille(config.PlaybackRate);
+                sessionRatePermille = permille;
                 pressOffsetTicks = InputTiming.PressOffsetTicks(config.AudioOffsetMs, permille);
                 releaseOffsetTotalTicks = InputTiming.ReleaseOffsetTotalTicks(config.AudioOffsetMs, config.ReleaseOffsetMs, permille);
             }
@@ -165,6 +167,20 @@ namespace OpenRT.Gameplay
             {
                 replayRecorder?.Discard();
             }
+        }
+
+        /// <summary>Updates the active live session's audio offset ticks and playfield offsets. No-op during replay playback or autoplay.</summary>
+        public void UpdateSessionAudioOffset(int audioOffsetMs, int releaseOffsetMs, int visualOffsetMs = 0)
+        {
+            if (activeReplayPlayer != null || IsAutoplay) return;
+            int ratePermille = scoreProcessor.RatePermille > 0 ? scoreProcessor.RatePermille : sessionRatePermille;
+            sessionRatePermille = ratePermille;
+            double rate = ratePermille / (double)InputTiming.RatePermilleScale;
+            pressOffsetTicks = InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
+            releaseOffsetTotalTicks = InputTiming.ReleaseOffsetTotalTicks(audioOffsetMs, releaseOffsetMs, ratePermille);
+            playfield.JudgementOffsetMs = InputTiming.JudgementOffset(audioOffsetMs, rate);
+            playfield.ReleaseOffsetMs = releaseOffsetMs * rate;
+            playfield.RenderOffsetMs = InputTiming.RenderOffset(audioOffsetMs, visualOffsetMs, rate);
         }
 
         // An input of a recorded play is judged at the tick the replay stores, in whole ticks; without a recording at the times
