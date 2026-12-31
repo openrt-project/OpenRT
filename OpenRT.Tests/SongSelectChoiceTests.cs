@@ -650,11 +650,12 @@ namespace OpenRT.Tests
         }
 
         // A play of a chart of 8 lanes, judged and rated.
-        private static PlayRecord Rated(char chart, KeymodeKey playedIn, double rhythmScore) => new()
+        private PlayRecord Rated(char chart, KeymodeKey playedIn, double rhythmScore) => new()
         {
             ReplayPath = $"Replays/{chart}.ortr",
             ReplaySha256 = new string(chart, 64),
             ChartHash = new string(chart, 64),
+            ProfileId = Get<SkinManager>("skinManager").PlayerProfileId.Value,
             Mode = GameMode.Vsrg,
             KeyCount = playedIn.KeyCount,
             ScratchMask = playedIn.ScratchMask,

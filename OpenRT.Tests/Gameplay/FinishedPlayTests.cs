@@ -92,6 +92,7 @@ namespace OpenRT.Tests.Gameplay
 
             // The last input has only just been given: the window of the last note is still open.
             var game = NewGame();
+            game.Rig.Skins.PlayerProfileId.Value = shown.Rig.Skins.PlayerProfileId.Value;
             game.Play(set);
             Assert.That(game.Rig.Get<double>("resultsDueMs"), Is.NaN);
             Go(game, next);

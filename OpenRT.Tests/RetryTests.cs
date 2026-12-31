@@ -958,6 +958,7 @@ namespace OpenRT.Tests
             var expected = Finished(fresh);
 
             var again = NewRig();
+            again.Skins.PlayerProfileId.Value = fresh.Skins.PlayerProfileId.Value;
             again.Skins.InstantPause.Value = true;
             again.Start(Chart());
             // A play before with later presses, a pause in it and keys still down when it is given up.

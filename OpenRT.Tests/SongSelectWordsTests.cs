@@ -51,10 +51,12 @@ namespace OpenRT.Tests
                 Mapper = unnamed.Mapper,
                 Rating = ShownRating.Unrated(RatingKind.Vsrg)
             };
+            const string profileId = "0123456789abcdef0123456789abcdef";
             var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
             var play = new PlayRecord
             {
                 ReplayPath = "Replays/2026-07/play.ortr",
+                ProfileId = profileId,
                 PlayedAtUtc = "2026-07-15T11:50:00Z",
                 Ruleset = (int)OrtrReplay.RulesetOpenRt,
                 Grade = "A",
@@ -71,7 +73,7 @@ namespace OpenRT.Tests
                 Selected = chart,
                 SetCharts = new[] { chart },
                 Rows = new[] { chart },
-                Scores = new[] { Game.ProjectScoreRow(play, isR7: false, now) },
+                Scores = new[] { Game.ProjectScoreRow(play, isR7: false, now, currentProfileId: profileId) },
                 ScoreState = ScoreListState.Ready,
                 Player = new NowPlaying(unnamed.SongName, unnamed.ArtistName, 51_000, 134_000, MusicPlayerState.Playing, CanPrevious: true, CanNext: true)
             };

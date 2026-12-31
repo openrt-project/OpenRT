@@ -50,12 +50,14 @@ namespace OpenRT.Tests
         private static OrtrReplay MakeTypingReplay(double od = 8.0, int ratePermille = 1000, bool speedScalesOd = true)
         {
             var press = OfficialRtRules.PressWindows(od, ratePermille, speedScalesOd);
+            long[] windows = { press.Marvelous, press.Perfect, press.Great, press.Good, press.Bad, press.Miss };
             return new OrtrReplay
             {
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = (ulong)ratePermille,
-                WindowsTicks = new[] { press.Marvelous, press.Perfect, press.Great, press.Good, press.Bad, press.Miss },
+                WindowsTicks = windows,
+                ReleaseWindowsTicks = windows,
                 Events = new List<OrtrEvent>
                 {
                     // Exact 0 ms hit on 'a' -> must be Perfect, NEVER Marvelous.
@@ -775,6 +777,7 @@ namespace OpenRT.Tests
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 RatePermille = 1000,
                 WindowsTicks = legacyWinArr,
+                ReleaseWindowsTicks = legacyWinArr,
                 Events = new List<OrtrEvent>
                 {
                     new(Ms(1030), FormatKeys.FromRhythmTyper("a"), OrtrEventKind.Press),

@@ -1068,7 +1068,7 @@ namespace OpenRT.Tests.Gameplay
             Settings.ActiveRulesetId.Value = id;
             var replay = Record(chart);
             replay.WindowsTicks = null;
-            var record = PlayEvaluator.Evaluate(replay, "replay.ortr", "", 0, 0);
+            var record = PlayEvaluator.Evaluate(replay, "replay.ortr", new string('a', 64), 0, 0);
 
             var row = Game.ProjectScoreRow(record, isR7: false, DateTimeOffset.UtcNow);
             var past = Game.BuildPastPlayResult(record, preferR7: false, canExport: false, DateTimeOffset.UtcNow);

@@ -33,13 +33,13 @@ namespace OpenRT.Tests.Gameplay
         {
             [OrtrReplay.RulesetOpenRt] = (
                 "dc6eefad559d572010e4307df64521e2b9328e75c5a4163ca102b745999d826e",
-                "9bdde5e1c3747beb3badc7fc8ebdfa9dc1028582f82aa91a71b024c77265b6b6"),
+                "99788e621249ca90b6c09906c25753f32cf615745bbdb350225d09ec170b6aad"),
             [OrtrReplay.RulesetVsrgContinuous] = (
                 "e695c8d34a95718c4afa67adfa8124cff1fa61b8dd37be80f12e6f7409080485",
-                "99ab5ab03a6f6987ea918dfb0aa8dee931d4b2eee925932e7f3038b0d30e6c4a"),
+                "f044d5fac77e2446844c640eb2bbbaa7236b112e7e58aadaf0fa193be74a094a"),
             [OrtrReplay.RulesetVsrgTimedOd] = (
                 "204f082d87232774afd14a6ff787f7ec92ddd37c194775b195c333ecc20ec9d2",
-                "abcd6b70600139429ca5831edcff36a490544b56d49c0429f3159d032e7f8775")
+                "c050e86cae1ca89d9304f817a52445863ab3adc2aee4f47cdf2d0c9dc531f4b4")
         };
 
         // SplitMix64: its sequence is fixed by its definition, on every system and runtime.

@@ -97,8 +97,9 @@ namespace OpenRT.Tests
         [Test]
         public void TheResultsCallAnUnnamedPlayerByTheWordsInUse()
         {
-            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", Grade = "A", PlaybackRate = 1.0 };
-            var result = Game.BuildPastPlayResult(record, preferR7: false, canExport: false, DateTimeOffset.UtcNow);
+            const string profileId = "0123456789abcdef0123456789abcdef";
+            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", ProfileId = profileId, Grade = "A", PlaybackRate = 1.0 };
+            var result = Game.BuildPastPlayResult(record, preferR7: false, canExport: false, DateTimeOffset.UtcNow, currentProfileId: profileId);
             Assert.That(result.PlayerName, Is.EqualTo(Texts.Common.PlayerUnnamed()));
 
             using var folder = new TextFolder();

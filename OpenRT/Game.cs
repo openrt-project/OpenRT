@@ -7957,7 +7957,7 @@ namespace OpenRT
             int gen = Interlocked.Increment(ref modeRatingGeneration);
             var store = playStore;
             bool split = vsrgSettings.SplitRatings.Value;
-            string? localProfileId = skinManager.PlayerProfileId.Value;
+            string? localProfileId = skinManager?.PlayerProfileId.Value;
             void Read()
             {
                 if (ratingReadsEnded) return;
