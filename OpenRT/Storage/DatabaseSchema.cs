@@ -59,6 +59,11 @@ namespace OpenRT.Storage
                 ALTER TABLE plays ADD COLUMN reading_version TEXT NOT NULL DEFAULT '';
                 ALTER TABLE plays ADD COLUMN source_chart TEXT NOT NULL DEFAULT '';
                 CREATE INDEX idx_plays_source_file ON plays(source_file_sha256, source_chart);
+                """),
+            new UpgradeStep(2026123103, """
+                ALTER TABLE charts ADD COLUMN bms_md5 TEXT NOT NULL DEFAULT '';
+                ALTER TABLE plays ADD COLUMN bms_md5 TEXT NOT NULL DEFAULT '';
+                ALTER TABLE plays ADD COLUMN profile_id TEXT NOT NULL DEFAULT '';
                 """)
         ]);
 
@@ -163,7 +168,8 @@ namespace OpenRT.Storage
                 rating_hash TEXT NOT NULL DEFAULT '',
                 source_file_sha256 TEXT NOT NULL DEFAULT '',
                 reading_version TEXT NOT NULL DEFAULT '',
-                source_chart TEXT NOT NULL DEFAULT ''
+                source_chart TEXT NOT NULL DEFAULT '',
+                bms_md5 TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX idx_charts_hash ON charts(chart_hash);
             CREATE INDEX idx_charts_map_set ON charts(map_set_id);
@@ -260,7 +266,9 @@ namespace OpenRT.Storage
                 rating_hash TEXT NOT NULL DEFAULT '',
                 source_file_sha256 TEXT NOT NULL DEFAULT '',
                 reading_version TEXT NOT NULL DEFAULT '',
-                source_chart TEXT NOT NULL DEFAULT ''
+                source_chart TEXT NOT NULL DEFAULT '',
+                bms_md5 TEXT NOT NULL DEFAULT '',
+                profile_id TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
             CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);

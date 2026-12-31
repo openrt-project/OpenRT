@@ -46,6 +46,8 @@ namespace OpenRT.Beatmaps
         public string ReadingVersion { get; set; } = "";
         /// <summary>See <see cref="BeatmapDifficulty.SourceChart"/>.</summary>
         public string SourceChart { get; set; } = "";
+        /// <summary>See <see cref="BeatmapDifficulty.BmsMd5"/>.</summary>
+        public string BmsMd5 { get; set; } = "";
     }
 
     /// <summary>Whether a song the library remembers can be listed.</summary>
@@ -132,6 +134,7 @@ namespace OpenRT.Beatmaps
                 SourceFileSha256 = d.SourceFileSha256 ?? "",
                 ReadingVersion = d.ReadingVersion ?? "",
                 SourceChart = d.SourceChart ?? "",
+                BmsMd5 = d.BmsMd5 ?? "",
                 OverallDifficulty = d.OverallDifficulty,
                 StarRating = d.StarRating,
                 StarRatingNC = d.StarRatingNC,
@@ -197,6 +200,7 @@ namespace OpenRT.Beatmaps
                     SourceFileSha256 = s.SourceFileSha256 ?? "",
                     ReadingVersion = s.ReadingVersion ?? "",
                     SourceChart = s.SourceChart ?? "",
+                    BmsMd5 = s.BmsMd5 ?? "",
                     HasNoIdentity = string.IsNullOrEmpty(s.ChartHash),
                     OverallDifficulty = s.OverallDifficulty,
                     StarRating = s.StarRating,

@@ -524,6 +524,12 @@ namespace OpenRT.Formats
         /// </summary>
         public string SourceChart { get; set; } = "";
 
+        /// <summary>
+        /// 32 lowercase hex MD5 of the original BMS/BME/BML/PMS chart file bytes (<c>chart[11]</c>), or empty for other
+        /// formats. Kept beside the play map, so it is no part of the identity.
+        /// </summary>
+        public string BmsMd5 { get; set; } = "";
+
         public Dictionary<int, byte[]> UnknownChartKeys { get; set; } = new();
 
         public Dictionary<int, byte[]> UnknownPlayKeys

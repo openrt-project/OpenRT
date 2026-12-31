@@ -530,6 +530,12 @@ namespace OpenRT.Formats
                     case 10:
                         chart.SourceChart = ReadTextField(reader, $"chart[{chartIndex}].sourceChart", MaxTextBytes, chartLevel: true);
                         break;
+                    case 11:
+                        string bmsMd5 = ReadTextField(reader, $"chart[{chartIndex}].bmsMd5", MaxTextBytes, chartLevel: true);
+                        if (!ChartReading.IsValidMd5Hex(bmsMd5))
+                            throw new OrtmChartInvalidException($"chart[{chartIndex}].bmsMd5 must be 32 lowercase hex characters.");
+                        chart.BmsMd5 = bmsMd5;
+                        break;
                     default:
                     {
                         ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
@@ -1311,6 +1317,12 @@ namespace OpenRT.Formats
                 }
                 AddOptionalText(fields, 9, chart.ReadingVersion, $"chart[{i}].readingVersion", MaxTextBytes);
                 AddOptionalText(fields, 10, chart.SourceChart, $"chart[{i}].sourceChart", MaxTextBytes);
+                if (!string.IsNullOrEmpty(chart.BmsMd5))
+                {
+                    if (!ChartReading.IsValidMd5Hex(chart.BmsMd5))
+                        throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{i}].bmsMd5 must be 32 lowercase hex characters.");
+                    AddOptionalText(fields, 11, chart.BmsMd5, $"chart[{i}].bmsMd5", MaxTextBytes);
+                }
 
                 if (chart.Hitsounds is { Count: > 0 } hs && hs.Any(h => h != null && h.Kind != OrtmHitsoundValueKind.Null))
                 {
@@ -1773,6 +1785,7 @@ namespace OpenRT.Formats
                 SourceFileSha256 = chart.SourceFileSha256 ?? "",
                 ReadingVersion = chart.ReadingVersion ?? "",
                 SourceChart = chart.SourceChart ?? "",
+                BmsMd5 = chart.BmsMd5 ?? "",
                 // The rating takes the timing from the set.
                 RatingHash = RatingHash.Of(chart, parentSet?.Meta ?? new BeatmapMeta { TimingPoints = timingPoints }),
                 HasNoIdentity = chart.ChartHash.Length == 0,
