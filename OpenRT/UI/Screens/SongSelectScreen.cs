@@ -109,7 +109,8 @@ namespace OpenRT.UI.Screens
         int PlaybackRatePermille = PlaybackSpeed.DefaultPermille,
         bool AllSpeedsScores = false,
         int? LocalOffsetMs = null,
-        bool? ShowOverallDifficulty = null);
+        bool? ShowOverallDifficulty = null,
+        bool ScoresStale = false);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in
@@ -182,6 +183,7 @@ namespace OpenRT.UI.Screens
         private float scoresViewportHeight = 345f;
         private int scoreCount;
         private ScoreListState scoreState = ScoreListState.Ready;
+        private bool scoresStale;
         private bool isR7Scores;
         private bool allSpeedsScores;
         private bool showScoreSpeedScope;
@@ -697,13 +699,14 @@ namespace OpenRT.UI.Screens
             bool hasLibrary = true,
             bool allSpeeds = false,
             bool showSpeedScope = false,
-            int ratePermille = PlaybackSpeed.DefaultPermille)
+            int ratePermille = PlaybackSpeed.DefaultPermille,
+            bool stale = false)
         {
             lock (sync)
             {
                 if (viewportHeight is float vh && float.IsFinite(vh) && vh >= 0f)
                     scoresViewportHeight = vh;
-                SyncScoresLocked(scores?.Count ?? 0, state, r7Mode, chartKey, hasLibrary, allSpeeds, showSpeedScope, ratePermille);
+                SyncScoresLocked(scores?.Count ?? 0, state, r7Mode, chartKey, hasLibrary, allSpeeds, showSpeedScope, ratePermille, stale);
             }
         }
 
@@ -715,7 +718,8 @@ namespace OpenRT.UI.Screens
             bool hasLibrary,
             bool allSpeeds,
             bool showSpeedScope,
-            int ratePermille)
+            int ratePermille,
+            bool stale = false)
         {
             int normalizedRate = PlaybackSpeed.NormalizePermille(ratePermille);
             bool speedChanged = !allSpeeds && scoreRatePermille != normalizedRate;
@@ -734,6 +738,7 @@ namespace OpenRT.UI.Screens
             showScoreSpeedScope = showSpeedScope;
             scoreRatePermille = normalizedRate;
             scoreState = state;
+            scoresStale = stale;
             scoreCount = Math.Max(0, count);
             hasLibraryForScores = hasLibrary;
             selectedScoreIndex = scoreCount > 0 ? Math.Clamp(selectedScoreIndex, 0, scoreCount - 1) : 0;
@@ -988,7 +993,7 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
-                if (!HasScoresLocked() || index < 0 || index >= scoreCount) return false;
+                if (scoresStale || !HasScoresLocked() || index < 0 || index >= scoreCount) return false;
                 selectedScoreIndex = index;
                 EnsureSelectedScoreVisibleLocked();
             }
@@ -1002,7 +1007,7 @@ namespace OpenRT.UI.Screens
             int index;
             lock (sync)
             {
-                if (focusStop != SongSelectFocus.Scores || !HasScoresLocked() || selectedScoreIndex < 0 || selectedScoreIndex >= scoreCount)
+                if (scoresStale || focusStop != SongSelectFocus.Scores || !HasScoresLocked() || selectedScoreIndex < 0 || selectedScoreIndex >= scoreCount)
                     return false;
                 index = selectedScoreIndex;
             }
@@ -1401,7 +1406,8 @@ namespace OpenRT.UI.Screens
                     hasLibrary,
                     input.AllSpeedsScores,
                     showSpeedScope: hasLibrary && selected != null,
-                    ratePermille: input.PlaybackRatePermille);
+                    ratePermille: input.PlaybackRatePermille,
+                    stale: input.ScoresStale);
                 bool speedChipHovered = !UnderOverlay && drag.Phase is not (DragPhase.Dragging or DragPhase.Gliding)
                     && hover is { } speedPointer
                     && (!BesidePanel || PointsBesidePanel(speedPointer, drawn.Hits))
@@ -1423,7 +1429,8 @@ namespace OpenRT.UI.Screens
                     PlaybackRatePermille: input.PlaybackRatePermille, SpeedChipHovered: speedChipHovered,
                     AllSpeedsScores: allSpeedsScores,
                     LocalOffsetMs: hasLibrary ? input.LocalOffsetMs : null,
-                    ShowOverallDifficulty: input.ShowOverallDifficulty);
+                    ShowOverallDifficulty: input.ShowOverallDifficulty,
+                    ScoresStale: input.ScoresStale);
             }
 
             if (SynchronousArt) Art.Drain();
@@ -1476,7 +1483,7 @@ namespace OpenRT.UI.Screens
             {
                 pillCount = hits.Count(h => h.Action == SongSelectHit.PillAction);
                 activePill = selectedPill;
-                focusedScore = HasScoresLocked() ? selectedScoreIndex : -1;
+                focusedScore = !scoresStale && HasScoresLocked() ? selectedScoreIndex : -1;
                 // A list that is being dragged or glides is not being pointed at, nor is what an open list of modes or popover covers.
                 pointer = drag.Phase is DragPhase.Dragging or DragPhase.Gliding ? null : hover;
                 if (modeMenuOpen && pointer is { } covering && hits.Any(h => h.Action == SongSelectHit.ModeMenuAreaAction && h.Rect.Contains(covering)))

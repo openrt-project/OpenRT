@@ -28,9 +28,15 @@ namespace OpenRT.UI.Kit
         /// <summary>
         /// Art with more pixels than this is large: a cover this big (the selected song's picture, the backdrop) waits
         /// <see cref="SelectionDebouncer.DefaultDelayMs"/> before it is loaded, while thumbnails load at once. The backdrop
-        /// shows the previous picture meanwhile; the selected song's picture shows that song's placeholder (see <see cref="CoverArt"/>).
+        /// and cover slots keep showing the previous ready picture during a brief grace window while the next one loads.
         /// </summary>
         public const int LargeArtPixels = 20_000;
+
+        /// <summary>
+        /// How long a cover slot keeps showing the previous ready texture while the newly selected song's cover unpacks or
+        /// decodes off-thread, avoiding a brief placeholder shimmer flash. Covers the selection settle delay plus fast decodes.
+        /// </summary>
+        public const double CoverGraceSeconds = 0.25;
 
         // Worker threads decode with JPEG scaling, so two keep up with a fast scroll without taking the cores the
         // update and draw threads need.
@@ -56,7 +62,17 @@ namespace OpenRT.UI.Kit
         // The key of the last texture shown in each large-art slot, drawn while the next one loads. It is read through the
         // cache, so the picture counts as used and an evicted one is never drawn.
         private readonly Dictionary<string, string> lastShown = new();
+        private readonly Dictionary<string, SlotTransition> slotTransitions = new();
         private readonly ArtHandOver handOver = new();
+
+        private struct SlotTransition
+        {
+            public string? PendingKey;
+            public double WaitingSinceSeconds;
+            public string? FadeFromKey;
+            public double ArrivedSeconds;
+            public long LastFrame;
+        }
         private readonly ArtLoadQueue<string, ArtJob> queue = new();
         private readonly ConcurrentQueue<ReadyArt> ready = new();
         private readonly SemaphoreSlim wake = new(0);
@@ -105,6 +121,7 @@ namespace OpenRT.UI.Kit
                 lastFrame = frame;
                 queue.BeginFrame();
                 handOver.Prune(frame);
+                PruneSlotTransitions(frame);
                 UploadReady(frame);
                 if (UiBusy.IsTracking && (queue.Count > 0 || !ready.IsEmpty)) UiBusy.Report(BusySource.ArtLoad);
             }
@@ -112,26 +129,58 @@ namespace OpenRT.UI.Kit
 
         private static string CoverKey(string path, int width, int height, float blur) => $"{path}|{width}|{height}|{blur}";
 
-        /// <summary>The image cropped to fill <paramref name="width"/>×<paramref name="height"/> pixels; null when the file is missing or unreadable, or not loaded yet. While a large cover loads, the slot's previous picture stands in, so a backdrop changes from one song's to the next's without a gap.</summary>
-        public Texture2D? Cover(string? path, int width, int height, float blur = 0f)
+        /// <summary>The image cropped to fill <paramref name="width"/>×<paramref name="height"/> pixels; null when the file is missing or unreadable, or not loaded yet. While a large cover loads or unpacks, the slot's previous picture stands in, so a backdrop changes from one song's to the next's without a gap.</summary>
+        public Texture2D? Cover(string? path, int width, int height, float blur = 0f, bool pending = false)
         {
-            if (string.IsNullOrEmpty(path) || width <= 0 || height <= 0) return null;
+            if (width <= 0 || height <= 0) return null;
             bool large = (long)width * height > LargeArtPixels;
-            return Resolve(CoverKey(path, width, height, blur), large ? $"cover|{width}|{height}|{blur}" : null, large,
+            string? slot = large ? $"cover|{width}|{height}|{blur}" : null;
+            if (string.IsNullOrEmpty(path))
+            {
+                if (!pending || slot == null) return null;
+                lock (sync)
+                {
+                    return lastShown.TryGetValue(slot, out var previousKey) && covers.Contains(previousKey)
+                        ? covers.Get(previousKey, () => null)
+                        : null;
+                }
+            }
+            return Resolve(CoverKey(path, width, height, blur), slot, large,
                 new ArtJob(ArtKind.Cover, path, width, height, blur, null, null)).Texture;
         }
 
         /// <summary>
         /// The image cropped to fill <paramref name="width"/>×<paramref name="height"/> pixels, with what a screen needs to draw
-        /// its placeholder: whether the art is still loading or will never come, and how much of the placeholder still covers it
-        /// while it fades off new art. Unlike <see cref="Cover"/>, a large cover that is not ready does not stand in with the
-        /// slot's previous picture; the caller draws the placeholder of this song instead. Draw thread; with
-        /// <see cref="LazyLoading"/> on it never blocks on a decode.
+        /// its placeholder or transition from the slot's previous ready cover: while a new cover unpacks or decodes within
+        /// <see cref="CoverGraceSeconds"/>, a shared cover slot keeps its previous ready texture instead of flashing the
+        /// placeholder shimmer, then crossfades smoothly into the new texture once uploaded. Falls back to the placeholder when
+        /// the song has no art or loading exceeds the grace window. Draw thread; with <see cref="LazyLoading"/> on it never blocks on a decode.
         /// </summary>
-        public ArtView CoverArt(string? path, int width, int height)
+        public ArtView CoverArt(string? path, int width, int height, bool pending = false, string? slot = null)
         {
-            if (string.IsNullOrEmpty(path) || width <= 0 || height <= 0) return new ArtView(null, ArtState.Missing, 1f);
+            if (width <= 0 || height <= 0) return new ArtView(null, ArtState.Missing, 1f);
             bool large = (long)width * height > LargeArtPixels;
+            string? effectiveSlot = slot ?? (large ? $"coverart|{width}|{height}" : null);
+            if (string.IsNullOrEmpty(path))
+            {
+                lock (sync)
+                {
+                    long frame = textures.Frame;
+                    if (!pending)
+                    {
+                        if (effectiveSlot != null)
+                        {
+                            lastShown.Remove(effectiveSlot);
+                            slotTransitions.Remove(effectiveSlot);
+                        }
+                        return new ArtView(null, ArtState.Missing, 1f);
+                    }
+                    UiBusy.Report(BusySource.ArtLoad);
+                    if (effectiveSlot != null && TryHoldSlotPrevious(effectiveSlot, "", frame, out var held))
+                        return new ArtView(held, ArtState.Loading, 0f);
+                    return new ArtView(null, ArtState.Loading, 1f);
+                }
+            }
             // A forced state can only hide art: Ready always comes with a texture.
             if (ForcedState?.Invoke(path, large) is { } forced && forced != ArtState.Ready) return new ArtView(null, forced, 1f);
 
@@ -143,18 +192,133 @@ namespace OpenRT.UI.Kit
                 switch (state)
                 {
                     case ArtState.Loading:
-                        handOver.Waiting(key, frame);
                         UiBusy.Report(BusySource.ArtLoad);
+                        if (effectiveSlot != null && TryHoldSlotPrevious(effectiveSlot, key, frame, out var held))
+                            return new ArtView(held, ArtState.Loading, 0f);
+                        handOver.Waiting(key, frame);
                         return new ArtView(null, ArtState.Loading, 1f);
                     case ArtState.Missing:
                         handOver.Forget(key);
+                        if (effectiveSlot != null)
+                        {
+                            lastShown.Remove(effectiveSlot);
+                            slotTransitions.Remove(effectiveSlot);
+                        }
                         return new ArtView(null, ArtState.Missing, 1f);
                     default:
                         float cover = handOver.Arrived(key, ClockSeconds, frame);
+                        Texture2D? prevTex = null;
+                        float prevOpacity = 0f;
+                        if (effectiveSlot != null)
+                            ResolveSlotReady(effectiveSlot, key, cover, frame, out prevTex, out prevOpacity);
                         if (cover > 0f) UiBusy.Report(BusySource.ArtFade);
-                        return new ArtView(texture, ArtState.Ready, cover);
+                        return new ArtView(texture, ArtState.Ready, cover, prevTex, prevOpacity);
                 }
             }
+        }
+
+        private bool TryHoldSlotPrevious(string slot, string targetKey, long frame, out Texture2D? held)
+        {
+            held = null;
+            if (!lastShown.TryGetValue(slot, out var prevKey) || !covers.Contains(prevKey))
+                return false;
+
+            bool hasEntry = slotTransitions.TryGetValue(slot, out var tr);
+            bool continuingFromUnpack = hasEntry && tr.PendingKey == "" && targetKey.Length > 0;
+            if (!hasEntry
+                || (!string.Equals(tr.PendingKey, targetKey, StringComparison.Ordinal) && !continuingFromUnpack)
+                || ClockSeconds < tr.WaitingSinceSeconds)
+            {
+                tr = new SlotTransition
+                {
+                    PendingKey = targetKey,
+                    WaitingSinceSeconds = ClockSeconds,
+                    FadeFromKey = null,
+                    LastFrame = frame
+                };
+            }
+            else
+            {
+                tr.PendingKey = targetKey;
+                tr.FadeFromKey = null;
+                tr.LastFrame = frame;
+            }
+
+            double elapsed = ClockSeconds - tr.WaitingSinceSeconds;
+            slotTransitions[slot] = tr;
+            if (elapsed >= CoverGraceSeconds) return false;
+
+            held = covers.Get(prevKey, () => null);
+            return held != null;
+        }
+
+        private void ResolveSlotReady(string slot, string key, float placeholderCover, long frame, out Texture2D? prevTex, out float prevOpacity)
+        {
+            prevTex = null;
+            prevOpacity = 0f;
+            bool changed = lastShown.TryGetValue(slot, out var prevKey) && !string.Equals(prevKey, key, StringComparison.Ordinal);
+            if (changed)
+            {
+                if (LazyLoading && placeholderCover <= 0f && covers.Contains(prevKey!))
+                {
+                    slotTransitions[slot] = new SlotTransition
+                    {
+                        PendingKey = null,
+                        FadeFromKey = prevKey,
+                        ArrivedSeconds = ClockSeconds,
+                        LastFrame = frame
+                    };
+                }
+                else
+                {
+                    slotTransitions.Remove(slot);
+                }
+            }
+            lastShown[slot] = key;
+
+            if (!slotTransitions.TryGetValue(slot, out var tr)) return;
+            if (tr.FadeFromKey == null || string.Equals(tr.FadeFromKey, key, StringComparison.Ordinal) || !covers.Contains(tr.FadeFromKey))
+            {
+                slotTransitions.Remove(slot);
+                return;
+            }
+
+            double arrived = tr.ArrivedSeconds > ClockSeconds ? ClockSeconds : tr.ArrivedSeconds;
+            float op = ArtPlaceholder.HandOverOpacity(ClockSeconds - arrived);
+            if (op <= 0f)
+            {
+                slotTransitions.Remove(slot);
+                return;
+            }
+
+            prevTex = covers.Get(tr.FadeFromKey, () => null);
+            if (prevTex == null)
+            {
+                slotTransitions.Remove(slot);
+                return;
+            }
+
+            prevOpacity = op;
+            slotTransitions[slot] = new SlotTransition
+            {
+                PendingKey = null,
+                FadeFromKey = tr.FadeFromKey,
+                ArrivedSeconds = arrived,
+                LastFrame = frame
+            };
+            UiBusy.Report(BusySource.ArtFade);
+        }
+
+        private void PruneSlotTransitions(long frame)
+        {
+            if (slotTransitions.Count == 0) return;
+            List<string>? stale = null;
+            foreach (var (key, entry) in slotTransitions)
+            {
+                if (entry.LastFrame < frame - 1) (stale ??= new List<string>()).Add(key);
+            }
+            if (stale == null) return;
+            foreach (var key in stale) slotTransitions.Remove(key);
         }
 
         /// <summary>Builds the stamped cache key used by <see cref="Avatar"/>.</summary>
@@ -493,6 +657,7 @@ namespace OpenRT.UI.Kit
                 DrainReady();
                 queue.Clear();
                 lastShown.Clear();
+                slotTransitions.Clear();
                 covers.Clear();
                 measured.Clear();
             }

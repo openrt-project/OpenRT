@@ -126,15 +126,23 @@ namespace OpenRT.Graphics.Fonts
         private readonly Dictionary<(string Text, float MaxWidth, float Size, FontFace Face, FontWeight Weight, bool KeepEnd), string> fits = new();
         private readonly object fitSync = new();
         private readonly TextRasteriser rasteriser;
-        private readonly TextRasterPolicy policy = new(DefaultSyncBudgetMs);
+        private readonly TextRasterPolicy policy = new(DefaultSyncBudgetMs, DefaultMinSyncLines);
         private readonly TextRasterWorkers workers;
         private long lastFrame = -1;
 
         /// <summary>
-        /// What the draw thread may spend on lines drawn at <see cref="TextPriority.Budgeted"/> in one frame: a title takes about
-        /// a millisecond and a half to cut and draw, so one or two lines of a lone change are drawn in their frame.
+        /// What the draw thread may spend on lines drawn at <see cref="TextPriority.Budgeted"/> in one frame: covers the
+        /// foreground labels of a single selection, speed, or control update in the same frame so visible UI text does not
+        /// pop in piecemeal across frames, while staying bounded on large libraries and yielding to zero during fast scrolling.
         /// </summary>
-        public const double DefaultSyncBudgetMs = 1.5;
+        public const double DefaultSyncBudgetMs = 6.0;
+
+        /// <summary>
+        /// Guaranteed minimum <see cref="TextPriority.Budgeted"/> lines rasterised in the active frame when
+        /// <see cref="SyncBudgetMs"/> is positive, so a single foreground song/control update finishes cleanly even on slower
+        /// CPUs or complex CJK titles while fast-scroll (<see cref="SyncBudgetMs"/> = 0) and deferred list rows stay off-thread.
+        /// </summary>
+        public const int DefaultMinSyncLines = 16;
 
         // Half of the upload budget's count cap.
         private const int MaxLineUploadsPerFrame = 16;
@@ -244,7 +252,8 @@ namespace OpenRT.Graphics.Fonts
                     }
                     finally
                     {
-                        policy.Charge(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                        if (priority == TextPriority.Budgeted)
+                            policy.ChargeBudgetedLine(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                     }
                 }
             }
@@ -289,7 +298,8 @@ namespace OpenRT.Graphics.Fonts
                 }
                 finally
                 {
-                    policy.Charge(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    if (priority == TextPriority.Budgeted)
+                        policy.Charge(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                 }
             }
 
