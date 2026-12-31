@@ -120,6 +120,7 @@ namespace OpenRT
         private void OpenGetMaps()
         {
             if (currentScreen != ScreenState.SongSelect || getMapsScreen is not { IsOpen: false } screen) return;
+            CancelPendingStart();
             CloseMusic();
             CloseSongSelectRulesetMenu();
             songSelectScreen.CloseModeMenu();

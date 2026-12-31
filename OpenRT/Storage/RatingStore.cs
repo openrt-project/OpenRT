@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
+using System.Threading;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -353,14 +354,14 @@ namespace OpenRT.Storage
             return LoadPacked(connection, calcKey);
         }
 
-        private static List<PackedChartRatingRow> LoadPacked(SqliteConnection connection, long calcKey)
+        private static List<PackedChartRatingRow> LoadPacked(SqliteConnection connection, long calcKey, CancellationToken cancel = default)
         {
             var rows = new List<PackedChartRatingRow>();
             using var cmd = connection.CreateCommand();
             cmd.CommandText = SelectPackedByCalcKeySql;
             cmd.Parameters.AddWithValue("$calc_key", calcKey);
             using var reader = cmd.ExecuteReader();
-            while (reader.Read())
+            while (!cancel.IsCancellationRequested && reader.Read())
             {
                 if (TryReadPackedRow(reader, out var row))
                     rows.Add(row);
@@ -372,31 +373,34 @@ namespace OpenRT.Storage
         public Dictionary<RatingKey, ChartRatings> LoadValid(
             string modelFingerprint,
             string officialVersion,
-            IReadOnlyList<double> rates)
+            IReadOnlyList<double> rates,
+            CancellationToken cancel = default)
         {
             ArgumentNullException.ThrowIfNull(modelFingerprint);
             ArgumentNullException.ThrowIfNull(officialVersion);
             ArgumentNullException.ThrowIfNull(rates);
 
             var results = new Dictionary<RatingKey, ChartRatings>();
-            if (!TryBuildSpeedMask(rates, out uint expectedMask))
+            if (cancel.IsCancellationRequested || !TryBuildSpeedMask(rates, out uint expectedMask))
                 return results;
 
             CalcInfo rrCalc = RatingCatalog.ForTyping(modelFingerprint);
             CalcInfo srCalc = RatingCatalog.ForOfficialStars(officialVersion);
 
             using var connection = Database.CreateConnection();
-            if (!TryGetCalculatorKey(connection, null, rrCalc, RatingCatalog.SerializeSlotsJson(rrCalc.Slots), out long rrCalcKey))
+            if (cancel.IsCancellationRequested || !TryGetCalculatorKey(connection, null, rrCalc, RatingCatalog.SerializeSlotsJson(rrCalc.Slots), out long rrCalcKey))
                 return results;
 
-            var rrRows = LoadPacked(connection, rrCalcKey);
-            if (rrRows.Count == 0)
+            var rrRows = LoadPacked(connection, rrCalcKey, cancel);
+            if (rrRows.Count == 0 || cancel.IsCancellationRequested)
                 return results;
 
             Dictionary<RatingKey, PackedChartRatingRow>? srMap = null;
             if (TryGetCalculatorKey(connection, null, srCalc, RatingCatalog.SerializeSlotsJson(srCalc.Slots), out long srCalcKey))
             {
-                var srRows = LoadPacked(connection, srCalcKey);
+                var srRows = LoadPacked(connection, srCalcKey, cancel);
+                if (cancel.IsCancellationRequested)
+                    return results;
                 srMap = new Dictionary<RatingKey, PackedChartRatingRow>(srRows.Count);
                 for (int i = 0; i < srRows.Count; i++)
                     srMap[srRows[i].Key] = srRows[i];
@@ -404,6 +408,8 @@ namespace OpenRT.Storage
 
             for (int i = 0; i < rrRows.Count; i++)
             {
+                if (cancel.IsCancellationRequested)
+                    return results;
                 PackedChartRatingRow rrRow = rrRows[i];
                 PackedChartRatingRow? srRow = srMap != null && srMap.TryGetValue(rrRow.Key, out var foundSr) ? foundSr : null;
                 ChartRatings? decoded = DecodeTypingPair(rrRow, srRow, expectedMask);
@@ -467,14 +473,15 @@ namespace OpenRT.Storage
             string engine,
             string calcVersion,
             IReadOnlyList<double> rates,
-            Func<CalcInfo, bool>? calculatorFilter = null)
+            Func<CalcInfo, bool>? calculatorFilter = null,
+            CancellationToken cancel = default)
         {
             ArgumentNullException.ThrowIfNull(engine);
             ArgumentNullException.ThrowIfNull(calcVersion);
             ArgumentNullException.ThrowIfNull(rates);
 
             var results = new List<ScopedChartRating>();
-            if (!TryBuildSpeedMask(rates, out uint expectedMask))
+            if (cancel.IsCancellationRequested || !TryBuildSpeedMask(rates, out uint expectedMask))
                 return results;
 
             using var connection = Database.CreateConnection();
@@ -485,7 +492,7 @@ namespace OpenRT.Storage
                 cmd.Parameters.AddWithValue("$engine", engine);
                 cmd.Parameters.AddWithValue("$calc_version", calcVersion);
                 using var reader = cmd.ExecuteReader();
-                while (reader.Read())
+                while (!cancel.IsCancellationRequested && reader.Read())
                 {
                     CalcInfo? info = ReadCalcInfo(reader, offset: 1);
                     if (info != null)
@@ -496,6 +503,8 @@ namespace OpenRT.Storage
             var seenCalcIds = new HashSet<string>(StringComparer.Ordinal);
             for (int c = 0; c < calcs.Count; c++)
             {
+                if (cancel.IsCancellationRequested)
+                    return results;
                 var reg = calcs[c];
                 if (calculatorFilter != null && !calculatorFilter(reg.Info))
                     continue;
@@ -504,9 +513,11 @@ namespace OpenRT.Storage
 
                 bool isTyping = string.Equals(reg.Info.Id, RatingCatalog.TypingCalcId, StringComparison.Ordinal)
                     || string.Equals(reg.Info.Id, RatingCatalog.TypingStarsCalcId, StringComparison.Ordinal);
-                var rows = LoadPacked(connection, reg.CalcKey);
+                var rows = LoadPacked(connection, reg.CalcKey, cancel);
                 for (int i = 0; i < rows.Count; i++)
                 {
+                    if (cancel.IsCancellationRequested)
+                        return results;
                     ChartRatings? decoded = DecodeSingleCalculator(reg.Info, rows[i], expectedMask, mirrorSrFromRr: !isTyping);
                     if (decoded != null)
                         results.Add(new ScopedChartRating(rows[i].Key, reg.Info, decoded));

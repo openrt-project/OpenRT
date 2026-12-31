@@ -46,6 +46,8 @@ namespace OpenRT.Library.OsuLazer
 
         public override int? SourceKind => LazerSongFiles.SourceKind;
 
+        public override bool ProbeRoot(IReadOnlyDictionary<string, ChartIndexEntry> known) => IsThere(_ => true);
+
         public override bool IsThere(Func<string, bool> folderIsThere) =>
             library.Look() is { Presence: LazerPresence.Found, Folder: { } folder } && folder == Root;
 

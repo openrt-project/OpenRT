@@ -703,7 +703,7 @@ namespace OpenRT
             songLibrary = new SongLibrary(dataRoot, libraryStore) { OsuLazer = osuLazer };
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
-            ratingCache = new RatingCache(ratingStore, persist: snapshotDirectory == null);
+            ratingCache = new RatingCache(ratingStore, persist: snapshotDirectory == null, loadAsync: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
             WatchScannedPlays(replayRepairScanner);
@@ -1194,6 +1194,7 @@ namespace OpenRT
             // The music first: a fade-out that has finished disposes its track before a new selection can unpack audio.
             UpdateSongMusic(frameStampMs);
             UpdatePreview(frameStampMs);
+            UpdatePendingStart();
             UpdateChartSounds();
             UpdateMusic(frameStampMs);
             UpdateGetMaps();
@@ -4276,6 +4277,7 @@ namespace OpenRT
 
         private void OpenSettings()
         {
+            if (!retryVerifying) CancelPendingStart();
             PauseForSettings();
             // The full page replaces the sidebar, the profile page and any open ruleset overlay.
             CloseMusic();
@@ -4301,6 +4303,7 @@ namespace OpenRT
 
         private void OpenSettingsSidebar()
         {
+            if (!retryVerifying) CancelPendingStart();
             PauseForSettings();
             CloseMusic();
             CloseRulesetScreens();
@@ -4316,6 +4319,7 @@ namespace OpenRT
 
         private void OpenMods()
         {
+            CancelPendingStart();
             CloseMusic();
             CloseRulesetScreens();
             CloseProfile();
@@ -4370,6 +4374,7 @@ namespace OpenRT
         /// <summary>The Edit skin button: opens the editor on the skin in use. It stays closed when that skin cannot be opened (the reason is logged).</summary>
         private void OpenSkinEditor()
         {
+            CancelPendingStart();
             bool opened = ShouldOpenVsrgSkinEditor() ? skinEditor.OpenVsrg() : skinEditor.Open();
             if (opened) skinEditorOpen = true;
         }
@@ -4384,6 +4389,7 @@ namespace OpenRT
 
         private void OpenRulesetManager()
         {
+            CancelPendingStart();
             CloseMusic();
             CloseSongSelectRulesetMenu();
             CloseProfile();
@@ -5205,6 +5211,7 @@ namespace OpenRT
         /// </summary>
         private void RequestPreview(BeatmapSet set, BeatmapDifficulty diff)
         {
+            CancelPendingStart();
             Interlocked.Increment(ref previewGeneration);
             if (currentTrackSetKey == set.SetKey && !KeepsSet(set)) ReleaseToReopen(set);
             chartSoundLoader?.Leave(diff);
@@ -5337,13 +5344,41 @@ namespace OpenRT
             try
             {
                 if (!Current()) return;
-                LoadChartData(set, diff);
-                if (!Current()) return;
-                // A chart that plays no music file gets none here: its mix is made with its sounds. A chart with one takes over
-                // from a mix that was to go on.
-                if (!keepsMusic) track = OpenClip(diff);
-                if (BeatmapSet.ClipOf(diff) == null && !diff.PlaysNoMusic && (!keepsMusic || keepsMix))
-                    track = audioManager.LoadMusic(set, diff);
+                bool skipLoad = false;
+                if (isRunning && songLibrary != null && !songLibrary.Stopped && songLibrary.NeedsVerification(set))
+                {
+                    var check = songLibrary.VerifyNow(set);
+                    if (!Current() || !isRunning || songLibrary.Stopped) return;
+                    if (check.Status == SongVerificationStatus.MissingOrUnreadable)
+                    {
+                        skipLoad = true;
+                    }
+                    else if (check.Status == SongVerificationStatus.Changed && check.Updated is { } updated)
+                    {
+                        var matched = ReadAgain(new List<BeatmapSet> { updated }, set, diff);
+                        if (matched == null)
+                        {
+                            skipLoad = true;
+                        }
+                        else
+                        {
+                            set = matched.Set;
+                            diff = matched.Difficulty;
+                            keepsMusic = false;
+                            keepsMix = false;
+                        }
+                    }
+                }
+                if (!skipLoad)
+                {
+                    LoadChartData(set, diff);
+                    if (!Current()) return;
+                    // A chart that plays no music file gets none here: its mix is made with its sounds. A chart with one takes over
+                    // from a mix that was to go on.
+                    if (!keepsMusic) track = OpenClip(diff);
+                    if (BeatmapSet.ClipOf(diff) == null && !diff.PlaysNoMusic && (!keepsMusic || keepsMix))
+                        track = audioManager.LoadMusic(set, diff);
+                }
             }
             catch (Exception ex)
             {
@@ -5558,8 +5593,177 @@ namespace OpenRT
             return true;
         }
 
-        public void StartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start = PlayStart.First)
+        private sealed record PendingStart(
+            int Generation,
+            BeatmapSet Set,
+            BeatmapDifficulty Difficulty,
+            PlayStart Start,
+            ScreenState OriginScreen,
+            bool HadMusic,
+            SongVerification Verification);
+
+        private readonly object pendingStartLock = new();
+        private int startVerificationGeneration;
+        private PendingStart? pendingStartResult;
+
+        private bool HasSongSelectOverlayOpen =>
+            settingsOpen
+            || settingsSidebarOpen
+            || modSelect?.IsOpen == true
+            || IsRulesetOverlayOpen
+            || IsProfileOpen
+            || musicScreen?.IsOpen == true
+            || IsGetMapsOpen
+            || skinGallery?.IsOpen == true
+            || skinEditorOpen;
+
+        private void CancelPendingStart()
         {
+            lock (pendingStartLock)
+            {
+                Interlocked.Increment(ref startVerificationGeneration);
+                pendingStartResult = null;
+            }
+            if (retryVerifying) CancelRetry();
+        }
+
+        private void HandleUnreadableStart(PlayStart start)
+        {
+            if (start == PlayStart.Retry)
+            {
+                CancelRetry();
+                DiscardWaitingInput();
+                if (currentScreen != ScreenState.SongSelect) LeavePlay();
+            }
+            else
+            {
+                CancelRetry();
+            }
+            notificationOverlay.Post(Texts.Messages.SongNoticeTitle(), Texts.Messages.SongUnreadable(), ToastType.Warning);
+        }
+
+        private void VerifyBeforeStart(int generation, BeatmapSet set, BeatmapDifficulty diff, PlayStart start, ScreenState originScreen, bool hadMusic)
+        {
+            var library = songLibrary;
+            if (generation != Volatile.Read(ref startVerificationGeneration) || !isRunning || library == null || library.Stopped)
+                return;
+
+            SongVerification check;
+            try
+            {
+                check = library.VerifyNow(set);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.WriteLine($"[WARN] ERR_START_VERIFY_FAILED: {ChartSoundLoader.SongName(set)}: {ex.Message}");
+                check = new SongVerification(SongVerificationStatus.MissingOrUnreadable);
+            }
+
+            lock (pendingStartLock)
+            {
+                if (generation != Volatile.Read(ref startVerificationGeneration) || !isRunning || songLibrary?.Stopped == true)
+                    return;
+                if (pendingStartResult != null && pendingStartResult.Generation > generation)
+                    return;
+                pendingStartResult = new PendingStart(generation, set, diff, start, originScreen, hadMusic, check);
+            }
+        }
+
+        private void UpdatePendingStart()
+        {
+            PendingStart? pending;
+            lock (pendingStartLock)
+            {
+                pending = pendingStartResult;
+                pendingStartResult = null;
+            }
+            if (pending == null) return;
+            if (!isRunning || songLibrary?.Stopped == true)
+            {
+                if (pending.Start == PlayStart.Retry) CancelRetry();
+                return;
+            }
+            if (pending.Generation != Volatile.Read(ref startVerificationGeneration)) return;
+
+            if (pending.Start == PlayStart.Retry) retryVerifying = false;
+
+            bool screenValid = pending.OriginScreen switch
+            {
+                ScreenState.SongSelect => currentScreen == ScreenState.SongSelect && !HasSongSelectOverlayOpen,
+                ScreenState.Results => currentScreen == ScreenState.Results
+                    && (pending.Start == PlayStart.Retry || (!viewingSyntheticChart && !HasSongSelectOverlayOpen && !retryPending)),
+                ScreenState.Gameplay => currentScreen == ScreenState.Gameplay && pending.Start == PlayStart.Retry,
+                _ => false
+            };
+            if (!screenValid)
+            {
+                if (pending.Start == PlayStart.Retry)
+                {
+                    CancelRetry();
+                    DiscardWaitingInput();
+                }
+                return;
+            }
+
+            BeatmapSet targetSet = pending.Set;
+            BeatmapDifficulty targetDiff = pending.Difficulty;
+            switch (pending.Verification.Status)
+            {
+                case SongVerificationStatus.MissingOrUnreadable:
+                    HandleUnreadableStart(pending.Start);
+                    return;
+                case SongVerificationStatus.Changed when pending.Verification.Updated is { } updated:
+                    var matched = ReadAgain(new List<BeatmapSet> { updated }, pending.Set, pending.Difficulty);
+                    if (matched == null)
+                    {
+                        HandleUnreadableStart(pending.Start);
+                        return;
+                    }
+                    targetSet = matched.Set;
+                    targetDiff = matched.Difficulty;
+                    break;
+            }
+
+            BeginStartGameplay(targetSet, targetDiff, pending.Start, pending.HadMusic, alreadyVerified: true);
+            if (pending.Start == PlayStart.Retry) CompleteRetryTransition(pending.HadMusic);
+        }
+
+        public void StartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start = PlayStart.First) =>
+            BeginStartGameplay(set, diff, start, retryHadMusic: false, alreadyVerified: false);
+
+        private bool BeginStartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start, bool retryHadMusic, bool alreadyVerified)
+        {
+            if (!isRunning || songLibrary?.Stopped == true) return false;
+            CancelPendingStart();
+            if (!alreadyVerified && snapshotDirectory == null && songLibrary != null)
+            {
+                if (songLibrary.TryResolveVerified(set, out var resolved))
+                {
+                    if (resolved.Status == SongVerificationStatus.MissingOrUnreadable)
+                    {
+                        HandleUnreadableStart(start);
+                        return false;
+                    }
+                    if (resolved.Status == SongVerificationStatus.Changed && resolved.Updated is { } updated)
+                    {
+                        var matched = ReadAgain(new List<BeatmapSet> { updated }, set, diff);
+                        if (matched == null)
+                        {
+                            HandleUnreadableStart(start);
+                            return false;
+                        }
+                        set = matched.Set;
+                        diff = matched.Difficulty;
+                    }
+                }
+                else if (songLibrary.NeedsVerification(set))
+                {
+                    int generation = Volatile.Read(ref startVerificationGeneration);
+                    var originScreen = currentScreen;
+                    Task.Run(() => VerifyBeforeStart(generation, set, diff, start, originScreen, retryHadMusic));
+                    return true;
+                }
+            }
             if (start == PlayStart.First) CancelRetry();
             returnToProfile = false;
             replayOriginChart = null;
@@ -5595,7 +5799,7 @@ namespace OpenRT
                 bool isAuto = modManager.IsModActive("autoplay");
                 autoplay.IsEnabled = false;
                 SwitchBeatmap(set, diff, true, start);
-                if (LeaveUnreadable(diff)) return;
+                if (LeaveUnreadable(diff)) return false;
 
                 VsrgModFlags vsrgFlags = modManager.GetActiveVsrgModFlags();
                 int randomSeed = (vsrgFlags & VsrgModFlags.Random) != 0 ? Random.Shared.Next(1, int.MaxValue) : 0;
@@ -5641,7 +5845,7 @@ namespace OpenRT
                 vsrgGameMode.BeginSession(vsrgConfig);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(ResolveLiveUrBarRuleset(playedIn, diff.OverallDifficulty));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
-                return;
+                return false;
             }
 
             activeGameMode = typingGameMode;
@@ -5658,7 +5862,7 @@ namespace OpenRT
             playfield.ScoreHUD.IsAutoplay = autoplay.IsEnabled;
 
             SwitchBeatmap(set, diff, true, start);
-            if (LeaveUnreadable(diff)) return;
+            if (LeaveUnreadable(diff)) return false;
             // Only now, because the file can have another overall difficulty than when it was listed.
             scoreProcessor.OverallDifficulty = playOdOverride ?? diff.OverallDifficulty;
             ResetPlayEnd(diff);
@@ -5691,6 +5895,7 @@ namespace OpenRT
                     rhythmJudgeLevel: rhythmJudgeLevel,
                     releaseWindows: officialReleaseWindows);
             }
+            return false;
         }
 
         /// <summary>
@@ -5814,6 +6019,7 @@ namespace OpenRT
 
         public void ReturnToSongSelect()
         {
+            CancelPendingStart();
             EndRecording();
             playKeymode = null;
             returnToProfile = false;
@@ -5906,7 +6112,7 @@ namespace OpenRT
         private void ProcessQueuedInput(double frameStampMs)
         {
             // While the screen falls black the input waits for the play that comes.
-            if (retryPending)
+            if (retryPending || retryVerifying)
             {
                 inputFrameStampMs = frameStampMs;
                 return;
@@ -6015,6 +6221,7 @@ namespace OpenRT
             {
                 if (game.skinGallery is not { } gallery) return false;
                 gallery.IsOpen = !gallery.IsOpen;
+                if (gallery.IsOpen) game.CancelPendingStart();
                 return true;
             }
 
@@ -6396,6 +6603,7 @@ namespace OpenRT
                 UpdateRetry();
                 return;
             }
+            if (retryVerifying) return;
 
             if (currentScreen == ScreenState.Gameplay)
             {
@@ -6914,19 +7122,26 @@ namespace OpenRT
         /// </summary>
         private void RetryPlay()
         {
-            if (currentBeatmapSet == null || currentDifficulty == null) return;
-            if (viewingSyntheticChart && activeReplayPlayer == null) return;
-            EndRecording();
-            bool hadMusic = currentTrack != null || pauseMenu.MusicLost;
-            if (activeReplayPlayer is { } player)
-                BeginReplayGameplay(player, activeReplayPath, currentBeatmapSet, currentDifficulty, PlayStart.Retry);
-            else
-                StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.Retry);
-            // Music that was there and cannot be opened any more, whatever the retry came from. The play would otherwise start
-            // as one of a chart without music. A mix of sounds is only made later. Without an output no music opens, whatever its
-            // file is like, and the play goes on in silence.
-            if (hadMusic && currentTrack == null && audioManager.HasOutput && currentDifficulty is { PlaysNoMusic: false })
+            if (!BeginRetryPlay(out bool hadMusic) && currentScreen == ScreenState.Gameplay
+                && hadMusic && currentTrack == null && audioManager.HasOutput && currentDifficulty is { PlaysNoMusic: false })
+            {
                 HoldPlay(PauseCause.MusicLost);
+            }
+        }
+
+        private bool BeginRetryPlay(out bool hadMusic)
+        {
+            hadMusic = false;
+            if (currentBeatmapSet == null || currentDifficulty == null) return false;
+            if (viewingSyntheticChart && activeReplayPlayer == null) return false;
+            EndRecording();
+            hadMusic = currentTrack != null || pauseMenu.MusicLost;
+            if (activeReplayPlayer is { } player)
+            {
+                BeginReplayGameplay(player, activeReplayPath, currentBeatmapSet, currentDifficulty, PlayStart.Retry);
+                return false;
+            }
+            return BeginStartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.Retry, hadMusic, alreadyVerified: false);
         }
 
         /// <summary>A click on the results screen, in window units: its buttons are on the 1920×1080 canvas (update thread).</summary>
@@ -7564,6 +7779,7 @@ namespace OpenRT
             BeatmapDifficulty diff,
             PlayStart start)
         {
+            CancelPendingStart();
             if (start == PlayStart.First) CancelRetry();
             ClearPause();
             resultsRescoreSession.Clear();
@@ -8256,7 +8472,11 @@ namespace OpenRT
             // Counts as answered only once the rows are there, because the draw thread reads the two one after the other.
             if (answers && sort == searchSort) searchMatches = rows.Count;
             listedBySearch = true;
-            if (chartList.Selected == null) highlighted = null;
+            if (chartList.Selected == null)
+            {
+                highlighted = null;
+                CancelPendingStart();
+            }
         }
 
         // A chart as the library has it now, or null when it is gone or the active tab does not list it.
@@ -10095,7 +10315,7 @@ namespace OpenRT
             {
                 try
                 {
-                    ratingCache.Start(sets);
+                    ratingCache.Start(sets, verifyFilesOnDisk: false);
                     odRatings.Start(sets);
                     ortmConversionWorker.Start(sets);
                 }
@@ -10960,6 +11180,8 @@ namespace OpenRT
             updateChecker?.Dispose();
             settings?.Dispose();
             // Stopped first: a list cut short by closing must not be shown as the whole library.
+            CancelPendingStart();
+            CancelPreview();
             libraryStop?.Cancel();
             osuLazerWatch?.Dispose();
             songLibrary?.Dispose();
@@ -10969,6 +11191,8 @@ namespace OpenRT
             replayRepairScanner?.Dispose();
             skinEditor?.Dispose();
             threadRunner?.Dispose();
+            CancelPendingStart();
+            CancelPreview();
             // After the update thread, which steps the page, its search, the sign-in and a sounding preview.
             DisposeGetMaps();
             mapDownloads?.Dispose();

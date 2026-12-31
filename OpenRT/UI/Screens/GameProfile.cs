@@ -99,6 +99,7 @@ namespace OpenRT
         private void OpenProfile()
         {
             if (currentScreen != ScreenState.SongSelect || profileScreen == null || profileScreen.IsOpen) return;
+            CancelPendingStart();
             CloseMusic();
             CloseSongSelectRulesetMenu();
             songSelectScreen.CloseModeMenu();

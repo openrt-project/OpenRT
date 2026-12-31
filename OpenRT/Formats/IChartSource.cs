@@ -326,8 +326,9 @@ namespace OpenRT.Formats
             ChartImporterRegistry registry,
             Action<string, FolderSkip>? skipped,
             Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null,
-            Func<bool>? goOn = null) =>
-            Walk(rootPath, registry, includeArchives: false, skipped, listSubfolders, goOn);
+            Func<bool>? goOn = null,
+            Func<string, bool>? isKnownSongFolder = null) =>
+            Walk(rootPath, registry, includeArchives: false, skipped, listSubfolders, goOn, isKnownSongFolder);
 
         /// <summary>
         /// Every chart folder and chart archive (<c>.rtm</c>, <c>.ortm</c>, <c>.osz</c>) under <paramref name="rootPath"/>,
@@ -338,8 +339,9 @@ namespace OpenRT.Formats
             ChartImporterRegistry registry,
             Action<string, FolderSkip>? skipped,
             Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null,
-            Func<bool>? goOn = null) =>
-            Walk(rootPath, registry, includeArchives: true, skipped, listSubfolders, goOn);
+            Func<bool>? goOn = null,
+            Func<string, bool>? isKnownSongFolder = null) =>
+            Walk(rootPath, registry, includeArchives: true, skipped, listSubfolders, goOn, isKnownSongFolder);
 
         private static IEnumerable<string> Walk(
             string rootPath,
@@ -347,7 +349,8 @@ namespace OpenRT.Formats
             bool includeArchives,
             Action<string, FolderSkip>? skipped,
             Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders,
-            Func<bool>? goOn)
+            Func<bool>? goOn,
+            Func<string, bool>? isKnownSongFolder)
         {
             listSubfolders ??= folder => folder.EnumerateDirectories();
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -374,7 +377,8 @@ namespace OpenRT.Formats
                 var archives = new List<FileInfo>();
                 try
                 {
-                    holdsCharts = registry.FindForDirectory(folder) != null;
+                    holdsCharts = (isKnownSongFolder != null && isKnownSongFolder(folder))
+                        || registry.FindForDirectory(folder) != null;
                     if (includeArchives && Directory.Exists(folder))
                     {
                         foreach (var file in new DirectoryInfo(folder).EnumerateFiles())

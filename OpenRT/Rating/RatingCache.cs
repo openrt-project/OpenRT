@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using OpenRT.Beatmaps;
@@ -140,6 +141,8 @@ namespace OpenRT.Rating
         private readonly ConcurrentDictionary<string, ChartRatings>? jsonEntries;
 
         private readonly CancellationTokenSource stop = new();
+        private readonly Task? loadTask;
+        private volatile bool loaded;
         private readonly object saveLock = new();
         private readonly object startLock = new();
         private readonly object dirtyLock = new();
@@ -172,8 +175,11 @@ namespace OpenRT.Rating
         /// <summary>Counts every rating stored since the cache was opened; a changed value means new ratings can be shown.</summary>
         public int Progress => Volatile.Read(ref progress);
 
+        /// <summary>Whether the initial load from SQLite (or JSON) has finished.</summary>
+        internal bool IsLoaded => loaded;
+
         /// <summary>
-        /// Whether ratings are still being worked out (queued, jumped ahead or in progress) or a rating thread has yet to save them.
+        /// Whether ratings are still being worked out (queued, jumped ahead or in progress), still loading from storage, or a rating thread has yet to save them.
         /// Waits for the lock the rating threads hold while they look at an archive's size and date, so not for the draw or update
         /// thread.
         /// </summary>
@@ -181,6 +187,7 @@ namespace OpenRT.Rating
         {
             get
             {
+                if (!loaded) return true;
                 lock (gate) return !Drained || Volatile.Read(ref flushing) > 0;
             }
         }
@@ -209,6 +216,7 @@ namespace OpenRT.Rating
             workerCount = workers > 0 ? workers : DefaultWorkers;
             jsonEntries = new ConcurrentDictionary<string, ChartRatings>(StringComparer.Ordinal);
             Load();
+            loaded = true;
         }
 
         /// <param name="store">SQLite-backed rating store.</param>
@@ -217,13 +225,15 @@ namespace OpenRT.Rating
         /// <param name="persist">False to read ratings without writing changes back to the store.</param>
         /// <param name="rater">How one difficulty is rated; <see cref="Rate(BeatmapDifficulty)"/> when null. Replaceable so tests need no archives.</param>
         /// <param name="calculators">Optional calculator registry for non-Typing modes; <see cref="RatingCalculatorRegistry.Default"/> when null.</param>
+        /// <param name="loadAsync">True to load cached ratings from SQLite on a background thread so startup can read songs concurrently.</param>
         public RatingCache(
             RatingStore store,
             string? modelPath = null,
             int workers = 0,
             bool persist = true,
             Func<BeatmapDifficulty, ChartRatings>? rater = null,
-            RatingCalculatorRegistry? calculators = null)
+            RatingCalculatorRegistry? calculators = null,
+            bool loadAsync = false)
         {
             ArgumentNullException.ThrowIfNull(store);
             this.store = store;
@@ -232,7 +242,53 @@ namespace OpenRT.Rating
             this.rater = rater ?? (difficulty => Rate(difficulty, this.calculators));
             modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
             workerCount = workers > 0 ? workers : DefaultWorkers;
-            Load();
+            if (loadAsync)
+            {
+                loaded = false;
+                loadTask = Task.Factory.StartNew(LoadFromStoreAsync, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            }
+            else
+            {
+                Load();
+                loaded = true;
+            }
+        }
+
+        private void LoadFromStoreAsync()
+        {
+            try
+            {
+                Load(stop.Token);
+                if (!stop.IsCancellationRequested && !keyToSlot.IsEmpty)
+                    Interlocked.Increment(ref progress);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.WriteLine($"[WARN] ERR_RATING_CACHE_UNREADABLE: {store?.Database.DatabasePath}: {ex.Message}; rating again");
+            }
+            finally
+            {
+                loaded = true;
+                if (!stop.IsCancellationRequested)
+                {
+                    lock (gate) EnsureWorkers();
+                }
+            }
+        }
+
+        private void WaitForLoad()
+        {
+            if (loadTask is { } task && !task.IsCompleted)
+            {
+                try
+                {
+                    task.Wait();
+                }
+                catch (AggregateException)
+                {
+                    // LoadFromStoreAsync logs and absorbs non-fatal failures.
+                }
+            }
         }
 
         /// <summary>
@@ -420,19 +476,27 @@ namespace OpenRT.Rating
             return false;
         }
 
-        private int StoreSlotEntry(CompactCacheKey cacheKey, CalcInfo calc, ChartRatings ratings, bool requiresInputCheck = false)
+        private int StoreSlotEntry(
+            CompactCacheKey cacheKey,
+            CalcInfo calc,
+            ChartRatings ratings,
+            bool requiresInputCheck = false,
+            bool onlyIfAbsent = false)
         {
             lock (slotWriteLock)
             {
-                long entryId = Interlocked.Increment(ref nextEntryId);
-                var entry = new SlotEntry(entryId, cacheKey, calc, ratings, requiresInputCheck);
                 if (keyToSlot.TryGetValue(cacheKey, out int existingSlot))
                 {
-                    slotArray[existingSlot] = entry;
+                    if (onlyIfAbsent) return existingSlot;
+                    long updateId = Interlocked.Increment(ref nextEntryId);
+                    slotArray[existingSlot] = new SlotEntry(updateId, cacheKey, calc, ratings, requiresInputCheck);
                     if (cacheKey.Key.Length == RatingKey.ShortLength)
                         ownerByRatingKey[new EngineRatingKey(calc.Engine, cacheKey.Key)] = cacheKey;
                     return existingSlot;
                 }
+
+                long entryId = Interlocked.Increment(ref nextEntryId);
+                var entry = new SlotEntry(entryId, cacheKey, calc, ratings, requiresInputCheck);
 
                 int slot = freeSlots.Count > 0 ? freeSlots.Pop() : nextSlot++;
                 if (slot >= slotArray.Length)
@@ -497,18 +561,35 @@ namespace OpenRT.Rating
         /// waiting. Ratings kept by the place of a difficulty that now has a chart identity move to it. Ratings of songs that
         /// are not in <paramref name="sets"/> stay. Call again after the library is reloaded.
         /// </summary>
-        public void Start(IEnumerable<BeatmapSet> sets)
+        /// <param name="sets">Sets currently in the library.</param>
+        /// <param name="verifyFilesOnDisk">
+        /// False when the library has already validated file sizes and write times so archives reuse <see cref="BeatmapSet.ListedFile"/>
+        /// without redundant disk stats. Identified non-failed charts never stat the disk either way.
+        /// </param>
+        public void Start(IEnumerable<BeatmapSet> sets, bool verifyFilesOnDisk = true)
         {
+            WaitForLoad();
+            if (stop.IsCancellationRequested) return;
+
             lock (startLock)
             {
+                if (stop.IsCancellationRequested) return;
                 var wanted = new HashSet<CompactCacheKey>();
                 var wantedStamps = new Dictionary<CompactCacheKey, (long Length, long Ticks, BeatmapDifficulty Difficulty)>();
-                var candidates = new List<(CompactCacheKey Key, CompactCacheKey PlaceKey, CalcInfo Calc, long Length, long Ticks, BeatmapDifficulty Difficulty)>();
+                var candidates = new List<(CompactCacheKey Key, CompactCacheKey PlaceKey, CalcInfo Calc, long Length, long Ticks, bool Stamped, BeatmapDifficulty Difficulty)>();
                 var stamps = new HashSet<(CompactCacheKey Key, long Length, long Ticks)>();
+                var stampedSets = new Dictionary<BeatmapSet, (long Length, long Ticks)>(ReferenceEqualityComparer.Instance);
+
+                (long Length, long Ticks) StampOf(BeatmapSet set)
+                {
+                    if (stampedSets.TryGetValue(set, out var cached)) return cached;
+                    var value = !verifyFilesOnDisk && set.ListedFile is { } listed ? listed : Stamp(set);
+                    stampedSets[set] = value;
+                    return value;
+                }
 
                 foreach (var set in sets)
                 {
-                    var (length, ticks) = Stamp(set);
                     foreach (var difficulty in set.Difficulties)
                     {
                         CalcInfo calc = CalcInfoOf(difficulty);
@@ -516,9 +597,35 @@ namespace OpenRT.Rating
                         var placeKey = new CompactCacheKey(calc.Id, RatingKey.FromPlace(difficulty));
                         wanted.Add(key);
                         wanted.Add(placeKey);
+
+                        bool identified = !string.IsNullOrEmpty(difficulty.ChartHash);
+                        bool needsStamp = !identified;
+                        if (!needsStamp)
+                        {
+                            if (TryGetSlotEntry(key, out var existingEntry))
+                            {
+                                needsStamp = existingEntry.Ratings.Failed;
+                            }
+                            else if (jsonEntries != null && jsonEntries.TryGetValue(KeyOf(difficulty), out var jsonExisting))
+                            {
+                                needsStamp = jsonExisting.Failed;
+                            }
+                            else
+                            {
+                                needsStamp = TryGetSlotEntry(placeKey, out _)
+                                    || (jsonEntries != null && jsonEntries.ContainsKey(PlaceKeyOf(difficulty)));
+                            }
+                        }
+
+                        long length = 0, ticks = 0;
+                        if (needsStamp)
+                        {
+                            (length, ticks) = StampOf(set);
+                            stamps.Add((key, length, ticks));
+                        }
+
                         wantedStamps[key] = (length, ticks, difficulty);
-                        candidates.Add((key, placeKey, calc, length, ticks, difficulty));
-                        stamps.Add((key, length, ticks));
+                        candidates.Add((key, placeKey, calc, length, ticks, needsStamp, difficulty));
                     }
                 }
                 if (candidates.Count == 0) return;
@@ -529,9 +636,20 @@ namespace OpenRT.Rating
                     activeWantedKeys = wanted;
                     var todo = new List<BeatmapDifficulty>();
                     var queued = new HashSet<CompactCacheKey>();
-                    foreach (var (key, placeKey, calc, length, ticks, difficulty) in candidates)
+                    foreach (var (key, placeKey, calc, length, ticks, stamped, difficulty) in candidates)
                     {
                         bool identified = !string.IsNullOrEmpty(difficulty.ChartHash);
+                        long effectiveLength = length;
+                        long effectiveTicks = ticks;
+                        bool hasStamp = stamped;
+
+                        void EnsureStamp()
+                        {
+                            if (hasStamp || difficulty.ParentSet == null) return;
+                            (effectiveLength, effectiveTicks) = StampOf(difficulty.ParentSet);
+                            stamps.Add((key, effectiveLength, effectiveTicks));
+                            hasStamp = true;
+                        }
 
                         // If an unidentified difficulty's layout changed under the same place key within the same engine
                         // (e.g. 7K -> 4K), drop the stale layout row unless that previous layout is also wanted.
@@ -554,7 +672,8 @@ namespace OpenRT.Rating
                         if (knownEntry != null)
                         {
                             ChartRatings known = knownEntry.Ratings;
-                            bool stampHolds = !identified ? known.Length == length && known.WriteTicks == ticks
+                            if (!identified || known.Failed) EnsureStamp();
+                            bool stampHolds = !identified ? known.Length == effectiveLength && known.WriteTicks == effectiveTicks
                                 : !known.Failed || stamps.Contains((key, known.Length, known.WriteTicks));
                             if (stampHolds && Fits(knownEntry, difficulty))
                             {
@@ -576,9 +695,10 @@ namespace OpenRT.Rating
 
                             if (earlierEntry != null)
                             {
+                                EnsureStamp();
                                 ChartRatings earlier = earlierEntry.Ratings;
-                                bool holds = (difficulty.ParentSet?.ListedFile ?? (length, ticks)) == (length, ticks)
-                                    && earlier.Length == length && earlier.WriteTicks == ticks && Fits(earlierEntry, difficulty);
+                                bool holds = (difficulty.ParentSet?.ListedFile ?? (effectiveLength, effectiveTicks)) == (effectiveLength, effectiveTicks)
+                                    && earlier.Length == effectiveLength && earlier.WriteTicks == effectiveTicks && Fits(earlierEntry, difficulty);
                                 Forget(placeKey, earlier, earlierEntry.Calculator, PlaceKeyOf(difficulty));
                                 if (holds)
                                 {
@@ -778,6 +898,7 @@ namespace OpenRT.Rating
         /// </summary>
         public void Prioritize(IEnumerable<BeatmapDifficulty> difficulties)
         {
+            WaitForLoad();
             var wanted = Unrated(difficulties);
             lock (gate) Urge(wanted);
         }
@@ -788,6 +909,7 @@ namespace OpenRT.Rating
         /// </summary>
         internal bool TryPrioritize(IEnumerable<BeatmapDifficulty> difficulties)
         {
+            if (!loaded) return false;
             var wanted = Unrated(difficulties);
             if (!Monitor.TryEnter(gate)) return false;
             try
@@ -981,6 +1103,7 @@ namespace OpenRT.Rating
         /// </summary>
         public ChartRatings RateNow(BeatmapDifficulty difficulty)
         {
+            WaitForLoad();
             if (TryGet(difficulty, out var known)) return known;
             var ratings = RateGuarded(difficulty);
             CalcInfo calc = CalcInfoOf(difficulty);
@@ -1053,7 +1176,7 @@ namespace OpenRT.Rating
         // Called with gate held.
         private void EnsureWorkers()
         {
-            if (paused) return;
+            if (paused || !loaded) return;
             workers.RemoveAll(t => !t.IsAlive);
             int wanted = Math.Min(workerCount, queue.Count + urgent.Count);
             while (workers.Count < wanted && !stop.IsCancellationRequested)
@@ -1093,7 +1216,9 @@ namespace OpenRT.Rating
                 generation = 0;
                 return false;
             }
-            var (length, ticks) = difficulty.ParentSet == null ? (0L, 0L) : Stamp(difficulty.ParentSet);
+            var (length, ticks) = string.IsNullOrEmpty(difficulty.ChartHash) && difficulty.ParentSet != null
+                ? Stamp(difficulty.ParentSet)
+                : (0L, 0L);
             generation = keyGenerations.GetValueOrDefault(key);
             inFlightStamps[key] = (length, ticks, generation);
             return true;
@@ -1278,21 +1403,25 @@ namespace OpenRT.Rating
 
         private bool CanPersist => persist && (store == null || store.Database.IsWritable);
 
-        private void Load()
+        private void Load(CancellationToken cancel = default)
         {
             if (store != null)
             {
                 try
                 {
+                    if (cancel.IsCancellationRequested) return;
                     CalcInfo typingCalc = RatingCatalog.ForTyping(modelFingerprint);
-                    foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.CacheVersion, Rates))
+                    foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.CacheVersion, Rates, cancel))
                     {
-                        if (value?.At != null && !value.At.Contains(null!))
-                            StoreSlotEntry(new CompactCacheKey(typingCalc.Id, key), typingCalc, value);
+                        if (cancel.IsCancellationRequested) return;
+                        var ck = new CompactCacheKey(typingCalc.Id, key);
+                        if (value?.At != null && !value.At.Contains(null!) && !keyToSlot.ContainsKey(ck))
+                            StoreSlotEntry(ck, typingCalc, value, onlyIfAbsent: true);
                     }
 
                     foreach (var calculator in calculators.Calculators)
                     {
+                        if (cancel.IsCancellationRequested) return;
                         string engine = calculator is MultiKeyRatingCalculator
                             ? RatingCatalog.ManiaMultiKeyEngine
                             : calculator is VsrgBaselineRatingCalculator
@@ -1303,17 +1432,20 @@ namespace OpenRT.Rating
                             engine,
                             calculator.CalcVersion,
                             Rates,
-                            candidate => MatchesActiveCalculator(candidate, calculator)))
+                            candidate => MatchesActiveCalculator(candidate, calculator),
+                            cancel))
                         {
+                            if (cancel.IsCancellationRequested) return;
                             var ck = new CompactCacheKey(item.Calculator.Id, item.RatingKey);
                             if (item.Ratings?.At != null && !item.Ratings.At.Contains(null!) && !keyToSlot.ContainsKey(ck))
-                                StoreSlotEntry(ck, item.Calculator, item.Ratings);
+                                StoreSlotEntry(ck, item.Calculator, item.Ratings, onlyIfAbsent: true);
                         }
                     }
                 }
-                catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ObjectDisposedException)
                 {
-                    Console.WriteLine($"[WARN] ERR_RATING_CACHE_UNREADABLE: {store.Database.DatabasePath}: {ex.Message}; rating again");
+                    if (!cancel.IsCancellationRequested)
+                        Console.WriteLine($"[WARN] ERR_RATING_CACHE_UNREADABLE: {store.Database.DatabasePath}: {ex.Message}; rating again");
                 }
                 return;
             }
@@ -1620,6 +1752,7 @@ namespace OpenRT.Rating
         public void Dispose()
         {
             stop.Cancel();
+            WaitForLoad();
             List<Thread> running;
             lock (gate)
             {

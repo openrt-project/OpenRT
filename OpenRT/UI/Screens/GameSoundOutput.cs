@@ -62,7 +62,7 @@ namespace OpenRT
             }
 
             // A retry falling black has left its play behind, so the new one is told.
-            if (outputLossUntold && !retryPending)
+            if (outputLossUntold && !retryPending && !retryVerifying)
             {
                 if (playing)
                 {

@@ -158,7 +158,7 @@ namespace OpenRT
             // A play about to be given up for a retry is not started any more.
             if (awaitingSounds)
             {
-                if (!retryPending) StartAwaitedPlay();
+                if (!retryPending && !retryVerifying) StartAwaitedPlay();
             }
             else if (currentScreen == ScreenState.SongSelect) AttachPreviewMix();
         }

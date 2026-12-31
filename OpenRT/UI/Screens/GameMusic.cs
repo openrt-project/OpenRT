@@ -83,6 +83,7 @@ namespace OpenRT
         private void OpenMusic()
         {
             if (currentScreen != ScreenState.SongSelect || musicScreen.IsOpen) return;
+            CancelPendingStart();
             CloseGetMaps();
             CloseSongSelectRulesetMenu();
             songSelectScreen.CloseModeMenu();
