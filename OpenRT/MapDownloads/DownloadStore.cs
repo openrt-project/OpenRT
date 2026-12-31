@@ -173,9 +173,17 @@ namespace OpenRT.MapDownloads
             if (jobInfo.Exists || jobInfo.LinkTarget != null) return false;
             Directory.CreateDirectory(Root);
             Directory.CreateDirectory(jobFolder);
-            Directory.CreateDirectory(FilesFolder(number));
-            Write(Path.Combine(jobFolder, JobFileName), text);
-            return true;
+            try
+            {
+                Directory.CreateDirectory(FilesFolder(number));
+                Write(Path.Combine(jobFolder, JobFileName), text);
+                return true;
+            }
+            catch
+            {
+                Delete(new DirectoryInfo(jobFolder));
+                throw;
+            }
         }
 
         /// <summary>

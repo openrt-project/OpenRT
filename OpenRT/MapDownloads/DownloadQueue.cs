@@ -139,6 +139,7 @@ namespace OpenRT.MapDownloads
             lock (gate)
             {
                 if (disposed) return;
+                bool ownsFiles = false;
                 if (Find(map.Number) is { } earlier)
                 {
                     if (earlier.State is not (DownloadState.Done or DownloadState.Failed)) return;
@@ -149,6 +150,8 @@ namespace OpenRT.MapDownloads
                         Retry(map.Number);
                         return;
                     }
+                    ownsFiles = earlier.OwnsFiles;
+                    earlier.OwnsFiles = false;
                     jobs.Remove(earlier);
                 }
                 var record = new JobRecord
@@ -163,7 +166,7 @@ namespace OpenRT.MapDownloads
                     TotalBytes = Math.Clamp(map.TotalBytes, 0, PackageArchive.MaxUnpackedBytes),
                     Order = NextOrder()
                 };
-                var job = new Job(record, new DownloadState.Queued());
+                var job = new Job(record, new DownloadState.Queued()) { OwnsFiles = ownsFiles };
                 jobs.Add(job);
                 Save(job);
                 Changed();
@@ -344,8 +347,18 @@ namespace OpenRT.MapDownloads
                 // Downloads begin even when the leftovers cannot all be read.
                 lock (gate)
                 {
-                    foreach (var job in left) order = Math.Max(order, job.Record.Order);
-                    jobs.InsertRange(0, left.Where(job => Find(job.Record.Number) == null).ToList());
+                    var added = new List<Job>();
+                    foreach (var job in left)
+                    {
+                        order = Math.Max(order, job.Record.Order);
+                        if (Find(job.Record.Number) is { } existing)
+                        {
+                            existing.OwnsFiles = true;
+                            if (KeepsRecord(existing)) Save(existing);
+                        }
+                        else added.Add(job);
+                    }
+                    if (added.Count > 0) jobs.InsertRange(0, added);
                     started = true;
                     Changed();
                     Pump();
@@ -517,8 +530,7 @@ namespace OpenRT.MapDownloads
                     job.Run = null;
                     job.Wake = null;
                     job.Cancel = null;
-                    long number = job.Record.Number;
-                    if (retiring.Remove(job) && Find(number) == null && !job.IsOver) worker.Post(() => DeleteOwned(job));
+                    if (retiring.Remove(job)) worker.Post(() => ReleaseOrHandOff(job));
                     Pump();
                 }
             }
@@ -730,6 +742,27 @@ namespace OpenRT.MapDownloads
             if (!owned) return;
             store.Delete(job.Record.Number);
             lock (gate) job.OwnsFiles = false;
+        }
+
+        // Runs on the disk worker when a cancelled job ends: hands ownership to a replacement job for the same map,
+        // or removes the staging folder if none replaced it.
+        private void ReleaseOrHandOff(Job retired)
+        {
+            Job? replacement = null;
+            string? text = null;
+            lock (gate)
+            {
+                if (!retired.OwnsFiles) return;
+                retired.OwnsFiles = false;
+                if (Find(retired.Record.Number) is { } current && current != retired)
+                {
+                    current.OwnsFiles = true;
+                    if (KeepsRecord(current)) text = DownloadStore.Text(current.Record);
+                    replacement = current;
+                }
+            }
+            if (replacement == null) store.Delete(retired.Record.Number);
+            else if (text != null) store.Save(retired.Record.Number, text);
         }
 
         private long BytesOnDisk(JobRecord record)

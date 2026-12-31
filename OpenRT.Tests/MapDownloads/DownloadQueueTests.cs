@@ -1731,6 +1731,118 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void ReaddingAMendableFailedDownloadThenCancellingDeletesItsFolder()
+        {
+            world.Server.Intercept = request => request.RequestUri!.AbsolutePath.StartsWith("/api/v1/maps/4/", StringComparison.Ordinal)
+                ? throw new HttpRequestException("refused")
+                : null;
+            var map = DownloadWorld.RhythmTyper(4, mapsetId: "set4");
+            string folder = Path.Combine(world.Staging, "4");
+            world.Add(map);
+            Assert.That(world.Finish(4), Is.EqualTo(Failed(DownloadFailure.Connection)));
+            Assert.That(Directory.Exists(folder), Is.True, "the mendable failure kept its folder on disk");
+
+            world.Service.Downloads.Add(world.Listed(map));
+            world.Service.Downloads.Pause(4);
+            world.Service.Downloads.Cancel(4);
+
+            HangGuard.Until(() => !Directory.Exists(folder), "the re-added download's folder to be removed on cancel");
+        }
+
+        [Test]
+        public void CancellingAndReaddingAnOwnedDownloadWhileRetiringCleansUpOnCancel()
+        {
+            var map = DownloadWorld.RhythmTyper(4, mapsetId: "set4");
+            string folder = Path.Combine(world.Staging, "4");
+            using var assembling = new ManualResetEventSlim();
+            using var readded = new ManualResetEventSlim();
+            int asked = 0;
+            world.Disk.Asked = path =>
+            {
+                if (path != world.Charts || Interlocked.Exchange(ref asked, 1) != 0) return;
+                assembling.Set();
+                readded.Wait();
+            };
+            try
+            {
+                world.Add(map);
+                HangGuard.Wait(assembling, "the download to reach assembly while holding ownership");
+                world.Service.Downloads.Cancel(4);
+                world.Service.Downloads.Add(world.Listed(map));
+                world.Service.Downloads.Pause(4);
+                readded.Set();
+                HangGuard.Until(() => world.Service.Downloads.Running == 0, "the retiring download to finish");
+            }
+            finally
+            {
+                readded.Set();
+                world.Disk.Asked = null;
+            }
+
+            world.Service.Downloads.Cancel(4);
+            world.Service.Dispose();
+            Assert.That(Directory.Exists(folder), Is.False, "ownership handed off to the replacement and cancel deleted the folder");
+        }
+
+        [Test]
+        public void CancellingAndReaddingDuringImportDeletesFolderAfterAlreadyPresent()
+        {
+            var map = DownloadWorld.RhythmTyper(4, mapsetId: "set4");
+            string folder = Path.Combine(world.Staging, "4");
+            using var recording = new ManualResetEventSlim();
+            using var readded = new ManualResetEventSlim();
+            int hits = 0;
+            world.Disk.Accessing = path =>
+            {
+                if (Path.GetFileName(path) != MapDownloadService.InstalledFileName || Interlocked.Increment(ref hits) != 2) return;
+                // First access is LoadInstalled at startup; second is Record inside Import after the archive landed.
+                recording.Set();
+                readded.Wait();
+            };
+            try
+            {
+                world.Add(map);
+                HangGuard.Wait(recording, "the download to record its installed map");
+                world.Service.Downloads.Cancel(4);
+                world.Service.Downloads.Add(world.Listed(map));
+                readded.Set();
+                Assert.That(world.Finish(4), Is.EqualTo(Done(DownloadOutcome.AlreadyPresent)));
+            }
+            finally
+            {
+                readded.Set();
+                world.Disk.Accessing = null;
+            }
+
+            world.Service.Dispose();
+            Assert.That(Directory.Exists(folder), Is.False, "the replacement inherited ownership and deleted the folder");
+        }
+
+        [Test]
+        public void AddingAndPausingALeftoverBeforeStartThenCancellingDeletesItsFolder()
+        {
+            world.Server.Hold = (5_000, new TaskCompletionSource().Task);
+            var map = DownloadWorld.RhythmTyper(4, mapsetId: "set4");
+            string folder = Path.Combine(world.Staging, "4");
+            string record = Path.Combine(folder, DownloadStore.JobFileName);
+            world.Add(map);
+            world.Until(() => world.Service.Downloads.Items[0].ReceivedBytes > 5_000, "bytes of the first run");
+            world.Service.Dispose();
+            Assert.That(File.Exists(record), Is.True);
+
+            using var restarted = world.Open();
+            restarted.Downloads.Add(world.Listed(map));
+            restarted.Downloads.Pause(4);
+            restarted.Update(world.Library, playing: false);
+            HangGuard.Until(() => File.Exists(record) && File.ReadAllText(record).Contains("\"Paused\":true", StringComparison.Ordinal),
+                "TakeUpLeftovers to hand ownership to the pre-start job and save its paused state");
+
+            restarted.Downloads.Cancel(4);
+            restarted.Dispose();
+            Assert.That(Directory.Exists(folder), Is.False, "cancelling the pre-start replacement deleted the leftover folder");
+        }
+
+        [Test]
         public void AWindowThatGetsTheLockLateDoesNotTakeANewerDownloadBack()
         {
             world.Add(DownloadWorld.RhythmTyper(1, mapsetId: "set1"));
