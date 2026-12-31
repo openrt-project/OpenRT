@@ -257,10 +257,29 @@ namespace OpenRT.Input
         bool TrySkipIntro();
 
         /// <summary>
+        /// Adjusts gameplay scroll speed (Mania) or approach time (RhythmTyper) in <paramref name="direction"/>
+        /// (<c>-1</c> slower, <c>+1</c> faster), using a finer step when <paramref name="fine"/> is true.
+        /// Allowed during live play, replays, and autoplay while unpaused.
+        /// </summary>
+        bool TryAdjustGameplayScrollSpeed(int direction, bool fine) => false;
+
+        /// <summary>
         /// Adjusts the active difficulty's local audio offset by <paramref name="deltaMs"/> while in gameplay before the
         /// first note (excluding replays and synthetic charts). Returns false when inactive so the key passes through.
         /// </summary>
         bool TryAdjustGameplayBeatmapOffset(int deltaMs) => false;
+
+        /// <summary>
+        /// Key-aware overload of <see cref="TryAdjustGameplayBeatmapOffset(int)"/> so post-cutoff feedback is skipped
+        /// when <paramref name="key"/> is bound to an active Mania lane.
+        /// </summary>
+        bool TryAdjustGameplayBeatmapOffset(int deltaMs, Key key) => TryAdjustGameplayBeatmapOffset(deltaMs);
+
+        /// <summary>
+        /// Resets the active difficulty's local audio offset to 0 ms while in gameplay before the first note
+        /// (excluding replays and synthetic charts). Returns false when inactive.
+        /// </summary>
+        bool TryResetGameplayBeatmapOffset() => false;
 
         bool IsOverSkipButton(Vector2 windowPoint);
 

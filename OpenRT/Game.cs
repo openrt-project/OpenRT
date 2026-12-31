@@ -217,8 +217,8 @@ namespace OpenRT
         private int playReleaseOffsetMs;
         private bool playOffsetsLocked;
         private double? playFirstObjectMs;
-        private int gameplayOffsetHudValueMs;
-        private double gameplayOffsetHudUntilWallMs = double.NegativeInfinity;
+        private readonly GameplayAdjustmentOsdState gameplayAdjustmentOsd = new();
+        private volatile GameplayAdjustmentSnapshot? gameplayAdjustmentSnapshot;
         private ModifierKeys currentInputModifiers;
         private ReplayPlayer? activeReplayPlayer;
         private string? activeReplayPath;
@@ -5903,7 +5903,7 @@ namespace OpenRT
             playAudioOffsetMs = playGlobalAudioOffsetMs + playLocalAudioOffsetMs;
             playReleaseOffsetMs = skinManager.ReleaseOffsetMs.Value;
             playOffsetsLocked = true;
-            Volatile.Write(ref gameplayOffsetHudUntilWallMs, double.NegativeInfinity);
+            ClearGameplayAdjustmentOsd();
 
             if (diff.Mode == GameMode.Vsrg)
             {
@@ -6051,7 +6051,7 @@ namespace OpenRT
                 }
             }
             playHolds.Reset();
-            Volatile.Write(ref gameplayOffsetHudUntilWallMs, 0.0);
+            ClearGameplayAdjustmentOsd();
             pauseMenu.Reset(cause, NowMs(), showLocalOffset: CanAdjustCurrentChartOffset, localOffsetMs: GetLocalBeatmapOffsetMs(currentDifficulty));
             // Before the menu is drawn for the first time, so that no frame promises a sound that is not there.
             pauseMenu.ShowOutput(audioManager.HasOutput);
@@ -6169,7 +6169,7 @@ namespace OpenRT
             leadIn = null;
             gameplayMarks = null;
             playFirstObjectMs = null;
-            Volatile.Write(ref gameplayOffsetHudUntilWallMs, double.NegativeInfinity);
+            ClearGameplayAdjustmentOsd();
             // The screen changes first: a frame drawn in between would show the results screen without its numbers. The
             // pause is forgotten after it, so that frame does not show the play undimmed either.
             currentScreen = ScreenState.SongSelect;
@@ -6663,7 +6663,13 @@ namespace OpenRT
 
             public bool TrySkipIntro() => game.TrySkipIntro();
 
+            public bool TryAdjustGameplayScrollSpeed(int direction, bool fine) => game.TryAdjustGameplayScrollSpeed(direction, fine);
+
             public bool TryAdjustGameplayBeatmapOffset(int deltaMs) => game.TryAdjustGameplayBeatmapOffset(deltaMs);
+
+            public bool TryAdjustGameplayBeatmapOffset(int deltaMs, Key key) => game.TryAdjustGameplayBeatmapOffset(deltaMs, key);
+
+            public bool TryResetGameplayBeatmapOffset() => game.TryResetGameplayBeatmapOffset();
 
             public bool IsOverSkipButton(Vector2 windowPoint) => game.SkipButtonRect().Contains(windowPoint);
 
@@ -6785,6 +6791,12 @@ namespace OpenRT
             long volumeNowMs = (long)NowMs();
             volumeControl.Update(volumeNowMs);
             volumeSnapshot = volumeControl.Snapshot(volumeNowMs);
+
+            double osdNowMs = NowMs();
+            gameplayAdjustmentOsd.Update(osdNowMs);
+            gameplayAdjustmentSnapshot = currentScreen == ScreenState.Gameplay && !paused
+                ? gameplayAdjustmentOsd.Snapshot(osdNowMs)
+                : null;
 
             Volatile.Write(ref desiredCursorVisible, CursorRule.IsVisible(currentScreen, paused, settingsOpen || IsRulesetOverlayOpen || IsProfileOpen, skinGallery?.IsOpen == true) ? 1 : 0);
 
@@ -7990,7 +8002,7 @@ namespace OpenRT
             playAudioOffsetMs = (int)player.Replay.AudioOffsetMs;
             playReleaseOffsetMs = (int)player.Replay.ReleaseOffsetMs;
             playOffsetsLocked = true;
-            Volatile.Write(ref gameplayOffsetHudUntilWallMs, double.NegativeInfinity);
+            ClearGameplayAdjustmentOsd();
 
             if (player.IsVsrg || diff.Mode == GameMode.Vsrg)
             {
@@ -10367,12 +10379,14 @@ namespace OpenRT
                     drawVsrg.Draw(renderer, Volatile.Read(ref gameplayTimeMs));
                     DrawGameplayMarks(skin);
                     DrawSoundWait(skin);
+                    DrawGameplayAdjustmentOsd();
                     DrawPlayOverlays();
                 }
                 else if (sbRenderer != null && sbState != null)
                 {
                     playfield.Draw(renderer, sbRenderer, sbState, _ => DrawTypingSections(sbRenderer, sbState, manageViewport: false));
                     DrawGameplayMarks(skin);
+                    DrawGameplayAdjustmentOsd();
                     DrawPlayOverlays();
                 }
                 else
@@ -10380,6 +10394,7 @@ namespace OpenRT
                     playfield.Draw(renderer);
                     DrawGameplayMarks(skin);
                     DrawTypingSections();
+                    DrawGameplayAdjustmentOsd();
                     DrawPlayOverlays();
                 }
             }
@@ -10826,15 +10841,112 @@ namespace OpenRT
             return true;
         }
 
+        internal const double ManiaScrollSpeedFineStepPxPerSec = 5.0;
+        internal const int TypingApproachTimeStepMs = 50;
+        internal const int TypingApproachTimeFineStepMs = 10;
+
+        internal GameplayAdjustmentOsdState GameplayAdjustmentOsd => gameplayAdjustmentOsd;
+        internal GameplayAdjustmentSnapshot? CurrentGameplayAdjustmentSnapshot => gameplayAdjustmentSnapshot;
+
+        private bool IsCurrentPlayAutoplay =>
+            activeGameMode is VsrgGameMode vsrg ? vsrg.IsAutoplay : autoplay.IsEnabled;
+
+        private bool IsTypingSectionActiveNow()
+        {
+            if (activeGameMode is VsrgGameMode) return false;
+            double rate = activeReplayPlayer?.PlaybackRate ?? masterClock.Rate;
+            double judgedMs = masterClock.CurrentTime - InputTiming.JudgementOffset(playAudioOffsetMs, rate);
+            return playfield.Typing.Free.IsOpen || playfield.Typing.IsActive(judgedMs);
+        }
+
+        private void ShowGameplayAdjustment(
+            GameplayAdjustmentKind kind,
+            double value,
+            GameplayAdjustmentNotice notice,
+            int? secondaryOffsetMs = null)
+        {
+            double nowMs = NowMs();
+            gameplayAdjustmentOsd.Show(kind, value, notice, nowMs, secondaryOffsetMs);
+            gameplayAdjustmentSnapshot = gameplayAdjustmentOsd.Snapshot(nowMs);
+        }
+
+        private void ClearGameplayAdjustmentOsd()
+        {
+            gameplayAdjustmentOsd.Clear();
+            gameplayAdjustmentSnapshot = null;
+        }
+
+        private void ShowPostCutoffOffsetNotice(Key? key)
+        {
+            if (currentScreen != ScreenState.Gameplay || paused || !CanAdjustCurrentChartOffset || IsCurrentPlayAutoplay)
+                return;
+            if (IsTypingSectionActiveNow())
+                return;
+            if (key is Key pressedKey && activeGameMode is VsrgGameMode vsrg
+                && vsrg.KeybindMap?.TryResolveColumn(pressedKey, out _) == true)
+                return;
+            ShowGameplayAdjustment(
+                GameplayAdjustmentKind.LocalOffset,
+                GetLocalBeatmapOffsetMs(currentDifficulty),
+                GameplayAdjustmentNotice.PauseToAdjust);
+        }
+
+        internal bool TryAdjustGameplayScrollSpeed(int direction, bool fine = false)
+        {
+            if (direction == 0 || currentScreen != ScreenState.Gameplay || paused) return false;
+            int sign = Math.Sign(direction);
+            if (activeGameMode is VsrgGameMode vsrg)
+            {
+                KeymodeKey keymode = vsrg.Keymode;
+                double step = fine ? ManiaScrollSpeedFineStepPxPerSec : VsrgSettings.ScrollSpeedStep;
+                bool hasOverride = vsrgSettings.GetProfile(keymode)?.ScrollSpeedPxPerSec.HasValue == true;
+                double current = vsrgSettings.Resolve(keymode).ScrollSpeedPxPerSec;
+                double next = VsrgSettings.ClampScrollSpeed(current + sign * step);
+                if (hasOverride)
+                    vsrgSettings.SetProfileScrollSpeed(keymode, next);
+                else
+                    vsrgSettings.ScrollSpeed.Value = next;
+                double applied = vsrgSettings.Resolve(keymode).ScrollSpeedPxPerSec;
+                vsrg.VsrgPlayfield.ScrollPixelsPerSecond = applied;
+                ShowGameplayAdjustment(GameplayAdjustmentKind.ScrollSpeed, applied, GameplayAdjustmentNotice.None);
+                return true;
+            }
+
+            int approachStep = fine ? TypingApproachTimeFineStepMs : TypingApproachTimeStepMs;
+            // Faster (+1) shortens approach time; slower (-1) lengthens approach time.
+            int nextApproach = Math.Clamp(
+                skinManager.ApproachTimeMs.Value - sign * approachStep,
+                skinManager.ApproachTimeMs.MinValue,
+                skinManager.ApproachTimeMs.MaxValue);
+            skinManager.ApproachTimeMs.Value = nextApproach;
+            ShowGameplayAdjustment(GameplayAdjustmentKind.ApproachTime, skinManager.ApproachTimeMs.Value, GameplayAdjustmentNotice.None);
+            return true;
+        }
+
         internal bool CanAdjustGameplayBeatmapOffsetNow() =>
             currentScreen == ScreenState.Gameplay
             && !paused
             && CanMutateActivePlayOffsetNow();
 
-        internal bool TryAdjustGameplayBeatmapOffset(int deltaMs)
+        internal bool TryAdjustGameplayBeatmapOffset(int deltaMs, Key? key = null)
         {
-            if (!CanAdjustGameplayBeatmapOffsetNow()) return false;
+            if (!CanAdjustGameplayBeatmapOffsetNow())
+            {
+                ShowPostCutoffOffsetNotice(key);
+                return false;
+            }
             ApplyLocalBeatmapOffsetChange(playLocalAudioOffsetMs + deltaMs, showGameplayHud: true);
+            return true;
+        }
+
+        internal bool TryResetGameplayBeatmapOffset()
+        {
+            if (!CanAdjustGameplayBeatmapOffsetNow())
+            {
+                ShowPostCutoffOffsetNotice(key: null);
+                return false;
+            }
+            ApplyLocalBeatmapOffsetChange(0, showGameplayHud: true);
             return true;
         }
 
@@ -10880,7 +10992,11 @@ namespace OpenRT
             int clamped = SetLocalBeatmapOffsetMs(currentDifficulty, newLocalOffsetMs);
             int proposedTotalOffsetMs = playGlobalAudioOffsetMs + clamped;
             if (!CanMutateActivePlayOffsetNow(proposedTotalOffsetMs))
+            {
+                if (showGameplayHud)
+                    ShowGameplayAdjustment(GameplayAdjustmentKind.LocalOffset, clamped, GameplayAdjustmentNotice.AppliesNextPlay);
                 return clamped;
+            }
 
             playLocalAudioOffsetMs = clamped;
             playAudioOffsetMs = proposedTotalOffsetMs;
@@ -10896,43 +11012,53 @@ namespace OpenRT
                 playEndMs = end.TotalMilliseconds + WaitAfterLastObjectMs();
             if (showGameplayHud)
             {
-                Volatile.Write(ref gameplayOffsetHudValueMs, clamped);
-                Volatile.Write(ref gameplayOffsetHudUntilWallMs, NowMs() + 2000.0);
+                int? totalOffsetMs = playGlobalAudioOffsetMs != 0 ? playAudioOffsetMs : null;
+                ShowGameplayAdjustment(GameplayAdjustmentKind.LocalOffset, clamped, GameplayAdjustmentNotice.None, totalOffsetMs);
             }
             return clamped;
         }
 
         /// <summary>
-        /// The skip-intro button, the break notice, and the brief local offset card over gameplay, with Rhythm Typer's fades:
+        /// Draws the unified live gameplay adjustment OSD (scroll speed, approach time, and local beatmap offset)
+        /// on the 1080p-scaled canvas over gameplay (draw thread).
+        /// </summary>
+        private void DrawGameplayAdjustmentOsd()
+        {
+            if (paused || settingsOpen || settingsSidebarOpen) return;
+            var snapshot = gameplayAdjustmentSnapshot;
+            if (snapshot is not { } active || active.Opacity <= 0.001f) return;
+
+            float scale = VolumeControlLayout.CanvasScale(renderer.ViewportWidth, renderer.ViewportHeight);
+            float width = renderer.ViewportWidth / scale;
+            float height = renderer.ViewportHeight / scale;
+            float? avoidTopReceptorCanvas = null;
+            if (activeGameMode is VsrgGameMode vsrg && vsrg.VsrgPlayfield.Upscroll)
+            {
+                var layout = vsrg.VsrgPlayfield.Layout;
+                avoidTopReceptorCanvas = (layout.ReceptorY - layout.NoteExtent * 0.5f) / scale;
+            }
+
+            renderer.SetVirtualViewport(width, height);
+            renderer.Opacity = active.Opacity;
+            try
+            {
+                GameplayAdjustmentOsdView.Draw(new UiPainter(renderer, ToastSkin(renderer)), width, height, active, avoidTopReceptorCanvas);
+            }
+            finally
+            {
+                renderer.Opacity = 1f;
+                renderer.ResetViewport();
+            }
+        }
+
+        /// <summary>
+        /// The skip-intro button and the break notice over gameplay, with Rhythm Typer's fades:
         /// the button fades in over the first 5% of the intro and out over its last 10%, or within 200 ms of a skip; a break
         /// fades in and out over 500 ms.
         /// </summary>
         private void DrawGameplayMarks(SkinData skin)
         {
             var accent = skin.Colors.Accent;
-            double offsetHudRemaining = Volatile.Read(ref gameplayOffsetHudUntilWallMs) - NowMs();
-            if (offsetHudRemaining > 0.0)
-            {
-                float alpha = (float)Math.Clamp(offsetHudRemaining / 350.0, 0.0, 1.0);
-                int offsetMs = Volatile.Read(ref gameplayOffsetHudValueMs);
-                string text = Texts.Play.LocalOffsetStatus(ChartStateStore.FormatSignedMilliseconds(offsetMs));
-                var label = renderer.FontAtlas.GetOrCreateText(text, 15f, true);
-                float width = Math.Max(220f, label.Width + 40f);
-                float height = 38f;
-                float x = (renderer.ViewportWidth - width) / 2f;
-                float y = renderer.ViewportHeight * 0.21f;
-                renderer.DrawCard(
-                    Quad.FromRectangle(x, y, width, height),
-                    new Colour4(0.04f, 0.05f, 0.09f, 0.85f * alpha),
-                    accent.MultiplyAlpha(0.85f * alpha),
-                    8f,
-                    1.5f);
-                renderer.DrawTexturedQuad(
-                    label.Texture,
-                    Quad.FromRectangle(x + (width - label.Width) / 2f, y + (height - label.Height) / 2f, label.Width, label.Height),
-                    Colour4.White.MultiplyAlpha(alpha));
-            }
-
             var marks = gameplayMarks;
             if (marks == null) return;
             double time = Volatile.Read(ref gameplayTimeMs);
