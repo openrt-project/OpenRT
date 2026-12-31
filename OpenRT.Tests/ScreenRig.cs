@@ -145,6 +145,7 @@ namespace OpenRT.Tests
             Set("dbWriteQueue", writes);
             Set("playStore", new PlayStore(database, writes));
             Set("avatarStore", new AvatarStore(Root));
+            Set("chartStateStore", new ChartStateStore(database, writes));
             Set("ratingStore", new RatingStore(database, writes));
             Set("ratingCache", ratings);
             Set("shownRatings", new ShownRatings(ratings));

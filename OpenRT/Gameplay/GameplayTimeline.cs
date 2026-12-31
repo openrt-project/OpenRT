@@ -22,6 +22,15 @@ namespace OpenRT.Gameplay
         public static readonly TimeSpan BreakStartAfter = TimeSpan.FromMilliseconds(1500);
         public static readonly TimeSpan BreakEndBefore = TimeSpan.FromMilliseconds(3000);
 
+        /// <summary>Where the earliest note or typing section starts, or null when the chart has none.</summary>
+        public static TimeSpan? FirstObjectTime(IEnumerable<HitNote> notes, IEnumerable<TypingSection> typingSections)
+        {
+            var first = TimeSpan.MaxValue;
+            foreach (var note in notes) first = ChartTime.Min(first, note.StartTime);
+            foreach (var section in typingSections) first = ChartTime.Min(first, section.StartTime);
+            return first == TimeSpan.MaxValue ? null : first;
+        }
+
         /// <summary>Where skipping the intro jumps to, or null when the first object starts within 4 s or there are none.</summary>
         public static TimeSpan? SkipTarget(IEnumerable<HitNote> notes, IEnumerable<TypingSection> typingSections)
         {

@@ -195,6 +195,14 @@ namespace OpenRT
             /// </summary>
             public static partial string SoundsBusy();
 
+            /// <summary>
+            /// Where: during a song's start before the first note, a small card in the upper middle after the player changes this difficulty's timing offset
+            /// Means: shows the active timing offset saved for this difficulty, in milliseconds
+            /// Room: about 28 letters with the value, one line
+            /// </summary>
+            /// <param name="offset">a signed millisecond value from common-time-milliseconds, such as +15 ms, -5 ms or 0 ms</param>
+            public static partial string LocalOffsetStatus(string offset);
+
             // ---------------------------------------------------------------- typing sections
 
             /// <summary>

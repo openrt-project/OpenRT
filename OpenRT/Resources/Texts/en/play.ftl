@@ -140,6 +140,12 @@ play-rest-countdown = Break  { $seconds }
 # Room: about 24 letters, one line; the card does not grow
 play-sounds-busy = Loading sounds
 
+# Where: during a song's start before the first note, a small card in the upper middle after the player changes this difficulty's timing offset
+# Means: shows the active timing offset saved for this difficulty, in milliseconds
+# Room: about 28 letters with the value, one line
+# $offset: a signed millisecond value from common-time-milliseconds, such as +15 ms, -5 ms or 0 ms
+play-local-offset-status = Local offset: { $offset }
+
 ## Typing sections
 
 # Where: during a typing song, a small pill above the box the player types into

@@ -98,9 +98,9 @@ namespace OpenRT.Gameplay.Scoring
 
         private readonly int keyCount;
         private readonly int ratePermille;
-        private readonly long pressOffsetTicks;
+        private long pressOffsetTicks;
         private readonly long releaseOffsetTicks;
-        private readonly long releaseOffsetTotalTicks;
+        private long releaseOffsetTotalTicks;
         private readonly int tierCount;
         private readonly int missTierIndex;
         private readonly TickWindowBounds?[] tapWindows;
@@ -138,6 +138,12 @@ namespace OpenRT.Gameplay.Scoring
         private double unstableRate;
 
         public CustomRulesetDefinition Definition => definition;
+
+        public void SetPressOffsetTicks(long newPressOffsetTicks)
+        {
+            pressOffsetTicks = newPressOffsetTicks;
+            releaseOffsetTotalTicks = checked(newPressOffsetTicks + releaseOffsetTicks);
+        }
         public string FunctionalHash => functionalHash;
 
         /// <param name="typingSections">The typing sections of a RhythmTyper chart, or null where nothing can be typed.</param>

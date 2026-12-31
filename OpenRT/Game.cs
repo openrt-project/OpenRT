@@ -191,6 +191,9 @@ namespace OpenRT
         private SongLibrary songLibrary = null!;
         private RatingStore ratingStore = null!;
         private PlayStore playStore = null!;
+        private ChartStateStore? chartStateStore;
+        private readonly object chartAudioOffsetsLock = new();
+        private readonly Dictionary<string, int> chartAudioOffsets = new(StringComparer.Ordinal);
 
         // Ratings of the library's charts, worked out in the background; the frame threads only read what is stored.
         private RatingCache ratingCache = null!;
@@ -208,9 +211,14 @@ namespace OpenRT
         // The OD the play being played or just played was judged at when the OD override is on; null for the chart's own.
         private double? playOdOverride;
         // Audio and release offsets frozen at play start so changing settings while paused cannot drift from the replay header.
+        private int playGlobalAudioOffsetMs;
+        private int playLocalAudioOffsetMs;
         private int playAudioOffsetMs;
         private int playReleaseOffsetMs;
         private bool playOffsetsLocked;
+        private double? playFirstObjectMs;
+        private int gameplayOffsetHudValueMs;
+        private double gameplayOffsetHudUntilWallMs = double.NegativeInfinity;
         private ReplayPlayer? activeReplayPlayer;
         private string? activeReplayPath;
         private string activeReplayPrimaryActionLabel = PlayResult.PlayAction;
@@ -779,6 +787,23 @@ namespace OpenRT
             songLibrary = new SongLibrary(dataRoot, libraryStore) { OsuLazer = osuLazer };
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
+            if (snapshotDirectory == null)
+            {
+                chartStateStore = new ChartStateStore(database, dbWriteQueue);
+                try
+                {
+                    var loadedOffsets = chartStateStore.LoadAudioOffsets();
+                    lock (chartAudioOffsetsLock)
+                    {
+                        foreach (var (hash, offset) in loadedOffsets)
+                            chartAudioOffsets[hash] = offset;
+                    }
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException ex)
+                {
+                    Console.WriteLine($"[WARN] ERR_CHART_STATE_LOAD_FAILED: {ex.Message}");
+                }
+            }
             ratingCache = new RatingCache(ratingStore, persist: snapshotDirectory == null, loadAsync: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
@@ -5230,11 +5255,13 @@ namespace OpenRT
                 gameplayMarks = new GameplayMarks(
                     GameplayTimeline.SkipTarget(diff.Notes, diff.TypingSections),
                     GameplayTimeline.Breaks(diff.Notes, diff.TypingSections, rate));
+                playFirstObjectMs = GameplayTimeline.FirstObjectTime(diff.Notes, diff.TypingSections)?.TotalMilliseconds;
             }
             else
             {
                 leadIn = null;
                 gameplayMarks = null;
+                playFirstObjectMs = null;
                 if (currentTrack is { } playing)
                 {
                     if (!keepPlaying) songMusic.Begin(playing, set.PreviewMsOf(diff), MusicClockMs());
@@ -5869,9 +5896,12 @@ namespace OpenRT
             int? rhythmJudgeLevel = RhythmJudgeLevelFor(diff.Mode, playedIn);
             bool official = skinManager.ShowOfficialRatings.Value;
             playOdOverride = official && rhythmJudgeLevel == null ? modManager.OdOverride : null;
-            playAudioOffsetMs = skinManager.AudioOffset.Value;
+            playGlobalAudioOffsetMs = skinManager.AudioOffset.Value;
+            playLocalAudioOffsetMs = GetLocalBeatmapOffsetMs(diff);
+            playAudioOffsetMs = playGlobalAudioOffsetMs + playLocalAudioOffsetMs;
             playReleaseOffsetMs = skinManager.ReleaseOffsetMs.Value;
             playOffsetsLocked = true;
+            Volatile.Write(ref gameplayOffsetHudUntilWallMs, double.NegativeInfinity);
 
             if (diff.Mode == GameMode.Vsrg)
             {
@@ -5881,6 +5911,8 @@ namespace OpenRT
                 autoplay.IsEnabled = false;
                 SwitchBeatmap(set, diff, true, start);
                 if (LeaveUnreadable(diff)) return false;
+                playLocalAudioOffsetMs = GetLocalBeatmapOffsetMs(diff);
+                playAudioOffsetMs = playGlobalAudioOffsetMs + playLocalAudioOffsetMs;
 
                 VsrgModFlags vsrgFlags = modManager.GetActiveVsrgModFlags();
                 int randomSeed = (vsrgFlags & VsrgModFlags.Random) != 0 ? Random.Shared.Next(1, int.MaxValue) : 0;
@@ -5944,6 +5976,8 @@ namespace OpenRT
 
             SwitchBeatmap(set, diff, true, start);
             if (LeaveUnreadable(diff)) return false;
+            playLocalAudioOffsetMs = GetLocalBeatmapOffsetMs(diff);
+            playAudioOffsetMs = playGlobalAudioOffsetMs + playLocalAudioOffsetMs;
             // Only now, because the file can have another overall difficulty than when it was listed.
             scoreProcessor.OverallDifficulty = playOdOverride ?? diff.OverallDifficulty;
             ResetPlayEnd(diff);
@@ -6131,6 +6165,8 @@ namespace OpenRT
             if (leadIn != null && currentTrack != null) masterClock.ChangeSource(currentTrack);
             leadIn = null;
             gameplayMarks = null;
+            playFirstObjectMs = null;
+            Volatile.Write(ref gameplayOffsetHudUntilWallMs, double.NegativeInfinity);
             // The screen changes first: a frame drawn in between would show the results screen without its numbers. The
             // pause is forgotten after it, so that frame does not show the play undimmed either.
             currentScreen = ScreenState.SongSelect;
@@ -6589,6 +6625,8 @@ namespace OpenRT
                 : (game.autoplay.IsEnabled || game.IsWatchingReplay);
 
             public bool TrySkipIntro() => game.TrySkipIntro();
+
+            public bool TryAdjustGameplayBeatmapOffset(int deltaMs) => game.TryAdjustGameplayBeatmapOffset(deltaMs);
 
             public bool IsOverSkipButton(Vector2 windowPoint) => game.SkipButtonRect().Contains(windowPoint);
 
@@ -7906,9 +7944,12 @@ namespace OpenRT
 
             LoadNotes(diff);
 
+            playGlobalAudioOffsetMs = (int)player.Replay.AudioOffsetMs;
+            playLocalAudioOffsetMs = 0;
             playAudioOffsetMs = (int)player.Replay.AudioOffsetMs;
             playReleaseOffsetMs = (int)player.Replay.ReleaseOffsetMs;
             playOffsetsLocked = true;
+            Volatile.Write(ref gameplayOffsetHudUntilWallMs, double.NegativeInfinity);
 
             if (player.IsVsrg || diff.Mode == GameMode.Vsrg)
             {
@@ -10652,16 +10693,104 @@ namespace OpenRT
             return true;
         }
 
+        /// <summary>Returns the cached per-difficulty local audio offset in milliseconds, or 0 when absent or unhashed.</summary>
+        internal int GetLocalBeatmapOffsetMs(BeatmapDifficulty? difficulty)
+        {
+            if (difficulty == null || difficulty.HasNoIdentity) return 0;
+            string? normalized = ChartStateStore.NormalizeChartHash(difficulty.ChartHash);
+            if (normalized == null) return 0;
+            lock (chartAudioOffsetsLock)
+                return chartAudioOffsets.TryGetValue(normalized, out int offset) ? offset : 0;
+        }
+
+        /// <summary>Updates the cached per-difficulty local audio offset and persists it asynchronously via the write queue.</summary>
+        internal int SetLocalBeatmapOffsetMs(BeatmapDifficulty? difficulty, int offsetMs)
+        {
+            if (difficulty == null || difficulty.HasNoIdentity) return 0;
+            string? normalized = ChartStateStore.NormalizeChartHash(difficulty.ChartHash);
+            if (normalized == null) return 0;
+            int clamped = ChartStateStore.ClampAudioOffset(offsetMs);
+            lock (chartAudioOffsetsLock)
+            {
+                if (clamped == 0) chartAudioOffsets.Remove(normalized);
+                else chartAudioOffsets[normalized] = clamped;
+            }
+            chartStateStore?.TrySetAudioOffset(normalized, clamped);
+            return clamped;
+        }
+
+        internal bool CanAdjustCurrentChartOffset =>
+            !IsWatchingReplay && !viewingSyntheticChart && currentDifficulty is { HasNoIdentity: false };
+
+        internal bool CanAdjustGameplayBeatmapOffsetNow() =>
+            currentScreen == ScreenState.Gameplay
+            && !paused
+            && CanAdjustCurrentChartOffset
+            && !(activeGameMode is VsrgGameMode vsrg ? vsrg.IsAutoplay : autoplay.IsEnabled)
+            && playFirstObjectMs is double firstMs
+            && masterClock.CurrentTime < firstMs;
+
+        internal bool TryAdjustGameplayBeatmapOffset(int deltaMs)
+        {
+            if (!CanAdjustGameplayBeatmapOffsetNow()) return false;
+            ApplyLocalBeatmapOffsetChange(playLocalAudioOffsetMs + deltaMs, showGameplayHud: true);
+            return true;
+        }
+
+        internal void ApplyLocalBeatmapOffsetChange(int newLocalOffsetMs, bool showGameplayHud)
+        {
+            if (!CanAdjustCurrentChartOffset) return;
+            int clamped = SetLocalBeatmapOffsetMs(currentDifficulty, newLocalOffsetMs);
+            playLocalAudioOffsetMs = clamped;
+            playAudioOffsetMs = playGlobalAudioOffsetMs + playLocalAudioOffsetMs;
+            ApplyPlayOffsets();
+            if (activeGameMode is VsrgGameMode vsrg)
+                vsrg.UpdateSessionAudioOffset(playAudioOffsetMs, skinManager.VisualOffset.Value);
+            else if (activeGameMode is TypingGameMode typing)
+                typing.UpdateSessionAudioOffset(playAudioOffsetMs, playReleaseOffsetMs);
+            if (replayRecorder.IsRecording)
+                replayRecorder.UpdateAudioOffset(playAudioOffsetMs);
+            if (showGameplayHud)
+            {
+                Volatile.Write(ref gameplayOffsetHudValueMs, clamped);
+                Volatile.Write(ref gameplayOffsetHudUntilWallMs, NowMs() + 2000.0);
+            }
+        }
+
         /// <summary>
-        /// The skip-intro button and the break notice over gameplay, with Rhythm Typer's fades: the button fades in over the
-        /// first 5% of the intro and out over its last 10%, or within 200 ms of a skip; a break fades in and out over 500 ms.
+        /// The skip-intro button, the break notice, and the brief local offset card over gameplay, with Rhythm Typer's fades:
+        /// the button fades in over the first 5% of the intro and out over its last 10%, or within 200 ms of a skip; a break
+        /// fades in and out over 500 ms.
         /// </summary>
         private void DrawGameplayMarks(SkinData skin)
         {
+            var accent = skin.Colors.Accent;
+            double offsetHudRemaining = Volatile.Read(ref gameplayOffsetHudUntilWallMs) - NowMs();
+            if (offsetHudRemaining > 0.0)
+            {
+                float alpha = (float)Math.Clamp(offsetHudRemaining / 350.0, 0.0, 1.0);
+                int offsetMs = Volatile.Read(ref gameplayOffsetHudValueMs);
+                string text = Texts.Play.LocalOffsetStatus(ChartStateStore.FormatSignedMilliseconds(offsetMs));
+                var label = renderer.FontAtlas.GetOrCreateText(text, 15f, true);
+                float width = Math.Max(220f, label.Width + 40f);
+                float height = 38f;
+                float x = (renderer.ViewportWidth - width) / 2f;
+                float y = renderer.ViewportHeight * 0.21f;
+                renderer.DrawCard(
+                    Quad.FromRectangle(x, y, width, height),
+                    new Colour4(0.04f, 0.05f, 0.09f, 0.85f * alpha),
+                    accent.MultiplyAlpha(0.85f * alpha),
+                    8f,
+                    1.5f);
+                renderer.DrawTexturedQuad(
+                    label.Texture,
+                    Quad.FromRectangle(x + (width - label.Width) / 2f, y + (height - label.Height) / 2f, label.Width, label.Height),
+                    Colour4.White.MultiplyAlpha(alpha));
+            }
+
             var marks = gameplayMarks;
             if (marks == null) return;
             double time = Volatile.Read(ref gameplayTimeMs);
-            var accent = skin.Colors.Accent;
 
             if (marks.SkipTarget is TimeSpan skipTarget && skipTarget > TimeSpan.Zero)
             {

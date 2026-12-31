@@ -1,0 +1,328 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Reflection;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+using OpenRT.Gameplay;
+using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Recording;
+using OpenRT.Gameplay.Replay;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Input;
+using OpenRT.Skinning;
+using OpenRT.Storage;
+using OpenRT.Timing;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Screens;
+using Veldrid;
+
+namespace OpenRT.Tests.Gameplay
+{
+    [TestFixture]
+    public class BeatmapOffsetGameplayTests
+    {
+        private sealed class FixedClock : IClock
+        {
+            public double CurrentTime { get; set; }
+            public double Rate { get; set; } = 1.0;
+            public bool IsRunning => true;
+        }
+
+        private sealed class StubGameplayHost : IGameInputHost
+        {
+            public List<string> Calls { get; } = new();
+            public ScreenState CurrentScreen => ScreenState.Gameplay;
+            public bool IsAutoplay { get; set; }
+            public bool IsFreeTypingOpen { get; set; }
+            public bool AllowOffsetAdjust { get; set; } = true;
+            public int TotalOffsetDelta { get; private set; }
+
+            public Vector2 ToCanvas(Vector2 windowPoint, float canvasWidth, float canvasHeight) => windowPoint;
+            public VolumeControlState Volume { get; } = new(new AudioVolumeLevels(new AudioManager(AudioManager.NoSoundDevice)));
+            public VolumeHit VolumeHitAt(Vector2 windowPoint) => VolumeHit.Outside;
+            public bool GalleryOpen => false;
+            public bool SettingsOpen => false;
+            public bool SkinEditorOpen => false;
+            public SkinEditorScreen SkinEditor => null!;
+            public void RequestScreenshot() { }
+            public void CycleWindowMode() { }
+            public bool ToggleGallery() => false;
+            public void CloseGallery() { }
+            public void HandleGalleryKey(Key key) { }
+            public void OpenSettings() { }
+            public void CloseSettings() { }
+            public bool SettingsSidebarOpen => false;
+            public void OpenSettingsSidebar() { }
+            public void CloseSettingsSidebar() { }
+            public bool HasSearchQuery => false;
+            public void TypeSearch(char character) { }
+            public void EraseSearch(bool wholeQuery) { }
+            public void ClearSearch() { }
+            public void CycleSort() { }
+            public void RefreshLibrary() { }
+            public void OpenMods() { }
+            public void MoveSelection(int direction, bool repeat) { }
+            public void ConfirmSelection() { }
+            public void MoveSongSelectFocus(int direction) { }
+            public bool ActivateSongSelectButton() => false;
+            public bool MoveSongSelectDifficulty(int direction) => false;
+            public void PressSongSelect(Vector2 windowPoint, double timestampMs) { }
+            public void MoveSongSelectPointer(Vector2 windowPoint, double timestampMs) { }
+            public void ReleaseSongSelect(Vector2 windowPoint, double timestampMs) { }
+            public void ScrollSongList(float notches) { }
+            public void ReturnToSongSelect() { }
+            public void MoveResultsFocus(int direction) { }
+            public void ActivateResultsFocus() { }
+            public void MoveResultsPointer(Vector2 windowPoint) { }
+            public void RetryPlay() { }
+            public void ClickResults(Vector2 windowPoint) { }
+            public bool TrySkipIntro() => false;
+            public bool IsOverSkipButton(Vector2 windowPoint) => false;
+            public Key? FreeTypingKey => null;
+            public bool ToggleFreeTyping(in TimestampedKeyEvent e) => false;
+            public void PlayfieldText(char character) => Calls.Add($"Text:{character}");
+            public void DropTextOfKey(in TimestampedKeyEvent e) => Calls.Add($"DropText:{e.Key}");
+            public void PlayfieldKeyDown(in TimestampedKeyEvent e) => Calls.Add($"KeyDown:{e.Key}");
+            public void PlayfieldKeyUp(in TimestampedKeyEvent e) => Calls.Add($"KeyUp:{e.Key}");
+            public void HoldKeyDown(HoldAction action, bool repeat, double timestampMs) { }
+            public void HoldKeyUp(HoldAction action, double timestampMs) { }
+            public bool IsPaused => false;
+            public PauseMenu PauseMenu { get; } = new();
+            public void ResumePlay() { }
+
+            public bool TryAdjustGameplayBeatmapOffset(int deltaMs)
+            {
+                if (!AllowOffsetAdjust) return false;
+                TotalOffsetDelta += deltaMs;
+                Calls.Add($"Offset:{deltaMs}");
+                return true;
+            }
+        }
+
+        [Test]
+        public void FirstObjectTimeReturnsEarliestNoteOrTypingSection()
+        {
+            Assert.That(GameplayTimeline.FirstObjectTime(Array.Empty<HitNote>(), Array.Empty<TypingSection>()), Is.Null);
+
+            var notes = new[]
+            {
+                new HitNote { StartTime = TimeSpan.FromMilliseconds(3500), TypeString = "tap" },
+                new HitNote { StartTime = TimeSpan.FromMilliseconds(1200), TypeString = "mine" }
+            };
+            var sections = new[]
+            {
+                new TypingSection { StartTime = TimeSpan.FromMilliseconds(900), EndTime = TimeSpan.FromMilliseconds(2000), Text = "hello" }
+            };
+
+            Assert.That(GameplayTimeline.FirstObjectTime(notes, Array.Empty<TypingSection>()), Is.EqualTo(TimeSpan.FromMilliseconds(1200)));
+            Assert.That(GameplayTimeline.FirstObjectTime(notes, sections), Is.EqualTo(TimeSpan.FromMilliseconds(900)));
+        }
+
+        [TestCase(Key.Minus, ModifierKeys.None, -5)]
+        [TestCase(Key.Plus, ModifierKeys.None, 5)]
+        [TestCase(Key.Plus, ModifierKeys.Shift, 5)]
+        [TestCase(Key.KeypadMinus, ModifierKeys.None, -5)]
+        [TestCase(Key.KeypadPlus, ModifierKeys.None, 5)]
+        [TestCase(Key.Minus, ModifierKeys.Alt, -1)]
+        [TestCase(Key.Plus, ModifierKeys.Alt, 1)]
+        [TestCase(Key.KeypadMinus, ModifierKeys.Alt, -1)]
+        [TestCase(Key.KeypadPlus, ModifierKeys.Alt, 1)]
+        [TestCase(Key.Minus, ModifierKeys.Control, null)]
+        [TestCase(Key.Plus, ModifierKeys.Control, null)]
+        [TestCase(Key.A, ModifierKeys.None, null)]
+        public void OffsetDeltaOfMapsKeysAndModifiers(Key key, ModifierKeys modifiers, int? expected)
+        {
+            var e = new TimestampedKeyEvent(key, down: true, modifiers, timestampMs: 100.0);
+            Assert.That(GameplayInputLayer.OffsetDeltaOf(e), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void GameplayInputLayerAdjustsBeforeFirstNoteAndPassesThroughAfter()
+        {
+            var host = new StubGameplayHost { AllowOffsetAdjust = true };
+            var layer = new GameplayInputLayer(host);
+
+            Assert.That(layer.HandleKeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 10.0)), Is.True);
+            Assert.That(layer.HandleKeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.Alt, 20.0)), Is.True);
+            Assert.That(host.TotalOffsetDelta, Is.EqualTo(4));
+            Assert.That(host.Calls, Is.EqualTo(new[] { "Offset:5", "DropText:Plus", "Offset:-1", "DropText:Minus" }));
+
+            // Once notes start (AllowOffsetAdjust = false), '-' and '=' pass straight to the playfield.
+            host.Calls.Clear();
+            host.AllowOffsetAdjust = false;
+            Assert.That(layer.HandleKeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 30.0)), Is.True);
+            Assert.That(layer.HandleText('-'), Is.True);
+            Assert.That(host.Calls, Is.EqualTo(new[] { "KeyDown:Minus", "Text:-" }));
+
+            // While the free typing box is open, '-' is never intercepted as an offset key.
+            host.Calls.Clear();
+            host.AllowOffsetAdjust = true;
+            host.IsFreeTypingOpen = true;
+            Assert.That(layer.HandleKeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 40.0)), Is.True);
+            Assert.That(host.TotalOffsetDelta, Is.EqualTo(4));
+            Assert.That(host.Calls, Is.EqualTo(new[] { "KeyDown:Minus" }));
+        }
+
+        [Test]
+        public void VsrgGameModeLiveOffsetUpdateShiftsJudgingAndReplayHeader()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "openrt-vsrg-offset-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                using var audio = new AudioManager(AudioManager.NoSoundDevice);
+                var skins = new SkinManager(Path.Combine(root, "Skins"));
+                var scores = new ScoreProcessor();
+                var recorder = new ReplayRecorder();
+                var mode = new VsrgGameMode(skins, audio, scores);
+
+                var diff = new BeatmapDifficulty
+                {
+                    Mode = GameMode.Vsrg,
+                    KeyCount = 4,
+                    Name = "4K Test",
+                    OverallDifficulty = 8.0,
+                    Notes = new List<HitNote>
+                    {
+                        new() { Column = 0, TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(2000), EndTime = TimeSpan.FromMilliseconds(2000) }
+                    }
+                };
+                diff.ChartHash = NotesIdentity.Resolve(diff)!;
+                var set = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Offset Song", ArtistName = "Artist" } };
+                diff.ParentSet = set;
+
+                var config = new GameModeSessionConfig
+                {
+                    Set = set,
+                    Difficulty = diff,
+                    Keymode = KeymodeKey.Vsrg(4),
+                    PlaybackRate = 1.0,
+                    AudioOffsetMs = 10,
+                    VisualOffsetMs = 0,
+                    ReleaseOffsetMs = 0,
+                    VsrgRulesetId = OrtrReplay.RulesetVsrgTimedOd,
+                    KeybindMap = VsrgKeybindMap.CreateDefault(KeymodeKey.Vsrg(4)),
+                    ReplayRecorder = recorder,
+                    RecordReplay = true
+                };
+
+                mode.BeginSession(config);
+                Assert.That(mode.VsrgPlayfield.JudgementOffsetMs, Is.EqualTo(10.0).Within(1e-6));
+                Assert.That(recorder.AudioOffsetMs, Is.EqualTo(10));
+
+                // Update audio offset live before the first note to +40 ms.
+                mode.UpdateSessionAudioOffset(40, 0);
+                recorder.UpdateAudioOffset(40);
+                Assert.That(mode.VsrgPlayfield.JudgementOffsetMs, Is.EqualTo(40.0).Within(1e-6));
+                Assert.That(mode.VsrgPlayfield.RenderOffsetMs, Is.EqualTo(40.0).Within(1e-6));
+                Assert.That(recorder.AudioOffsetMs, Is.EqualTo(40));
+
+                // Press at raw 2040 ms -> judged at 2040 - 40 = 2000 ms (exact 0 ms error -> Marvelous).
+                Key lane0 = config.KeybindMap.GetBinding(0).PrimaryKey;
+                mode.HandleKeyDown(lane0, repeat: false, InputTiming.MillisecondsToTicks(2040.0), judgedTimeMs: 2000.0);
+                mode.Update(2040.0, 16.0);
+
+                var summary = mode.JudgeSession!.GetCurrentSummary();
+                Assert.That(summary.Marvelous, Is.EqualTo(1));
+                Assert.That(summary.MeanErrorMs, Is.EqualTo(0.0).Within(0.01));
+            }
+            finally
+            {
+                if (Directory.Exists(root))
+                    Directory.Delete(root, recursive: true);
+            }
+        }
+
+        [Test]
+        public async Task GameCombinesGlobalAndLocalOffsetsAdjustsBeforeFirstNoteAndIgnoresDuringReplay()
+        {
+            using var rig = new ScreenRig();
+            var game = typeof(ScreenRig).GetField("game", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(rig)!;
+            var gameType = typeof(Game);
+            const BindingFlags members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+            var set = rig.Sets[0];
+            var diff = set.Difficulties[0];
+            diff.Notes = new List<HitNote>
+            {
+                new() { Key = "a", TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(3000), EndTime = TimeSpan.FromMilliseconds(3000) }
+            };
+            diff.IsLoaded = true;
+            diff.HasNoIdentity = false;
+            diff.ChartHash = "";
+            diff.ChartHash = NotesIdentity.Resolve(diff)!;
+            Assert.That(diff.ChartHash, Is.Not.Null.And.Not.Empty);
+
+            // Global +20 ms and stored local +15 ms -> effective 35 ms.
+            rig.Skins.AudioOffset.Value = 20;
+            ((Game)game).SetLocalBeatmapOffsetMs(diff, 15);
+            Assert.That(((Game)game).GetLocalBeatmapOffsetMs(diff), Is.EqualTo(15));
+
+            var clock = new FixedClock { CurrentTime = 500.0 };
+            var masterClock = (InterpolatingFramedClock)gameType.GetField("masterClock", members)!.GetValue(game)!;
+            masterClock.ChangeSource(clock);
+            masterClock.ProcessFrame();
+
+            gameType.GetField("currentScreen", members)!.SetValue(game, ScreenState.Gameplay);
+            gameType.GetField("currentBeatmapSet", members)!.SetValue(game, set);
+            gameType.GetField("currentDifficulty", members)!.SetValue(game, diff);
+            gameType.GetField("playGlobalAudioOffsetMs", members)!.SetValue(game, rig.Skins.AudioOffset.Value);
+            gameType.GetField("playLocalAudioOffsetMs", members)!.SetValue(game, ((Game)game).GetLocalBeatmapOffsetMs(diff));
+            gameType.GetField("playAudioOffsetMs", members)!.SetValue(game, rig.Skins.AudioOffset.Value + ((Game)game).GetLocalBeatmapOffsetMs(diff));
+            gameType.GetField("playOffsetsLocked", members)!.SetValue(game, true);
+            gameType.GetField("playFirstObjectMs", members)!.SetValue(game, 3000.0);
+
+            Assert.That(gameType.GetField("playAudioOffsetMs", members)!.GetValue(game), Is.EqualTo(35));
+
+            // Before first note (500 ms < 3000 ms): '=' adds +5 ms, Alt+'-' subtracts 1 ms -> local +19 ms, effective 39 ms.
+            var stack = (InputStack)gameType.GetField("inputStack", members)!.GetValue(game)!;
+            stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 100.0));
+            stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.Alt, 120.0));
+
+            Assert.That(((Game)game).GetLocalBeatmapOffsetMs(diff), Is.EqualTo(19));
+            Assert.That(gameType.GetField("playAudioOffsetMs", members)!.GetValue(game), Is.EqualTo(39));
+
+            // Verify async write queue persisted +19 ms to chart_state.
+            var writeQueue = (DatabaseWriteQueue)gameType.GetField("dbWriteQueue", members)!.GetValue(game)!;
+            await writeQueue.FlushAsync();
+            var db = (OpenRtDatabase)gameType.GetField("database", members)!.GetValue(game)!;
+            Assert.That(new ChartStateStore(db).GetAudioOffset(diff.ChartHash), Is.EqualTo(19));
+
+            // Once clock reaches the first note (3000 ms), '-'/'=' no longer adjusts local offset.
+            clock.CurrentTime = 3000.0;
+            masterClock.ProcessFrame();
+            stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 200.0));
+            Assert.That(((Game)game).GetLocalBeatmapOffsetMs(diff), Is.EqualTo(19));
+
+            // During replay playback (even before the first note), offset hotkeys are ignored and replay offset is preserved.
+            clock.CurrentTime = 500.0;
+            masterClock.ProcessFrame();
+            var replay = new OrtrReplay
+            {
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = Convert.FromHexString(diff.ChartHash),
+                PlayedAtUnixSeconds = 1_784_116_800UL,
+                GameVersion = GameVersion.Current,
+                Ruleset = OrtrReplay.RulesetOpenRt,
+                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
+                RatePermille = 1000,
+                AudioOffsetMs = 12,
+                WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+                ReleaseWindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+                Events = new List<OrtrEvent>()
+            };
+            gameType.GetField("activeReplayPlayer", members)!.SetValue(game, new ReplayPlayer(replay));
+            gameType.GetField("playAudioOffsetMs", members)!.SetValue(game, (int)replay.AudioOffsetMs);
+
+            Assert.That(((Game)game).TryAdjustGameplayBeatmapOffset(5), Is.False);
+            Assert.That(gameType.GetField("playAudioOffsetMs", members)!.GetValue(game), Is.EqualTo(12));
+            Assert.That(((Game)game).GetLocalBeatmapOffsetMs(diff), Is.EqualTo(19));
+        }
+    }
+}

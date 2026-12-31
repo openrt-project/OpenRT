@@ -241,6 +241,12 @@ namespace OpenRT.Input
         /// <summary>Jumps over the intro when that is on offer; false when there is nothing to skip.</summary>
         bool TrySkipIntro();
 
+        /// <summary>
+        /// Adjusts the active difficulty's local audio offset by <paramref name="deltaMs"/> while in gameplay before the
+        /// first note (excluding replays and synthetic charts). Returns false when inactive so the key passes through.
+        /// </summary>
+        bool TryAdjustGameplayBeatmapOffset(int deltaMs) => false;
+
         bool IsOverSkipButton(Vector2 windowPoint);
 
         /// <summary>The key that opens and closes the free typing box during a play, or null when none is set.</summary>

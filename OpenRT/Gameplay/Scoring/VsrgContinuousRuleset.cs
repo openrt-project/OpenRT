@@ -128,8 +128,9 @@ namespace OpenRT.Gameplay.Scoring
 
             private readonly int keyCount;
             private readonly int ratePermille;
-            private readonly long pressOffsetTicks;
-            private readonly long releaseOffsetTotalTicks;
+            private long pressOffsetTicks;
+            private readonly long releaseOffsetTicks;
+            private long releaseOffsetTotalTicks;
             private readonly TickJudgeWindows windows;
             private readonly TickJudgeWindows releaseWindows;
             private readonly long mineWindowTicks;
@@ -161,6 +162,12 @@ namespace OpenRT.Gameplay.Scoring
             private double meanErrorMs;
             private double unstableRate;
 
+            public void SetPressOffsetTicks(long newPressOffsetTicks)
+            {
+                pressOffsetTicks = newPressOffsetTicks;
+                releaseOffsetTotalTicks = checked(newPressOffsetTicks + releaseOffsetTicks);
+            }
+
             public ContinuousSession(
                 IReadOnlyList<VsrgNoteEntry> sourceNotes,
                 VsrgJudgeConfig config,
@@ -170,6 +177,7 @@ namespace OpenRT.Gameplay.Scoring
                 keyCount = config.KeyCount;
                 ratePermille = config.RatePermille;
                 pressOffsetTicks = config.PressOffsetTicks;
+                releaseOffsetTicks = config.ReleaseOffsetTicks;
                 releaseOffsetTotalTicks = checked(config.PressOffsetTicks + config.ReleaseOffsetTicks);
                 this.windows = windows;
                 this.releaseWindows = releaseWindows;

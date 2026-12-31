@@ -113,6 +113,17 @@ namespace OpenRT.Gameplay.Recording
         /// <summary>Number of recorded key press/release events in the active session.</summary>
         public int EventCount => events.Count;
 
+        /// <summary>Audio offset in milliseconds currently stored for the active recording session.</summary>
+        public long AudioOffsetMs => audioOffsetMs;
+
+        /// <summary>Updates the recorded audio offset (global + local beatmap offset) on an active recording session.</summary>
+        public void UpdateAudioOffset(int newAudioOffsetMs)
+        {
+            if (!isRecording) return;
+            ValidateOffsetProducts((int)ratePermille, newAudioOffsetMs, (int)visualOffsetMs, (int)releaseOffsetMs);
+            audioOffsetMs = newAudioOffsetMs;
+        }
+
         /// <summary>Number of recorded typing inputs in the active session.</summary>
         public int TypingCount => typing.Count;
 
