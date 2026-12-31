@@ -433,6 +433,32 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void EscapeUnfocusesEmptySearchBoxSoSpeedKeysResumeImmediately()
+        {
+            using var rig = new ScreenRig();
+            var searchRect = new RectangleF(1000f, 120f, 400f, 40f);
+            rig.ShowSongSelectControls(new[]
+            {
+                new SongSelectHit(SongSelectHit.SearchAction, -1, searchRect),
+                new SongSelectHit(SongSelectHit.ListAction, -1, ListRect)
+            }, rig.Charts.Items);
+
+            int Speed() => rig.Get<int>("playbackRatePermille");
+            string Search() => rig.Get<string>("searchQuery");
+
+            rig.Click(searchRect);
+            Assert.That((Search(), rig.SongSelect.FocusedStop), Is.EqualTo(("", SongSelectFocus.Search)));
+
+            rig.Press(Key.Escape);
+            Assert.That((Search(), rig.SongSelect.FocusedStop), Is.EqualTo(("", SongSelectFocus.List)));
+
+            rig.Press(Key.Minus, text: '-');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((950, "", SongSelectFocus.List)));
+            rig.Press(Key.Plus, text: '=');
+            Assert.That((Speed(), Search(), rig.SongSelect.FocusedStop), Is.EqualTo((1000, "", SongSelectFocus.List)));
+        }
+
+        [Test]
         public void CrossPumpKeyDownAndTextInputNeitherFocusesSearchNorDoubleStepsSpeed()
         {
             using var rig = new ScreenRig();

@@ -4336,5 +4336,22 @@ namespace OpenRT.Tests
                 "StepSpeed:-1", "StepSpeed:1", "ResetSpeed"
             }));
         }
+
+        [Test]
+        public void EscapeUnfocusesEmptyFocusedSearchSoSpeedKeysStepAgain()
+        {
+            host.IsSearchFocused = true;
+            Assert.That(host.HasSearchQuery, Is.False);
+
+            Assert.That(Press(Key.Escape), Is.True);
+            Assert.That(host.IsSearchFocused, Is.False);
+            Assert.That(host.Calls, Is.EqualTo(new[] { "ClearSearch" }));
+
+            host.Calls.Clear();
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 1000.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 1200.0)), Is.True);
+            Assert.That(host.Calls, Is.EqualTo(new[] { "StepSpeed:-1", "StepSpeed:1" }));
+            Assert.That(host.Search, Is.Empty);
+        }
     }
 }

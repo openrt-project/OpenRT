@@ -157,7 +157,7 @@ namespace OpenRT.Input
                 case Key.BackSpace when Host.HasSearchQuery:
                     Host.EraseSearch(e.Modifiers.HasFlag(ModifierKeys.Control));
                     return true;
-                case Key.Escape when Host.HasSearchQuery:
+                case Key.Escape when Host.HasSearchQuery || Host.IsSearchFocused:
                     Host.ClearSearch();
                     return true;
                 case Key.Up:

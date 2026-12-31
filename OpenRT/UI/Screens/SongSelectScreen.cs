@@ -447,6 +447,17 @@ namespace OpenRT.UI.Screens
                 case SongSelectHit.ScoreAction:
                     SetFocus(SongSelectFocus.Scores);
                     break;
+                case SongSelectHit.PreviousSongAction:
+                case SongSelectHit.PlayPauseAction:
+                case SongSelectHit.NextSongAction:
+                case SongSelectHit.LikeSongAction:
+                case SongSelectHit.RulesetAction:
+                    if (FocusedStop == SongSelectFocus.Search) SetFocus(SongSelectFocus.List);
+                    break;
+                default:
+                    if (SongSelectHit.IsScoringPopoverAction(action) && FocusedStop == SongSelectFocus.Search)
+                        SetFocus(SongSelectFocus.List);
+                    break;
             }
         }
 

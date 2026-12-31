@@ -6339,9 +6339,10 @@ namespace OpenRT
 
             public void ClearSearch()
             {
+                bool hadQuery = game.searchQuery.Length > 0;
                 game.searchQuery = "";
                 if (game.songSelectScreen.FocusedStop == SongSelectFocus.Search) game.songSelectScreen.SetFocus(SongSelectFocus.List);
-                game.SearchChanged(immediately: true);
+                if (hadQuery) game.SearchChanged(immediately: true);
             }
 
             public void CycleSort()
