@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Rating;
 using OpenRT.Storage;
 using OpenRT.UI.Notifications;
@@ -27,7 +28,8 @@ namespace OpenRT
         {
             var service = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore),
                 chartLookup: ProfileChartLookup, splitByLayout: () => vsrgSettings.SplitRatings.Value,
-                groupOf: keymode => vsrgSettings.Layouts.Chosen(keymode.KeyCount, LibraryLayouts()));
+                groupOf: keymode => vsrgSettings.Layouts.Chosen(keymode.KeyCount, LibraryLayouts()),
+                sourceChartLookup: ProfileSourceChartLookup);
             // The header's rating and an open page read the plays anew.
             vsrgSettings.SplitRatings.ValueChanged += _ => PlaysChanged();
             profileScreen = new ProfileScreen(new ProfileScreenEnvironment
@@ -56,16 +58,35 @@ namespace OpenRT
         // the ones already worked out, so nothing is rated here.
         private Func<string, string?, double, ProfileChartInfo?> ProfileChartLookup()
         {
+            var lookup = ProfileSourceChartLookup();
+            return (hash, name, rate) => lookup(hash, name, "", "", rate);
+        }
+
+        private Func<string, string?, string, string, double, ProfileChartInfo?> ProfileSourceChartLookup()
+        {
             // ChartsOfPlay for many plays: the library is passed over once.
-            var byHash = LibraryCharts(diff => !string.IsNullOrEmpty(diff.ChartHash))
+            var all = LibraryCharts(diff => !string.IsNullOrEmpty(diff.ChartHash) || !string.IsNullOrEmpty(diff.SourceFileSha256)).ToList();
+            var byHash = all
+                .Where(chart => !string.IsNullOrEmpty(chart.Difficulty.ChartHash))
                 .ToLookup(chart => chart.Difficulty.ChartHash, StringComparer.OrdinalIgnoreCase);
-            return (hash, name, rate) =>
+            var bySource = all
+                .Where(chart => !string.IsNullOrEmpty(chart.Difficulty.SourceFileSha256))
+                .ToLookup(chart => (chart.Difficulty.SourceFileSha256, chart.Difficulty.SourceChart ?? ""));
+            return (hash, name, sourceFileSha256, sourceChart, rate) =>
             {
-                if (NamedFirst(byHash[hash], name).FirstOrDefault() is not { } chart) return null;
-                var rating = ratingCache?.RatingAt(chart.Difficulty, rate);
-                double? difficulty = rating is { RrStatus: RatingStatus.Rated, Rr: double value } ? value : null;
-                bool otherSpeed = !RatingCache.Rates.Any(rated => Math.Abs(rated - rate) < ChartRatings.RateTolerance);
-                return new ProfileChartInfo(chart.Set.Meta.SongName, chart.Difficulty.Name, difficulty, chart.Difficulty.Length.TotalSeconds, otherSpeed);
+                if (!string.IsNullOrEmpty(hash) && NamedFirst(byHash[hash], name).FirstOrDefault() is { } chart)
+                {
+                    var rating = ratingCache?.RatingAt(chart.Difficulty, rate);
+                    double? difficulty = rating is { RrStatus: RatingStatus.Rated, Rr: double value } ? value : null;
+                    bool otherSpeed = !RatingCache.Rates.Any(rated => Math.Abs(rated - rate) < ChartRatings.RateTolerance);
+                    return new ProfileChartInfo(chart.Set.Meta.SongName, chart.Difficulty.Name, difficulty, chart.Difficulty.Length.TotalSeconds, otherSpeed, IsEarlierReading: false);
+                }
+                if (!string.IsNullOrEmpty(sourceFileSha256)
+                    && NamedFirst(bySource[(sourceFileSha256, sourceChart ?? "")], name).FirstOrDefault() is { } earlierChart)
+                {
+                    return new ProfileChartInfo(earlierChart.Set.Meta.SongName, earlierChart.Difficulty.Name, Difficulty: null, earlierChart.Difficulty.Length.TotalSeconds, OtherSpeed: false, IsEarlierReading: true);
+                }
+                return null;
             };
         }
 
@@ -145,11 +166,6 @@ namespace OpenRT
         /// <summary>Shows a saved play's results as song select's score cards do, or starts its replay.</summary>
         private void OpenPlayFromProfile(string replayPath, string chartHash, string? chartName, bool watch)
         {
-            if (ChartsOfPlay(chartHash, chartName).FirstOrDefault() is not { } chart)
-            {
-                notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
-                return;
-            }
             PlayRecord? record;
             try
             {
@@ -165,19 +181,83 @@ namespace OpenRT
                 notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.PlayUnreadable(), ToastType.Warning);
                 return;
             }
-            // As a click on the chart and then on its score would: the chart is selected first, so that its music is what plays
-            // there and on the way back.
-            SelectInSongSelect(chart.Set, chart.Difficulty);
-            ShowPastPlay(record, chart.Set, chart.Difficulty);
+
+            ChartListItem? chart = ChartsOfPlay(chartHash, chartName).FirstOrDefault()
+                ?? ChartsBySourceFile(record.SourceFileSha256, record.SourceChart, chartName).FirstOrDefault();
+
+            if (chart != null)
+            {
+                // As a click on the chart and then on its score would: the chart is selected first, so that its music is what plays
+                // there and on the way back.
+                SelectInSongSelect(chart.Set, chart.Difficulty);
+                ShowPastPlay(record, chart.Set, chart.Difficulty);
+            }
+            else if (TryLoadKeptDifficultyForProfilePlay(record, chartName, dataRoot, playStore.ChartNotes) is { } keptDiff)
+            {
+                var syntheticSet = SyntheticSetForKeptPlay(record, keptDiff);
+                ShowPastPlay(record, syntheticSet, keptDiff, isSyntheticChart: true);
+            }
+            else
+            {
+                notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
+                return;
+            }
+
             // The music player plays on through a selection only while the page is open, so the page closes last.
             CloseProfile();
             returnToProfile = true;
             if (watch && playResult?.CanWatchReplay == true) PerformResultsAction(PlayResult.WatchReplayAction);
         }
 
+        internal static BeatmapDifficulty? TryLoadKeptDifficultyForProfilePlay(
+            PlayRecord record,
+            string? chartName,
+            string dataRoot,
+            ChartNotesStore chartNotes)
+        {
+            long? keptFirstTicks = record.FirstTicks;
+            double keptOd = record.OverallDifficulty;
+            if (keptFirstTicks == null && !string.IsNullOrWhiteSpace(record.ReplayPath))
+            {
+                try
+                {
+                    if (TryResolveReplayFile(dataRoot, record.ReplayPath, out _, out string resolvedFullPath, out _))
+                    {
+                        OrtrReplay replay = OrtrPackage.Read(resolvedFullPath).Replay;
+                        if (!string.IsNullOrEmpty(replay.ChartHashHex)
+                            && string.Equals(replay.ChartHashHex, record.ChartHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            keptFirstTicks = replay.FirstTicks;
+                            keptOd = OrtrPackage.OdPlayed(replay, keptOd);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    Console.WriteLine($"[WARN] ERR_PROFILE_REPLAY_READ_FAILED: {record.ReplayPath}: {ex.Message}");
+                }
+            }
+
+            if (keptFirstTicks is not long ft)
+                return null;
+
+            return chartNotes.LoadDifficulty(
+                record.ChartHash,
+                firstTicks: ft,
+                overallDifficulty: keptOd,
+                name: record.ChartName ?? chartName);
+        }
+
         private void PlayChartFromProfile(string chartHash, string? chartName, KeymodeKey keymode)
         {
-            if (ChartsOfPlay(chartHash, chartName).FirstOrDefault() is not { } chart)
+            ChartListItem? chart = ChartsOfPlay(chartHash, chartName).FirstOrDefault();
+            if (chart == null && !string.IsNullOrEmpty(chartHash))
+            {
+                PlayRecord? sample = playStore.GetBestPlayForChart(chartHash);
+                if (sample != null)
+                    chart = ChartsBySourceFile(sample.SourceFileSha256, sample.SourceChart, chartName).FirstOrDefault();
+            }
+            if (chart == null)
             {
                 notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
                 return;

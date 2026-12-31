@@ -287,7 +287,7 @@ namespace OpenRT.Tests.Formats
                 Notes = notes,
                 TypingSections = typing,
                 Hitsounds = hs,
-                UnknownChartKeys = RandomUnknownKeys(rng, minKey: 8, maxSubDepth: 2),
+                UnknownChartKeys = RandomUnknownKeys(rng, minKey: 11, maxSubDepth: 2),
                 UnknownPlayKeys = RandomUnknownKeys(rng, minKey: 10, maxSubDepth: 2)
             };
         }

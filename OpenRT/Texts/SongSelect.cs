@@ -311,6 +311,13 @@ namespace OpenRT
             /// Room: about 60 letters, one line
             /// </summary>
             public static partial string ScoresUnreadable();
+
+            /// <summary>
+            /// Where: Song Select, small tag on a score row from an earlier way OpenRT read the chart file
+            /// Means: this play was saved before a build read the chart's notes differently; its original result is kept
+            /// Room: about 18 letters, one line
+            /// </summary>
+            public static partial string EarlierReading();
         }
     }
 }

@@ -185,6 +185,8 @@ namespace OpenRT.UI.Screens
             p.Text(p.Fit(play.Title, TitleWidth, 16f, FontFace.Text, FontWeight.SemiBold), row.X + TitleLeft, row.Y + 8f, 16f, c.Text,
                 FontFace.Text, FontWeight.SemiBold);
             string rules = play.Rules == null ? play.Level : play.Level.Length == 0 ? play.Rules.Value : $"{play.Level} · {play.Rules.Value}";
+            if (play.IsEarlierReading)
+                rules = rules.Length == 0 ? Texts.Profile.EarlierReading() : $"{rules} · {Texts.Profile.EarlierReading()}";
             p.Text(p.Fit(rules, TitleWidth, 14f), row.X + TitleLeft, row.Y + 31f, 14f, c.Muted);
 
             void Value(float right, string text, Colour4 colour, FontWeight weight = FontWeight.Medium) =>

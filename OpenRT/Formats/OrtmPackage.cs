@@ -518,6 +518,18 @@ namespace OpenRT.Formats
                             throw new OrtmChartInvalidException($"chart[{chartIndex}].layoutScratches must be an unsigned integer.");
                         chart.LayoutScratchMask = reader.ReadUInt64();
                         break;
+                    case 8:
+                        string sourceSha = ReadTextField(reader, $"chart[{chartIndex}].sourceFileSha256", MaxTextBytes, chartLevel: true);
+                        if (!NotesIdentity.IsValidHex(sourceSha))
+                            throw new OrtmChartInvalidException($"chart[{chartIndex}].sourceFileSha256 must be 64 lowercase hex characters.");
+                        chart.SourceFileSha256 = sourceSha;
+                        break;
+                    case 9:
+                        chart.ReadingVersion = ReadTextField(reader, $"chart[{chartIndex}].readingVersion", MaxTextBytes, chartLevel: true);
+                        break;
+                    case 10:
+                        chart.SourceChart = ReadTextField(reader, $"chart[{chartIndex}].sourceChart", MaxTextBytes, chartLevel: true);
+                        break;
                     default:
                     {
                         ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
@@ -1291,6 +1303,15 @@ namespace OpenRT.Formats
                     fields.Add((7, cw => cw.WriteUInt64(scratches)));
                 }
 
+                if (!string.IsNullOrEmpty(chart.SourceFileSha256))
+                {
+                    if (!NotesIdentity.IsValidHex(chart.SourceFileSha256))
+                        throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{i}].sourceFileSha256 must be 64 lowercase hex characters.");
+                    AddOptionalText(fields, 8, chart.SourceFileSha256, $"chart[{i}].sourceFileSha256", MaxTextBytes);
+                }
+                AddOptionalText(fields, 9, chart.ReadingVersion, $"chart[{i}].readingVersion", MaxTextBytes);
+                AddOptionalText(fields, 10, chart.SourceChart, $"chart[{i}].sourceChart", MaxTextBytes);
+
                 if (chart.Hitsounds is { Count: > 0 } hs && hs.Any(h => h != null && h.Kind != OrtmHitsoundValueKind.Null))
                 {
                     if (hs.Count != chart.Notes.Count)
@@ -1749,6 +1770,9 @@ namespace OpenRT.Formats
                 DiffId = chart.OnlineId ?? "",
                 ChartHash = chart.ChartHash,
                 FirstTicks = chart.FirstTicks,
+                SourceFileSha256 = chart.SourceFileSha256 ?? "",
+                ReadingVersion = chart.ReadingVersion ?? "",
+                SourceChart = chart.SourceChart ?? "",
                 // The rating takes the timing from the set.
                 RatingHash = RatingHash.Of(chart, parentSet?.Meta ?? new BeatmapMeta { TimingPoints = timingPoints }),
                 HasNoIdentity = chart.ChartHash.Length == 0,

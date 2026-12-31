@@ -196,9 +196,13 @@ namespace OpenRT.Formats
         }
 
         /// <summary>The text of a chart that is UTF-8 unless a byte order mark says otherwise.</summary>
-        internal static string ReadChartText(SongFile file, long limit = MaxChartFileBytes)
+        internal static string ReadChartText(SongFile file, long limit = MaxChartFileBytes) =>
+            DecodeChartText(ReadChartBytes(file, limit));
+
+        /// <summary>Decodes UTF-8 (or BOM-marked) chart text from raw bytes.</summary>
+        internal static string DecodeChartText(byte[] rawBytes)
         {
-            using var reader = new StreamReader(new MemoryStream(ReadChartBytes(file, limit)), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using var reader = new StreamReader(new MemoryStream(rawBytes, writable: false), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
         }
 

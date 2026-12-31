@@ -40,7 +40,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(ScalarLong(conn, "PRAGMA foreign_keys;"), Is.EqualTo(1));
 
             var tables = ReadStrings(conn, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name;");
-            Assert.That(tables, Is.EquivalentTo(new[] { "chart_ratings", "charts", "map_sets", "music_queue", "music_state", "plays", "song_state" }));
+            Assert.That(tables, Is.EquivalentTo(new[] { "chart_notes", "chart_ratings", "charts", "map_sets", "music_queue", "music_state", "plays", "song_state" }));
             Assert.That(ReadColumns(conn, "song_state"), Is.EqualTo(new[] { "song_key", "title", "artist", "liked_at_utc", "listen_count", "last_listened_utc" }));
             Assert.That(ReadColumns(conn, "music_queue"), Is.EqualTo(new[] { "position", "song_key" }));
             Assert.That(ReadColumns(conn, "music_state"), Is.EqualTo(new[] { "id", "current_song_key", "position_ms", "shuffle", "repeat_mode", "speed" }));
@@ -52,11 +52,13 @@ namespace OpenRT.Tests.Storage
                 "idx_charts_hash",
                 "idx_charts_map_set",
                 "idx_charts_mode_keys",
+                "idx_charts_source_file",
                 "idx_chart_ratings_hash",
                 "idx_plays_chart_score",
                 "idx_plays_chart_ruleset_keys_score",
                 "idx_plays_chart_r7",
-                "idx_plays_chart_r7_acc"
+                "idx_plays_chart_r7_acc",
+                "idx_plays_source_file"
             }));
 
             Assert.That(ReadIndexColumns(conn, "idx_charts_hash"), Is.EqualTo(new[] { "chart_hash" }));
@@ -93,7 +95,12 @@ namespace OpenRT.Tests.Storage
                 "bg_file", "background_entry_name", "custom_keys_enabled",
                 "number_row_enabled", "spacebar_enabled", "note_count", "tap_count",
                 "hold_count", "catch_count", "mine_count", "roll_count", "typing_section_count", "length_ticks",
-                "mode", "key_count", "scratch_mask", "two_halves", "first_ticks", "rating_hash"
+                "mode", "key_count", "scratch_mask", "two_halves", "first_ticks", "rating_hash",
+                "source_file_sha256", "reading_version", "source_chart"
+            }));
+            Assert.That(ReadColumns(conn, "chart_notes"), Is.EquivalentTo(new[]
+            {
+                "chart_hash", "notes_blob", "scratch_mask", "two_halves"
             }));
             Assert.That(ReadColumns(conn, "chart_ratings"), Is.EquivalentTo(new[]
             {
@@ -113,7 +120,8 @@ namespace OpenRT.Tests.Storage
                 "rhythm_score", "pp", "mean_error_ms", "unstable_rate",
                 "r7_score", "r7_accuracy", "r7_accuracy_e5", "r7_grade",
                 "r7_marvelous", "r7_perfect", "r7_great", "r7_good", "r7_bad", "r7_miss",
-                "mode", "key_count", "scratch_mask", "r7_version", "rhythm_judge_level", "halves", "first_ticks", "rating_hash"
+                "mode", "key_count", "scratch_mask", "r7_version", "rhythm_judge_level", "halves", "first_ticks", "rating_hash",
+                "source_file_sha256", "reading_version", "source_chart"
             }));
         }
 

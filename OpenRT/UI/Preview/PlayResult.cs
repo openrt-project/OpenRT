@@ -147,7 +147,8 @@ namespace OpenRT.UI.Preview
         bool UseOfficialJudgmentColours = false,
         double MarvelousWindowMs = 0.0,
         bool IsOfficialRt = false,
-        ResultsRulesetPickerView? RulesetPicker = null)
+        ResultsRulesetPickerView? RulesetPicker = null,
+        bool IsEarlierReading = false)
     {
         // A play result holds how to ask for its lines, never the words, so that it follows the words in use.
         public string RatingLabel => RatingLabelWords.Value;

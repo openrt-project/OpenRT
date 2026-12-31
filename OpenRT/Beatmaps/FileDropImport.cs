@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Skinning;
@@ -111,13 +112,15 @@ namespace OpenRT.Beatmaps
             Import(paths, chartsDirectory, skinsDirectory, storyboardsDirectory, rulesetsDirectory, written: null);
 
         /// <param name="written">Called with the path of each temporary file before it takes the place of its file.</param>
+        /// <param name="replaceAcrossNames">When true, a dropped chart replaces an existing package of the same map set even under another file name.</param>
         internal static List<DroppedFile> Import(
             IEnumerable<string> paths,
             string chartsDirectory,
             string skinsDirectory,
             string? storyboardsDirectory,
             string? rulesetsDirectory,
-            Action<string>? written)
+            Action<string>? written,
+            bool replaceAcrossNames = true)
         {
             string defaultRoot = Path.GetDirectoryName(Path.GetFullPath(chartsDirectory)) ?? chartsDirectory;
             string effectiveStoryboardsDir = string.IsNullOrWhiteSpace(storyboardsDirectory)
@@ -146,7 +149,7 @@ namespace OpenRT.Beatmaps
             {
                 try
                 {
-                    return ImportFile(file, chartsDirectory, skinsDirectory, effectiveStoryboardsDir, effectiveRulesetsDir, written);
+                    return ImportFile(file, chartsDirectory, skinsDirectory, effectiveStoryboardsDir, effectiveRulesetsDir, written, replaceAcrossNames);
                 }
                 catch (OutOfMemoryException ex)
                 {
@@ -188,7 +191,8 @@ namespace OpenRT.Beatmaps
             string skinsDirectory,
             string storyboardsDirectory,
             string rulesetsDirectory,
-            Action<string>? written)
+            Action<string>? written,
+            bool replaceAcrossNames)
         {
             var kind = KindOf(source);
             if (kind == DropKind.Other || !File.Exists(source))
@@ -198,9 +202,10 @@ namespace OpenRT.Beatmaps
                 return ImportRuleset(source, rulesetsDirectory);
 
             if (kind == DropKind.Chart && string.Equals(Path.GetExtension(source), OszChartExtension, StringComparison.OrdinalIgnoreCase))
-                return ImportOszChart(source, chartsDirectory, written);
+                return ImportOszChart(source, chartsDirectory, written, replaceAcrossNames);
 
             string? mapsetId = null;
+            ChartFingerprint? incomingChart = null;
             if (kind == DropKind.Chart)
             {
                 var set = RtmParser.ReadArchive(source);
@@ -208,6 +213,7 @@ namespace OpenRT.Beatmaps
                 if (set == null || set.Difficulties.Count == 0 || IsDamagedPackage(source))
                     return new DroppedFile(source, kind, DropOutcome.Unreadable, Error: new DropReason(DropFault.ChartUnreadable));
                 mapsetId = set.Meta.MapsetId;
+                incomingChart = FingerprintOf(set);
             }
             else if (kind == DropKind.Skin)
             {
@@ -225,7 +231,7 @@ namespace OpenRT.Beatmaps
             {
                 destination = kind switch
                 {
-                    DropKind.Chart => ChartDestination(chartsDirectory, Path.GetFileName(source), mapsetId),
+                    DropKind.Chart => ChartDestination(chartsDirectory, Path.GetFileName(source), incomingChart!, replaceAcrossNames),
                     DropKind.Skin => Path.GetFullPath(Path.Combine(skinsDirectory, Path.GetFileName(source))),
                     _ => Path.GetFullPath(Path.Combine(storyboardsDirectory, Path.GetFileName(source)))
                 };
@@ -234,14 +240,30 @@ namespace OpenRT.Beatmaps
                     return new DroppedFile(source, kind, DropOutcome.AlreadyPresent, destination, mapsetId);
 
                 var existing = new FileInfo(destination);
-                if (existing.Exists && existing.LastWriteTimeUtc >= sourceInfo.LastWriteTimeUtc && !IsDamagedPackage(destination))
-                    return new DroppedFile(source, kind, DropOutcome.AlreadyPresent, destination, mapsetId);
+                if (existing.Exists && !IsDamagedPackage(destination))
+                {
+                    if (kind == DropKind.Chart)
+                    {
+                        if (existing.LastWriteTimeUtc > sourceInfo.LastWriteTimeUtc)
+                            return new DroppedFile(source, kind, DropOutcome.AlreadyPresent, destination, mapsetId);
+                        if (ArchivesHaveIdenticalEntries(source, destination))
+                            return new DroppedFile(source, kind, DropOutcome.AlreadyPresent, destination, mapsetId);
+                    }
+                    else if (existing.LastWriteTimeUtc >= sourceInfo.LastWriteTimeUtc)
+                    {
+                        return new DroppedFile(source, kind, DropOutcome.AlreadyPresent, destination, mapsetId);
+                    }
+                }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 temporary = $"{destination}.{Guid.NewGuid():N}.part";
                 File.Copy(source, temporary, overwrite: true);
-                // The copy's time decides later "is this newer" checks, so it keeps the dropped file's time.
-                File.SetLastWriteTimeUtc(temporary, sourceInfo.LastWriteTimeUtc);
+                // The copy's time decides later "is this newer" checks, so it keeps the dropped file's time; if a changed
+                // chart carries the exact same timestamp as the replaced copy, bump by 1 ms so library and media caches refresh.
+                DateTime writeTime = kind == DropKind.Chart && existing.Exists && sourceInfo.LastWriteTimeUtc == existing.LastWriteTimeUtc
+                    ? existing.LastWriteTimeUtc.AddTicks(10_000)
+                    : sourceInfo.LastWriteTimeUtc;
+                File.SetLastWriteTimeUtc(temporary, writeTime);
                 written?.Invoke(temporary);
                 FileReplacement.Move(temporary, destination, overwrite: true);
                 temporary = null;
@@ -448,7 +470,7 @@ namespace OpenRT.Beatmaps
             }
         }
 
-        private static DroppedFile ImportOszChart(string source, string chartsDirectory, Action<string>? written)
+        private static DroppedFile ImportOszChart(string source, string chartsDirectory, Action<string>? written, bool replaceAcrossNames)
         {
             var preview = ChartImporterRegistry.Default.ImportFile(source);
             if (!preview.Succeeded || preview.Map == null)
@@ -457,15 +479,17 @@ namespace OpenRT.Beatmaps
             }
 
             string mapsetId = preview.Map.OnlineId ?? "";
+            var incoming = FingerprintOf(preview.Map);
             string ortmFileName = Path.GetFileNameWithoutExtension(source) + OrtmChartExtension;
             string destination = "";
             string? temporary = null;
             try
             {
-                destination = ChartDestination(chartsDirectory, ortmFileName, mapsetId);
+                destination = ChartDestination(chartsDirectory, ortmFileName, incoming, replaceAcrossNames);
                 var sourceInfo = new FileInfo(source);
                 var existing = new FileInfo(destination);
-                if (existing.Exists && existing.LastWriteTimeUtc >= sourceInfo.LastWriteTimeUtc && !IsDamagedPackage(destination))
+                bool existingHealthy = existing.Exists && !IsDamagedPackage(destination);
+                if (existingHealthy && existing.LastWriteTimeUtc > sourceInfo.LastWriteTimeUtc)
                     return new DroppedFile(source, DropKind.Chart, DropOutcome.AlreadyPresent, destination, mapsetId);
 
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -477,7 +501,13 @@ namespace OpenRT.Beatmaps
                     return new DroppedFile(source, DropKind.Chart, DropOutcome.Unreadable, Error: OszReason(converted.Errors, DropFault.OszUnconvertible));
                 }
 
-                File.SetLastWriteTimeUtc(temporary, sourceInfo.LastWriteTimeUtc);
+                if (existingHealthy && ArchivesHaveIdenticalEntries(temporary, destination))
+                    return new DroppedFile(source, DropKind.Chart, DropOutcome.AlreadyPresent, destination, mapsetId);
+
+                DateTime writeTime = existing.Exists && sourceInfo.LastWriteTimeUtc == existing.LastWriteTimeUtc
+                    ? existing.LastWriteTimeUtc.AddTicks(10_000)
+                    : sourceInfo.LastWriteTimeUtc;
+                File.SetLastWriteTimeUtc(temporary, writeTime);
                 written?.Invoke(temporary);
                 FileReplacement.Move(temporary, destination, overwrite: true);
                 temporary = null;
@@ -512,18 +542,161 @@ namespace OpenRT.Beatmaps
             return new DropReason(said, fault.Value, error.Code);
         }
 
-        /// <summary>
-        /// Where a chart goes: its own file name, or "name (2).rtm" and up while that name holds a different set, so a
-        /// dropped chart never overwrites another chart that happens to share its file name.
-        /// </summary>
-        private static string ChartDestination(string directory, string fileName, string? mapsetId)
+        private sealed record ChartFingerprint(
+            string MapsetId,
+            HashSet<string> ChartHashes,
+            HashSet<(string SourceFileSha256, string SourceChart)> SourceCharts);
+
+        private static ChartFingerprint FingerprintOf(BeatmapSet set)
         {
-            string stem = Path.GetFileNameWithoutExtension(fileName), extension = Path.GetExtension(fileName);
+            var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sources = new HashSet<(string, string)>();
+            foreach (var diff in set.Difficulties)
+            {
+                bool hasPlayableContent = diff.NoteCount > 0 || diff.TypingSectionCount > 0
+                    || diff.Notes.Count > 0 || diff.TypingSections.Count > 0;
+                if (hasPlayableContent && !string.IsNullOrEmpty(diff.ChartHash))
+                    hashes.Add(diff.ChartHash);
+                if (!string.IsNullOrEmpty(diff.SourceFileSha256))
+                    sources.Add((diff.SourceFileSha256.ToLowerInvariant(), diff.SourceChart ?? ""));
+            }
+            return new ChartFingerprint(set.Meta.MapsetId ?? "", hashes, sources);
+        }
+
+        private static ChartFingerprint FingerprintOf(OrtmMap map)
+        {
+            var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sources = new HashSet<(string, string)>();
+            foreach (var chart in map.Charts)
+            {
+                bool hasPlayableContent = chart.Notes.Count > 0 || chart.TypingSections.Count > 0;
+                if (hasPlayableContent && !string.IsNullOrEmpty(chart.ChartHash))
+                    hashes.Add(chart.ChartHash);
+                if (!string.IsNullOrEmpty(chart.SourceFileSha256))
+                    sources.Add((chart.SourceFileSha256.ToLowerInvariant(), chart.SourceChart ?? ""));
+            }
+            return new ChartFingerprint(map.OnlineId ?? "", hashes, sources);
+        }
+
+        private static bool IsSameMapSet(ChartFingerprint incoming, ChartFingerprint existing)
+        {
+            if (!string.IsNullOrEmpty(incoming.MapsetId) && !string.IsNullOrEmpty(existing.MapsetId))
+                return string.Equals(incoming.MapsetId, existing.MapsetId, StringComparison.Ordinal);
+
+            foreach (string hash in incoming.ChartHashes)
+            {
+                if (existing.ChartHashes.Contains(hash))
+                    return true;
+            }
+            foreach (var source in incoming.SourceCharts)
+            {
+                if (existing.SourceCharts.Contains(source))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Where a chart goes: an existing installed package belonging to the same map set (matched by online mapset id
+        /// or shared chart identity / source file even under another filename such as <c>name (1).osz</c>), else its own
+        /// file name or <c>name (2).ext</c> and up while that name holds a different set.
+        /// </summary>
+        private static string ChartDestination(string directory, string fileName, ChartFingerprint incoming, bool replaceAcrossNames)
+        {
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            string extension = Path.GetExtension(fileName);
+            string preferred = Path.GetFullPath(Path.Combine(directory, fileName));
+            if (File.Exists(preferred))
+            {
+                if (IsDamagedPackage(preferred))
+                    return preferred;
+                var existing = RtmParser.ReadArchive(preferred);
+                if (existing != null && IsSameMapSet(incoming, FingerprintOf(existing)))
+                    return preferred;
+            }
+
+            if (replaceAcrossNames && Directory.Exists(directory))
+            {
+                var pathCmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                foreach (string file in Directory.EnumerateFiles(directory)
+                    .Where(f => string.Equals(Path.GetExtension(f), extension, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(f => f, StringComparer.Ordinal))
+                {
+                    string full = Path.GetFullPath(file);
+                    if (string.Equals(full, preferred, pathCmp))
+                        continue;
+                    var existing = RtmParser.ReadArchive(full);
+                    if (existing != null && IsSameMapSet(incoming, FingerprintOf(existing)))
+                        return full;
+                }
+            }
+
             for (int n = 1; ; n++)
             {
                 string candidate = Path.GetFullPath(Path.Combine(directory, n == 1 ? fileName : $"{stem} ({n}){extension}"));
-                if (!File.Exists(candidate) || RtmParser.ReadArchive(candidate)?.Meta.MapsetId == mapsetId) return candidate;
+                if (!File.Exists(candidate))
+                    return candidate;
             }
+        }
+
+        private static bool ArchivesHaveIdenticalEntries(string pathA, string pathB)
+        {
+            try
+            {
+                using var zipA = ZipFile.OpenRead(pathA);
+                using var zipB = ZipFile.OpenRead(pathB);
+                var entriesA = zipA.Entries.OrderBy(e => e.FullName, StringComparer.Ordinal).ToList();
+                var entriesB = zipB.Entries.OrderBy(e => e.FullName, StringComparer.Ordinal).ToList();
+                if (entriesA.Count != entriesB.Count)
+                    return false;
+
+                byte[] buffer = new byte[81920];
+                byte[] hashA = new byte[SHA256.HashSizeInBytes];
+                byte[] hashB = new byte[SHA256.HashSizeInBytes];
+                long remainingA = PackageArchive.MaxUnpackedBytes;
+                long remainingB = PackageArchive.MaxUnpackedBytes;
+                for (int i = 0; i < entriesA.Count; i++)
+                {
+                    var a = entriesA[i];
+                    var b = entriesB[i];
+                    if (!string.Equals(a.FullName, b.FullName, StringComparison.Ordinal)
+                        || a.Length != b.Length
+                        || a.Length < 0
+                        || a.Length > remainingA
+                        || b.Length < 0
+                        || b.Length > remainingB)
+                    {
+                        return false;
+                    }
+
+                    if (!TryHashBoundedEntry(a, buffer, ref remainingA, hashA)
+                        || !TryHashBoundedEntry(b, buffer, ref remainingB, hashB)
+                        || !hashA.AsSpan().SequenceEqual(hashB))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        private static bool TryHashBoundedEntry(ZipArchiveEntry entry, byte[] buffer, ref long remainingBytes, byte[] destination)
+        {
+            using var stream = entry.Open();
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (read > remainingBytes)
+                    return false;
+                remainingBytes -= read;
+                hasher.AppendData(buffer, 0, read);
+            }
+            return hasher.TryGetHashAndReset(destination, out _);
         }
 
         /// <summary>Why a skin archive cannot be used, or null. Validates <c>.orts</c> packages with <see cref="OrtsPackage.Read"/> and checks <c>.rts</c> archives for a root <c>skin.json</c> and the limits of <see cref="SkinArchive"/>.</summary>

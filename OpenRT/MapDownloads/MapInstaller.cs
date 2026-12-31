@@ -130,7 +130,10 @@ namespace OpenRT.MapDownloads
             // The import keeps an installed file that is not older, which a clock set back would make of the earlier download.
             if (ours && !landed && File.Exists(destination) && File.GetLastWriteTimeUtc(destination) is var earlier && earlier >= File.GetLastWriteTimeUtc(archive))
                 File.SetLastWriteTimeUtc(archive, earlier.AddSeconds(2));
-            var result = FileDropImport.Import(new[] { archive }, store.ChartsDirectory, skinsDirectory).Single();
+            var result = FileDropImport.Import(
+                new[] { archive }, store.ChartsDirectory, skinsDirectory,
+                storyboardsDirectory: null, rulesetsDirectory: null, written: null,
+                replaceAcrossNames: false).Single();
             if (result.Outcome is DropOutcome.Unreadable or DropOutcome.Unsupported || (result.Outcome != DropOutcome.Failed && result.Destination == null))
                 throw new DownloadFailedException(DownloadFailure.NotImportable, result.Error?.Detail ?? "the import refused the map");
             if (result.Outcome == DropOutcome.Failed)

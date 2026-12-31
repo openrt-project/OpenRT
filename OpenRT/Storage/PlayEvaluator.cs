@@ -173,6 +173,16 @@ namespace OpenRT.Storage
             if (string.IsNullOrEmpty(replaySha256))
                 replaySha256 = OrtrPackage.ComputeReplaySha256(OrtrPackage.EncodeReplayCbor(replay));
             long? firstTicks = replay.FirstTicks;
+            string? replayHash = replay.ChartHashHex;
+            if (difficulty != null
+                && !string.IsNullOrEmpty(replayHash)
+                && (difficulty.HasNoIdentity
+                    || (!string.IsNullOrEmpty(difficulty.ChartHash)
+                        && !string.Equals(replayHash, difficulty.ChartHash, StringComparison.OrdinalIgnoreCase))))
+            {
+                // Defense-in-depth: never judge a replay against a chart without a matching notes identity.
+                difficulty = null;
+            }
             if (difficulty != null) replay = replay.MovedTo(difficulty.ChartHash, difficulty.FirstTicks);
 
             PlayEvaluation played = EvaluateAsPlayed(
@@ -182,7 +192,10 @@ namespace OpenRT.Storage
             PlayRecord withR7 = WithR7(played.Record, replay, resolvedSet, difficulty, precomputedRhythmRating, precomputedLaneRating, judged) with
             {
                 FirstTicks = firstTicks,
-                RatingHash = difficulty?.RatingHash ?? ""
+                RatingHash = difficulty?.RatingHash ?? "",
+                SourceFileSha256 = difficulty?.SourceFileSha256 ?? "",
+                ReadingVersion = difficulty?.ReadingVersion ?? "",
+                SourceChart = difficulty?.SourceChart ?? ""
             };
             string normalizedPlayer = SkinManager.NormalizePlayerName(playerName);
             return played with

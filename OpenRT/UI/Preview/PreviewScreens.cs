@@ -1338,7 +1338,8 @@ namespace OpenRT.UI.Preview
             p.TextMiddle(string.IsNullOrWhiteSpace(s.Grade) ? "-" : TextNames.Grade(s.Grade), gradeRect.X + gradeRect.Width / 2f, cy, 18f, topGrade ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
 
             float textX = cardRect.X + 86f;
-            float statsLeft = DrawScoreCardStats(p, view, s, accText, scoreText, cardRect, cy, textX, gradeRect.X - 10f);
+            float statsLeft = DrawScoreCardStats(p, view, s, accText, scoreText, cardRect, cy, textX, gradeRect.X - 10f, out bool drewEarlierChip);
+            whenText = FormatScoreCardWhenText(whenText, s.IsEarlierReading, drewEarlierChip);
             float availWidth = Math.Max(60f, statsLeft - textX - 10f);
             if (p.FittedGlyph(playerName, availWidth, 16f, FontFace.Text, FontWeight.SemiBold) is { } nameGlyph)
                 p.DrawGlyph(nameGlyph, textX, cardRect.Y + 7f, UiPainter.TextAnchor.Top, c.Text);
@@ -1346,10 +1347,17 @@ namespace OpenRT.UI.Preview
                 p.DrawGlyph(whenGlyph, textX, cardRect.Y + 29f, UiPainter.TextAnchor.Top, c.Muted);
         }
 
+        internal static bool EarlierReadingChipFits(float cardWidth, float chipRight, float textX, float earlierChipWidth) =>
+            cardWidth >= 460f && chipRight - earlierChipWidth >= textX + 110f;
+
+        internal static string FormatScoreCardWhenText(string whenText, bool isEarlierReading, bool drewEarlierChip) =>
+            isEarlierReading && !drewEarlierChip ? $"{whenText} · {Texts.SongSelect.EarlierReading()}" : whenText;
+
         private static float DrawScoreCardStats(
             UiPainter p, SongSelectView view, ScoreRow s, string accText, string scoreText, RectangleF cardRect, float cy, float textX,
-            float scoreRight)
+            float scoreRight, out bool drewEarlierChip)
         {
+            drewEarlierChip = false;
             var skin = p.Skin;
             var c = skin.Colours;
             if (cardRect.Width < 460f)
@@ -1385,6 +1393,19 @@ namespace OpenRT.UI.Preview
                     chipRight -= judgeWidth;
                     p.Chip(s.JudgeLabel!, chipRight, cy - 12f, 24f, c.Text, c.Surface);
                     statsLeft = chipRight;
+                    chipRight -= 6f;
+                }
+            }
+            if (s.IsEarlierReading)
+            {
+                string earlierLabel = Texts.SongSelect.EarlierReading();
+                float earlierWidth = p.Measure(earlierLabel, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
+                if (EarlierReadingChipFits(cardRect.Width, chipRight, textX, earlierWidth))
+                {
+                    chipRight -= earlierWidth;
+                    p.Chip(earlierLabel, chipRight, cy - 12f, 24f, c.Muted, c.Surface);
+                    statsLeft = chipRight;
+                    drewEarlierChip = true;
                 }
             }
             return statsLeft;
@@ -1753,7 +1774,7 @@ namespace OpenRT.UI.Preview
 
             var sections = new Dictionary<string, Section>
             {
-                ["header"] = new(_ => rescore != null || result.SaveNotice != PlaySaveNotice.None ? 100f : 56f, r =>
+                ["header"] = new(_ => rescore != null || result.SaveNotice != PlaySaveNotice.None || result.IsEarlierReading ? 100f : 56f, r =>
                 {
                     float headerH = 56f;
                     float cy = r.Y + headerH / 2f;
@@ -1812,6 +1833,11 @@ namespace OpenRT.UI.Preview
                     {
                         var (strip, _) = DrawResultsStrip(p, r, UiColourMath.Wash(c.Danger, c.Raised, 0.16f, c.Text), c.Danger);
                         p.TextMiddle(p.Fit(saveNotice, strip.Width - 32f, 15f, FontFace.Text, FontWeight.SemiBold), strip.X + 16f, strip.Y + strip.Height / 2f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                    }
+                    else if (result.IsEarlierReading)
+                    {
+                        var (strip, _) = DrawResultsStrip(p, r, c.AccentWash(c.Raised, 0.12f, c.Text), c.Muted);
+                        p.TextMiddle(p.Fit(Texts.Results.EarlierReadingNotice(), strip.Width - 32f, 15f, FontFace.Text, FontWeight.SemiBold), strip.X + 16f, strip.Y + strip.Height / 2f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
                     }
                 }),
 
@@ -1966,16 +1992,8 @@ namespace OpenRT.UI.Preview
                 {
                     float x = r.X;
                     float h = r.Height - p.PanelDepth(true);
-                    var actions = new List<(string Label, bool Primary)>
-                    {
-                        (result.PrimaryActionLabel, true)
-                    };
-                    if (result.CanSaveAgain)
-                        actions.Add((PlayResult.SaveAgainAction, false));
-                    if (result.CanWatchReplay)
-                        actions.Add((PlayResult.WatchReplayAction, false));
-                    if (result.CanExportReplay)
-                        actions.Add((PlayResult.ExportReplayAction, false));
+                    bool primaryIsDone = string.Equals(result.PrimaryActionLabel, PlayResult.DoneAction, StringComparison.Ordinal);
+                    var actions = BuildResultsLeftActions(result);
 
                     foreach (var (label, primary) in actions)
                     {
@@ -2048,7 +2066,7 @@ namespace OpenRT.UI.Preview
                                 buttons.Add((PlayResult.RescoreResetAction, rrRect));
                         }
                     }
-                    p.Button(done, PlayResult.ActionText(PlayResult.DoneAction));
+                    p.Button(done, PlayResult.ActionText(PlayResult.DoneAction), primary: primaryIsDone);
                     buttons.Add((PlayResult.DoneAction, done));
                 }),
             };

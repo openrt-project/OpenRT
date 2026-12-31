@@ -553,7 +553,7 @@ namespace OpenRT.Formats
             out OrtmChart? chart)
         {
             chart = null;
-            if (!TryParseZipJson(diffEntry, out JsonDocument? doc, out string? parseError) || doc == null)
+            if (!TryParseZipJson(diffEntry, out JsonDocument? doc, out string sourceFileSha256, out string? parseError) || doc == null)
             {
                 chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", $"Failed to parse difficulty JSON: {parseError}", diffEntry.Name));
                 return false;
@@ -613,7 +613,10 @@ namespace OpenRT.Formats
                     OverallDifficulty = od,
                     Notes = notes,
                     TypingSections = typingSections,
-                    Hitsounds = hitsounds
+                    Hitsounds = hitsounds,
+                    SourceFileSha256 = sourceFileSha256,
+                    ReadingVersion = ChartReading.Version,
+                    SourceChart = ""
                 };
                 return true;
             }
@@ -1338,14 +1341,20 @@ namespace OpenRT.Formats
             w.WriteRawValue(ChartTime.FormatMilliseconds(TimeSpan.FromTicks(ticks)));
         }
 
-        private static bool TryParseZipJson(SongFile entry, out JsonDocument? document, out string? error)
+        private static bool TryParseZipJson(SongFile entry, out JsonDocument? document, out string? error) =>
+            TryParseZipJson(entry, out document, out _, out error);
+
+        private static bool TryParseZipJson(SongFile entry, out JsonDocument? document, out string sourceFileSha256, out string? error)
         {
             document = null;
+            sourceFileSha256 = "";
             error = null;
             string text;
             try
             {
-                using var reader = new StreamReader(entry.OpenRead(ChartImportUtilities.MaxRhythmTyperFileBytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                byte[] rawBytes = entry.ReadAll(ChartImportUtilities.MaxRhythmTyperFileBytes);
+                sourceFileSha256 = ChartReading.Sha256Of(rawBytes);
+                using var reader = new StreamReader(new MemoryStream(rawBytes, writable: false), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
                 text = WithWholeCharacters(reader.ReadToEnd());
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException)

@@ -4,6 +4,15 @@ The tables of `playdata.db` in the data folder: songs, ratings, plays, likes, li
 
 In code: `OpenRT/Storage/OpenRtDatabase.cs`, `CurrentSchemaVersion`
 
+## 2026-12-31.3
+
+- Changed: `charts` and `plays` add `source_file_sha256`, `reading_version` and `source_chart` with source-file indexes, and `chart_notes` stores compressed canonical notes once per chart identity.
+- Why: keeping the source file identity and canonical notes preserves scores and replays when a later build reads the same chart file differently.
+- Features: none
+- Old data: databases of 2026-12-31.2 are upgraded in place after a backup copy; existing charts and plays keep their rows with empty defaults for the added columns and an empty `chart_notes` table.
+- Examples: OpenRT.Tests/Fixtures/Versions/database/2026-12-31.3/
+- Change: #243
+
 ## 2026-12-31.2
 
 - Changed: `charts` adds `roll_count`, `first_ticks` and `rating_hash` and drops `earlier_chart_hash`; `plays` adds `first_ticks` and `rating_hash`.

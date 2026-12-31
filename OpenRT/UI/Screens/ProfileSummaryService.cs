@@ -32,7 +32,8 @@ namespace OpenRT.UI.Screens
                 miss, mean_error_ms, ruleset, rules_version, r7_grade,
                 CASE WHEN r7_grade != '' THEN r7_accuracy_e5 END,
                 CASE WHEN r7_grade != '' THEN r7_miss END,
-                rhythm_judge_level, judge_level, od_override, overall_difficulty
+                rhythm_judge_level, judge_level, od_override, overall_difficulty,
+                source_file_sha256, source_chart
             FROM plays
             WHERE {PlayStore.PlayedIn()};
             """;
@@ -79,6 +80,8 @@ namespace OpenRT.UI.Screens
                     p.played_at_utc,
                     CASE WHEN p.r7_grade != '' THEN p.rhythm_score END AS perf_rating,
                     p.rating_hash,
+                    p.source_file_sha256,
+                    p.source_chart,
                     ROW_NUMBER() OVER (
                         PARTITION BY CASE WHEN p.chart_hash != '' THEN p.chart_hash ELSE p.replay_path END
                         ORDER BY
@@ -93,7 +96,8 @@ namespace OpenRT.UI.Screens
             )
             SELECT
                 chart_hash, resolved_title, replay_path, grade, accuracy,
-                score, max_combo, playback_rate, mods, played_at_utc, perf_rating, rating_hash
+                score, max_combo, playback_rate, mods, played_at_utc, perf_rating, rating_hash,
+                source_file_sha256, source_chart
             FROM ranked
             WHERE rn = 1
             ORDER BY
@@ -109,6 +113,7 @@ namespace OpenRT.UI.Screens
         private readonly Func<DateTimeOffset> clock;
         private readonly Func<string, string?>? chartTitleResolver;
         private readonly Func<Func<string, string?, double, ProfileChartInfo?>>? chartLookup;
+        private readonly Func<Func<string, string?, string, string, double, ProfileChartInfo?>>? sourceChartLookup;
         private readonly Func<bool> splitByLayout;
         private readonly Func<KeymodeKey, KeymodeKey> groupOf;
 
@@ -123,11 +128,13 @@ namespace OpenRT.UI.Screens
             Func<string, string?>? chartTitleResolver = null,
             Func<Func<string, string?, double, ProfileChartInfo?>>? chartLookup = null,
             Func<bool>? splitByLayout = null,
-            Func<KeymodeKey, KeymodeKey>? groupOf = null)
+            Func<KeymodeKey, KeymodeKey>? groupOf = null,
+            Func<Func<string, string?, string, string, double, ProfileChartInfo?>>? sourceChartLookup = null)
         {
             this.splitByLayout = splitByLayout ?? (static () => false);
             this.groupOf = groupOf ?? (static keymode => LaneLayouts.UsualLayout(keymode.KeyCount));
             this.chartLookup = chartLookup;
+            this.sourceChartLookup = sourceChartLookup;
             this.playStore = playStore ?? throw new ArgumentNullException(nameof(playStore));
             this.skillsetProvider = skillsetProvider;
             this.clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -259,6 +266,7 @@ namespace OpenRT.UI.Screens
             cancellationToken.ThrowIfCancellationRequested();
 
             var topPlays = new List<ProfileTopPlayRow>(TopPlayLimit);
+            var sourceLookup = sourceChartLookup?.Invoke();
             double ratingSum = 0.0;
             int ratedCount = 0;
 
@@ -295,16 +303,23 @@ namespace OpenRT.UI.Screens
                         }
                     }
 
-                    string? resolved = chartTitleResolver?.Invoke(chartHash);
-                    string title = !string.IsNullOrWhiteSpace(resolved)
-                        ? resolved.Trim()
-                        : !string.IsNullOrWhiteSpace(sqlTitle)
-                            ? sqlTitle.Trim()
-                            : "";
-
                     double safeAcc = double.IsFinite(rawAcc) ? Math.Clamp(rawAcc, 0.0, 100.0) : double.NaN;
                     double safeRate = double.IsFinite(playbackRate) && playbackRate > 0.0 ? playbackRate : 1.0;
                     string grade = string.IsNullOrWhiteSpace(rawGrade) ? "-" : rawGrade.Trim();
+
+                    string sourceFileSha256 = reader.GetString(12);
+                    string sourceChart = reader.GetString(13);
+                    ProfileChartInfo? info = sourceLookup != null
+                        ? sourceLookup(chartHash, sqlTitle, sourceFileSha256, sourceChart, safeRate)
+                        : null;
+                    string? resolved = chartTitleResolver?.Invoke(chartHash);
+                    string title = !string.IsNullOrWhiteSpace(resolved)
+                        ? resolved.Trim()
+                        : info?.Title is { Length: > 0 } infoTitle
+                            ? (info.Level.Length > 0 ? $"{infoTitle} [{info.Level}]" : infoTitle)
+                            : !string.IsNullOrWhiteSpace(sqlTitle)
+                                ? sqlTitle.Trim()
+                                : "";
 
                     topPlays.Add(new ProfileTopPlayRow(
                         Rank: topPlays.Count + 1,
@@ -320,7 +335,8 @@ namespace OpenRT.UI.Screens
                         MaxCombo: Math.Max(0, maxCombo),
                         ReplayPath: replayPath)
                     {
-                        RatingHash = reader.GetString(11)
+                        RatingHash = reader.GetString(11),
+                        IsEarlierReading = info?.IsEarlierReading ?? false
                     });
                 }
             }
@@ -352,9 +368,10 @@ namespace OpenRT.UI.Screens
                 throw new ArgumentException($"ERR_PROFILE_KEYMODE_INVALID: keymode {keymode} is invalid.", nameof(keymode));
             cancellationToken.ThrowIfCancellationRequested();
 
-            var lookup = chartLookup?.Invoke();
+            var sourceLookup = sourceChartLookup?.Invoke();
+            var lookup = sourceLookup == null ? chartLookup?.Invoke() : null;
             // A chart is looked up once for each speed it was played at, however often it was played.
-            var charts = new Dictionary<(string, string?, double), ProfileChartInfo?>();
+            var charts = new Dictionary<(string, string?, string, string, double), ProfileChartInfo?>();
             var plays = new List<ProfilePlay>();
 
             using var conn = playStore.Database.CreateConnection();
@@ -367,11 +384,20 @@ namespace OpenRT.UI.Screens
                 cancellationToken.ThrowIfCancellationRequested();
                 string hash = reader.GetString(1);
                 string? name = reader.IsDBNull(2) ? null : reader.GetString(2);
+                string sourceFileSha256 = reader.GetString(23);
+                string sourceChart = reader.GetString(24);
                 double rate = reader.GetDouble(8);
                 rate = double.IsFinite(rate) && rate > 0.0 ? rate : 1.0;
                 ProfileChartInfo? chart = null;
-                if (hash.Length > 0 && lookup != null && !charts.TryGetValue((hash, name, rate), out chart))
-                    charts[(hash, name, rate)] = chart = lookup(hash, name, rate);
+                var cacheKey = (hash, name, sourceFileSha256, sourceChart, rate);
+                if (!charts.TryGetValue(cacheKey, out chart))
+                {
+                    if (sourceLookup != null && (hash.Length > 0 || sourceFileSha256.Length > 0))
+                        chart = sourceLookup(hash, name, sourceFileSha256, sourceChart, rate);
+                    else if (hash.Length > 0 && lookup != null)
+                        chart = lookup(hash, name, rate);
+                    charts[cacheKey] = chart;
+                }
 
                 double? rating = reader.IsDBNull(11) ? null : reader.GetDouble(11);
                 _ = DateTimeOffset.TryParse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var played);
@@ -426,6 +452,7 @@ namespace OpenRT.UI.Screens
                     PlayedUtc = played.UtcDateTime,
                     Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null,
                     CanWatch = Game.IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
+                    IsEarlierReading = chart?.IsEarlierReading ?? false,
                     Seconds = chart?.LengthSeconds is double length && length > 0.0 ? length / rate : null
                 });
             }

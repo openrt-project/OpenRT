@@ -271,6 +271,25 @@ namespace OpenRT.Beatmaps
         public string RatingHash { get; set; } = "";
 
         /// <summary>
+        /// 64 lowercase hex SHA-256 of the original chart file bytes from which this chart was read, or empty when none was recorded.
+        /// </summary>
+        [JsonIgnore]
+        public string SourceFileSha256 { get; set; } = "";
+
+        /// <summary>
+        /// Dated version of the chart reader that turned the source file into notes, or empty when none was recorded.
+        /// </summary>
+        [JsonIgnore]
+        public string ReadingVersion { get; set; } = "";
+
+        /// <summary>
+        /// Deterministic selector of which chart inside a multi-chart source file (<c>.sm</c> or <c>.ssc</c>) this chart came from,
+        /// or empty for single-chart files.
+        /// </summary>
+        [JsonIgnore]
+        public string SourceChart { get; set; } = "";
+
+        /// <summary>
         /// Whether the chart was read and has no identity, because its file says something that no identity can stand for: no
         /// play on it can be saved. Set by <see cref="NotesIdentity.Give(BeatmapDifficulty)"/>.
         /// </summary>

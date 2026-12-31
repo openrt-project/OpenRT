@@ -94,7 +94,10 @@ namespace OpenRT.Storage
                 two_halves,
                 roll_count,
                 first_ticks,
-                rating_hash
+                rating_hash,
+                source_file_sha256,
+                reading_version,
+                source_chart
             FROM charts
             ORDER BY map_set_id, sort_order, id;
             """;
@@ -127,13 +130,15 @@ namespace OpenRT.Storage
                 star_rating, star_rating_nc, star_rating_ht, bg_file, background_entry_name,
                 custom_keys_enabled, number_row_enabled, spacebar_enabled,
                 note_count, tap_count, hold_count, catch_count, mine_count, roll_count, typing_section_count, length_ticks,
-                mode, key_count, scratch_mask, two_halves, first_ticks, rating_hash
+                mode, key_count, scratch_mask, two_halves, first_ticks, rating_hash,
+                source_file_sha256, reading_version, source_chart
             ) VALUES (
                 $map_set_id, $chart_hash, $sort_order, $diff_id, $entry_name, $name, $overall_difficulty,
                 $star_rating, $star_rating_nc, $star_rating_ht, $bg_file, $background_entry_name,
                 $custom_keys_enabled, $number_row_enabled, $spacebar_enabled,
                 $note_count, $tap_count, $hold_count, $catch_count, $mine_count, $roll_count, $typing_section_count, $length_ticks,
-                $mode, $key_count, $scratch_mask, $two_halves, $first_ticks, $rating_hash
+                $mode, $key_count, $scratch_mask, $two_halves, $first_ticks, $rating_hash,
+                $source_file_sha256, $reading_version, $source_chart
             );
             """;
 
@@ -487,7 +492,10 @@ namespace OpenRT.Storage
                 TwoHalves = reader.GetInt64(24) != 0,
                 RollCount = reader.GetInt32(25),
                 FirstTicks = reader.GetInt64(26),
-                RatingHash = reader.GetString(27)
+                RatingHash = reader.GetString(27),
+                SourceFileSha256 = reader.GetString(28),
+                ReadingVersion = reader.GetString(29),
+                SourceChart = reader.GetString(30)
             };
         }
 
@@ -607,7 +615,8 @@ namespace OpenRT.Storage
             SqliteParameter TapCount, SqliteParameter HoldCount, SqliteParameter CatchCount,
             SqliteParameter MineCount, SqliteParameter RollCount, SqliteParameter TypingSectionCount, SqliteParameter LengthTicks,
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
-            SqliteParameter TwoHalves, SqliteParameter FirstTicks, SqliteParameter RatingHash);
+            SqliteParameter TwoHalves, SqliteParameter FirstTicks, SqliteParameter RatingHash,
+            SqliteParameter SourceFileSha256, SqliteParameter ReadingVersion, SqliteParameter SourceChart);
 
         private static SqliteCommand CreateInsertChartCommand(SqliteConnection connection, SqliteTransaction transaction, out ChartParameters p)
         {
@@ -643,7 +652,10 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$scratch_mask", SqliteType.Integer),
                 cmd.Parameters.Add("$two_halves", SqliteType.Integer),
                 cmd.Parameters.Add("$first_ticks", SqliteType.Integer),
-                cmd.Parameters.Add("$rating_hash", SqliteType.Text));
+                cmd.Parameters.Add("$rating_hash", SqliteType.Text),
+                cmd.Parameters.Add("$source_file_sha256", SqliteType.Text),
+                cmd.Parameters.Add("$reading_version", SqliteType.Text),
+                cmd.Parameters.Add("$source_chart", SqliteType.Text));
             return cmd;
         }
 
@@ -678,6 +690,9 @@ namespace OpenRT.Storage
             p.TwoHalves.Value = diff.TwoHalves ? 1 : 0;
             p.FirstTicks.Value = diff.FirstTicks;
             p.RatingHash.Value = diff.RatingHash ?? "";
+            p.SourceFileSha256.Value = diff.SourceFileSha256 ?? "";
+            p.ReadingVersion.Value = diff.ReadingVersion ?? "";
+            p.SourceChart.Value = diff.SourceChart ?? "";
         }
 
         private static string SerializeBackgroundFiles(List<string>? files) =>

@@ -16,9 +16,12 @@ namespace OpenRT.Formats.Importers
     internal static partial class StepText
     {
         /// <summary>The bytes of a file, each as the sign with its number. A file in UTF-16 is taken as if it were UTF-8.</summary>
-        public static string BytesOf(SongFile file)
+        public static string BytesOf(SongFile file) => BytesOf(ChartImportUtilities.ReadChartBytes(file));
+
+        /// <summary>Decodes raw file bytes as Latin-1 (converting UTF-16 BOM files via UTF-8), matching <see cref="BytesOf(SongFile)"/>.</summary>
+        public static string BytesOf(byte[] rawBytes)
         {
-            var bytes = new MemoryStream(ChartImportUtilities.ReadChartBytes(file));
+            var bytes = new MemoryStream(rawBytes, writable: false);
             using var reader = new StreamReader(bytes, Encoding.Latin1, detectEncodingFromByteOrderMarks: true);
             string text = reader.ReadToEnd();
             return reader.CurrentEncoding.Equals(Encoding.Latin1) ? text : Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(text));

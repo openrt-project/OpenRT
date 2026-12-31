@@ -338,7 +338,14 @@ namespace OpenRT.Library
             if (entry.IsFolder != now.IsFolder) return false;
             if (!entry.IsFolder && (entry.Length != now.Length || entry.WriteTicks != now.WriteTicks)) return false;
             if (!string.Equals(entry.Stamp, now.Stamp, StringComparison.Ordinal)) return false;
-            // An .osz archive is converted as it is read, as a folder's charts are; the game's own archives are not.
+            // An .osz archive is converted as it is read, as a folder's charts are; the game's own archives are not, unless
+            // a newer reading version changed how .rtm files are read.
+            if (!entry.IsFolder && entry.State != StoredSongState.Unreadable
+                && string.Equals(Path.GetExtension(path), RtmParser.ArchiveExtension, StringComparison.OrdinalIgnoreCase)
+                && entry.Difficulties.Any(d => !string.Equals(d.ReadingVersion, Formats.ChartReading.Version, StringComparison.Ordinal)))
+            {
+                return false;
+            }
             bool readAgainByAnotherBuild = entry.IsFolder || entry.State == StoredSongState.Unreadable || RtmParser.IsOszArchive(path);
             return !readAgainByAnotherBuild || string.Equals(entry.ReadBy, ReadBy, StringComparison.Ordinal);
         }

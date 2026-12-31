@@ -521,3 +521,8 @@ profile-play-unreadable = This play can't be opened right now.
 # Means: the words put into the search box so that the panel lists the rows for the picture and the name; they must find the settings of those names
 # Room: about 30 letters; it is a search, not a sentence
 profile-picture-search-query = avatar
+
+# Where: Profile page, subtitle of a play row saved from an earlier reading of its chart
+# Means: the play was saved before a build read the chart's notes differently
+# Room: about 18 letters, one line
+profile-earlier-reading = Earlier reading

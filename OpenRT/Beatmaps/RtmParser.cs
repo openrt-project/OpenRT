@@ -82,9 +82,10 @@ namespace OpenRT.Beatmaps
             foreach (var diffFile in DifficultyFiles(files, set.Meta))
             {
                 BeatmapDifficulty? diff;
+                string sourceFileSha256;
                 try
                 {
-                    diff = Cleaned(Deserialize<BeatmapDifficulty>(diffFile));
+                    diff = Cleaned(Deserialize<BeatmapDifficulty>(diffFile, out sourceFileSha256));
                 }
                 catch (Exception ex) when (ex is JsonException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
@@ -94,6 +95,9 @@ namespace OpenRT.Beatmaps
                 if (diff == null) continue;
 
                 diff.ParentSet = set;
+                diff.SourceFileSha256 = sourceFileSha256;
+                diff.ReadingVersion = ChartReading.Version;
+                diff.SourceChart = "";
                 diff.TimingPoints = new List<TimingPoint>(timingPoints);
                 diff.BackgroundFilePath = OnDisk(FirstExistingFile(files, new[] { diff.BgFile })) ?? set.BackgroundFilePath;
                 // A stable sort: notes at one time keep their file order, which the rating depends on.
@@ -177,9 +181,10 @@ namespace OpenRT.Beatmaps
                 foreach (string name in difficultyNames)
                 {
                     BeatmapDifficulty? diff;
+                    string sourceFileSha256;
                     try
                     {
-                        diff = Cleaned(Deserialize<BeatmapDifficulty>(files.Find(name)!));
+                        diff = Cleaned(Deserialize<BeatmapDifficulty>(files.Find(name)!, out sourceFileSha256));
                     }
                     catch (JsonException ex)
                     {
@@ -190,6 +195,9 @@ namespace OpenRT.Beatmaps
 
                     diff.ParentSet = set;
                     diff.EntryName = name;
+                    diff.SourceFileSha256 = sourceFileSha256;
+                    diff.ReadingVersion = ChartReading.Version;
+                    diff.SourceChart = "";
                     diff.BackgroundEntryName = FindEntry(files, diff.BgFile)?.Name ?? set.BackgroundEntryName;
                     diff.Summarize();
                     NotesIdentity.Give(diff);
@@ -273,6 +281,9 @@ namespace OpenRT.Beatmaps
             difficulty.ChartHash = full.ChartHash;
             difficulty.FirstTicks = full.FirstTicks;
             difficulty.RatingHash = full.RatingHash;
+            difficulty.SourceFileSha256 = full.SourceFileSha256;
+            difficulty.ReadingVersion = full.ReadingVersion;
+            difficulty.SourceChart = full.SourceChart;
             difficulty.HasNoIdentity = full.HasNoIdentity;
             difficulty.HasUnknownPlayData = full.HasUnknownPlayData;
             difficulty.OverallDifficulty = full.OverallDifficulty;
@@ -318,7 +329,8 @@ namespace OpenRT.Beatmaps
             {
                 using var files = SongFiles.OpenArchive(set.ArchivePath);
                 var entry = files.Find(difficulty.EntryName);
-                var full = entry == null ? null : Cleaned(Deserialize<BeatmapDifficulty>(entry));
+                string sourceFileSha256 = "";
+                var full = entry == null ? null : Cleaned(Deserialize<BeatmapDifficulty>(entry, out sourceFileSha256));
                 if (full == null)
                 {
                     Console.WriteLine($"[ERROR] ERR_RTM_DIFFICULTY_MISSING: {difficulty.EntryName} is no longer in {set.ArchivePath}");
@@ -329,6 +341,9 @@ namespace OpenRT.Beatmaps
                 full.Notes = full.Notes.OrderBy(n => n.StartTime).ToList();
                 full.ParentSet = set;
                 full.EntryName = difficulty.EntryName;
+                full.SourceFileSha256 = sourceFileSha256;
+                full.ReadingVersion = ChartReading.Version;
+                full.SourceChart = "";
                 full.TimingPoints = new List<TimingPoint>(set.TimingPoints);
                 full.Summarize();
                 NotesIdentity.Give(full);
@@ -586,6 +601,14 @@ namespace OpenRT.Beatmaps
         private static T? Deserialize<T>(SongFile entry)
         {
             using var reader = new StreamReader(entry.OpenRead(ChartImportUtilities.MaxRhythmTyperFileBytes));
+            return RtmJson.Read<T>(reader);
+        }
+
+        private static T? Deserialize<T>(SongFile entry, out string sourceFileSha256)
+        {
+            byte[] rawBytes = entry.ReadAll(ChartImportUtilities.MaxRhythmTyperFileBytes);
+            sourceFileSha256 = ChartReading.Sha256Of(rawBytes);
+            using var reader = new StreamReader(new MemoryStream(rawBytes, writable: false));
             return RtmJson.Read<T>(reader);
         }
 

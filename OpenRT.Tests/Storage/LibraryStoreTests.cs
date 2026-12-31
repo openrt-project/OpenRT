@@ -9,6 +9,7 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Storage;
 
 namespace OpenRT.Tests.Storage
@@ -552,7 +553,8 @@ namespace OpenRT.Tests.Storage
                     HoldCount = 30 + d * 20,
                     CatchCount = 10 + d * 10,
                     TypingSectionCount = d,
-                    Length = TimeSpan.FromSeconds(90 + d * 15)
+                    Length = TimeSpan.FromSeconds(90 + d * 15),
+                    ReadingVersion = ChartReading.Version
                 });
             }
 

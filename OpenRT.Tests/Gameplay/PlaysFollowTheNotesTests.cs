@@ -130,8 +130,10 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(OrtrPackage.Read(game.ReplayFiles.Single()).Replay.ChartHashHex, Is.EqualTo(replaced));
         }
 
-        [Test]
-        public void TheResultsOfAnOldPlayAreNotJudgedOnTheNotesOfAReplacedFile([Values] bool replaced)
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        public void TheResultsOfAnOldPlayAreNotJudgedOnTheNotesOfAReplacedFile(bool replaced, bool hasKeptNotes)
         {
             var game = Open();
             BeatmapSet set = game.Archive(LateTap);
@@ -140,13 +142,24 @@ namespace OpenRT.Tests.Gameplay
             // Listed as after a restart, with the notes that were played.
             BeatmapSet listed = RtmParser.ReadArchive(set.ArchivePath!)!;
             if (replaced) File.Copy(game.Archive("""{"key":"s","time":3750,"type":"tap"}""").ArchivePath!, set.ArchivePath!, overwrite: true);
+            if (!hasKeptNotes)
+            {
+                game.Rig.Get<OpenRtDatabase>("database").ExecuteWriteTransaction((conn, tx) =>
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = "DELETE FROM chart_notes;";
+                    cmd.ExecuteNonQuery();
+                });
+            }
 
             game.Rig.Set("playResult", Game.BuildPastPlayResult(record, preferR7: false, canExport: true, DateTimeOffset.UtcNow));
             game.Rig.Call("HydratePastPlayTiming", game.Rig.Get<int>("resultsGeneration"), record, listed, listed.Difficulties[0]);
 
             PlayResult shown = game.Result!;
+            bool expectHydrated = !replaced || hasKeptNotes;
             Assert.That((shown.HitErrors.Count > 0, shown.TimingStatusText, shown.Score),
-                Is.EqualTo((!replaced, replaced ? Texts.Results.ErrorGraphMissing() : null, record.Score)));
+                Is.EqualTo((expectHydrated, expectHydrated ? null : Texts.Results.ErrorGraphMissing(), record.Score)));
         }
 
         [TestCase(null, 9.0)]
