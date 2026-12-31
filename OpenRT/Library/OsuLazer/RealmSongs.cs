@@ -57,11 +57,12 @@ namespace OpenRT.Library.OsuLazer
 
         /// <summary>
         /// Reads every set of the database <paramref name="copy"/> and writes those with an osu!mania chart to
-        /// <paramref name="list"/>, unless <paramref name="known"/> holds them with the same mark.
+        /// <paramref name="list"/>, unless <paramref name="known"/> holds them with the same mark. When it is null they are only
+        /// counted.
         /// </summary>
         /// <exception cref="UnknownLayoutException">The library is stored in another way.</exception>
         /// <exception cref="InvalidDataException">The file is no database, or its list would be too large.</exception>
-        public static void Write(string copy, IReadOnlyDictionary<Guid, string> known, LazerList.Writer list)
+        public static void Write(string copy, IReadOnlyDictionary<Guid, string>? known, LazerList.Writer list)
         {
             CheckFormat(copy);
             using Realm realm = Realm.GetInstance(new RealmConfiguration(copy) { IsReadOnly = true, IsDynamic = true });
@@ -71,7 +72,7 @@ namespace OpenRT.Library.OsuLazer
             bool hasMd5 = Has(realm, Md5);
             bool hasKeys = Has(realm, Difficulty) && Has(realm, Keys);
 
-            var gone = new HashSet<Guid>(known.Keys);
+            var gone = new HashSet<Guid>(known?.Keys ?? []);
             int total = 0, leftOut = 0;
             foreach (IRealmObjectBase set in realm.DynamicApi.All("BeatmapSet"))
             {
@@ -87,6 +88,8 @@ namespace OpenRT.Library.OsuLazer
                     continue;
                 }
                 if (mania.Count == 0) continue;
+                total++;
+                if (known == null) continue;
 
                 long offset = hasOffset ? set.DynamicApi.Get<long?>(OnlineOffset.Name) ?? 0 : 0;
                 long online = set.DynamicApi.Get<long?>("OnlineID") ?? 0;
@@ -95,7 +98,6 @@ namespace OpenRT.Library.OsuLazer
                     set.DynamicApi.Get<DateTimeOffset?>("DateAdded") ?? DateTimeOffset.UnixEpoch,
                     mania, ReadFiles(files, ref leftOut));
                 if (!known.TryGetValue(read.Id, out string? mark) || mark != read.ComputeMark()) list.Add(read);
-                total++;
                 gone.Remove(read.Id);
             }
             list.Finish([.. gone], total, leftOut);

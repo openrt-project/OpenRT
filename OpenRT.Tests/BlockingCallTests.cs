@@ -38,9 +38,9 @@ namespace OpenRT.Tests
             ("One file or folder of the game, once, when the player asks for it: adding a song folder, importing or saving "
                 + "a skin or a rule set, exporting a replay, reloading the words or the looks. None grows with the library.", new[]
             {
-                "ChartLibrary.ChangeExternalFolders -> File.Copy",
-                "ChartLibrary.ChangeExternalFolders -> File.Delete",
-                "ChartLibrary.ChangeExternalFolders -> File.WriteAllText",
+                "ChartLibrary.ChangeSettings -> File.Copy",
+                "ChartLibrary.ChangeSettings -> File.Delete",
+                "ChartLibrary.ChangeSettings -> File.WriteAllText",
                 "FileReplacement.Move -> Thread.Sleep",
                 "FluentFiles.Read -> Directory.GetFiles",
                 "FluentFiles.Read -> File.ReadAllText",

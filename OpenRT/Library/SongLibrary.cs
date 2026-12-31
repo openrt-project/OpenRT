@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
+using OpenRT.Library.OsuLazer;
 using OpenRT.Storage;
 
 namespace OpenRT.Library
@@ -37,8 +38,16 @@ namespace OpenRT.Library
         // Whether each folder the player named was away when a scan last looked for it.
         private readonly ConcurrentDictionary<string, bool> foldersAway = new(StringComparer.Ordinal);
         private volatile bool foldersUnread;
+        // The places of the last scan that came to its end, for one that asks osu!lazer alone; null where osu!lazer was.
+        private IReadOnlyList<SongSource?>? places;
+        private bool placesWhole;
+        private volatile CancellationTokenSource turn = new();
 
-        internal readonly record struct Kept(long Length, long WriteTicks, string Stamp, bool IsFolder, BeatmapSet Set);
+        /// <summary>
+        /// A song as a scan took it: what it was like, the set made of it, when it was written, and the number of its source in
+        /// that scan.
+        /// </summary>
+        internal readonly record struct Kept(long Length, long WriteTicks, string Stamp, bool IsFolder, BeatmapSet Set, DateTime Written, int Source = -1);
 
         public SongLibrary(string dataRoot, LibraryStore store)
         {
@@ -63,6 +72,9 @@ namespace OpenRT.Library
 
         /// <summary>The places songs come from; null takes those of the data folder.</summary>
         internal Func<IReadOnlyList<SongSource>>? Sources { get; init; }
+
+        /// <summary>The osu!lazer library, whose songs come after those of every other place; null for none.</summary>
+        internal LazerLibrary? OsuLazer { get; init; }
 
         /// <summary>Lists the folders directly in a folder of an added song folder; null reads the disk.</summary>
         internal Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? ListSubfolders { get; init; }
@@ -97,10 +109,24 @@ namespace OpenRT.Library
         internal Action<string>? ReadDone { get; init; }
 
         /// <summary>Holds the scan before its next folder or song until <see cref="Resume"/>: reading songs would stutter a play.</summary>
-        public void Pause() => running.Reset();
+        public void Pause()
+        {
+            running.Reset();
+            turn.Cancel();
+        }
 
         /// <summary>Continues a scan after <see cref="Pause"/>.</summary>
-        public void Resume() => running.Set();
+        public void Resume()
+        {
+            if (turn.IsCancellationRequested) turn = new CancellationTokenSource();
+            running.Set();
+        }
+
+        /// <summary>
+        /// Canceled by <see cref="Pause"/>, for a reading of osu!'s database, which cannot be held on its way: it ends then and
+        /// begins again after <see cref="Resume"/>.
+        /// </summary>
+        internal CancellationToken Turn => turn.Token;
 
         /// <summary>
         /// Every set in the library, sorted by title; a set found twice (same set key) keeps its newest copy. The folders
@@ -109,10 +135,15 @@ namespace OpenRT.Library
         /// replaced since its last call, at most about once a second. Both are called on the calling thread. After
         /// <paramref name="cancel"/> or <see cref="Dispose"/> it returns what it has, and marks nothing as missing.
         /// </summary>
+        /// <param name="onlyOsuLazer">
+        /// Whether to ask only the osu!lazer library, and to take every other song as the scan before did, without a look at the
+        /// disk. After a scan that did not come to its end, and as the first one, it asks every place all the same.
+        /// </param>
         public List<BeatmapSet> Load(
             Action<LibraryProgress>? progress = null,
             Action<IReadOnlyList<BeatmapSet>>? portion = null,
-            CancellationToken cancel = default)
+            CancellationToken cancel = default,
+            bool onlyOsuLazer = false)
         {
             lock (loadLock)
             {
@@ -128,13 +159,35 @@ namespace OpenRT.Library
                 bool settingsRead = true;
                 void Unread() => settingsRead = false;
                 using var either = CancellationTokenSource.CreateLinkedTokenSource(stop.Token, cancel);
-                var sources = Sources?.Invoke() ?? DataSources(Unread);
-                foldersUnread = !settingsRead;
-                var scan = new LibraryScan(this, sources, known, progress, portion, either.Token);
+                var before = onlyOsuLazer ? places : null;
+                places = null;
+                List<SongSource> sources = before != null ? AsBefore(before) : [.. Sources?.Invoke() ?? DataSources(Unread)];
+                bool foldersRead = before != null ? !foldersUnread : settingsRead;
+                var osu = OsuLazer?.Source(known, ReadBy, Unread, () => CancellationTokenSource.CreateLinkedTokenSource(turn.Token, either.Token));
+                if (osu != null) sources.Add(osu);
+                // Its songs are hidden, not gone, while the player has switched them off.
+                bool hidden = OsuLazer != null && osu == null
+                    && known.Values.Any(song => song.SourceKind == LazerSongFiles.SourceKind && song.SetKey.Length > 0);
+                foldersUnread = !foldersRead || !settingsRead;
+
+                var scan = new LibraryScan(this, sources, known, progress, portion, either.Token, before == null ? null : LazerSongFiles.SourceKind);
                 var sets = scan.Run();
-                LastScanWhole = settingsRead && scan.Whole;
+                placesWhole = (before == null || placesWhole) && foldersRead && scan.IsWhole(LazerSongFiles.SourceKind, others: true);
+                LastScanWhole = placesWhole && settingsRead && !hidden && scan.IsWhole(LazerSongFiles.SourceKind, others: false);
+                if (!either.IsCancellationRequested) places = sources.Select(source => source is LazerSource ? null : source).ToList();
                 return sets;
             }
+        }
+
+        // The places of the scan before with the songs it took from each. Their order stays, which decides between two copies.
+        private List<SongSource> AsBefore(IReadOnlyList<SongSource?> before)
+        {
+            var songs = before.Select(_ => new Dictionary<string, FoundSong>(StringComparer.Ordinal)).ToList();
+            foreach (var (path, song) in kept)
+            {
+                if (song.Source >= 0) songs[song.Source][path] = new FoundSong(song.Length, song.WriteTicks, song.Stamp, song.Written, song.IsFolder);
+            }
+            return before.Select((place, i) => place == null ? null : new KeptSource(place, songs[i])).OfType<SongSource>().ToList();
         }
 
         /// <summary>The order of the library: by title, then artist; the set key settles what is equal in both.</summary>
@@ -242,12 +295,14 @@ namespace OpenRT.Library
                         : now.IsFolder ? ChartIndexEntry.FromFolder(set!)
                         : ChartIndexEntry.From(set!, now.Length, now.WriteTicks);
                     upsert.IsFolder = now.IsFolder;
+                    // One that could not be read says nothing of its source itself.
+                    if (source.SourceKind is { } kind) upsert.SourceKind = kind;
                     upsert.Length = now.Length;
                     // The newest write of a folder is worked out on every scan and only recorded here.
                     upsert.WriteTicks = now.IsFolder ? now.Written.Ticks : now.WriteTicks;
                     upsert.Stamp = now.Stamp;
                     upsert.ReadBy = ReadBy;
-                    if (readable) keep = new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, set!);
+                    if (readable) keep = new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, set!, now.Written);
                 }
                 return new Taken(readable ? set : null, now.Written, There: true, Upsert: upsert, Held: !readable && !recorded, Keep: keep);
             }
@@ -263,10 +318,16 @@ namespace OpenRT.Library
             kept.TryGetValue(path, out var old)
             && old.IsFolder == now.IsFolder
             && old.Length == now.Length && old.WriteTicks == now.WriteTicks && old.Stamp == now.Stamp
-                ? old
-                : new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, make());
+                ? old with { Written = now.Written }
+                : new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, make(), now.Written);
 
         internal void Keep(string path, Kept song) => kept[path] = song;
+
+        // A song that is there and not in the result is in none of the places a scan of osu!lazer alone takes as they were.
+        internal void KeepOutOfPlace(string path)
+        {
+            if (kept.TryGetValue(path, out var song)) kept[path] = song with { Source = -1 };
+        }
 
         /// <summary>
         /// The songs for when the library could not be read: those that the scan read before it failed, which the database
