@@ -252,8 +252,11 @@ namespace OpenRT.Graphics.Fonts
                     }
                     finally
                     {
+                        double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                         if (priority == TextPriority.Budgeted)
-                            policy.ChargeBudgetedLine(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                            policy.ChargeBudgetedLine(elapsed);
+                        else
+                            policy.Charge(elapsed);
                     }
                 }
             }
@@ -298,8 +301,7 @@ namespace OpenRT.Graphics.Fonts
                 }
                 finally
                 {
-                    if (priority == TextPriority.Budgeted)
-                        policy.Charge(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    policy.Charge(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                 }
             }
 

@@ -545,7 +545,7 @@ namespace OpenRT
         private readonly object scoreReadsLock = new();
         private readonly List<Task> scoreReads = new();
         private volatile bool scoreReadsEnded;
-        private ScoreQueryKey? pendingScoreQueryKey;
+        private volatile ScoreQueryKey? pendingScoreQueryKey;
         private double pendingScoreQuerySinceMs;
         private int scoreReadGeneration;
         private volatile bool isRunning = true;
@@ -9727,7 +9727,10 @@ namespace OpenRT
 
             var cached = cachedSongSelectScores;
             if (cached != null && cached.Key == key)
+            {
+                CancelPendingSongSelectScoreRead();
                 return (cached.Rows, cached.State, cached.StatusText, r7, allSpeeds, chartKey, false);
+            }
 
             if (playStore == null)
                 return (Array.Empty<ScoreRow>(), ScoreListState.Empty, diff.HasNoIdentity ? Texts.SongSelect.PlaysUnsavable() : null, r7, allSpeeds, chartKey, false);
@@ -9742,6 +9745,17 @@ namespace OpenRT
             }
 
             return (Array.Empty<ScoreRow>(), ScoreListState.Loading, null, r7, allSpeeds, chartKey, false);
+        }
+
+        private void CancelPendingSongSelectScoreRead()
+        {
+            if (pendingScoreQueryKey == null) return;
+            lock (scoreReadsLock)
+            {
+                if (pendingScoreQueryKey == null) return;
+                pendingScoreQueryKey = null;
+                Interlocked.Increment(ref scoreReadGeneration);
+            }
         }
 
         private double EnsureSongSelectScoresLoading(ScoreQueryKey key, bool hasNoIdentity, double nowMs)

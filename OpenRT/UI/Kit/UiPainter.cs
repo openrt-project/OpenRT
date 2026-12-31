@@ -521,16 +521,16 @@ namespace OpenRT.UI.Kit
         }
 
         /// <summary>
-        /// A song's art cropped to fill <paramref name="r"/>, keeping the previous ready cover during a brief grace window on
-        /// shared cover slots (<paramref name="slot"/> or large covers) and crossfading smoothly when the next art arrives, or
-        /// drawing the song tint (<see cref="ArtPlaceholder"/>) when the song has no art or loading exceeds the grace window.
-        /// Returns how the art stood in this frame.
+        /// A song's art cropped to fill <paramref name="r"/>, keeping the previous ready cover during a brief grace window when
+        /// an explicit <paramref name="slot"/> is given and crossfading smoothly when the next art arrives, or drawing the song
+        /// tint (<see cref="ArtPlaceholder"/>) when the song has no art or loading exceeds the grace window. Returns how the art
+        /// stood in this frame.
         /// </summary>
         /// <param name="path">The art file; null or empty when the song has none (yet).</param>
         /// <param name="pending">With no <paramref name="path"/>: whether the art is still being unpacked, so it may yet appear.</param>
         /// <param name="seed">Picks the tint (<see cref="ArtPlaceholder.SeedOf"/>).</param>
         /// <param name="tintWhenMissing">False draws nothing for a song without art, leaving the caller its own stand-in.</param>
-        /// <param name="slot">Optional shared slot key (such as hero cover or player cover) so quick song switches keep the previous cover without flashing a placeholder.</param>
+        /// <param name="slot">Optional explicit slot key (such as hero cover or player cover) so single-cover slots keep the previous cover without flashing a placeholder; leave null for multi-card grids and list rows.</param>
         public ArtState SongArt(RectangleF r, string? path, bool pending, uint seed, float radius, bool tintWhenMissing = true, string? slot = null)
         {
             bool hasPath = !string.IsNullOrEmpty(path);

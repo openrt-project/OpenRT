@@ -408,7 +408,7 @@ namespace OpenRT.UI.Screens
             return new RectangleF(r.X, top, r.Width, Math.Max(0f, bottom - top));
         }
 
-        private static void Cover(UiPainter p, RectangleF r, MusicSong song, float radius, int distance, SongArtLoader? art)
+        private static void Cover(UiPainter p, RectangleF r, MusicSong song, float radius, int distance, SongArtLoader? art, string? slot = null)
         {
             var set = song.Set;
             string? path = song.Difficulty.BackgroundFilePath ?? set.BackgroundFilePath;
@@ -418,7 +418,7 @@ namespace OpenRT.UI.Screens
                 art.Request(set, distance);
                 pending = !art.IsUnpacked(set);
             }
-            p.SongArt(r, path, pending, ArtPlaceholder.SeedOf(song.Title, song.Artist), radius);
+            p.SongArt(r, path, pending, ArtPlaceholder.SeedOf(song.Title, song.Artist), radius, slot: slot);
         }
 
         private static void Scrollbar(UiPainter p, RectangleF track, float scroll, float content)
@@ -459,12 +459,12 @@ namespace OpenRT.UI.Screens
 
             if (now.Song is not { } song)
             {
-                p.SongArt(cover, null, false, ArtPlaceholder.SeedOf("", ""), radius);
+                p.SongArt(cover, null, false, ArtPlaceholder.SeedOf("", ""), radius, slot: "music-now");
                 p.Text(Texts.Music.SongGone(), textLeft, 120f, 28f, c.Text, FontFace.Display, FontWeight.Bold);
                 return;
             }
 
-            Cover(p, cover, song, radius, -1, art);
+            Cover(p, cover, song, radius, -1, art, slot: "music-now");
             p.Text(p.Fit(song.Title, textWidth, 28f, FontFace.Display, FontWeight.Bold), textLeft, 116f, 28f, c.Text, FontFace.Display, FontWeight.Bold);
             p.Text(p.Fit(song.Artist, textWidth, 18f), textLeft, 156f, 18f, c.Muted);
 

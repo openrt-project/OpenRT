@@ -435,7 +435,7 @@ namespace OpenRT.UI.Screens
             return order;
         }
 
-        private bool HasScoresLocked() => hasLibraryForScores && scoreState == ScoreListState.Ready && scoreCount > 0;
+        private bool HasScoresLocked() => hasLibraryForScores && !scoresStale && scoreState == ScoreListState.Ready && scoreCount > 0;
 
         private bool HasScoreModeLocked() => hasLibraryForScores && ((scoreState == ScoreListState.Ready && scoreCount > 0) || isR7Scores);
 
@@ -993,7 +993,7 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
-                if (scoresStale || !HasScoresLocked() || index < 0 || index >= scoreCount) return false;
+                if (!HasScoresLocked() || index < 0 || index >= scoreCount) return false;
                 selectedScoreIndex = index;
                 EnsureSelectedScoreVisibleLocked();
             }
@@ -1007,7 +1007,7 @@ namespace OpenRT.UI.Screens
             int index;
             lock (sync)
             {
-                if (scoresStale || focusStop != SongSelectFocus.Scores || !HasScoresLocked() || selectedScoreIndex < 0 || selectedScoreIndex >= scoreCount)
+                if (focusStop != SongSelectFocus.Scores || !HasScoresLocked() || selectedScoreIndex < 0 || selectedScoreIndex >= scoreCount)
                     return false;
                 index = selectedScoreIndex;
             }
@@ -1483,7 +1483,7 @@ namespace OpenRT.UI.Screens
             {
                 pillCount = hits.Count(h => h.Action == SongSelectHit.PillAction);
                 activePill = selectedPill;
-                focusedScore = !scoresStale && HasScoresLocked() ? selectedScoreIndex : -1;
+                focusedScore = HasScoresLocked() ? selectedScoreIndex : -1;
                 // A list that is being dragged or glides is not being pointed at, nor is what an open list of modes or popover covers.
                 pointer = drag.Phase is DragPhase.Dragging or DragPhase.Gliding ? null : hover;
                 if (modeMenuOpen && pointer is { } covering && hits.Any(h => h.Action == SongSelectHit.ModeMenuAreaAction && h.Rect.Contains(covering)))

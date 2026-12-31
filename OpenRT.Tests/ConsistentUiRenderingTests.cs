@@ -198,14 +198,32 @@ namespace OpenRT.Tests
                 return loadedA.ScoreState == ScoreListState.Ready && !loadedA.ScoresStale;
             }, "chart A scores to load");
 
-            // Layer 1: SongSelectScreen rejects both SelectScore and ActivateFocusedScore while scoresStale is true.
+            // Layer 1: SongSelectScreen demotes Scores focus, omits Scores from Tab order (keeping ScoreMode reachable),
+            // and rejects MoveScoreSelection, SelectScore, and ActivateFocusedScore while scoresStale is true.
             var fired = new List<int>();
             var screen = new SongSelectScreen(Path.GetTempPath());
             screen.OnScoreSelected += fired.Add;
-            screen.SyncScores(loadedA.Scores, ScoreListState.Ready, r7Mode: false, chartKey: "chart-b", stale: true);
+            screen.SyncScores(loadedA.Scores, ScoreListState.Ready, r7Mode: false, chartKey: "chart-a", stale: false);
             screen.SetFocus(SongSelectFocus.Scores);
+            Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.Scores));
+
+            screen.SyncScores(loadedA.Scores, ScoreListState.Ready, r7Mode: false, chartKey: "chart-b", stale: true);
+            Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.ScoreMode), "stale sync must demote Scores focus to ScoreMode");
+
+            screen.SetFocus(SongSelectFocus.Scores);
+            Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.ScoreMode), "SetFocus(Scores) must demote while stale");
+
+            var forwardStops = new List<SongSelectFocus>();
+            for (int i = 0; i < 10; i++) { screen.MoveFocus(1); forwardStops.Add(screen.FocusedStop); }
+            var backwardStops = new List<SongSelectFocus>();
+            for (int i = 0; i < 10; i++) { screen.MoveFocus(-1); backwardStops.Add(screen.FocusedStop); }
+
             Assert.Multiple(() =>
             {
+                Assert.That(forwardStops, Does.Not.Contain(SongSelectFocus.Scores), "Tab must skip stale score rows");
+                Assert.That(backwardStops, Does.Not.Contain(SongSelectFocus.Scores), "Shift+Tab must skip stale score rows");
+                Assert.That(forwardStops, Does.Contain(SongSelectFocus.ScoreMode), "ScoreMode stays reachable while stale");
+                Assert.That(screen.MoveScoreSelection(1), Is.False);
                 Assert.That(screen.SelectScore(0), Is.False);
                 Assert.That(screen.ActivateFocusedScore(), Is.False);
                 Assert.That(fired, Is.Empty);
@@ -619,6 +637,158 @@ namespace OpenRT.Tests
             policy.SyncBudgetMs = 0.0;
             policy.BeginFrame();
             Assert.That(policy.RasteriseNow(TextPriority.Budgeted), Is.False, "fast scroll (SyncBudgetMs = 0) defers all budgeted lines");
+        }
+
+        [Test]
+        public void ReturningToCachedChartCancelsInFlightStaleScoreWorker()
+        {
+            using var rig = new ScreenRig();
+            rig.Skins.PlayerProfileId.Value = LocalProfileId;
+            rig.Skins.PlayerName.Value = "Nova";
+            SetupCharts(rig);
+            var chartA = rig.Charts.Items[0].Difficulty;
+            var chartB = rig.Charts.Items.Count > 1
+                ? rig.Charts.Items[1].Difficulty
+                : new BeatmapDifficulty
+                {
+                    ParentSet = chartA.ParentSet,
+                    Name = "SlowChart",
+                    Mode = GameMode.Vsrg,
+                    KeyCount = 4,
+                    ChartHash = new string('d', 64)
+                };
+
+            var store = rig.Get<PlayStore>("playStore");
+            store.UpsertAsync(MakePlay("chartA", chartA.ChartHash!, 1000, 965_000, 98_800_00)).GetAwaiter().GetResult();
+
+            SongSelectInput loadedA = null!;
+            HangGuard.Until(() =>
+            {
+                loadedA = (SongSelectInput)rig.Call("SongSelectInputNow")!;
+                return loadedA.ScoreState == ScoreListState.Ready && !loadedA.ScoresStale;
+            }, "chart A scores to load");
+
+            // Simulate an in-flight slow worker for chart B at generation genB.
+            var keyType = typeof(Game).GetNestedType("ScoreQueryKey", BindingFlags.NonPublic)!;
+            object pendingKeyB = Activator.CreateInstance(keyType, new object?[]
+            {
+                chartB.ChartHash ?? "", chartB.SourceFileSha256 ?? "", chartB.SourceChart ?? "",
+                chartB.Keymode, false, false, 1000,
+                rig.Get<int>("playSaveGeneration"), 0, rig.Get<int>("avatarGeneration"), null
+            })!;
+            object scoreReadsLock = rig.Get<object>("scoreReadsLock");
+            int genB;
+            lock (scoreReadsLock)
+            {
+                genB = rig.Get<int>("scoreReadGeneration") + 1;
+                rig.Set("scoreReadGeneration", genB);
+                rig.Set("pendingScoreQueryKey", pendingKeyB);
+                rig.Set("pendingScoreQuerySinceMs", 2000.0);
+            }
+
+            // Returning to cached chart A cancels chart B's pending query and bumps scoreReadGeneration.
+            var returnedA = (ITuple)rig.Call("ResolveSongSelectScoresAt", LibraryState.Loaded, chartA, 2040.0)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That((ScoreListState)returnedA[1]!, Is.EqualTo(ScoreListState.Ready));
+                Assert.That((bool)returnedA[6]!, Is.False);
+                Assert.That(rig.Get<object?>("pendingScoreQueryKey"), Is.Null, "pending query must be cleared on cache hit");
+                Assert.That(rig.Get<int>("scoreReadGeneration"), Is.GreaterThan(genB), "generation must advance to invalidate stale worker");
+            });
+
+            // When the stale worker for chart B eventually finishes with genB, it must NOT overwrite chart A's cached rows.
+            Func<List<PlayRecord>> staleFetch = () => new List<PlayRecord> { MakePlay("chartB", chartB.ChartHash!, 1000, 800_000, 91_000_00) };
+            rig.Call("ExecuteSongSelectScoreRead", staleFetch, pendingKeyB, false, LocalProfileId, "Nova", "", null, genB);
+
+            var stillA = (ITuple)rig.Call("ResolveSongSelectScoresAt", LibraryState.Loaded, chartA, 2060.0)!;
+            Assert.That(((IReadOnlyList<ScoreRow>)stillA[0]!).Single().ReplayPath, Is.EqualTo("Replays/2026-12/chartA.ortr"));
+        }
+
+        [Test]
+        public void MultiCardLargeCoversWithNullSlotDoNotCollideOrStickBusyFade()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-multicard-cover-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var paths = new string[4];
+                for (int i = 0; i < paths.Length; i++)
+                {
+                    paths[i] = Path.Combine(tempDir, $"card-{i}.png");
+                    File.WriteAllBytes(paths[i], TestImages.Png(new RgbaImage(64, 36, new RgbaPixel((byte)(40 + i * 50), 90, (byte)(220 - i * 40), 255))));
+                }
+
+                using var images = new UiImageCache(canvas.Renderer.TextureManager) { LazyLoading = true };
+                // Match GetMapsView card dimensions (292x138 = 40,296 px > LargeArtPixels).
+                const int cardW = 292, cardH = 138;
+                Assert.That(cardW * cardH, Is.GreaterThan(UiImageCache.LargeArtPixels));
+
+                void StepFrame(double clockSeconds)
+                {
+                    canvas!.Renderer.Begin(canvas.Target.Framebuffer, new RgbaFloat(0f, 0f, 0f, 1f));
+                    images.ClockSeconds = clockSeconds;
+                    images.BeginFrame();
+                    canvas.Renderer.End(present: false);
+                }
+
+                // Request all 4 large cards in the same frame with slot: null until every card is uploaded.
+                var views = new ArtView[paths.Length];
+                double clock = 1.0;
+                HangGuard.Until(() =>
+                {
+                    StepFrame(clock);
+                    clock += 0.016;
+                    for (int i = 0; i < paths.Length; i++)
+                        views[i] = images.CoverArt(paths[i], cardW, cardH, pending: false, slot: null);
+                    return views.All(v => v.State == ArtState.Ready);
+                }, "all 4 multi-card covers to upload");
+
+                // Advance past placeholder hand-over so normal fades settle, then check steady-state frames.
+                clock += ArtPlaceholder.HandOverSeconds + 0.05;
+                var tracker = new BusyTracker();
+                UiBusy.Track(tracker);
+                try
+                {
+                    StepFrame(clock);
+                    for (int i = 0; i < paths.Length; i++)
+                        views[i] = images.CoverArt(paths[i], cardW, cardH, pending: false, slot: null);
+                    _ = tracker.TakeFrame();
+
+                    StepFrame(clock + 0.016);
+                    for (int i = 0; i < paths.Length; i++)
+                        views[i] = images.CoverArt(paths[i], cardW, cardH, pending: false, slot: null);
+                    var busy = tracker.TakeFrame();
+
+                    Assert.Multiple(() =>
+                    {
+                        Assert.That(views.Select(v => v.Texture).Distinct().Count(), Is.EqualTo(paths.Length),
+                            "each card must keep its own distinct texture without cross-card slot collision");
+                        Assert.That(views.All(v => v.PreviousTexture == null && v.PreviousOpacity == 0f && v.PlaceholderOpacity == 0f), Is.True,
+                            "null-slot multi-card covers must never crossfade against sibling cards");
+                        Assert.That(busy & BusySource.ArtFade, Is.EqualTo(BusySource.None),
+                            "multi-card grid must not leave BusySource.ArtFade permanently active");
+                    });
+                }
+                finally
+                {
+                    UiBusy.Track(null);
+                }
+
+                // Cover() clears lastShown when transitioning to a song with no art (!pending), so a subsequent unpacking
+                // song (pending: true) does not resurrect the older song's backdrop.
+                images.LazyLoading = false;
+                StepFrame(10.0);
+                var backdropA = images.Cover(paths[0], 480, 270, 0f, pending: false);
+                Assert.That(backdropA, Is.Not.Null);
+                Assert.That(images.Cover(null, 480, 270, 0f, pending: false), Is.Null);
+                Assert.That(images.Cover(null, 480, 270, 0f, pending: true), Is.Null,
+                    "no-art song must clear backdrop stand-in so later pending unpack does not show an older song");
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+            }
         }
     }
 }

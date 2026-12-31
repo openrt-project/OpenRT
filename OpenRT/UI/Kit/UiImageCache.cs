@@ -137,9 +137,14 @@ namespace OpenRT.UI.Kit
             string? slot = large ? $"cover|{width}|{height}|{blur}" : null;
             if (string.IsNullOrEmpty(path))
             {
-                if (!pending || slot == null) return null;
+                if (slot == null) return null;
                 lock (sync)
                 {
+                    if (!pending)
+                    {
+                        lastShown.Remove(slot);
+                        return null;
+                    }
                     return lastShown.TryGetValue(slot, out var previousKey) && covers.Contains(previousKey)
                         ? covers.Get(previousKey, () => null)
                         : null;
@@ -151,16 +156,18 @@ namespace OpenRT.UI.Kit
 
         /// <summary>
         /// The image cropped to fill <paramref name="width"/>×<paramref name="height"/> pixels, with what a screen needs to draw
-        /// its placeholder or transition from the slot's previous ready cover: while a new cover unpacks or decodes within
-        /// <see cref="CoverGraceSeconds"/>, a shared cover slot keeps its previous ready texture instead of flashing the
-        /// placeholder shimmer, then crossfades smoothly into the new texture once uploaded. Falls back to the placeholder when
-        /// the song has no art or loading exceeds the grace window. Draw thread; with <see cref="LazyLoading"/> on it never blocks on a decode.
+        /// its placeholder or transition from a shared slot's previous ready cover: when the caller passes an explicit non-null
+        /// <paramref name="slot"/>, the slot keeps its previous ready texture while the next cover unpacks or decodes within
+        /// <see cref="CoverGraceSeconds"/> instead of flashing the placeholder shimmer, then crossfades smoothly into the new
+        /// texture once uploaded. Multi-card views leave <paramref name="slot"/> null so sibling cards never share state. Falls
+        /// back to the placeholder when the song has no art or loading exceeds the grace window. Draw thread; with
+        /// <see cref="LazyLoading"/> on it never blocks on a decode.
         /// </summary>
         public ArtView CoverArt(string? path, int width, int height, bool pending = false, string? slot = null)
         {
             if (width <= 0 || height <= 0) return new ArtView(null, ArtState.Missing, 1f);
             bool large = (long)width * height > LargeArtPixels;
-            string? effectiveSlot = slot ?? (large ? $"coverart|{width}|{height}" : null);
+            string? effectiveSlot = slot;
             if (string.IsNullOrEmpty(path))
             {
                 lock (sync)
