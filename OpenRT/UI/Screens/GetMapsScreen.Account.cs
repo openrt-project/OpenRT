@@ -31,6 +31,7 @@ namespace OpenRT.UI.Screens
         // Whether the card has the page, and the control that had the focus before it took it.
         private bool cardUp;
         private GetMapsFocus beforeCard = GetMapsFocus.List;
+        private int indexBeforeCard;
         // What the player asked of the account and has not been told the outcome of.
         private bool signingIn;
         private bool signingOutEverywhere;
@@ -137,7 +138,7 @@ namespace OpenRT.UI.Screens
 
         private void ShowCard()
         {
-            beforeCard = focus == GetMapsFocus.Account ? GetMapsFocus.List : focus;
+            (beforeCard, indexBeforeCard) = focus == GetMapsFocus.Account ? (GetMapsFocus.List, 0) : (focus, focusIndex);
             panel = GetMapsPanel.None;
             askingSignOut = false;
             CancelPointer();
@@ -149,8 +150,11 @@ namespace OpenRT.UI.Screens
         private void LeaveCard()
         {
             ForgetPassword();
-            focus = beforeCard;
-            if (IsLineGone) focus = DefaultFocus();
+            (focus, focusIndex) = (beforeCard, indexBeforeCard);
+            // The downloads went on meanwhile: the line may be folded away, or have nothing left to fold.
+            if (focus == GetMapsFocus.Queue && !IsLine(focusedMap)) FocusNearest(list);
+            if (focus == GetMapsFocus.QueueDone && !list.FoldsFinished) focusIndex = 1;
+            if (IsLineGone) (focus, focusIndex) = (DefaultFocus(), 0);
             if (service.Search.State.Query != BuildQuery()) Ask();
         }
 

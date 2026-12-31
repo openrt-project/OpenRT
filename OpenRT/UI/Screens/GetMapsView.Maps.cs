@@ -406,9 +406,7 @@ namespace OpenRT.UI.Screens
         private void DrawDetails(UiPainter p, GetMapsViewModel m, double preview)
         {
             var c = p.Skin.Colours;
-            float bottom = ShowsDownloads(m) ? QueuePanel(m.Queue.Count).Y - 18f : Bottom;
-            var panel = new RectangleF(SideLeft, ShopPanel.Y, SideWidth, bottom - ShopPanel.Y);
-            p.Panel(panel);
+            var panel = DetailsArea;
             float left = panel.X + 22f, right = panel.Right - 22f;
             var thumb = new RectangleF(left, panel.Y + 20f, 150f, 150f);
             if (m.Page == GetMapsPage.Loading)
@@ -516,128 +514,6 @@ namespace OpenRT.UI.Screens
                 y += DetailLevel;
             }
             return y;
-        }
-
-        // ---------------------------------------------------------------- downloads
-
-        // Without an account, a download and a measured free space there is nothing to show at the bottom right. With an account
-        // the box is there before the day's limit is known.
-        private static bool ShowsDownloads(GetMapsViewModel m) => m.Queue.Count > 0 || m.FreeLine != null || m.Account != null;
-
-        private void DrawDownloads(UiPainter p, GetMapsViewModel m)
-        {
-            if (!ShowsDownloads(m)) return;
-            var c = p.Skin.Colours;
-            var panel = QueuePanel(m.Queue.Count);
-            p.Panel(panel);
-            float left = panel.X + 18f, right = panel.Right - 18f;
-            if (m.Queue.Count > 0) p.Divider(left, panel.Bottom - QueueFoot, right - left);
-            void FootLine(int row, string label, string value, bool low, bool explained)
-            {
-                float middle = panel.Bottom - 24f - (1 - row) * FootRow;
-                var colour = low ? Warning(p, c.Surface) : c.Muted;
-                float after = left + p.TextMiddle(label, left, middle, 15f, colour);
-                if (explained) p.InfoIcon(after + 7f + InfoSize / 2f, middle, InfoSize, colour);
-                p.TextMiddle(value, right, middle, 15f, low ? colour : c.Text, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
-            }
-            if (m.FreeLine is { } free) FootLine(0, Texts.GetMaps.FreeSpace(), free.Value, m.ShortLine != null || m.Free < LittleFreeBytes, explained: false);
-            if (m.DownloadLimit is { } limit)
-            {
-                FootLine(1, Texts.GetMaps.DownloadLimit(), limit.Left.Value, limit.Few, explained: true);
-                Add(GetMapsHitKind.DownloadLimit, -1, LimitRow);
-            }
-            if (m.Queue.Count == 0) return;
-
-            using var priority = p.WithTextPriority(TextPriority.Budgeted);
-            float cy = panel.Y + 26f;
-            float x = left + p.TextMiddle(Texts.GetMaps.DownloadsHeading(), left, cy, 18f, c.Text, FontFace.Display, FontWeight.Bold) + 10f;
-            float end = right;
-            if (m.AnyFinished) end = HeaderButton(p, Texts.GetMaps.ClearFinished(), end, cy, GetMapsButton.ClearFinished);
-            if (m.AnyActive) end = HeaderButton(p, m.AllPaused ? Texts.GetMaps.ResumeAll() : Texts.GetMaps.PauseAll(), end, cy, GetMapsButton.PauseAll);
-            if (m.LeftLine is { } count) Line(p, count.Value, end - x - 4f, x, cy, 14f, c.Muted, role: UiTextRole.RowLabel);
-
-            var list = QueueList(m.Queue.Count);
-            Add(GetMapsHitKind.QueueArea, -1, list);
-            p.Renderer.PushScissor(list);
-            int first = Math.Clamp((int)(m.QueueScroll / QueuePitch), 0, m.Queue.Count - 1);
-            for (int i = first; i < m.Queue.Count; i++)
-            {
-                var row = new RectangleF(list.X, list.Y + i * QueuePitch - m.QueueScroll, list.Width, QueuePitch);
-                if (row.Y >= list.Bottom) break;
-                DrawJob(p, m, m.Queue[i], i, row, list);
-            }
-            p.Renderer.PopScissor();
-            Scrollbar(p, new RectangleF(list.Right + 4f, list.Y, 4f, list.Height), m.QueueScroll, m.Queue.Count * QueuePitch);
-        }
-
-        // What the day's limit is, over the free space, while the pointer is on its line or the keyboard focus. It stays at the
-        // right side of the page, clear of the bar under the maps with its download button.
-        private void DrawLimitTip(UiPainter p, GetMapsViewModel m)
-        {
-            bool pointed = m.Hover is { } at && LimitRow.Contains(at);
-            if (m.DownloadLimit is not { } limit || !(pointed || focused is (GetMapsHitKind.DownloadLimit, _))) return;
-            var colour = p.Skin.Colours.Surface;
-            string allowed = limit.Allowed.Value;
-            var taken = wrapped.Lines(p, limit.Taken.Value, SideWidth - 2f * TipPad, TipText, maxLines: 3);
-            float width = p.Measure(allowed, TipHeading, FontFace.Text, FontWeight.SemiBold);
-            for (int i = 0; i < taken.Count; i++) width = Math.Max(width, p.Measure(taken[i], TipText));
-
-            float height = 2f * TipPad + (1 + taken.Count) * TipLine;
-            var box = new RectangleF(SideLeft, QueuePanel(0).Y - 6f - height, width + 2f * TipPad, height);
-            KitControls.TooltipBox(p, box);
-            float x = box.X + TipPad, middle = box.Y + TipPad + TipLine / 2f;
-            p.TextMiddle(allowed, x, middle, TipHeading, colour, FontFace.Text, FontWeight.SemiBold);
-            for (int i = 0; i < taken.Count; i++) p.TextMiddle(taken[i], x, middle + (i + 1) * TipLine, TipText, colour);
-        }
-
-        private float HeaderButton(UiPainter p, string label, float right, float cy, GetMapsButton button)
-        {
-            float width = p.Measure(label, 15f, FontFace.Text, FontWeight.SemiBold) + 14f;
-            var rect = new RectangleF(right - width, cy - 13f, width, 26f);
-            p.TextMiddle(label, rect.X + 7f, cy, 15f, p.Skin.Colours.AccentOn(p.Skin.Colours.Surface, UiContrastCheck.NormalText), FontFace.Text, FontWeight.SemiBold);
-            Add(GetMapsHitKind.Button, (int)button, rect);
-            return rect.X - 4f;
-        }
-
-        private void DrawJob(UiPainter p, GetMapsViewModel m, MapJob job, int index, RectangleF row, RectangleF list)
-        {
-            var c = p.Skin.Colours;
-            float cy = row.Y + row.Height / 2f;
-            var art = new RectangleF(row.X + 2f, cy - 21f, 42f, 42f);
-            Cover(p, m, art, job.Cover, job.Seed, 8f);
-
-            float right = row.Right - 4f;
-            if (!job.Finished)
-            {
-                var cancel = new RectangleF(right - 34f, cy - 17f, 34f, 34f);
-                p.Panel(cancel, raised: true);
-                Cross(p, cancel.X + 17f, cy, c.Text);
-                AddClipped(GetMapsHitKind.QueueCancel, index, cancel, list);
-                right = cancel.X - 6f;
-            }
-            if (job.Finished || job.Failed)
-            {
-                string label = job.Finished ? Texts.Common.PlaySong() : Texts.GetMaps.TryAgain();
-                float width = p.Measure(label, 16f, FontFace.Text, FontWeight.SemiBold) + 26f;
-                var button = new RectangleF(right - width, cy - 16f, width, 32f);
-                p.Button(button, label, primary: job.Finished);
-                AddClipped(job.Finished ? GetMapsHitKind.QueuePlay : GetMapsHitKind.QueueRetry, index, button, list);
-                right = button.X - 10f;
-            }
-            else
-            {
-                var hold = new RectangleF(right - 34f, cy - 17f, 34f, 34f);
-                p.Panel(hold, raised: true);
-                if (job.Paused) p.PlayIcon(hold.X + 17f, cy, 15f, c.Text);
-                else p.PauseIcon(hold.X + 17f, cy, 15f, c.Text);
-                AddClipped(GetMapsHitKind.QueuePause, index, hold, list);
-                right = hold.X - 10f;
-            }
-
-            float x = art.Right + 12f;
-            Line(p, job.Title, right - x, x, cy - 14f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
-            Line(p, job.Detail.Value, right - x, x, cy + 5f, 14f, job.Failed ? Warning(p, c.Surface) : c.Muted, role: UiTextRole.RowLabel);
-            if (job.Active) p.Bar(new RectangleF(x, cy + 17f, right - x, 5f), job.Fraction, c.Accent);
         }
     }
 }

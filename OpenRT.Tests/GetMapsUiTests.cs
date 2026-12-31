@@ -117,27 +117,218 @@ namespace OpenRT.Tests
             page.Click(GetMapsHitKind.Card, 1);
             Assert.That(page.Maps.Model.Current?.Number, Is.EqualTo(2));
             page.Click(GetMapsHitKind.CardAction, 0);
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
             page.Until(() => page.Shows(GetMapsHitKind.QueuePause, 0), "the download in the list");
 
             page.Click(GetMapsHitKind.QueuePause, 0);
             page.Until(() => page.Maps.Model.AllPaused, "it to be paused");
-            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.PauseAll);
+            page.Click(GetMapsHitKind.QueuePause, 0);
             page.Until(() => !page.Maps.Model.AllPaused, "it to go on");
             page.Click(GetMapsHitKind.CardCancel, 0);
             page.Until(() => page.Maps.Model.Queue.Count == 0, "it to be cancelled");
 
             never.SetResult();
             page.Maps.World.Server.Hold = null;
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Map);
             page.Until(() => page.Shows(GetMapsHitKind.DetailAction), "the button of the details");
             // The press on the first map's button marked it, so the details are of that map.
             page.Click(GetMapsHitKind.DetailAction);
             page.Until(() => page.Maps.Model.Owned.Contains(1), "the marked map to arrive");
             page.Click(GetMapsHitKind.DetailAction);
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
             page.Until(() => page.Shows(GetMapsHitKind.QueuePlay, 0), "Play in the list of downloads");
             page.Click(GetMapsHitKind.QueuePlay, 0);
             Assert.That(page.Maps.Played.Select(m => m.Number), Is.EqualTo(new[] { 1L, 1L }));
             page.Click(GetMapsHitKind.Button, (int)GetMapsButton.ClearFinished);
             page.Until(() => page.Maps.Model.Queue.Count == 0, "the finished to leave the list");
+        }
+
+        [Test]
+        public void ThePointerWorksEveryButtonOfTheDownloads()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Enumerable.Range(1, 40).Select(i => Map(i)).ToArray());
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var missing = new HashSet<long> { 1, 2 };
+            page.Maps.Intercept = request => missing.Any(n => request.RequestUri!.AbsolutePath.EndsWith($"/{n}/versions/1/files", StringComparison.Ordinal))
+                ? FakeMapServer.Status(HttpStatusCode.NotFound) : null;
+            page.Maps.World.Server.Hold = (0, release.Task);
+            var queue = page.Maps.World.Service.Downloads;
+            for (int number = 1; number <= 40; number++) queue.Add(page.Maps.World.Listed(Map(number)));
+            page.Until(() => page.Maps.Model.Summary.Failed == 2 && page.Maps.Model.Queue.Count(j => j.Item.State is DownloadState.Downloading) == 3,
+                "two to fail and three to run");
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            Assert.That(page.Shows(GetMapsHitKind.DetailAction), Is.False);
+
+            // The seventh waits behind the sixth.
+            page.Screen.PointerMoved(page.Centre(GetMapsHitKind.QueueFirst, 6));
+            page.Draw();
+            Assert.That(page.Draw().Select(t => t.Text), Does.Contain(Texts.GetMaps.DownloadNext()), "a box says what the arrow does");
+            page.Click(GetMapsHitKind.QueueFirst, 6);
+            Assert.That(queue.Items[5].Number, Is.EqualTo(7));
+            page.Click(GetMapsHitKind.QueuePause, 5);
+            Assert.That(queue.Items[5].State, Is.InstanceOf<DownloadState.Paused>());
+            page.Click(GetMapsHitKind.QueuePause, 5);
+            Assert.That(queue.Items[5].State, Is.InstanceOf<DownloadState.Queued>());
+            page.Click(GetMapsHitKind.QueueCancel, 5);
+            Assert.That(queue.Items.Any(i => i.Number == 7), Is.False);
+
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.PauseAll);
+            page.Until(() => page.Maps.Model.AllPaused, "all to stop");
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.PauseAll);
+            page.Until(() => page.Maps.Model.Queue.Count(j => j.Item.State is DownloadState.Downloading) == 3, "three to run again");
+
+            // The failed ones stand under all that wait.
+            Assert.That(page.Shows(GetMapsHitKind.QueueRetry), Is.False);
+            var area = page.Screen.Hits.Single(h => h.Kind == GetMapsHitKind.QueueArea).Rect;
+            float maps = page.Maps.Model.Scroll;
+            page.Screen.Wheel(-100f, new Vector2(area.X + 50f, area.Y + 300f));
+            page.Draw();
+            Assert.That(page.Maps.Model.Scroll, Is.EqualTo(maps), "the maps stay");
+            page.Click(GetMapsHitKind.QueueRetry, 0);
+            Assert.That(queue.Items[0].State, Is.Not.InstanceOf<DownloadState.Failed>());
+            page.Until(() => queue.Items[0].State is DownloadState.Failed or DownloadState.Queued, "it to fail again or to wait for a place");
+
+            for (int number = 3; number <= 40; number++) queue.Cancel(number);
+            page.Until(() => page.Maps.Model.Queue.Count == 2 && page.Maps.Model.Summary.Failed == 2, "only the failed ones to be left");
+            missing.Clear();
+            release.SetResult();
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.RetryAll);
+            page.Until(() => page.Maps.Model.Queue.All(j => j.Finished), "both to arrive");
+
+            // One more, held, keeps the finished ones folded.
+            page.Maps.World.Server.Hold = (0, new TaskCompletionSource().Task);
+            queue.Add(page.Maps.World.Listed(Map(3)));
+            page.Screen.PointerMoved(new Vector2(300f, 300f));
+            page.Draw();
+            page.Maps.Step(1_000.0);
+            page.Draw();
+            Assert.That(page.Shows(GetMapsHitKind.QueuePlay), Is.False);
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.ShowFinished);
+            page.Click(GetMapsHitKind.QueuePlay, 1);
+            Assert.That(page.Maps.Played.Single().Number, Is.EqualTo(2));
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.ShowFinished);
+            Assert.That(page.Shows(GetMapsHitKind.QueuePlay), Is.False, "folded again");
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.ClearFinished);
+            Assert.That(page.Maps.Model.Queue.Single().Item.Number, Is.EqualTo(3));
+
+            // A map that is pressed shows its facts.
+            page.Click(GetMapsHitKind.Card, 1);
+            Assert.That(page.Maps.Model.Side, Is.EqualTo(GetMapsSide.Map));
+        }
+
+        [Test]
+        public void ThePointerAnswersTheQuestionBeforeAllAreCancelled()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Enumerable.Range(1, 5).Select(i => Map(i)).ToArray());
+            page.Maps.World.Server.Hold = (0, new TaskCompletionSource().Task);
+            var queue = page.Maps.World.Service.Downloads;
+            for (int number = 1; number <= 5; number++) queue.Add(page.Maps.World.Listed(Map(number)));
+            page.Until(() => page.Maps.Model.Queue.Count == 5, "the downloads");
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            var cancel = page.Centre(GetMapsHitKind.QueueCancel, 4);
+
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
+            Assert.That(page.Draw().Select(t => t.Text), Does.Contain("Cancel 5 downloads?"));
+            // On a download that the question dims.
+            page.Screen.PointerDown(cancel);
+            page.Screen.PointerUp(cancel);
+            page.Draw();
+            Assert.That((page.Maps.Model.Panel, queue.Items.Count), Is.EqualTo((GetMapsPanel.CancelAll, 5)));
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.KeepDownloads);
+            Assert.That((page.Maps.Model.Panel, queue.Items.Count), Is.EqualTo((GetMapsPanel.None, 5)));
+
+            // A press on something else takes the question back and does what it is aimed at.
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Map);
+            Assert.That((page.Maps.Model.Panel, page.Maps.Model.Side), Is.EqualTo((GetMapsPanel.None, GetMapsSide.Map)));
+
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.ConfirmCancelAll);
+            Assert.That(queue.Items, Is.Empty);
+            Assert.That(page.Draw().Select(t => t.Text), Does.Contain(Texts.GetMaps.NoDownloadsHeading()), "the tab stays, and is empty");
+        }
+
+        [Test]
+        public void TheQuestionBeforeAllAreCancelledGoesWithItsPage()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Enumerable.Range(1, 3).Select(i => Map(i)).ToArray());
+            page.Maps.World.Server.Hold = (0, new TaskCompletionSource().Task);
+            var queue = page.Maps.World.Service.Downloads;
+            for (int number = 1; number <= 3; number++) queue.Add(page.Maps.World.Listed(Map(number)));
+            page.Until(() => page.Maps.Model.Queue.Count == 3, "the downloads");
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            page.Maps.Intercept = request => request.RequestUri!.AbsolutePath == "/api/v1/maps"
+                ? FakeMapServer.Status(HttpStatusCode.ServiceUnavailable) : null;
+
+            // The search waits for a pause in the typing, and is refused while the question is there.
+            page.Screen.HandleText('i');
+            page.Click(GetMapsHitKind.Button, (int)GetMapsButton.CancelAll);
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.CancelAll));
+            page.Until(() => page.Maps.Model.Page == GetMapsPage.Closed, "the page that says so");
+
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.None));
+            page.Maps.Press(Key.Right);
+            page.Maps.Press(Key.Enter);
+            Assert.That((page.Maps.PlayedOwn, queue.Items.Count), Is.EqualTo((1, 3)), "the keys work the buttons of the page");
+        }
+
+        [Test]
+        public void ThePanelOfTheAccountStaysWhenThePageCannotBeUsed()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Enumerable.Range(1, 3).Select(i => Map(i)).ToArray());
+            page.Maps.World.Server.Hold = (0, new TaskCompletionSource().Task);
+            var queue = page.Maps.World.Service.Downloads;
+            for (int number = 1; number <= 3; number++) queue.Add(page.Maps.World.Listed(Map(number)));
+            page.Until(() => page.Maps.Model.Queue.Count == 3, "the downloads");
+            page.Maps.Intercept = request => request.RequestUri!.AbsolutePath == "/api/v1/maps"
+                ? FakeMapServer.Status(HttpStatusCode.ServiceUnavailable) : null;
+
+            // The keys are on a download while the pointer opens the panel.
+            page.Screen.HandleText('i');
+            page.Maps.Press(Key.J, ModifierKeys.Control);
+            Assert.That(page.Maps.Model.Focus, Is.EqualTo(GetMapsFocus.Queue));
+            page.Click(GetMapsHitKind.UserPill);
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.Account));
+            page.Until(() => page.Maps.Model.Page == GetMapsPage.Closed, "the page that says so");
+
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.Account));
+            page.Maps.Press(Key.Escape);
+            Assert.That(page.Maps.Model.Panel, Is.EqualTo(GetMapsPanel.None));
+        }
+
+        [Test]
+        public void ADownloadThatHasJustFinishedOffersNothingToShow()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Map(1), Map(2));
+            page.Maps.World.Server.Hold = (1, new TaskCompletionSource().Task);
+            var queue = page.Maps.World.Service.Downloads;
+            queue.Add(page.Maps.World.Listed(Map(1)));
+            // With a byte of it here, the first is held whatever holds the next one.
+            page.Until(() => queue.Items[0].ReceivedBytes > 0, "the first to begin");
+            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.Maps.World.Server.Hold = (1, second.Task);
+            queue.Add(page.Maps.World.Listed(Map(2)));
+            page.Click(GetMapsHitKind.SideTab, (int)GetMapsSide.Downloads);
+            var area = GetMapsView.DownloadsArea;
+            page.Screen.PointerMoved(new Vector2(area.X + 40f, area.Y + 200f));
+            page.Until(() => page.Maps.Model.Queue.Count(j => j.Item.State is DownloadState.Downloading) == 2, "both to run");
+
+            second.SetResult();
+            page.Until(() => page.Maps.Model.Queue.Any(j => j.Finished), "one to finish");
+            Assert.That((page.Shows(GetMapsHitKind.Button, (int)GetMapsButton.ShowFinished), page.Shows(GetMapsHitKind.Button, (int)GetMapsButton.ClearFinished)),
+                Is.EqualTo((false, true)));
+
+            page.Screen.PointerMoved(new Vector2(300f, 300f));
+            page.Draw();
+            page.Maps.Step(1_000.0);
+            page.Draw();
+            Assert.That(page.Shows(GetMapsHitKind.Button, (int)GetMapsButton.ShowFinished), Is.True, "in its own list it can be folded");
         }
 
         [Test]

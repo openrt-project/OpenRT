@@ -229,11 +229,11 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(maps.Played.Select(m => m.Number), Is.EqualTo(new[] { 1L }));
             Assert.That(maps.Model.Queue.Single().Finished, Is.True);
 
-            maps.Focus(GetMapsFocus.Queue);
+            maps.Press(Key.J, ModifierKeys.Control);
+            Assert.That(maps.Model.Focus, Is.EqualTo(GetMapsFocus.Queue));
             maps.Press(Key.Enter);
             Assert.That(maps.Played.Count, Is.EqualTo(2), "Play in the list of downloads");
-            maps.Focus(GetMapsFocus.QueueHeader);
-            maps.Press(Key.Right);
+            maps.Focus(GetMapsFocus.QueueDone);
             maps.Press(Key.Enter);
             maps.Until(() => maps.Model.Queue.Count == 0, "the finished to leave the list");
         }
@@ -260,6 +260,7 @@ namespace OpenRT.Tests.MapDownloads
             maps.Until(() => maps.Model.Queue.Count == 3, "all three in the list");
             Assert.That(maps.Model.Chosen, Is.Empty);
 
+            maps.Press(Key.J, ModifierKeys.Control);
             maps.Focus(GetMapsFocus.QueueHeader);
             maps.Press(Key.Enter);
             maps.Until(() => maps.Model.AllPaused, "everything paused");
@@ -763,13 +764,14 @@ namespace OpenRT.Tests.MapDownloads
             maps.Press(Key.Enter);
             maps.Until(() => maps.Model.Queue.Count == 2, "both downloads");
 
-            maps.Focus(GetMapsFocus.Queue);
+            maps.Press(Key.J, ModifierKeys.Control);
             maps.Press(Key.Down);
             maps.Press(Key.Right);
             maps.Press(Key.Enter);
             maps.Until(() => maps.Model.Queue.Count == 1, "the second to be cancelled");
 
-            Assert.That((maps.Model.Focus, maps.Model.FocusIndex), Is.EqualTo((GetMapsFocus.Queue, 1)));
+            Assert.That((maps.Model.Focus, maps.Model.FocusedJob, maps.Model.FocusIndex),
+                Is.EqualTo(((GetMapsFocus?)GetMapsFocus.Queue, 0, (int)DownloadButton.Cancel)));
         }
 
         [Test]

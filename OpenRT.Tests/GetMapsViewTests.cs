@@ -2,6 +2,7 @@ using System.Numerics;
 using OpenRT.Configuration;
 using OpenRT.Graphics;
 using OpenRT.Localization;
+using OpenRT.MapDownloads;
 using OpenRT.Tests.Localization;
 using OpenRT.UI.Audit;
 using OpenRT.UI.Kit;
@@ -201,7 +202,7 @@ namespace OpenRT.Tests
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var model = GetMapsScenes.All().Single(s => s.Name == state).Model;
-            var box = GetMapsView.QueuePanel(model.Queue.Count);
+            var box = GetMapsView.FootPanel;
 
             var texts = TextsOf($"get-maps-{state}-limit", model);
 
@@ -298,6 +299,58 @@ namespace OpenRT.Tests
                 Assert.That(Explains(focused, keyboard: true), "with the keyboard on it");
                 Assert.That(Explains(focused), Is.False, "the pointer is in use again");
             });
+        }
+
+        [Test]
+        public void ALatePressToPauseOrCancelStartsNoSong()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var model = GetMapsScenes.Downloading();
+            var before = new List<GetMapsHit>();
+            TextsOf("get-maps-running", model, before);
+
+            // The same list a moment later, while the pointer is on it: everything has arrived.
+            var jobs = model.Queue.Select(j => MapJob.Of(j.Item with { State = new DownloadState.Done(DownloadOutcome.Installed) }, null)).ToList();
+            var after = new List<GetMapsHit>();
+            TextsOf("get-maps-arrived", model with { Queue = jobs, Downloads = model.Downloads.Kept(jobs, model.JobPlaces), Summary = DownloadSummary.Of(jobs) }, after);
+
+            var plays = after.Where(h => h.Kind == GetMapsHitKind.QueuePlay).ToList();
+            Assert.That(plays.Count, Is.EqualTo(model.Downloads.Open.Count(r => !r.IsHeading)));
+            foreach (var old in before.Where(h => h.Kind is GetMapsHitKind.QueuePause or GetMapsHitKind.QueueCancel))
+            {
+                Assert.That(plays.Any(h => h.Rect.X < old.Rect.Right && old.Rect.X < h.Rect.Right && h.Rect.Y < old.Rect.Bottom && old.Rect.Y < h.Rect.Bottom),
+                    Is.False, $"{old.Kind} {old.Index}");
+            }
+        }
+
+        [Test]
+        public void TheHeadingOfAGroupStaysAtTheTopAndCoversNoButton()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var jobs = Enumerable.Range(1, 60).Select(i => MapJob.Of(new MapDownload(i, 1, "Song " + i, "Artist",
+                i <= 40 ? new DownloadState.Queued() : new DownloadState.Failed(DownloadFailure.Connection), 0, 1), null)).ToList();
+            var places = jobs.Select((job, at) => (job.Item.Number, at)).ToDictionary(p => p.Number, p => p.at);
+            var list = DownloadList.Sorted(jobs, places);
+            var model = GetMapsScenes.Results() with
+            {
+                Side = GetMapsSide.Downloads, Queue = jobs, JobPlaces = places, Downloads = list, Summary = DownloadSummary.Of(jobs)
+            };
+            var area = GetMapsView.LayoutOf(list, false, false).Open;
+            float failedTop = list.Headings[1].Row.Top;
+
+            foreach (var (scroll, heading) in new[]
+                     {
+                         (0f, Texts.GetMaps.DownloadWaiting()), (100f, Texts.GetMaps.DownloadWaiting()), (failedTop, Texts.GetMaps.FailedHeading()),
+                         (failedTop + 200f, Texts.GetMaps.FailedHeading())
+                     })
+            {
+                var hits = new List<GetMapsHit>();
+                var texts = TextsOf($"get-maps-heading-{scroll}", model with { QueueScroll = scroll }, hits);
+                var top = texts.Where(t => t.Text == heading).Select(t => t.Box).OrderBy(b => b.Y).First();
+                Assert.That(top.Y, Is.InRange(area.Y, area.Y + DownloadList.HeadingHeight), $"scrolled by {scroll}");
+                foreach (var hit in hits.Where(h => h.Kind is GetMapsHitKind.QueuePause or GetMapsHitKind.QueueCancel or GetMapsHitKind.QueueRetry))
+                    Assert.That(hit.Rect.Y, Is.GreaterThanOrEqualTo(area.Y + DownloadList.HeadingHeight), $"{hit.Kind} {hit.Index} at {scroll}");
+            }
         }
 
         [Test]

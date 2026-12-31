@@ -51,6 +51,18 @@ namespace OpenRT.UI.Screens
         {
             bool control = modifiers.HasFlag(ModifierKeys.Control), shift = modifiers.HasFlag(ModifierKeys.Shift);
             if (key == Key.Escape) return Back();
+            // AltGr, which types letters on some keyboards, is Control and Alt together.
+            if (key == Key.J && control && !modifiers.HasFlag(ModifierKeys.Alt) && panel != GetMapsPanel.CancelAll)
+            {
+                // From the tabs over the facts about a map it goes to the downloads like from anywhere else.
+                if (IsInDownloads && side == GetMapsSide.Downloads)
+                {
+                    if (panel != GetMapsPanel.None) ClosePanel();
+                    LeaveDownloads();
+                }
+                else if (!IsUnavailable) EnterDownloads();
+                return true;
+            }
             if (panel != GetMapsPanel.None && PanelKey(key, modifiers)) return true;
 
             if (control && key is Key.Enter or Key.KeypadEnter)
@@ -81,6 +93,7 @@ namespace OpenRT.UI.Screens
                         return true;
                 }
             }
+            if (focus == GetMapsFocus.Queue && !modifiers.HasFlag(ModifierKeys.Alt) && DownloadKey(key, control)) return true;
             // In the search box a space is text, which arrives on its own.
             if (key == Key.Space && focus == GetMapsFocus.Search) return true;
 
@@ -140,7 +153,7 @@ namespace OpenRT.UI.Screens
                 CardText(character);
                 return;
             }
-            if (char.IsControl(character) || IsUnavailable || text.Length >= MapQuery.MaxTextRunes) return;
+            if (char.IsControl(character) || IsUnavailable || panel == GetMapsPanel.CancelAll || text.Length >= MapQuery.MaxTextRunes) return;
             // A space elsewhere plays a preview or presses the focused control.
             if (character == ' ' && focus != GetMapsFocus.Search) return;
             focus = GetMapsFocus.Search;
@@ -155,6 +168,7 @@ namespace OpenRT.UI.Screens
             if (dragged != 0) CancelPointer();
             else if (panel == GetMapsPanel.Account && askingSignOut) TakeBackQuestion();
             else if (panel != GetMapsPanel.None) ClosePanel();
+            else if (IsInDownloads) LeaveDownloads();
             else if (preview.Number != null) preview.Stop();
             else if (chosen.Count > 0)
             {
@@ -188,10 +202,13 @@ namespace OpenRT.UI.Screens
                 GetMapsFocus.Clear => shop && FiltersOn,
                 // A wait the server asked for has nothing to press.
                 GetMapsFocus.Banner => shop && BannerOf(service.Search.State) is not (GetMapsBanner.None or GetMapsBanner.ServerBusy),
-                GetMapsFocus.List or GetMapsFocus.Preview or GetMapsFocus.Action => HasList,
+                GetMapsFocus.List => HasList,
+                GetMapsFocus.Preview or GetMapsFocus.Action => HasList && side == GetMapsSide.Map,
                 GetMapsFocus.ChooseAll or GetMapsFocus.ClearChosen or GetMapsFocus.DownloadChosen => shop && chosen.Count > 0,
-                GetMapsFocus.QueueHeader => shop && queue.Count > 0,
-                GetMapsFocus.Queue => shop && queue.Count > 0,
+                GetMapsFocus.SideTabs => shop,
+                GetMapsFocus.QueueHeader => shop && HasQueueHeader,
+                GetMapsFocus.Queue => shop && HasQueueLines,
+                GetMapsFocus.QueueDone => shop && HasFinishedLine,
                 GetMapsFocus.DownloadLimit => shop && LimitShown(BannerOf(service.Search.State)) != null,
                 _ => false
             };
@@ -203,9 +220,12 @@ namespace OpenRT.UI.Screens
             focusIndex = focus switch
             {
                 GetMapsFocus.Sort => (int)sort,
+                GetMapsFocus.SideTabs => (int)side,
+                GetMapsFocus.QueueDone when !list.FoldsFinished => 1,
                 GetMapsFocus.Player => (int)MusicPlayerAction.PlayPause,
                 _ => 0
             };
+            if (focus == GetMapsFocus.Queue) FocusLine(focusedMap != 0 && IsLine(focusedMap) ? focusedMap : list.LinesWithButtons(FinishedShown)[0]);
             if (focus == GetMapsFocus.Rail) railEntry = Math.Max(0, MenuRail.IndexOf(RailDestination.GetMaps));
             changes++;
         }
@@ -232,15 +252,19 @@ namespace OpenRT.UI.Screens
                     SetRange(lowest, highest + direction * 2);
                     return;
                 case GetMapsFocus.State when IsUnavailable:
+                case GetMapsFocus.SideTabs:
                 case GetMapsFocus.QueueHeader:
                     focusIndex = Math.Clamp(focusIndex + direction, 0, 1);
                     break;
                 case GetMapsFocus.Banner when GetMapsView.OffersFolder(BannerOf(service.Search.State)):
                     focusIndex = Math.Clamp(focusIndex + direction, 0, 1);
                     break;
-                case GetMapsFocus.Queue:
-                    focusIndex = focusIndex / 2 * 2 + Math.Clamp(focusIndex % 2 + direction, 0, 1);
+                case GetMapsFocus.QueueDone:
+                    focusIndex = list.FoldsFinished ? Math.Clamp(focusIndex + direction, 0, 1) : 1;
                     break;
+                case GetMapsFocus.Queue:
+                    AcrossDownload(direction);
+                    return;
                 case GetMapsFocus.Player:
                     focusIndex = Math.Clamp(focusIndex + direction, (int)MusicPlayerAction.Previous, (int)MusicPlayerAction.Next);
                     break;
@@ -268,11 +292,9 @@ namespace OpenRT.UI.Screens
                 case GetMapsFocus.Search when direction > 0 && HasList:
                     focus = GetMapsFocus.List;
                     break;
-                case GetMapsFocus.Queue:
-                    int row = Math.Clamp(focusIndex / 2 + direction, 0, Math.Max(0, queue.Count - 1));
-                    focusIndex = row * 2 + focusIndex % 2;
-                    RevealJob(row);
-                    break;
+                case GetMapsFocus.SideTabs or GetMapsFocus.QueueHeader or GetMapsFocus.Queue or GetMapsFocus.QueueDone:
+                    AlongDownloads(direction);
+                    return;
                 default:
                     return;
             }
@@ -302,14 +324,6 @@ namespace OpenRT.UI.Screens
             if (top < wanted) wanted = top;
             else if (top + pitch > wanted + height) wanted = top + pitch - height;
             scroller.ScrollBy((wanted - scroller.Target) / pitch, GetMapsView.RowsOf(cards.Count, grid), pitch, height);
-        }
-
-        private void RevealJob(int row)
-        {
-            var list = GetMapsView.QueueList(queue.Count);
-            float top = row * GetMapsView.QueuePitch;
-            if (top < queueScroll) queueScroll = top;
-            else if (top + GetMapsView.QueuePitch > queueScroll + list.Height) queueScroll = top + GetMapsView.QueuePitch - list.Height;
         }
 
         private void Activate()
@@ -368,13 +382,17 @@ namespace OpenRT.UI.Screens
                 case GetMapsFocus.Preview when Current is { } card:
                     TogglePreview(card);
                     break;
-                case GetMapsFocus.QueueHeader:
-                    Press(focusIndex == 0 ? GetMapsButton.PauseAll : GetMapsButton.ClearFinished);
+                case GetMapsFocus.SideTabs:
+                    ShowSide((GetMapsSide)focusIndex);
                     break;
-                case GetMapsFocus.Queue when focusIndex / 2 < queue.Count:
-                    var job = queue[focusIndex / 2];
-                    if (focusIndex % 2 == 1 && !job.Finished) downloads.Cancel(job.Item.Number);
-                    else Main(job);
+                case GetMapsFocus.QueueHeader:
+                    Press(GetMapsView.HeaderButton(summary, focusIndex));
+                    break;
+                case GetMapsFocus.Queue:
+                    PressDownload();
+                    break;
+                case GetMapsFocus.QueueDone:
+                    Press(focusIndex == 0 ? GetMapsButton.ShowFinished : GetMapsButton.ClearFinished);
                     break;
                 case GetMapsFocus.Player:
                     environment.PlayerAction((MusicPlayerAction)focusIndex, 0.0);
@@ -402,6 +420,11 @@ namespace OpenRT.UI.Screens
 
         private void ClosePanel()
         {
+            if (panel == GetMapsPanel.CancelAll)
+            {
+                KeepDownloads();
+                return;
+            }
             focus = panel switch
             {
                 GetMapsPanel.Modes => GetMapsFocus.Mode,
@@ -416,6 +439,11 @@ namespace OpenRT.UI.Screens
         private bool PanelKey(Key key, ModifierKeys modifiers)
         {
             var command = FocusNavigator.Classify(key, modifiers);
+            if (panel == GetMapsPanel.CancelAll)
+            {
+                QuestionKey(key, command);
+                return true;
+            }
             if (command is FocusCommand.NextStop or FocusCommand.PreviousStop)
             {
                 ClosePanel();
@@ -608,8 +636,24 @@ namespace OpenRT.UI.Screens
                 case GetMapsButton.PauseAll:
                     PauseOrResumeAll();
                     break;
+                case GetMapsButton.RetryAll:
+                    RetryAllFailed();
+                    break;
+                case GetMapsButton.CancelAll:
+                    AskCancelAll();
+                    break;
+                case GetMapsButton.KeepDownloads:
+                    panel = GetMapsPanel.None;
+                    break;
+                case GetMapsButton.ConfirmCancelAll:
+                    CancelAll();
+                    break;
+                case GetMapsButton.ShowFinished:
+                    showFinished = !showFinished;
+                    if (focus == GetMapsFocus.Queue && !IsLine(focusedMap)) FocusFinishedLine();
+                    break;
                 case GetMapsButton.ClearFinished:
-                    downloads.ClearFinished();
+                    DismissFinished();
                     break;
                 case GetMapsButton.ChooseAll:
                     foreach (var card in cards)
@@ -630,20 +674,6 @@ namespace OpenRT.UI.Screens
                     break;
             }
             changes++;
-        }
-
-        // Paused from the end of the queue, so that none behind takes the place of one that was just paused.
-        private void PauseOrResumeAll()
-        {
-            bool resume = active > 0 && paused == active;
-            for (int i = 0; i < queue.Count; i++)
-            {
-                var job = queue[resume ? i : queue.Count - 1 - i];
-                if (!job.Active) continue;
-                long number = job.Item.Number;
-                pending.Enqueue(resume ? () => downloads.Resume(number) : () => downloads.Pause(number));
-            }
-            DoPending();
         }
 
         // ---------------------------------------------------------------- pointer
@@ -754,6 +784,7 @@ namespace OpenRT.UI.Screens
                     break;
                 case GetMapsHitKind.Card when card != null:
                     Mark(card);
+                    ShowSide(GetMapsSide.Map);
                     break;
                 case GetMapsHitKind.Pick when card != null:
                     Mark(card);
@@ -779,6 +810,12 @@ namespace OpenRT.UI.Screens
                     break;
                 case GetMapsHitKind.DetailCancel when model.Current is { } shown:
                     downloads.Cancel(shown.Number);
+                    break;
+                case GetMapsHitKind.SideTab:
+                    ShowSide((GetMapsSide)hit.Index);
+                    break;
+                case GetMapsHitKind.QueueFirst when job != null:
+                    Move(job.Item.Number, -int.MaxValue);
                     break;
                 case GetMapsHitKind.QueuePause or GetMapsHitKind.QueuePlay or GetMapsHitKind.QueueRetry when job != null:
                     Main(job);
@@ -837,11 +874,7 @@ namespace OpenRT.UI.Screens
         public void Wheel(float notches, Vector2 at)
         {
             if (!IsOpen || panel != GetMapsPanel.None || SignInShows) return;
-            if (RectOf(drawn, GetMapsHitKind.QueueArea) is { } list && list.Contains(at))
-            {
-                queueScroll = Math.Clamp(queueScroll - notches * GetMapsView.QueuePitch, 0f, GetMapsView.MaxQueueScroll(queue.Count));
-                return;
-            }
+            if (WheelDownloads(notches, at)) return;
             var area = GetMapsView.ResultsArea(grid, BannerOf(service.Search.State) != GetMapsBanner.None, page == GetMapsPage.CloseMatches,
                 chosen.Count > 0);
             autoPages = 0;

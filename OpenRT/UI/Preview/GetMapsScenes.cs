@@ -97,24 +97,14 @@ namespace OpenRT.UI.Preview
         private static MapJob Job(MapCard card, DownloadState state, double share) =>
             MapJob.Of(new MapDownload(card.Number, 1, card.Title, card.Artist, state, (long)(card.Map.TotalBytes * share), card.Map.TotalBytes), card);
 
-        private static GetMapsViewModel WithDownloads(GetMapsViewModel model, params MapJob[] jobs)
-        {
-            int active = jobs.Count(j => j.Active);
-            return model with
-            {
-                Queue = jobs,
-                JobPlaces = jobs.Select((job, at) => (job.Item.Number, at)).ToDictionary(p => p.Number, p => p.at),
-                LeftLine = active > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadsLeft(active)) : null,
-                AnyActive = active > 0,
-                AnyFinished = jobs.Any(j => j.Finished)
-            };
-        }
+        private static GetMapsViewModel WithDownloads(GetMapsViewModel model, params MapJob[] jobs) => GetMapsDownloadScenes.With(model, jobs);
 
         public static GetMapsViewModel Downloading()
         {
             var model = Results();
             var cards = model.Cards;
-            return WithDownloads(model with { Current = cards[2], CurrentIndex = 2, Owned = new HashSet<long> { 2, 4, 7 } },
+            model = model with { Current = cards[2], CurrentIndex = 2, Owned = new HashSet<long> { 2, 4, 7 }, Side = GetMapsSide.Downloads };
+            return WithDownloads(model,
                 Job(cards[1], new DownloadState.Done(DownloadOutcome.Installed), 1.0),
                 Job(cards[0], new DownloadState.Downloading(), 0.74),
                 Job(cards[2], new DownloadState.Downloading(), 0.41),
@@ -124,7 +114,7 @@ namespace OpenRT.UI.Preview
 
         public static GetMapsViewModel Failed()
         {
-            var model = Results();
+            var model = Results() with { Side = GetMapsSide.Downloads };
             var cards = model.Cards;
             return WithDownloads(model,
                 Job(cards[0], new DownloadState.Failed(DownloadFailure.Connection), 0.5),
@@ -358,7 +348,8 @@ namespace OpenRT.UI.Preview
                 ("limit-explained", LimitExplained(results)),
                 ("limit-explained-queue", LimitExplained(Choosing() with
                 {
-                    Queue = Downloading().Queue, JobPlaces = Downloading().JobPlaces, DownloadLimit = Limit(250, 200)
+                    Queue = Downloading().Queue, JobPlaces = Downloading().JobPlaces, Downloads = Downloading().Downloads,
+                    Summary = Downloading().Summary, Side = GetMapsSide.Downloads, DownloadLimit = Limit(250, 200)
                 })),
                 ("limit-explained-long", LimitExplained(results with { DownloadLimit = Limit(999_999_999, 999_999_999) })),
                 ("account", AccountOpen()),
@@ -367,7 +358,7 @@ namespace OpenRT.UI.Preview
                     Account = new AccountPanel(StandInWords.Say("fennel_42"), false, false, StandingUnknown: true)
                 }),
                 ("account-sign-out", AccountOpen(asking: true))
-            }.Concat(SignInStates()).ToArray();
+            }.Concat(GetMapsDownloadScenes.All()).Concat(SignInStates()).ToArray();
         }
     }
 }

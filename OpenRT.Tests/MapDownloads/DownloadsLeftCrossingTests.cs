@@ -556,7 +556,7 @@ namespace OpenRT.Tests.MapDownloads
         [TestCase(Key.Right, ModifierKeys.None, GetMapsFocus.List, 2L)]
         [TestCase(Key.End, ModifierKeys.None, GetMapsFocus.List, 3L)]
         [TestCase(Key.Up, ModifierKeys.None, GetMapsFocus.Search, 1L)]
-        [TestCase(Key.Tab, ModifierKeys.None, GetMapsFocus.Preview, 1L)]
+        [TestCase(Key.Tab, ModifierKeys.None, GetMapsFocus.SideTabs, 1L)]
         [TestCase(Key.Enter, ModifierKeys.Shift, GetMapsFocus.List, 1L)]
         [TestCase(Key.ShiftLeft, ModifierKeys.Shift, null, 1L, Description = "a key without a use on the page")]
         public void AnyOtherKeyActsAtOnceWhereTheLineWas(Key key, ModifierKeys modifiers, GetMapsFocus? focus, long marked)

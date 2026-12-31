@@ -57,9 +57,15 @@ namespace OpenRT.UI.Screens
         DetailPreview,
         DetailAction,
         DetailCancel,
+
+        /// <summary>A tab of the column at the right; the index is its <see cref="GetMapsSide"/>.</summary>
+        SideTab,
+
+        /// <summary>Where the downloads scroll; the index is 1 for the finished ones, which have a list of their own.</summary>
         QueueArea,
 
         /// <summary>The buttons of a download; the index is its place in the queue.</summary>
+        QueueFirst,
         QueuePause,
         QueueCancel,
         QueuePlay,
@@ -79,8 +85,8 @@ namespace OpenRT.UI.Screens
 
     /// <summary>
     /// Draws the page that searches and downloads maps on a 1920 by 1080 canvas: the menu rail, the header, the maps with
-    /// their search and filters at the left, and at the right the facts about one map and the downloads. Only the maps in
-    /// view are drawn. An instance keeps what it has formatted, so keep one per screen.
+    /// their search and filters at the left, and at the right the facts about one map or the downloads. Only what is in view
+    /// is drawn. An instance keeps what it has formatted, so keep one per screen.
     /// </summary>
     public sealed partial class GetMapsView
     {
@@ -94,16 +100,15 @@ namespace OpenRT.UI.Screens
         public const float GridPitch = 316f;
         public const float RowHeight = 66f;
         public const float ListPitch = 68f;
-        public const float QueuePitch = 56f;
 
         /// <summary>The space above the first map inside the list's own area.</summary>
         public const float ListPad = 6f;
 
-        public static readonly RectangleF ShopPanel = new(116f, 88f, 1256f, 934f);
+        public static readonly RectangleF ShopPanel = new(116f, Top, 1256f, Bottom - Top);
         public static readonly RectangleF SearchBox = new(136f, 106f, 1120f, 44f);
 
         private const float HeaderHeight = 64f;
-        private const float Bottom = 1022f;
+        private const float Top = 88f, Bottom = 1022f;
         private const float ContentLeft = 136f, ContentWidth = 1216f;
         private const float SideLeft = 1396f, SideWidth = 492f;
         private const float FilterTop = 162f, FilterHeight = 40f;
@@ -113,12 +118,6 @@ namespace OpenRT.UI.Screens
         private const float BulkHeight = 72f;
         private const float CardGap = 14f;
         private const float CoverHeight = 138f;
-        // The lines at the foot of the downloads: the free space, and the day's limit.
-        private const float FootRow = 28f;
-        private const float QueueFoot = 14f + 2 * FootRow;
-        private const float InfoSize = 15f;
-        // The box that explains the day's limit.
-        private const float TipPad = 13f, TipLine = 21f, TipHeading = 15f, TipText = 14f;
 
         // Placeholder maps drawn while the first maps are on their way, and at the end of the list while the next are.
         private const int LoadingCards = 12, MoreCards = 6, MoreRows = 4;
@@ -160,27 +159,6 @@ namespace OpenRT.UI.Screens
             return new RectangleF(area.X + index % GridColumns * (width + CardGap), area.Y + ListPad + index / GridColumns * GridPitch - scroll,
                 width, CardHeight);
         }
-
-        /// <summary>
-        /// The box of the downloads at the bottom right, which grows with them. The line of the day's limit has its room also
-        /// while that is not known, so that nothing moves when it is.
-        /// </summary>
-        public static RectangleF QueuePanel(int downloads)
-        {
-            float height = downloads == 0 ? 24f + 2 * FootRow : Math.Min(248f, 50f + downloads * QueuePitch) + QueueFoot;
-            return new RectangleF(SideLeft, Bottom - height, SideWidth, height);
-        }
-
-        /// <summary>The line of the day's limit, which keeps its place whatever stands above it.</summary>
-        public static readonly RectangleF LimitRow = new(SideLeft + 10f, Bottom - 10f - FootRow, SideWidth - 20f, FootRow);
-
-        public static RectangleF QueueList(int downloads)
-        {
-            var panel = QueuePanel(downloads);
-            return new RectangleF(panel.X + 14f, panel.Y + 48f, panel.Width - 28f, Math.Max(0f, panel.Height - 48f - QueueFoot));
-        }
-
-        public static float MaxQueueScroll(int downloads) => Math.Max(0f, downloads * QueuePitch - QueueList(downloads).Height);
 
         /// <summary>The rows of the filters list, from the top.</summary>
         public static IReadOnlyList<GetMapsFilter> FilterRows(bool manyModes, bool manyGames) =>
@@ -232,6 +210,7 @@ namespace OpenRT.UI.Screens
             hits = clickable;
             focused = showFocus ? FocusedPart(m) : null;
             focusedRect = default;
+            tip = null;
             var c = p.Skin.Colours;
             p.FillScreen(c.Background);
             p.Backdrop(backdrop);
@@ -253,10 +232,10 @@ namespace OpenRT.UI.Screens
                 DrawBanner(p, m);
                 DrawResults(p, m, preview);
                 DrawChosenBar(p, m);
-                DrawDetails(p, m, preview);
-                DrawDownloads(p, m);
+                DrawSide(p, m, preview);
                 DrawHints(p, m);
                 DrawOpenPanel(p, m);
+                DrawKeyTip(p);
                 DrawLimitTip(p, m);
             }
             // Over every page, as the player card is on every page.
@@ -292,8 +271,9 @@ namespace OpenRT.UI.Screens
                 var rows = FilterRows(m.ManyModes, m.ManyGames);
                 return (GetMapsHitKind.FilterRow, (int)rows[Math.Clamp(m.PanelCursor, 0, rows.Count - 1)]);
             }
+            if (m.Panel == GetMapsPanel.CancelAll)
+                return (GetMapsHitKind.Button, (int)(m.PanelCursor == 0 ? GetMapsButton.KeepDownloads : GetMapsButton.ConfirmCancelAll));
             int at = m.Current != null ? m.CurrentIndex : -1;
-            int job = m.FocusIndex / 2;
             return m.Focus switch
             {
                 GetMapsFocus.Search => (GetMapsHitKind.Search, -1),
@@ -313,11 +293,12 @@ namespace OpenRT.UI.Screens
                 GetMapsFocus.List => at >= 0 ? (GetMapsHitKind.Card, at) : null,
                 GetMapsFocus.Preview => (GetMapsHitKind.DetailPreview, -1),
                 GetMapsFocus.Action => (GetMapsHitKind.DetailAction, -1),
-                GetMapsFocus.QueueHeader => (GetMapsHitKind.Button,
-                    (int)(m.FocusIndex == 0 ? GetMapsButton.PauseAll : GetMapsButton.ClearFinished)),
-                GetMapsFocus.Queue when job < m.Queue.Count => m.FocusIndex % 2 == 1 && !m.Queue[job].Finished
-                    ? (GetMapsHitKind.QueueCancel, job)
-                    : (m.Queue[job].Finished ? GetMapsHitKind.QueuePlay : m.Queue[job].Failed ? GetMapsHitKind.QueueRetry : GetMapsHitKind.QueuePause, job),
+                GetMapsFocus.SideTabs => (GetMapsHitKind.SideTab, m.FocusIndex),
+                GetMapsFocus.QueueHeader => (GetMapsHitKind.Button, (int)HeaderButton(m.Summary, m.FocusIndex)),
+                GetMapsFocus.Queue when m.FocusedJob < 0 => (GetMapsHitKind.Button, (int)GetMapsButton.RetryAll),
+                GetMapsFocus.Queue when m.FocusedJob < m.Queue.Count => (KindOf(m.Queue[m.FocusedJob], (DownloadButton)m.FocusIndex), m.FocusedJob),
+                GetMapsFocus.QueueDone => (GetMapsHitKind.Button,
+                    (int)(m.FocusIndex == 0 ? GetMapsButton.ShowFinished : GetMapsButton.ClearFinished)),
                 GetMapsFocus.DownloadLimit => (GetMapsHitKind.DownloadLimit, -1),
                 GetMapsFocus.Player => (GetMapsHitKind.Player, m.FocusIndex),
                 GetMapsFocus.Account => (GetMapsHitKind.UserPill, -1),
@@ -326,6 +307,17 @@ namespace OpenRT.UI.Screens
                 _ => null
             };
         }
+
+        /// <summary>The button for all downloads at <paramref name="index"/>.</summary>
+        public static GetMapsButton HeaderButton(DownloadSummary summary, int index) => index == 1 ? GetMapsButton.CancelAll
+            : summary.Active > 0 ? GetMapsButton.PauseAll : GetMapsButton.RetryAll;
+
+        private static GetMapsHitKind KindOf(MapJob job, DownloadButton button) => button switch
+        {
+            DownloadButton.First => GetMapsHitKind.QueueFirst,
+            DownloadButton.Cancel => GetMapsHitKind.QueueCancel,
+            _ => job.Finished ? GetMapsHitKind.QueuePlay : job.Failed ? GetMapsHitKind.QueueRetry : GetMapsHitKind.QueuePause
+        };
 
         /// <summary>The button of an empty or failed page at <paramref name="index"/>.</summary>
         public static GetMapsButton StateButton(GetMapsPage page, int index) => page switch
@@ -730,19 +722,6 @@ namespace OpenRT.UI.Screens
             p.Button(play, Texts.GetMaps.PlayOwnMaps());
             Add(GetMapsHitKind.Button, (int)main, mend);
             Add(GetMapsHitKind.Button, (int)GetMapsButton.PlayOwn, play);
-        }
-
-        // ---------------------------------------------------------------- key hints
-
-        private static void DrawHints(UiPainter p, GetMapsViewModel m)
-        {
-            float cy = Height - 29f, x = ShopPanel.X;
-            var colour = p.OnBackdropMuted;
-            x += p.KeyHint(x, cy, "Enter", Texts.GetMaps.DownloadOrPlayHint(), colour) + 24f;
-            x += p.KeyHint(x, cy, "Space", Texts.GetMaps.PreviewHint(), colour) + 24f;
-            x += p.KeyHint(x, cy, "Shift+Enter", Texts.GetMaps.ChooseHint(), colour) + 24f;
-            if (m.Chosen.Count > 0) x += p.KeyHint(x, cy, "Ctrl+Enter", Texts.GetMaps.DownloadChosenHint(), colour) + 24f;
-            p.KeyHint(x, cy, "Esc", Texts.Common.LeaveScreen(), colour);
         }
 
         // ---------------------------------------------------------------- small shapes

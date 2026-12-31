@@ -159,6 +159,34 @@ namespace OpenRT.MapDownloads
         }
 
         /// <summary>
+        /// Writes the record only when no folder for this map already stands on disk, so a window that took the lock
+        /// late never writes over a download another window left behind.
+        /// </summary>
+        public bool SaveNew(long number, string text)
+        {
+            if (!Claim()) throw Refusal();
+            string jobFolder = JobFolder(number);
+            disk.Accessing(jobFolder);
+            var rootInfo = new DirectoryInfo(Root);
+            if (rootInfo.LinkTarget != null) return false;
+            var jobInfo = new DirectoryInfo(jobFolder);
+            if (jobInfo.Exists || jobInfo.LinkTarget != null) return false;
+            Directory.CreateDirectory(Root);
+            Directory.CreateDirectory(jobFolder);
+            try
+            {
+                Directory.CreateDirectory(FilesFolder(number));
+                Write(Path.Combine(jobFolder, JobFileName), text);
+                return true;
+            }
+            catch
+            {
+                Delete(new DirectoryInfo(jobFolder));
+                throw;
+            }
+        }
+
+        /// <summary>
         /// The unfinished downloads, in the order of the queue. What stands below <c>.downloads</c> and is none is removed, and so
         /// is the half-written copy an interrupted import left beside its map.
         /// </summary>

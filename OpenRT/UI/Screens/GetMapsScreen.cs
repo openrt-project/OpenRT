@@ -118,7 +118,7 @@ namespace OpenRT.UI.Screens
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
             (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today, DateTimeOffset? UsedUpUntil) Data,
-            (int Covers, float Scroll, float QueueScroll, object? Pill, object? Player, MenuRailStyle Rail, object Words) View,
+            (int Covers, float Scroll, object? Pill, object? Player, MenuRailStyle Rail, object Words) View,
             (long? Number, bool Sounding) Preview);
 
         private readonly GetMapsEnvironment environment;
@@ -153,7 +153,6 @@ namespace OpenRT.UI.Screens
         private int focusIndex;
         private int railEntry;
         private long current;
-        private float queueScroll;
         // The free bytes of the drive as last asked; null while they are not measured.
         private long? free;
         private double lookDueMs;
@@ -196,7 +195,7 @@ namespace OpenRT.UI.Screens
         private Dictionary<long, int> places = new();
         private IReadOnlyList<MapDownload>? jobsFrom;
         // Counted when the downloads change, so that a step which changes none of them does not go through them.
-        private int finished, active, paused;
+        private int finished;
         private GetMapsBanner jobBanner;
         private bool limited, connectionWaits;
         private readonly List<string> wantedCovers = new();
@@ -243,6 +242,7 @@ namespace OpenRT.UI.Screens
             panel = GetMapsPanel.None;
             focus = GetMapsFocus.List;
             focusIndex = 0;
+            OpenSide();
             drawn = NothingDrawn;
             published = null;
             updatedAtMs = environment.NowMs();
@@ -312,6 +312,8 @@ namespace OpenRT.UI.Screens
             double elapsed = now - updatedAtMs;
             updatedAtMs = now;
             if (scroller.IsEasing) scroller.Update(elapsed);
+            UpdateHold(now);
+            UpdatePace(now);
             Publish();
         }
 
@@ -464,16 +466,21 @@ namespace OpenRT.UI.Screens
             var items = downloads.Items;
             var stamp = new Stamp(
                 (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday, Account?.DownloadsUsedUpUntil),
-                (covers.Version, scroller.Position, queueScroll, environment.PillStamp(), environment.PlayerStamp(), environment.RailStyle(),
+                (covers.Version, scroller.Position, environment.PillStamp(), environment.PlayerStamp(), environment.RailStyle(),
                     TextStore.Current),
                 (preview.Number, preview.Sounding));
-            if (published != null && stamp == publishedStamp) return;
+            if (published != null && stamp == publishedStamp)
+            {
+                if (pending.Count == 0) settling = false;
+                return;
+            }
             publishedStamp = stamp;
 
             UpdateModes(search.Counts);
             UpdateJobs(items);
             UpdateCards(state, library);
-            queueScroll = Math.Clamp(queueScroll, 0f, GetMapsView.MaxQueueScroll(queue.Count));
+            if (pending.Count == 0) settling = false;
+            UpdateScroll();
             if (SignInShows)
             {
                 if (doneUntilMs == null && !Offers(focus)) focus = StartOfCard();
@@ -483,12 +490,18 @@ namespace OpenRT.UI.Screens
             else
             {
                 LoadMoreWhenNear(state);
+                // What lay open over the page is gone with it and takes no more keys. The account's panel is on this page too.
+                if (IsUnavailable && panel is not (GetMapsPanel.None or GetMapsPanel.Account)) panel = GetMapsPanel.None;
                 // While maps are on their way the focus stays where it is, so that it is on the list once that is there, and it
                 // waits for the line above the list in the same way. A page that cannot be used has its own button to try again.
                 if (page != GetMapsPage.Loading && (focus != GetMapsFocus.Banner || IsUnavailable) && !Offers(focus))
                 {
-                    focus = DefaultFocus();
-                    focusIndex = 0;
+                    if (IsInDownloads) LeaveGoneControl();
+                    else
+                    {
+                        focus = DefaultFocus();
+                        focusIndex = 0;
+                    }
                 }
                 published = new Snapshot(BuildModel(service.Search.State));
             }
@@ -648,23 +661,26 @@ namespace OpenRT.UI.Screens
         // A download that did not change keeps what was built for it, and a change of none but its progress keeps the places.
         private void UpdateJobs(IReadOnlyList<MapDownload> items)
         {
-            if (ReferenceEquals(items, jobsFrom)) return;
+            if (ReferenceEquals(items, jobsFrom) && !settling) return;
             jobsFrom = items;
             var next = new List<MapJob>(items.Count);
-            bool moved = items.Count != queue.Count;
-            int done = 0, left = 0, held = 0;
+            bool moved = items.Count != queue.Count, regrouped = settling;
+            int done = 0, left = 0;
             bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false, refused = false, old = false;
             for (int i = 0; i < items.Count; i++)
             {
                 var item = items[i];
-                var job = places.TryGetValue(item.Number, out int at) && ReferenceEquals(queue[at].Item, item)
-                    ? queue[at]
-                    : MapJob.Of(item, known.GetValueOrDefault(item.Number));
+                var before = places.TryGetValue(item.Number, out int at) ? queue[at] : null;
+                var job = before != null && ReferenceEquals(before.Item, item) ? before : MapJob.Of(item, known.GetValueOrDefault(item.Number));
                 next.Add(job);
+                if (before != null && !ReferenceEquals(before, job))
+                {
+                    regrouped |= DownloadList.GroupOf(before.Item.State) != DownloadList.GroupOf(item.State);
+                    if (item.State is DownloadState.Downloading) arrived += Math.Max(0L, item.ReceivedBytes - before.Item.ReceivedBytes);
+                }
                 moved = moved || queue[i].Item.Number != item.Number || queue[i].Refused != job.Refused;
                 if (job.Finished) done++;
                 if (job.Active) left++;
-                if (job.Paused) held++;
                 switch (item.State)
                 {
                     case DownloadState.Failed { Reason: var reason }:
@@ -683,8 +699,9 @@ namespace OpenRT.UI.Screens
             }
             queue = next;
             finished = done;
-            active = left;
-            paused = held;
+            // The sizes of what was taken off the list count until nothing is left to download.
+            if (left == 0) dismissed = 0;
+            summary = DownloadSummary.Of(queue, dismissed);
             connectionWaits = offline;
             limited = refused;
             // Nothing else that is mended lets a game that is too old download.
@@ -694,11 +711,20 @@ namespace OpenRT.UI.Screens
                 : elsewhere ? GetMapsBanner.AnotherWindow
                 : closed ? GetMapsBanner.DownloadsClosed
                 : GetMapsBanner.None;
-            if (focus == GetMapsFocus.Queue && queue.Count > 0) focusIndex = Math.Min(focusIndex, queue.Count * 2 - 2 + focusIndex % 2);
+            if (moved)
+            {
+                var numbers = new Dictionary<long, int>(queue.Count);
+                for (int i = 0; i < queue.Count; i++) numbers[queue[i].Item.Number] = i;
+                places = numbers;
+            }
+            if (moved || regrouped) UpdateList();
+            // With nothing left to cancel there is nothing to ask. A late press of Enter then does nothing on the tab.
+            if (panel == GetMapsPanel.CancelAll && summary.Unfinished == 0)
+            {
+                panel = GetMapsPanel.None;
+                FocusTabs(GetMapsSide.Downloads);
+            }
             if (!moved) return;
-            var numbers = new Dictionary<long, int>(queue.Count);
-            for (int i = 0; i < queue.Count; i++) numbers[queue[i].Item.Number] = i;
-            places = numbers;
             if (chosen.RemoveAll(card => !Choosable(card)) > 0) ChoiceChanged();
             CountChoosable();
         }
@@ -795,7 +821,6 @@ namespace OpenRT.UI.Screens
             int chosenCount = chosen.Count;
             long chosenSize = chosenBytes;
             int open = choosable;
-            int left = active;
             long? known = free;
             bool tight = known is long room && chosenSize > room;
             bool explicitShown = environment.ShowExplicit.Value;
@@ -803,6 +828,7 @@ namespace OpenRT.UI.Screens
                 + (explicitShown ? 0 : 1) + (modes.Count > 0 && unownedOnly ? 1 : 0);
             string query = closeQuery;
             long? total = totalMaps;
+            int unfinished = summary.Unfinished;
 
             return new GetMapsViewModel
             {
@@ -817,7 +843,15 @@ namespace OpenRT.UI.Screens
                 Chosen = chosenShown,
                 JobPlaces = places,
                 Queue = queue,
+                Side = side,
+                Downloads = list,
+                Summary = summary,
+                TimeLeft = pace.Minutes is { } minutes ? new TextBuilt<string>(() => Texts.GetMaps.TimeLeft(minutes)) : null,
+                CancelQuestion = panel == GetMapsPanel.CancelAll
+                    ? new TextBuilt<string>(() => Texts.GetMaps.CancelAllQuestion(unfinished)) : null,
+                ShowFinished = showFinished,
                 QueueScroll = queueScroll,
+                FinishedScroll = finishedScroll,
                 Free = known,
                 Covers = CoversInView(card, area.Height),
                 Query = text,
@@ -848,15 +882,12 @@ namespace OpenRT.UI.Screens
                 ShortLine = tight && chosenCount > 0 ? new TextBuilt<string>(() => Texts.GetMaps.OnlyFree(MapCard.SizeOf(known!.Value))) : null,
                 ChooseAllLine = open > chosenCount ? new TextBuilt<string>(() => Texts.GetMaps.ChooseAll(open)) : null,
                 DownloadChosenLine = chosenCount > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadChosen(chosenCount)) : null,
-                LeftLine = left > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadsLeft(left)) : null,
                 FreeLine = known is long spare ? new TextBuilt<string>(() => MapCard.SizeOf(spare)) : null,
                 DownloadLimit = LimitShown(banner) is { } day ? LimitOf(day, environment.Zone, environment.Culture) : null,
-                AllPaused = left > 0 && paused == left,
-                AnyActive = left > 0,
-                AnyFinished = finished > 0,
                 Preview = preview.Number,
                 Focus = IsLineGone ? null : focus,
-                FocusIndex = focusIndex,
+                FocusIndex = focus == GetMapsFocus.Queue ? (int)ButtonNow : focusIndex,
+                FocusedJob = focus == GetMapsFocus.Queue && places.TryGetValue(focusedMap, out int focused) ? focused : -1,
                 Hover = hover,
                 UserPill = environment.UserPill(),
                 Account = PanelOfAccount(),
@@ -896,11 +927,7 @@ namespace OpenRT.UI.Screens
             {
                 if (cards[i].Cover is { } hash) wantedCovers.Add(hash);
             }
-            int top = (int)(queueScroll / GetMapsView.QueuePitch);
-            for (int i = Math.Max(0, top); i < Math.Min(queue.Count, top + 6); i++)
-            {
-                if (queue[i].Cover is { } hash) wantedCovers.Add(hash);
-            }
+            ListDownloadCovers();
         }
 
         private Dictionary<string, string?> CoversInView(MapCard? card, float areaHeight)

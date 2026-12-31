@@ -277,7 +277,8 @@ namespace OpenRT.UI.Preview
                     try
                     {
                         renderer.SetVirtualViewport(GetMapsView.Width, GetMapsView.Height);
-                        new GetMapsView().Draw(new UiPainter(renderer, theme(backdrop)), model, null, preview: 0.4);
+                        new GetMapsView().Draw(new UiPainter(renderer, theme(backdrop)), model, null, preview: 0.4,
+                            showFocus: GetMapsDownloadScenes.ByKeyboard(model));
                         renderer.ResetViewport();
                     }
                     finally
@@ -298,6 +299,11 @@ namespace OpenRT.UI.Preview
                 yield return Scene($"{m}-results-4x3", mode, GetMapsScenes.Results(), 1440, 1080);
                 yield return Scene($"{m}-results-21x9", mode, GetMapsScenes.Results(), 2560, 1080);
                 yield return Scene($"{m}-results-4k", mode, GetMapsScenes.Results(), 3840, 2160);
+                yield return Scene($"{m}-downloads-1280x720", mode, GetMapsDownloadScenes.Many(), 1280, 720);
+                yield return Scene($"{m}-downloads-16x10", mode, GetMapsDownloadScenes.Many(), 1920, 1200);
+                yield return Scene($"{m}-downloads-21x9", mode, GetMapsDownloadScenes.Many(), 2560, 1080);
+                yield return Scene($"{m}-downloads-4k", mode, GetMapsDownloadScenes.Many(), 3840, 2160);
+                yield return Scene($"{m}-downloads-cancel-all-1280x720", mode, GetMapsDownloadScenes.AskingToCancelAll(), 1280, 720);
             }
         }
 

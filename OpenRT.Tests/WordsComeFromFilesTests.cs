@@ -46,7 +46,7 @@ namespace OpenRT.Tests
         {
             ("the name of the game", new Regex(@"(?<![\p{L}\d])OpenRT(?![\p{L}\d])")),
             ("a key's name alone on its cap, or the one letter that stands for a missing picture",
-                new Regex(@"^(?:(?:Ctrl|Shift|Alt)\+)*(?:Esc|Enter|Space|Tab|F\d{1,2}|[A-Z])$")),
+                new Regex(@"^(?:(?:Ctrl|Shift|Alt)\+)*(?:Esc|Enter|Space|Tab|Del|Home|F\d{1,2}|[A-Z])$")),
             ("a colour written as its code", new Regex("^#[0-9A-F]{6}$")),
             ("the ending of a file the game reads", new Regex(@"(?<![\p{L}\d])\.(?:osz|ortm|rtm)(?![\p{L}\d])")),
             ("a date, whose month is English in every language (TextNames)", new Regex(
@@ -86,7 +86,8 @@ namespace OpenRT.Tests
             {
                 data = data.Concat(GetMapsScenes.Maps().SelectMany(m => m.Difficulties.Select(d => d.Name)
                     .Concat(m.Credits.Select(c => c.Name))
-                    .Concat(new[] { m.Title, m.Artist, m.Author, m.Source, m.Language })));
+                    .Concat(new[] { m.Title, m.Artist, m.Author, m.Source, m.Language })))
+                    .Concat(GetMapsDownloadScenes.Words());
             }
             if (scene.Contains("ruleset"))
             {
