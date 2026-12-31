@@ -358,6 +358,7 @@ namespace OpenRT.UI.Kit
                 SetMode((ColourPickerMode)slot);
                 focus = ColourPickerPart.Mode;
             }
+            MenuClick.Ask();
             CloseList();
         }
 
@@ -463,7 +464,11 @@ namespace OpenRT.UI.Kit
         // typed in or deleted from holds no draft: it only mirrors the colour, so Esc goes on to the picker.
         private void Escape()
         {
-            if (listOpen) CloseList();
+            if (listOpen)
+            {
+                MenuClick.Ask();
+                CloseList();
+            }
             else if (hexEdit != null && hexTouched || fieldEdit != null && fieldTouched) EndEdit(commit: false);
             else Close(ColourPickerResult.ClosedRevert);
         }
@@ -652,6 +657,7 @@ namespace OpenRT.UI.Kit
 
         private void OpenList()
         {
+            MenuClick.Ask();
             EndEdit(commit: true);
             listOpen = true;
             highlight = (int)mode;
@@ -661,6 +667,7 @@ namespace OpenRT.UI.Kit
 
         private void PickHighlighted()
         {
+            MenuClick.Ask();
             SetMode((ColourPickerMode)highlight);
             CloseList();
         }
@@ -854,6 +861,7 @@ namespace OpenRT.UI.Kit
         // the abandoned one for a change that was kept.
         private void Close(ColourPickerResult how)
         {
+            MenuClick.Ask();
             open = false;
             closing = how;
             drag = Drag.None;

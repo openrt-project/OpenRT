@@ -566,6 +566,7 @@ namespace OpenRT.UI.Screens
             {
                 if (hit?.Action == SongSelectHit.ModeMoreAction)
                 {
+                    MenuClick.Ask();
                     modeMenuOpen = !modeMenuOpen || modeMenuLayouts;
                     modeMenuLayouts = false;
                     modeMenuHighlight = 0;
@@ -573,12 +574,14 @@ namespace OpenRT.UI.Screens
                 }
                 if (hit is { Action: SongSelectHit.TabAction } tab && tab.Index == activeTab && ActiveLayoutsLocked() != null)
                 {
+                    MenuClick.Ask();
                     if (modeMenuOpen && modeMenuLayouts) modeMenuOpen = false;
                     else OpenLayoutsLocked();
                     return true;
                 }
                 if (!modeMenuOpen) return false;
                 if (hit?.Action == SongSelectHit.ModeMenuAreaAction) return true;
+                MenuClick.Ask();
                 if (hit?.Action == SongSelectHit.ModeToggleAction)
                 {
                     chosen = hit;
@@ -597,6 +600,7 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 if (focusStop != SongSelectFocus.Tabs || ActiveLayoutsLocked() == null) return false;
+                MenuClick.Ask();
                 OpenLayoutsLocked();
                 return true;
             }
@@ -619,10 +623,12 @@ namespace OpenRT.UI.Screens
                     if (key != Key.Down || focusStop != SongSelectFocus.Tabs) return false;
                     if (ActiveLayoutsLocked() != null)
                     {
+                        MenuClick.Ask();
                         OpenLayoutsLocked();
                         return true;
                     }
                     if (!hits.Any(h => h.Action == SongSelectHit.ModeMoreAction)) return false;
+                    MenuClick.Ask();
                     modeMenuOpen = true;
                     modeMenuLayouts = false;
                     modeMenuHighlight = 0;
@@ -639,10 +645,12 @@ namespace OpenRT.UI.Screens
                         modeMenuHighlight = Math.Clamp(modeMenuHighlight + 1, 0, Math.Max(0, rows.Count - 1));
                         return true;
                     case Key.Enter or Key.KeypadEnter or Key.Space:
+                        MenuClick.Ask();
                         if (modeMenuHighlight < rows.Count) chosen = rows[modeMenuHighlight];
                         if (chosen?.Action != SongSelectHit.ModeToggleAction) modeMenuOpen = false;
                         return true;
                     case Key.Escape:
+                        MenuClick.Ask();
                         modeMenuOpen = false;
                         return true;
                     default:
@@ -1011,11 +1019,13 @@ namespace OpenRT.UI.Screens
                 case SongSelectHit.ScoreModePlayedAction:
                     lock (sync) { if (!HasScoreModeLocked()) return true; }
                     NoteClick(hit.Action);
+                    MenuClick.AskIf(IsR7Scores);
                     SelectScoreMode(false);
                     return true;
                 case SongSelectHit.ScoreModeR7Action:
                     lock (sync) { if (!HasScoreModeLocked()) return true; }
                     NoteClick(hit.Action);
+                    MenuClick.AskIf(!IsR7Scores);
                     SelectScoreMode(true);
                     return true;
                 case SongSelectHit.ScoreAction:

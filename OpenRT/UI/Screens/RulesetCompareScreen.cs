@@ -233,6 +233,7 @@ namespace OpenRT.UI.Screens
             {
                 case Key.Escape:
                     openDropdownSide = -1;
+                    MenuClick.Ask();
                     return true;
                 case Key.Up:
                     if (entries.Count > 0) dropdownHighlight = Math.Max(0, dropdownHighlight - 1);
@@ -249,6 +250,7 @@ namespace OpenRT.UI.Screens
                         else rightIndex = dropdownHighlight;
                     }
                     openDropdownSide = -1;
+                    MenuClick.Ask();
                     return true;
                 default:
                     return true;
@@ -260,6 +262,7 @@ namespace OpenRT.UI.Screens
             if (key == Key.Escape)
             {
                 deferred = Close;
+                MenuClick.Ask();
                 return true;
             }
 
@@ -276,6 +279,7 @@ namespace OpenRT.UI.Screens
                     else if (focus == FocusRight) OpenDropdownUnlocked(1);
                     else if (focus == FocusSwap) (leftIndex, rightIndex) = (rightIndex, leftIndex);
                     else if (focus == FocusBack) deferred = Close;
+                    MenuClick.Ask();
                     return true;
             }
 
@@ -291,6 +295,7 @@ namespace OpenRT.UI.Screens
                     return true;
                 case Key.S when !modifiers.HasFlag(ModifierKeys.Control):
                     (leftIndex, rightIndex) = (rightIndex, leftIndex);
+                    MenuClick.Ask();
                     return true;
                 default:
                     return false;
@@ -345,12 +350,20 @@ namespace OpenRT.UI.Screens
                         else rightIndex = idx;
                     }
                     openDropdownSide = -1;
+                    MenuClick.Ask();
                     return null;
                 }
-                if (!frame.Hits.DropdownList.Contains(point)) openDropdownSide = -1;
+                if (!frame.Hits.DropdownList.Contains(point))
+                {
+                    openDropdownSide = -1;
+                    MenuClick.Ask();
+                }
                 return null;
             }
 
+            if (frame.Hits.Back.Contains(point) || frame.Hits.Swap.Contains(point) || frame.Hits.LeftDropdown.Contains(point)
+                || frame.Hits.RightDropdown.Contains(point))
+                MenuClick.Ask();
             if (frame.Hits.Back.Contains(point)) return Close;
             if (frame.Hits.Swap.Contains(point))
             {

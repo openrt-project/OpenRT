@@ -20,6 +20,10 @@ namespace OpenRT.Input
     {
         private readonly InputLayer root;
         private readonly FocusVisibility? focusVisibility;
+        private readonly Action? menuClick;
+        private readonly Func<bool>? playRunning;
+        // Whether the left button's press has clicked, so that its release gives no second click.
+        private bool pressClicked;
         private InputLayer[] layers = Array.Empty<InputLayer>();
 
         /// <param name="root">Receives every key press first and every key release first, regardless of the layers.</param>
@@ -27,10 +31,28 @@ namespace OpenRT.Input
         /// Told of every key press the root shortcuts leave, and every button press, before the layers see it, so the focus
         /// ring follows the input device in use whichever layer takes the event; null when nothing draws a ring.
         /// </param>
-        public InputStack(InputLayer root, FocusVisibility? focusVisibility = null)
+        /// <param name="menuClick">
+        /// Plays the menus' click: at most once for each press of a key or a button, when a layer asks for it (see
+        /// <see cref="MenuClick"/>) or the press closes a layer. A held key's repeats never click. Null for silent menus.
+        /// </param>
+        /// <param name="playRunning">
+        /// Whether a play runs, unpaused; its presses never click. It is asked before a press is routed, so the press that
+        /// resumes a play still does.
+        /// </param>
+        public InputStack(InputLayer root, FocusVisibility? focusVisibility = null, Action? menuClick = null, Func<bool>? playRunning = null)
         {
             this.root = root ?? throw new ArgumentNullException(nameof(root));
             this.focusVisibility = focusVisibility;
+            this.menuClick = menuClick;
+            this.playRunning = playRunning;
+        }
+
+        // Whether the press that follows may click, which a caller that is told so ends with MenuClick.End.
+        private bool BeginPress()
+        {
+            if (menuClick == null || playRunning?.Invoke() == true) return false;
+            MenuClick.Begin(menuClick);
+            return true;
         }
 
         /// <summary>The registered layers from the bottom of the stack to the top.</summary>
@@ -59,6 +81,19 @@ namespace OpenRT.Input
         /// </summary>
         public bool KeyDown(in TimestampedKeyEvent e)
         {
+            if (e.Repeat || !BeginPress()) return RouteKeyDown(e);
+            try
+            {
+                return RouteKeyDown(e);
+            }
+            finally
+            {
+                MenuClick.End();
+            }
+        }
+
+        private bool RouteKeyDown(in TimestampedKeyEvent e)
+        {
             if (root.HandleKeyDown(e)) return true;
             focusVisibility?.NoteKey(e.Key, e.Modifiers);
             var snapshot = layers;
@@ -69,6 +104,7 @@ namespace OpenRT.Input
                 if (layer.HandleKeyDown(e)) return true;
                 if (e.Key == Key.Escape && layer.IsClosable)
                 {
+                    MenuClick.Ask();
                     layer.Close();
                     return true;
                 }
@@ -124,6 +160,20 @@ namespace OpenRT.Input
         /// </summary>
         public bool PointerDown(Vector2 point, double timestampMs = 0.0, ModifierKeys modifiers = ModifierKeys.None)
         {
+            pressClicked = false;
+            if (!BeginPress()) return RoutePointerDown(point, timestampMs, modifiers);
+            try
+            {
+                return RoutePointerDown(point, timestampMs, modifiers);
+            }
+            finally
+            {
+                pressClicked = MenuClick.End();
+            }
+        }
+
+        private bool RoutePointerDown(Vector2 point, double timestampMs, ModifierKeys modifiers)
+        {
             focusVisibility?.NotePointerPress();
             var snapshot = layers;
             for (int i = snapshot.Length - 1; i >= 0; i--)
@@ -132,6 +182,7 @@ namespace OpenRT.Input
                 if (!layer.IsOpen) continue;
                 if (layer.LightDismiss && !layer.Contains(point))
                 {
+                    MenuClick.Ask();
                     layer.Close();
                     return true;
                 }
@@ -146,6 +197,19 @@ namespace OpenRT.Input
         /// reached. It never light-dismisses a layer: only the left button does.
         /// </summary>
         public bool SecondaryPointerDown(Vector2 point, double timestampMs = 0.0)
+        {
+            if (!BeginPress()) return RouteSecondaryPointerDown(point, timestampMs);
+            try
+            {
+                return RouteSecondaryPointerDown(point, timestampMs);
+            }
+            finally
+            {
+                MenuClick.End();
+            }
+        }
+
+        private bool RouteSecondaryPointerDown(Vector2 point, double timestampMs)
         {
             focusVisibility?.NotePointerPress();
             var snapshot = layers;
@@ -174,9 +238,29 @@ namespace OpenRT.Input
         }
 
         /// <summary>
-        /// A left button release. Every open layer receives it, whichever one took the press, so a drag always ends.
+        /// A left button release. Every open layer receives it, whichever one took the press, so a drag always ends. A press that
+        /// could have become a drag acts only here, and clicks here.
         /// </summary>
         public void PointerUp(Vector2 point, double timestampMs = 0.0)
+        {
+            bool clicked = pressClicked;
+            pressClicked = false;
+            if (clicked || !BeginPress())
+            {
+                RoutePointerUp(point, timestampMs);
+                return;
+            }
+            try
+            {
+                RoutePointerUp(point, timestampMs);
+            }
+            finally
+            {
+                MenuClick.End();
+            }
+        }
+
+        private void RoutePointerUp(Vector2 point, double timestampMs)
         {
             var snapshot = layers;
             for (int i = snapshot.Length - 1; i >= 0; i--)

@@ -985,7 +985,7 @@ namespace OpenRT
             CreateGetMaps();
             inputStack = GameInputLayout.Create(new InputHost(this), settingsScreen, settingsSidebar, modSelect, focusVisibility,
                 notificationOverlay, () => new Vector2(window.Width, window.Height),
-                rulesetManager, rulesetCompare, rulesetEditor, profileScreen, musicScreen, getMapsScreen);
+                rulesetManager, rulesetCompare, rulesetEditor, profileScreen, musicScreen, getMapsScreen, audioManager);
 
             WatchTicks();
             threadRunner.Start();
@@ -4238,6 +4238,7 @@ namespace OpenRT
         private void RefreshLibrary()
         {
             if (libraryLoading) return;
+            MenuClick.Ask();
             libraryRefreshRequested = true;
             DiscoverBeatmaps();
         }
@@ -5625,9 +5626,13 @@ namespace OpenRT
         private void PlayerNext()
         {
             // A queue with nothing left to go to leaves the button to the shuffle of song select.
-            if (NextContinuesQueue() && (musicPlayer.Next() || musicPlayer.IsListening)) return;
+            if (NextContinuesQueue())
+            {
+                if (MenuClick.AskIf(musicPlayer.Next()) || musicPlayer.IsListening) return;
+            }
             var selected = highlighted?.Difficulty ?? currentDifficulty;
             if (shuffle.PickNext(ListedSongs(), selected) is not { } next) return;
+            MenuClick.Ask();
             var same = new OneSong();
             if (same.Equals(next, selected) && same.Equals(next, currentDifficulty)) RestartSong();
             else SelectSong(next);
@@ -5643,10 +5648,13 @@ namespace OpenRT
         {
             if (musicPlayer?.IsListening == true)
             {
+                MenuClick.Ask();
                 musicPlayer.Previous();
                 return;
             }
-            switch (MusicTiming.PreviousButton(MusicLoading(), currentTrack != null, songMusic.PlayedMs))
+            var asked = MusicTiming.PreviousButton(MusicLoading(), currentTrack != null, songMusic.PlayedMs);
+            MenuClick.AskIf(asked != PreviousAction.Ignore);
+            switch (asked)
             {
                 case PreviousAction.Ignore:
                     return;
@@ -5667,10 +5675,12 @@ namespace OpenRT
         {
             if (musicPlayer?.IsListening == true)
             {
+                MenuClick.Ask();
                 musicPlayer.TogglePlay();
                 return;
             }
             if (currentTrack is not { } track) return;
+            MenuClick.Ask();
             if (songMusic.Paused) songMusic.Resume(track);
             else songMusic.Pause(track);
         }
@@ -6455,16 +6465,18 @@ namespace OpenRT
                         game.OpenFromRail(MenuRail.IndexOf(entry));
                         return true;
                     case SongSelectFocus.Tabs:
-                        return game.songSelectScreen.OpenLayoutMenu() || game.CycleKeymodeTab(1);
+                        return game.songSelectScreen.OpenLayoutMenu() || MenuClick.AskIf(game.CycleKeymodeTab(1));
                     case SongSelectFocus.Ruleset:
-                        return game.ToggleSongSelectRulesetMenu();
+                        return MenuClick.AskIf(game.ToggleSongSelectRulesetMenu());
                     case SongSelectFocus.Speed:
                         game.ResetSongSelectSpeed();
                         return true;
                     case SongSelectFocus.Mods:
+                        MenuClick.Ask();
                         game.OpenMods();
                         return true;
                     case SongSelectFocus.Settings:
+                        MenuClick.Ask();
                         game.OpenSettingsSidebar();
                         return true;
                     case SongSelectFocus.Difficulties:
@@ -6477,7 +6489,7 @@ namespace OpenRT
                     case SongSelectFocus.ScoreScope:
                         return game.songSelectScreen.ToggleScoreSpeedScope();
                     case SongSelectFocus.ScoreMode:
-                        return game.songSelectScreen.ToggleScoreMode();
+                        return MenuClick.AskIf(game.songSelectScreen.ToggleScoreMode());
                     case SongSelectFocus.Scores:
                         return game.songSelectScreen.ActivateFocusedScore();
                     default:
@@ -6540,6 +6552,7 @@ namespace OpenRT
                         return;
                     }
                     // A press beside an open list only closes it, so that nothing under it acts as well.
+                    MenuClick.Ask();
                     game.CloseSongSelectRulesetMenu();
                     return;
                 }
@@ -7381,22 +7394,25 @@ namespace OpenRT
                     break;
                 case PlayResult.PlayAction:
                     if (!viewingSyntheticChart && currentBeatmapSet != null && currentDifficulty != null)
+                    {
+                        MenuClick.Ask();
                         StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.First);
+                    }
                     break;
                 case PlayResult.WatchReplayAction:
                     StartReplayPlayback(playResult?.ReplayPath);
                     break;
                 case PlayResult.PlayedModeAction:
-                    SetResultsR7Mode(false);
+                    MenuClick.AskIf(SetResultsR7Mode(false));
                     break;
                 case PlayResult.R7ModeAction:
-                    SetResultsR7Mode(true);
+                    MenuClick.AskIf(SetResultsR7Mode(true));
                     break;
                 case PlayResult.RescorePreviousAction:
-                    CycleResultsRuleset(-1);
+                    MenuClick.AskIf(CycleResultsRuleset(-1));
                     break;
                 case PlayResult.RescoreNextAction:
-                    CycleResultsRuleset(1);
+                    MenuClick.AskIf(CycleResultsRuleset(1));
                     break;
                 case PlayResult.RescoreTogglePickerAction:
                     SetResultsRulesetPickerOpen(!resultsRulesetPickerOpen);
@@ -7422,6 +7438,7 @@ namespace OpenRT
                     ExportCurrentReplay();
                     break;
                 case PlayResult.DoneAction:
+                    MenuClick.Ask();
                     LeavePlay();
                     break;
                 default:
@@ -7465,6 +7482,7 @@ namespace OpenRT
         private void SetResultsRulesetPickerOpen(bool open)
         {
             if (!resultsRescoreSession.IsAvailable) open = false;
+            MenuClick.AskIf(resultsRulesetPickerOpen != open);
             resultsRulesetPickerOpen = open;
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur with
@@ -7545,6 +7563,7 @@ namespace OpenRT
 
         private void ApplyResultsPreview(PlayResultRescoreView? preview)
         {
+            MenuClick.Ask();
             resultsRulesetPickerOpen = false;
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur with
@@ -7641,9 +7660,14 @@ namespace OpenRT
 
         private void ResetResultsRuleset()
         {
+            bool wasOpen = resultsRulesetPickerOpen;
             resultsRulesetPickerOpen = false;
             if (!resultsRescoreSession.TryReset(out _))
+            {
+                MenuClick.AskIf(wasOpen);
                 return;
+            }
+            MenuClick.Ask();
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur with
             {
@@ -7653,9 +7677,10 @@ namespace OpenRT
             });
         }
 
-        private void SetResultsR7Mode(bool r7)
+        // Returns whether the results show other rules than before.
+        private bool SetResultsR7Mode(bool r7)
         {
-            if (playResult?.AlternateR7 == null) return;
+            if (playResult is not { AlternateR7: not null } shown) return false;
             bool hadRescore = resultsRescoreSession.TryReset(out _);
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur.AlternateR7 == null
@@ -7673,6 +7698,7 @@ namespace OpenRT
                         IsR7Selected = r7,
                         RulesetPicker = resultsRescoreSession.BuildPickerView(resultsRulesetPickerOpen)
                     }));
+            return hadRescore || shown.IsR7Selected != r7;
         }
 
         private bool MoveResultsScoreMode(int direction)
@@ -7697,6 +7723,7 @@ namespace OpenRT
             var exported = ReplayExporter.ExportOrtr(dataRoot, replayPath);
             if (exported.Succeeded && exported.ExportedPath != null)
             {
+                MenuClick.Ask();
                 notificationOverlay.Post(Texts.Results.ReplaySaved(), $"{ReplayExporter.ExportsFolderName}/{Path.GetFileName(exported.ExportedPath)}", ToastType.Success);
                 return;
             }
@@ -7857,6 +7884,7 @@ namespace OpenRT
             }
 
             // Earlier-reading or kept-notes lookup touches SQLite; keep it off the update thread.
+            if (!string.IsNullOrWhiteSpace(replayRelativePath)) MenuClick.Ask();
             string rootPath = dataRoot;
             var notesStore = playStore?.ChartNotes;
             var store = playStore;
@@ -7949,6 +7977,7 @@ namespace OpenRT
                 return;
             }
 
+            MenuClick.Ask();
             if (target.UsedKeptNotes && !wasSynthetic && originSet != null && originDiff != null)
                 replayOriginChart = (originSet, originDiff);
             activeReplayIsEarlierReading = target.IsEarlierReading || resultIsEarlierReading;
@@ -8322,49 +8351,53 @@ namespace OpenRT
                 case SongSelectHit.SpeedChipAreaAction:
                     break;
                 case SongSelectHit.TabAction:
-                    SelectKeymodeTab(hit.Index);
+                    MenuClick.AskIf(SelectKeymodeTab(hit.Index));
                     break;
                 case SongSelectHit.RulesetAction:
-                    ToggleSongSelectRulesetMenu();
+                    MenuClick.AskIf(ToggleSongSelectRulesetMenu());
                     break;
                 case SongSelectHit.RulesetChoiceAction:
+                    MenuClick.Ask();
                     SelectSongSelectRulesetChoice(hit.Index);
                     break;
                 case SongSelectHit.ScoringPopoverAreaAction:
                     break;
                 case SongSelectHit.ScoringTabAction:
-                    SelectScoringPopoverTab((ScoringPopoverTab)hit.Index);
+                    ChooseScoring(() => SelectScoringPopoverTab((ScoringPopoverTab)hit.Index));
                     break;
                 case SongSelectHit.ScoringRhythmJudgeLevelAction:
-                    SelectScoringRhythmJudgeLevel(hit.Index);
+                    ChooseScoring(() => SelectScoringRhythmJudgeLevel(hit.Index));
                     break;
                 case SongSelectHit.ScoringEtternaLevelAction:
-                    SelectScoringEtternaLevel(hit.Index);
+                    ChooseScoring(() => SelectScoringEtternaLevel(hit.Index));
                     break;
                 case SongSelectHit.ScoringOsuAutoOdAction:
-                    SelectScoringOsuAutoOd();
+                    ChooseScoring(SelectScoringOsuAutoOd);
                     break;
                 case SongSelectHit.ScoringOsuOdAction:
-                    SelectScoringOsuOd(hit.Index);
+                    ChooseScoring(() => SelectScoringOsuOd(hit.Index));
                     break;
                 case SongSelectHit.ScoringOfficialAutoOdAction:
-                    SelectScoringOfficialAutoOd();
+                    ChooseScoring(SelectScoringOfficialAutoOd);
                     break;
                 case SongSelectHit.ScoringOfficialOdAction:
-                    SelectScoringOfficialOd(hit.Index);
+                    ChooseScoring(() => SelectScoringOfficialOd(hit.Index));
                     break;
                 case SongSelectHit.ScoringOfficialSpeedScalesOdAction:
-                    ToggleScoringOfficialSpeedScalesOd();
+                    ChooseScoring(ToggleScoringOfficialSpeedScalesOd);
                     break;
                 case SongSelectHit.ScoringManageAllAction:
+                    MenuClick.Ask();
                     CloseSongSelectRulesetMenu();
                     if (OpenRulesetsHandler != null) OpenRulesetsHandler();
                     else OpenSettingsSidebar();
                     break;
                 case SongSelectHit.ScoringDoneAction:
+                    MenuClick.Ask();
                     CloseSongSelectRulesetMenu();
                     break;
                 case SongSelectHit.UserPillAction:
+                    MenuClick.Ask();
                     OpenProfile();
                     break;
                 case SongSelectHit.RailAction:
@@ -8379,6 +8412,7 @@ namespace OpenRT
                     }
                     else
                     {
+                        MenuClick.Ask();
                         chartList.Select(item.Set, item.Difficulty);
                         KeepLayoutOfChoice();
                         // The list scrolls to the choice, so the second press of a double click may find another row there.
@@ -8389,9 +8423,11 @@ namespace OpenRT
                     ChooseDifficulty(item);
                     break;
                 case SongSelectHit.SettingsAction:
+                    MenuClick.Ask();
                     OpenSettingsSidebar();
                     break;
                 case SongSelectHit.ModsAction:
+                    MenuClick.Ask();
                     OpenMods();
                     break;
                 case SongSelectHit.OffsetDecreaseAction:
@@ -8409,6 +8445,7 @@ namespace OpenRT
                     ToggleHeaderLike();
                     break;
                 case SongSelectHit.OpenMusicAction:
+                    MenuClick.Ask();
                     OpenMusic();
                     break;
                 case SongSelectHit.PreviousSongAction:
@@ -8421,9 +8458,11 @@ namespace OpenRT
                     PlayerNext();
                     break;
                 case OpenFolderAction:
+                    MenuClick.Ask();
                     OpenFolder(ChartLibrary.ImportDirectory(dataRoot));
                     break;
                 case SongSelectKeymodeTabs.AddSongFolderAction:
+                    MenuClick.Ask();
                     AddExternalFolderWithPicker();
                     break;
             }
@@ -8435,9 +8474,21 @@ namespace OpenRT
             bool canStart = chartList.Items.Count > 0 && chartList.SelectedDifficulty != null;
             if (canStart && songSelectScreen.FocusedStop == SongSelectFocus.Search)
                 songSelectScreen.SetFocus(SongSelectFocus.List);
+            MenuClick.AskIf(canStart);
             chartList.ConfirmSelection();
         }
 
+        // A press on the tab or level already chosen changes nothing and does not click.
+        private void ChooseScoring(Action choose)
+        {
+            var before = ScoringNow();
+            choose();
+            MenuClick.AskIf(ScoringNow() != before);
+        }
+
+        private (ScoringPopoverTab Tab, string Rules, int Level, bool Official, bool OfficialOdOn, double OfficialOd, bool SpeedScalesOd) ScoringNow() =>
+            (scoringPopoverTab, ActiveRulesetIdFor(ActiveSettingsMode(), ActiveSettingsKeymode()), skinManager.RhythmJudgeLevel.Value,
+                skinManager.ShowOfficialRatings.Value, modManager.IsModActive(OdOverrideMod.Id), modManager.OdValue, skinManager.OfficialRtSpeedScalesOd.Value);
         private const string OpenFolderAction = SongSelectKeymodeTabs.OpenFolderAction;
 
         private void ApplyKeymodeVsrgSkin(string skinName)
@@ -8612,7 +8663,11 @@ namespace OpenRT
         private void ChooseDifficulty(ChartListItem item)
         {
             if (item.Set != (chartList.SelectedSet ?? currentBeatmapSet) || ReadForThisMode(item.Set, item.Difficulty) is not { } chart) return;
-            if (item.Difficulty != chartList.SelectedDifficulty) chartList.Select(chart.Set, chart.Difficulty);
+            if (item.Difficulty != chartList.SelectedDifficulty)
+            {
+                MenuClick.Ask();
+                chartList.Select(chart.Set, chart.Difficulty);
+            }
             KeepLayoutOfChoice();
         }
 
@@ -8924,6 +8979,7 @@ namespace OpenRT
             switch (key)
             {
                 case Key.Escape or Key.Enter or Key.KeypadEnter:
+                    MenuClick.Ask();
                     CloseSongSelectRulesetMenu();
                     return true;
                 case Key.Left or Key.Right:
@@ -9284,7 +9340,7 @@ namespace OpenRT
             songSelectScreen.OnScoreSpeedScopeChanged += allSpeeds =>
             {
                 allSpeedsScores = allSpeeds;
-                audioManager?.PlaySample("buttonsound");
+                MenuClick.Ask();
             };
             songSelectScreen.OnScoreSelected += OpenSelectedScoreCard;
         }
@@ -9304,6 +9360,7 @@ namespace OpenRT
             if (cached.Key.AllSpeeds != allSpeeds || (!allSpeeds && cached.Key.RatePermille != ratePermille))
                 return;
 
+            MenuClick.Ask();
             ShowPastPlay(cached.Records[index], set, diff);
         }
 
@@ -10960,8 +11017,10 @@ namespace OpenRT
         internal void ResetPauseBeatmapOffset()
         {
             if (!paused || !pauseMenu.ShowLocalOffset || !CanAdjustCurrentChartOffset) return;
+            int before = GetLocalBeatmapOffsetMs(currentDifficulty);
             int clamped = ApplyLocalBeatmapOffsetChange(0, showGameplayHud: false);
             pauseMenu.SetLocalOffset(clamped);
+            MenuClick.AskIf(clamped != before);
         }
 
         private BeatmapDifficulty? SelectedSongSelectDifficulty() =>
@@ -10982,7 +11041,9 @@ namespace OpenRT
         {
             var diff = SelectedSongSelectDifficulty();
             if (!HasAdjustableChartIdentity(diff)) return false;
-            SetLocalBeatmapOffsetMs(diff, 0);
+            int before = GetLocalBeatmapOffsetMs(diff);
+            int clamped = SetLocalBeatmapOffsetMs(diff, 0);
+            MenuClick.AskIf(clamped != before);
             return true;
         }
 

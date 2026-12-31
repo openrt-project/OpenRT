@@ -362,6 +362,7 @@ namespace OpenRT.UI.Screens
                     ? session.ExportOrts(env.ExportsDirectory)
                     : session.Export(env.ExportsDirectory);
                 if (result.Path == null) return;
+                MenuClick.Ask();
                 notice = EditorNotice.Exported;
                 string file = Path.GetFileName(result.Path);
                 noticeText = () => Texts.Skins.CopySaved(file);
@@ -483,6 +484,7 @@ namespace OpenRT.UI.Screens
         private void OpenDialog(DialogState next)
         {
             if (session == null) return;
+            MenuClick.Ask();
             CommitEdits();
             openDropdown = null;
             dragging = null;
@@ -531,6 +533,7 @@ namespace OpenRT.UI.Screens
             {
                 case Key.Escape:
                     dialog = null;
+                    MenuClick.Ask();
                     break;
                 case Key.Left:
                 case Key.Right:
@@ -555,6 +558,7 @@ namespace OpenRT.UI.Screens
         private void PressDialogButton(int button)
         {
             if (dialog is not { } d || session == null) return;
+            MenuClick.Ask();
             if (button == 0)
             {
                 dialog = null;
@@ -594,7 +598,11 @@ namespace OpenRT.UI.Screens
                 return;
             }
             int option = hits.DialogOptions.ToList().FindIndex(r => r.Contains(point));
-            if (option >= 0 && d.Action == DialogAction.ChooseBackup && option < d.Backups.Count) dialog = d with { Selected = option };
+            if (option >= 0 && d.Action == DialogAction.ChooseBackup && option < d.Backups.Count)
+            {
+                MenuClick.AskIf(option != d.Selected);
+                dialog = d with { Selected = option };
+            }
         }
 
         /// <summary>Takes back the last change (Ctrl+Z). An undo toast that is showing goes once the history has moved on.</summary>
@@ -650,6 +658,7 @@ namespace OpenRT.UI.Screens
 
         private void GoToPage(int index)
         {
+            MenuClick.AskIf(index != pageIndex);
             CommitEdits();
             numbers.ClearNotes();
             pageIndex = index;
@@ -686,6 +695,7 @@ namespace OpenRT.UI.Screens
                 Console.WriteLine("[WARN] ERR_FILE_PICKER_UNAVAILABLE: no file picker on this system");
                 return;
             }
+            MenuClick.Ask();
             env.PickFile(new FilePickRequest(Texts.Import.SkinWindowTitle(), Texts.Import.SkinFileKind(), SkinPatterns), Import);
         }
 
@@ -875,6 +885,7 @@ namespace OpenRT.UI.Screens
         // Opens the picker for the colour row, on the control the last frame drew for it. A colour or number being typed keeps its text first.
         private void OpenPicker(SettingRow row, bool editHex)
         {
+            MenuClick.Ask();
             CommitEdits();
             var frame = drawn;
             colours.Open(ColourTarget.Of(row)!, ColourPickerSession.AnchorOf(frame.Hits.Rows, frame.Rows, row), editHex);
@@ -981,10 +992,10 @@ namespace OpenRT.UI.Screens
                         {
                             case Key.Z when control:
                                 // With no step to take, another screen's message stays.
-                                if (shift ? session.Redo() : session.Undo()) env.Toasts?.DismissAction();
+                                if (MenuClick.AskIf(shift ? session.Redo() : session.Undo())) env.Toasts?.DismissAction();
                                 break;
                             case Key.Y when control:
-                                if (session.Redo()) env.Toasts?.DismissAction();
+                                if (MenuClick.AskIf(session.Redo())) env.Toasts?.DismissAction();
                                 break;
                             case Key.Escape:
                                 leave = true;
@@ -1008,7 +1019,11 @@ namespace OpenRT.UI.Screens
                         break;
                 }
             }
-            if (leave) Leave();
+            if (leave)
+            {
+                MenuClick.Ask();
+                Leave();
+            }
             return handled;
         }
 
@@ -1196,6 +1211,8 @@ namespace OpenRT.UI.Screens
         private void Activate(string stop)
         {
             if (session == null) return;
+            // The two choices always go on to the next one; the other controls ask where they act.
+            MenuClick.AskIf(stop is SkinEditorView.FocusSelect or SkinEditorView.FocusVsrgKeymode);
             switch (stop)
             {
                 case FocusTabs:
@@ -1257,6 +1274,7 @@ namespace OpenRT.UI.Screens
 
         private void OpenList(string label, int selected)
         {
+            MenuClick.Ask();
             openDropdown = label;
             highlight = Math.Max(0, selected);
             dropdownFirst = 0;
@@ -1269,6 +1287,7 @@ namespace OpenRT.UI.Screens
             {
                 case Key.Escape:
                     openDropdown = null;
+                    MenuClick.Ask();
                     break;
                 case Key.Up:
                     highlight = Math.Max(0, highlight - 1);
@@ -1279,6 +1298,7 @@ namespace OpenRT.UI.Screens
                 case Key.Enter:
                 case Key.KeypadEnter:
                 case Key.Space:
+                    MenuClick.Ask();
                     SelectOption(row, highlight);
                     openDropdown = null;
                     break;
@@ -1460,6 +1480,7 @@ namespace OpenRT.UI.Screens
                     if (hits.Rows.LastOrDefault(h => h.Part == HitPart.Option && h.Rect.Contains(canvasPoint)) is { Part: HitPart.Option } option
                         && FindRow(openDropdown) is { } row)
                     {
+                        MenuClick.Ask();
                         SelectOption(row, option.Sub);
                         openDropdown = null;
                     }
@@ -1517,7 +1538,11 @@ namespace OpenRT.UI.Screens
                     PressRow(frame, canvasPoint);
                 }
             }
-            if (leave) Leave();
+            if (leave)
+            {
+                MenuClick.Ask();
+                Leave();
+            }
         }
 
         private bool PressVsrgLanes(EditorHits hits, Vector2 point)
@@ -1526,13 +1551,16 @@ namespace OpenRT.UI.Screens
             int kmIndex = hits.VsrgKeymodes.ToList().FindIndex(r => r.Contains(point));
             if (kmIndex >= 0 && kmIndex < SkinEditSession.VsrgKeymodes.Count)
             {
-                session.SelectVsrgKeymode(SkinEditSession.VsrgKeymodes[kmIndex]);
+                string keymode = SkinEditSession.VsrgKeymodes[kmIndex];
+                MenuClick.AskIf(!string.Equals(keymode, session.VsrgKeymode, StringComparison.OrdinalIgnoreCase));
+                session.SelectVsrgKeymode(keymode);
                 focus = SkinEditorView.FocusVsrgKeymode;
                 return true;
             }
             foreach (var (col, rect) in hits.VsrgLanes)
             {
                 if (!rect.Contains(point)) continue;
+                MenuClick.AskIf(col != session.VsrgSelectedColumn);
                 session.SelectVsrgColumn(col);
                 focus = SkinEditorView.FocusVsrgDiagram;
                 return true;
@@ -1546,6 +1574,7 @@ namespace OpenRT.UI.Screens
             int scope = hits.Scopes.ToList().FindIndex(r => r.Contains(point));
             if (scope >= 0)
             {
+                MenuClick.AskIf(session.Scope != SkinEditorView.Scopes[scope].Scope);
                 session.SetScope(SkinEditorView.Scopes[scope].Scope);
                 focus = SkinEditorView.FocusSelect;
                 return true;
@@ -1553,6 +1582,7 @@ namespace OpenRT.UI.Screens
             foreach (var (key, rect) in hits.Keys)
             {
                 if (!rect.Contains(point)) continue;
+                MenuClick.AskIf(!string.Equals(key, session.PrimaryKey, StringComparison.OrdinalIgnoreCase));
                 session.SelectKey(key);
                 focus = SkinEditorView.FocusKeyboard;
                 return true;

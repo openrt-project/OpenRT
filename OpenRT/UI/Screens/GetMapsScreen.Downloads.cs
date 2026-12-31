@@ -197,6 +197,7 @@ namespace OpenRT.UI.Screens
 
         private void ShowSide(GetMapsSide which)
         {
+            MenuClick.AskIf(side != which);
             side = which;
             cameFromMap = false;
             if (panel != GetMapsPanel.None) panel = GetMapsPanel.None;
@@ -208,6 +209,7 @@ namespace OpenRT.UI.Screens
         {
             if (panel != GetMapsPanel.None) ClosePanel();
             cameFromMap = side == GetMapsSide.Map;
+            MenuClick.AskIf(side != GetMapsSide.Downloads);
             side = GetMapsSide.Downloads;
             if (!HasQueueLines) FocusTabs(GetMapsSide.Downloads);
             else FocusLine(focusedMap != 0 && IsLine(focusedMap) ? focusedMap : list.LinesWithButtons(FinishedShown)[0]);
@@ -217,7 +219,11 @@ namespace OpenRT.UI.Screens
         // meanwhile stays.
         private void LeaveDownloads()
         {
-            if (cameFromMap) side = GetMapsSide.Map;
+            if (cameFromMap)
+            {
+                MenuClick.Ask();
+                side = GetMapsSide.Map;
+            }
             cameFromMap = false;
             focus = DefaultFocus();
             focusIndex = 0;
@@ -239,7 +245,7 @@ namespace OpenRT.UI.Screens
                     MoveFocused(1);
                     return true;
                 case Key.Delete:
-                    if (JobOf(focusedMap) is { Finished: false }) downloads.Cancel(focusedMap);
+                    if (JobOf(focusedMap) is { Finished: false }) CancelDownload(focusedMap);
                     return true;
                 case Key.Home or Key.PageUp:
                     StepLine(key == Key.Home ? -int.MaxValue : -QueuePage);
@@ -259,6 +265,7 @@ namespace OpenRT.UI.Screens
         private void Move(long number, int by)
         {
             if (!downloads.Move(number, by)) return;
+            MenuClick.Ask();
             if (list.RowOf(number) is { Group: not DownloadGroup.Waiting }) settling = true;
             if (focus == GetMapsFocus.Queue && focusedMap == number) revealing = true;
             changes++;
@@ -349,7 +356,7 @@ namespace OpenRT.UI.Screens
                     MoveFocused(-int.MaxValue);
                     break;
                 case DownloadButton.Cancel:
-                    downloads.Cancel(focusedMap);
+                    CancelDownload(focusedMap);
                     break;
                 default:
                     Main(job);
@@ -365,6 +372,7 @@ namespace OpenRT.UI.Screens
             {
                 var job = queue[resume ? i : queue.Count - 1 - i];
                 if (!job.Active) continue;
+                if (resume ? job.Paused : job.Item.State is not DownloadState.Installing) MenuClick.Ask();
                 long number = job.Item.Number;
                 pending.Enqueue(resume ? () => downloads.Resume(number) : () => downloads.Pause(number));
             }
@@ -377,6 +385,7 @@ namespace OpenRT.UI.Screens
             foreach (var job in queue)
             {
                 if (!job.Failed) continue;
+                MenuClick.Ask();
                 long number = job.Item.Number;
                 pending.Enqueue(() => downloads.Retry(number));
             }
@@ -387,6 +396,7 @@ namespace OpenRT.UI.Screens
         private void AskCancelAll()
         {
             if (summary.Unfinished == 0) return;
+            MenuClick.Ask();
             panel = GetMapsPanel.CancelAll;
             // On the answer that changes nothing.
             panelCursor = 0;
@@ -411,6 +421,7 @@ namespace OpenRT.UI.Screens
         // By key: the focus is on the button that asked, as far as it is still there.
         private void KeepDownloads()
         {
+            MenuClick.Ask();
             panel = GetMapsPanel.None;
             focus = GetMapsFocus.QueueHeader;
             focusIndex = 1;
@@ -419,6 +430,7 @@ namespace OpenRT.UI.Screens
 
         private void CancelAll()
         {
+            MenuClick.Ask();
             panel = GetMapsPanel.None;
             // Chosen maps that a press is still adding would come after the others have gone.
             pending.Clear();

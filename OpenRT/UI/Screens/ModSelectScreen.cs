@@ -294,6 +294,7 @@ namespace OpenRT.UI.Screens
         private void Activate(int stop)
         {
             var shown = view.Shown;
+            MenuClick.AskIf(stop != DeselectAllStop || view.Active.Count > 0);
             if (stop < shown.Count && shown[stop].Id == RhythmJudgeId) OpenRhythmJudgeList();
             else if (stop < shown.Count) manager.ToggleMod(shown[stop].Id);
             else if (stop == DeselectAllStop) manager.ClearMods();
@@ -372,6 +373,7 @@ namespace OpenRT.UI.Screens
             {
                 case Key.Escape:
                     dropdownOpen = false;
+                    MenuClick.Ask();
                     break;
                 case Key.Up:
                     highlight = Math.Max(0, highlight - 1);
@@ -384,6 +386,7 @@ namespace OpenRT.UI.Screens
                 case Key.Space:
                     SelectRhythmJudge(highlight);
                     dropdownOpen = false;
+                    MenuClick.Ask();
                     break;
             }
         }
@@ -399,6 +402,7 @@ namespace OpenRT.UI.Screens
                 if (dropdownOpen)
                 {
                     dropdownOpen = false;
+                    MenuClick.Ask();
                     return true;
                 }
                 if (!numbers.IsActive) return false;
@@ -499,6 +503,7 @@ namespace OpenRT.UI.Screens
                     int option = OptionAt(frame, canvasPoint);
                     if (option >= 0) SelectRhythmJudge(option);
                     dropdownOpen = false;
+                    MenuClick.Ask();
                     return;
                 }
                 bool onField = frame.OdField.Width > 0f && frame.OdField.Contains(canvasPoint);

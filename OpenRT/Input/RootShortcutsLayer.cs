@@ -70,7 +70,7 @@ namespace OpenRT.Input
             }
             if (e.Repeat && (InputShortcuts.IsSettingsToggle(e) || InputShortcuts.IsWindowModeKey(e) || e.Key == Key.F1))
                 return true;
-            if (InputShortcuts.IsGalleryToggle(e)) return host.ToggleGallery();
+            if (InputShortcuts.IsGalleryToggle(e)) return MenuClick.AskIf(host.ToggleGallery());
             if (InputShortcuts.IsWindowModeKey(e))
             {
                 host.CycleWindowMode();

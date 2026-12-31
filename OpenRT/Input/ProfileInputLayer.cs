@@ -35,17 +35,20 @@ namespace OpenRT.Input
             if (InputShortcuts.IsProfileToggle(e))
             {
                 if (!e.Repeat) screen.Close();
+                MenuClick.Ask();
                 return true;
             }
             if (InputShortcuts.IsMusicToggle(e))
             {
                 if (!e.Repeat) host.OpenMusic();
+                MenuClick.Ask();
                 return true;
             }
             if (InputShortcuts.IsSettingsToggle(e))
             {
                 screen.Close();
                 host.OpenSettingsSidebar();
+                MenuClick.Ask();
                 return true;
             }
             if (InputShortcuts.IsRepeatedActivation(e)) return true;

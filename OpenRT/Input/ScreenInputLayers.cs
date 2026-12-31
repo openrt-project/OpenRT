@@ -28,6 +28,7 @@ namespace OpenRT.Input
         {
             if (InputShortcuts.IsSettingsToggle(e))
             {
+                MenuClick.Ask();
                 OpenSettings();
                 return true;
             }
@@ -72,12 +73,14 @@ namespace OpenRT.Input
         {
             if (InputShortcuts.IsProfileToggle(e))
             {
+                MenuClick.Ask();
                 if (!e.Repeat) Host.ToggleProfile();
                 return true;
             }
 
             if (InputShortcuts.IsMusicToggle(e))
             {
+                MenuClick.Ask();
                 if (!e.Repeat) Host.OpenMusic();
                 return true;
             }
@@ -101,9 +104,9 @@ namespace OpenRT.Input
                     Host.MoveSongSelectFocus(-1);
                     return true;
                 case FocusCommand.NextSection:
-                    return Host.CycleSongSelectKeymode(1);
+                    return MenuClick.AskIf(Host.CycleSongSelectKeymode(1));
                 case FocusCommand.PreviousSection:
-                    return Host.CycleSongSelectKeymode(-1);
+                    return MenuClick.AskIf(Host.CycleSongSelectKeymode(-1));
             }
 
             if (e.Key is Key.Left or Key.Right)
@@ -150,18 +153,21 @@ namespace OpenRT.Input
             {
                 case Key.F1 when !e.Repeat:
                     // Mods cannot change during a play, so only song select opens the mod select.
+                    MenuClick.Ask();
                     Host.OpenMods();
                     return true;
                 case Key.F5:
                     Host.RefreshLibrary();
                     return true;
                 case Key.F3:
+                    MenuClick.Ask();
                     Host.CycleSort();
                     return true;
                 case Key.BackSpace when Host.HasSearchQuery:
                     Host.EraseSearch(e.Modifiers.HasFlag(ModifierKeys.Control));
                     return true;
                 case Key.Escape when Host.HasSearchQuery || Host.IsSearchFocused:
+                    MenuClick.AskIf(Host.HasSearchQuery);
                     Host.ClearSearch();
                     return true;
                 case Key.Up:
@@ -285,9 +291,9 @@ namespace OpenRT.Input
                     Host.MoveResultsFocus(-1);
                     return true;
                 case FocusCommand.NextSection:
-                    return Host.CycleResultsRuleset(1);
+                    return MenuClick.AskIf(Host.CycleResultsRuleset(1));
                 case FocusCommand.PreviousSection:
-                    return Host.CycleResultsRuleset(-1);
+                    return MenuClick.AskIf(Host.CycleResultsRuleset(-1));
                 case FocusCommand.Activate:
                     Host.ActivateResultsFocus();
                     return true;

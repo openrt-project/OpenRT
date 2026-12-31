@@ -41,6 +41,7 @@ namespace OpenRT
         {
             if (retryPending || retryVerifying || currentBeatmapSet == null || currentDifficulty == null) return;
             if (viewingSyntheticChart && activeReplayPlayer == null) return;
+            MenuClick.Ask();
             CancelPendingStart();
             retryPending = true;
             CancelPendingReplayLoad();

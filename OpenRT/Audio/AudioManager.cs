@@ -884,7 +884,7 @@ namespace OpenRT.Audio
 
         public void PlaySample(string key, float volumeScale = 1.0f)
         {
-            if (attempt.UnderWay) return;
+            if (!HasOutput || attempt.UnderWay) return;
             if (sampleCache.TryGetValue(key, out var channel))
             {
                 float baseVol = key switch

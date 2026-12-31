@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using OpenRT.Audio;
 using OpenRT.UI.Notifications;
 using OpenRT.UI.Screens;
 
@@ -20,13 +21,16 @@ namespace OpenRT.Input
         /// <paramref name="focusVisibility"/>, when given, follows the keys and presses the stack routes.
         /// <paramref name="toasts"/> and <paramref name="windowSize"/> (in window units) add the layers of the two toasts with buttons;
         /// without both the stack has none.
+        /// <paramref name="menuSounds"/> plays the menus' click, the sample <c>buttonsound</c>; without it the menus are silent.
         /// </summary>
         public static InputStack Create(IGameInputHost host, SettingsScreen settings, SettingsSidebar sidebar, ModSelectScreen modSelect, FocusVisibility? focusVisibility = null,
             NotificationOverlay? toasts = null, Func<Vector2>? windowSize = null,
             RulesetManagerScreen? rulesetManager = null, RulesetCompareScreen? rulesetCompare = null, RulesetEditorScreen? rulesetEditor = null,
-            ProfileScreen? profile = null, MusicScreen? music = null, GetMapsScreen? maps = null)
+            ProfileScreen? profile = null, MusicScreen? music = null, GetMapsScreen? maps = null, ISamplePlayer? menuSounds = null)
         {
-            var stack = new InputStack(new RootShortcutsLayer(host), focusVisibility);
+            var stack = new InputStack(new RootShortcutsLayer(host), focusVisibility,
+                menuSounds == null ? null : () => menuSounds.PlaySample("buttonsound"),
+                () => host.CurrentScreen == ScreenState.Gameplay && !host.IsPaused);
             stack.Push(new SongSelectInputLayer(host));
             stack.Push(new ResultsInputLayer(host));
             stack.Push(new GameplayInputLayer(host));

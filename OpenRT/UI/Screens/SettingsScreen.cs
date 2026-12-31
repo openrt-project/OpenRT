@@ -233,6 +233,7 @@ namespace OpenRT.UI.Screens
         private void CycleModeFilterLocked()
         {
             if (!hasModeFilter) return;
+            MenuClick.Ask();
             GameMode? next = modeFilter switch
             {
                 GameMode.Typing => GameMode.Vsrg,
@@ -773,6 +774,7 @@ namespace OpenRT.UI.Screens
 
         private void GoToSection(int index)
         {
+            MenuClick.AskIf(index != sectionIndex || query.Length > 0);
             numbers.Commit();
             numbers.ClearNotes();
             sectionIndex = index;
@@ -1009,6 +1011,7 @@ namespace OpenRT.UI.Screens
                                                 && ReferenceEquals(frame.Rows[h.Index], waiting));
             if (!onButton)
             {
+                MenuClick.Ask();
                 waiting.Cancel();
                 scrollGeneration++;
             }
@@ -1094,7 +1097,11 @@ namespace OpenRT.UI.Screens
                         else
                         {
                             spaceActivated = key == Key.Space;
-                            if (zone == SettingsFocus.Panel) panel = PanelTarget(key == Key.Space);
+                            if (zone == SettingsFocus.Panel)
+                            {
+                                MenuClick.Ask();
+                                panel = PanelTarget(key == Key.Space);
+                            }
                             else leave = ActivateFocused(rows, at, searching);
                         }
                         break;
@@ -1106,6 +1113,7 @@ namespace OpenRT.UI.Screens
                                 undoToast = true;
                                 break;
                             case Key.Escape:
+                                MenuClick.Ask();
                                 if (query.Length > 0)
                                 {
                                     query = "";
@@ -1152,7 +1160,7 @@ namespace OpenRT.UI.Screens
                 }
             }
             // Outside the lock: the toast's undo may belong to the other settings surface and takes that surface's lock.
-            if (undoToast) return toasts?.InvokeAction() == true;
+            if (undoToast) return MenuClick.AskIf(toasts?.InvokeAction() == true);
             if (panel is { } request) openPanel?.Invoke(request.Query, request.BySpace);
             else if (leave) close();
             return handled;
@@ -1174,6 +1182,7 @@ namespace OpenRT.UI.Screens
             switch (zone)
             {
                 case SettingsFocus.Back:
+                    MenuClick.Ask();
                     return true;
                 case SettingsFocus.ModeFilter:
                     CycleModeFilterLocked();
@@ -1196,6 +1205,7 @@ namespace OpenRT.UI.Screens
             {
                 case Key.Escape:
                     openDropdown = null;
+                    MenuClick.Ask();
                     break;
                 case Key.Up:
                     highlight = Math.Max(0, highlight - 1);
@@ -1206,6 +1216,7 @@ namespace OpenRT.UI.Screens
                 case Key.Enter:
                 case Key.KeypadEnter:
                 case Key.Space:
+                    MenuClick.Ask();
                     row.Select(highlight);
                     openDropdown = null;
                     break;
@@ -1227,11 +1238,13 @@ namespace OpenRT.UI.Screens
                 openDropdown = row.Label;
                 highlight = Math.Max(0, dropdown.Selected);
                 dropdownFirst = 0;
+                MenuClick.Ask();
                 return;
             }
             if (row is ColourFieldRow colour)
             {
                 OpenPicker(colour, editHex: true);
+                MenuClick.Ask();
                 return;
             }
             if (row is TextFieldRow textField)
@@ -1390,6 +1403,7 @@ namespace OpenRT.UI.Screens
                     if (frame.Hits.LastOrDefault(h => h.Part == HitPart.Option && h.Rect.Contains(canvasPoint)) is { Part: HitPart.Option } option
                         && FindRow(openDropdown) is DropdownRow row)
                     {
+                        MenuClick.Ask();
                         row.Select(option.Sub);
                         openDropdown = null;
                     }
@@ -1401,11 +1415,13 @@ namespace OpenRT.UI.Screens
                 {
                     zone = SettingsFocus.Back;
                     leave = true;
+                    MenuClick.Ask();
                 }
                 else if (frame.PanelButton.Contains(canvasPoint))
                 {
                     zone = SettingsFocus.Panel;
                     panel = PanelTarget(false);
+                    MenuClick.Ask();
                 }
                 else if (frame.ModeFilterButton.Width > 0f && frame.ModeFilterButton.Contains(canvasPoint))
                 {
@@ -1460,6 +1476,7 @@ namespace OpenRT.UI.Screens
                         openDropdown = row.Label;
                         highlight = Math.Max(0, dropdown.Selected);
                         dropdownFirst = 0;
+                        MenuClick.Ask();
                         break;
                     case HitPart.Slider:
                         ClearNote(row.Label);
@@ -1477,6 +1494,7 @@ namespace OpenRT.UI.Screens
                         break;
                     case HitPart.ColourSwatch when row is ColourFieldRow colour:
                         OpenPicker(colour, editHex: false);
+                        MenuClick.Ask();
                         break;
                 }
                 return;

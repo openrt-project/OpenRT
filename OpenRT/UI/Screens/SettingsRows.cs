@@ -163,7 +163,11 @@ namespace OpenRT.UI.Screens
 
         public override Control Display() => new ToggleControl(get());
 
-        public override void Activate() => toggle();
+        public override void Activate()
+        {
+            MenuClick.Ask();
+            toggle();
+        }
     }
 
     /// <summary>A number with a range, a step and a text form, read and written as a double whatever the bindable's type.</summary>
@@ -382,7 +386,7 @@ namespace OpenRT.UI.Screens
 
         public override void Activate()
         {
-            if (Enabled) run();
+            if (MenuClick.AskIf(Enabled)) run();
         }
     }
 
@@ -464,6 +468,7 @@ namespace OpenRT.UI.Screens
         /// <summary>Enter on the row or a click on its button: starts the wait, or stops it when it is already waiting.</summary>
         public override void Activate()
         {
+            MenuClick.Ask();
             if (capture.Waiting) Cancel();
             else Begin();
         }
@@ -477,6 +482,7 @@ namespace OpenRT.UI.Screens
         /// <summary>A right-click on the button: the binding is None (when clearable) and the wait, if any, stops.</summary>
         public override void SecondaryActivate()
         {
+            MenuClick.AskIf(capture.Waiting || (allowClear && get() != null));
             if (allowClear) set(null);
             Cancel();
         }
@@ -489,6 +495,7 @@ namespace OpenRT.UI.Screens
         {
             if (key == Key.Escape)
             {
+                MenuClick.Ask();
                 Cancel();
                 return KeyCaptureResult.Cancelled;
             }
@@ -513,6 +520,7 @@ namespace OpenRT.UI.Screens
                 });
                 return KeyCaptureResult.Refused;
             }
+            MenuClick.Ask();
             set(key);
             Cancel();
             return KeyCaptureResult.Bound;
@@ -534,7 +542,11 @@ namespace OpenRT.UI.Screens
 
         public override Control Display() => new ToggleSwatchControl(bindable.Value, colour.Value);
 
-        public override void Activate() => bindable.Toggle();
+        public override void Activate()
+        {
+            MenuClick.Ask();
+            bindable.Toggle();
+        }
     }
 
     /// <summary>A single-line text setting shown as a text field with an optional placeholder when blank.</summary>

@@ -19,7 +19,15 @@ namespace OpenRT
             : MenuRail.ActiveFor(IsProfileOpen, settingsSidebarOpen || settingsOpen, sidebarOpener,
                 settingsOpen ? settingsScreen.ShownSectionId : settingsSidebarOpen ? settingsSidebar.OpenSectionId : null);
 
-        private void OpenFromRail(int entry) => MenuRail.Entries[entry].Open(new RailTargets(this));
+        private void OpenFromRail(int entry)
+        {
+            var target = MenuRail.Entries[entry].Destination;
+            // The entry of the screen that is up leads nowhere, except that an entry of the settings closes them again.
+            bool isUp = target is RailDestination.Play or RailDestination.Music or RailDestination.GetMaps or RailDestination.Profile
+                && target == ActiveRailEntry();
+            MenuClick.AskIf(!isUp);
+            MenuRail.Entries[entry].Open(new RailTargets(this));
+        }
 
         // Whether the menu rail is on screen: beside song select, and beside the settings page opened from there.
         private bool IsMenuRailShown =>
@@ -139,6 +147,7 @@ namespace OpenRT
                 // A press beside an open list of the header only closes it, on the rail too.
                 if (IsSongSelectHeaderPopupOpen)
                 {
+                    MenuClick.Ask();
                     game.CloseSongSelectRulesetMenu();
                     game.songSelectScreen.CloseModeMenu();
                     return true;
@@ -182,6 +191,7 @@ namespace OpenRT
                     return true;
                 }
                 // A press beside an open list only closes it.
+                MenuClick.Ask();
                 game.CloseSongSelectRulesetMenu();
                 game.songSelectScreen.CloseModeMenu();
                 return true;

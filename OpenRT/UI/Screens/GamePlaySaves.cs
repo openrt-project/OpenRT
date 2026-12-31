@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay;
+using OpenRT.Input;
 using OpenRT.Storage;
 using OpenRT.Timing;
 using OpenRT.UI.Notifications;
@@ -90,6 +91,7 @@ namespace OpenRT
             int generation = Volatile.Read(ref resultsGeneration);
             // Gone while a save is under way, so that a second press starts no other.
             if (playResult?.Unsaved is not { } play) return;
+            MenuClick.Ask();
             if (TryUpdatePlayResult(generation, cur => cur with { Unsaved = null, SaveNotice = PlaySaveNotice.SavingAgain }))
                 SaveFinishedPlay(play, generation);
         }

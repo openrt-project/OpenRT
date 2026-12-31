@@ -35,7 +35,11 @@ namespace OpenRT.Input
             var hit = host.VolumeHitAt(point);
             if (hit.Kind == VolumeHitKind.Outside) return false;
             host.Volume.Pressed((long)timestampMs);
-            if (hit.Kind == VolumeHitKind.Mute) host.Volume.ToggleMute((long)timestampMs);
+            if (hit.Kind == VolumeHitKind.Mute)
+            {
+                host.Volume.ToggleMute((long)timestampMs);
+                MenuClick.Ask();
+            }
             return true;
         }
     }

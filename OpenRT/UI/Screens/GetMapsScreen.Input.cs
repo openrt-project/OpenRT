@@ -169,8 +169,8 @@ namespace OpenRT.UI.Screens
             else if (panel == GetMapsPanel.Account && askingSignOut) TakeBackQuestion();
             else if (panel != GetMapsPanel.None) ClosePanel();
             else if (IsInDownloads) LeaveDownloads();
-            else if (preview.Number != null) preview.Stop();
-            else if (chosen.Count > 0)
+            else if (MenuClick.AskIf(preview.Number != null)) preview.Stop();
+            else if (MenuClick.AskIf(chosen.Count > 0))
             {
                 chosen.Clear();
                 ChoiceChanged();
@@ -338,6 +338,7 @@ namespace OpenRT.UI.Screens
                     if (HasList) focus = GetMapsFocus.List;
                     break;
                 case GetMapsFocus.Layout:
+                    MenuClick.Ask();
                     grid = !grid;
                     scroller.Reset();
                     Reveal();
@@ -349,6 +350,7 @@ namespace OpenRT.UI.Screens
                     SortBy((MapSort)focusIndex);
                     break;
                 case GetMapsFocus.Unowned:
+                    MenuClick.Ask();
                     unownedOnly = !unownedOnly;
                     autoPages = 0;
                     break;
@@ -405,6 +407,7 @@ namespace OpenRT.UI.Screens
 
         private void OpenPanel(GetMapsPanel which)
         {
+            MenuClick.Ask();
             panel = panel == which ? GetMapsPanel.None : which;
             panelCursor = 0;
             askingSignOut = false;
@@ -425,6 +428,7 @@ namespace OpenRT.UI.Screens
                 KeepDownloads();
                 return;
             }
+            MenuClick.Ask();
             focus = panel switch
             {
                 GetMapsPanel.Modes => GetMapsFocus.Mode,
@@ -467,7 +471,7 @@ namespace OpenRT.UI.Screens
             else
             {
                 var rows = GetMapsView.FilterRows(modes.Count > 0, games.Count > 1);
-                if (command == FocusCommand.Activate) StepFilter(rows[Math.Clamp(panelCursor, 0, rows.Count - 1)], 1);
+                if (MenuClick.AskIf(command == FocusCommand.Activate)) StepFilter(rows[Math.Clamp(panelCursor, 0, rows.Count - 1)], 1);
                 else if (key == Key.Left) StepFilter(rows[Math.Clamp(panelCursor, 0, rows.Count - 1)], -1);
                 else if (key == Key.Right) StepFilter(rows[Math.Clamp(panelCursor, 0, rows.Count - 1)], 1);
                 else if (key == Key.Up) panelCursor = Math.Max(0, panelCursor - 1);
@@ -528,6 +532,7 @@ namespace OpenRT.UI.Screens
         // A second press on an order turns it round; the newest always come first.
         private void SortBy(MapSort next)
         {
+            MenuClick.AskIf(sort != next || next != MapSort.Newest);
             if (sort != next)
             {
                 sort = next;
@@ -557,10 +562,15 @@ namespace OpenRT.UI.Screens
         // Download, pause, resume, try again or play: what one press does with a map.
         private void Main(MapCard card)
         {
-            if (owned.Contains(card.Number)) environment.PlayMap(card.Map);
+            if (owned.Contains(card.Number))
+            {
+                MenuClick.Ask();
+                environment.PlayMap(card.Map);
+            }
             else if (JobOf(card.Number) is { Finished: false } job) Main(job);
             else
             {
+                MenuClick.Ask();
                 downloads.Add(card.Map);
                 if (chosen.RemoveAll(one => one.Number == card.Number) > 0) ChoiceChanged();
             }
@@ -570,10 +580,26 @@ namespace OpenRT.UI.Screens
         private void Main(MapJob job)
         {
             long number = job.Item.Number;
-            if (job.Finished) environment.PlayMap(MapOf(job));
-            else if (job.Failed) downloads.Retry(number);
-            else if (job.Paused) downloads.Resume(number);
-            else downloads.Pause(number);
+            if (job.Finished)
+            {
+                MenuClick.Ask();
+                environment.PlayMap(MapOf(job));
+            }
+            else if (job.Failed)
+            {
+                MenuClick.Ask();
+                downloads.Retry(number);
+            }
+            else if (job.Paused)
+            {
+                MenuClick.Ask();
+                downloads.Resume(number);
+            }
+            else
+            {
+                MenuClick.AskIf(job.Item.State is not DownloadState.Installing);
+                downloads.Pause(number);
+            }
         }
 
         // The listed map of a download. One taken up from an earlier run has only its number, by which the file is found.
@@ -582,8 +608,15 @@ namespace OpenRT.UI.Screens
             : new ListedMap(job.Item.Number, job.Item.Version, "", Array.Empty<string>(), job.Item.Title, job.Item.Artist, "",
                 Array.Empty<MapCredit>(), "", "", false, null, null, null, 0, null, job.Item.TotalBytes, Array.Empty<ListedDifficulty>());
 
+        private void CancelDownload(long number)
+        {
+            MenuClick.Ask();
+            downloads.Cancel(number);
+        }
+
         private void TogglePreview(MapCard card)
         {
+            MenuClick.Ask();
             preview.Toggle(card.Map);
             changes++;
         }
@@ -594,6 +627,7 @@ namespace OpenRT.UI.Screens
             if (at >= 0) chosen.RemoveAt(at);
             else if (Choosable(card)) chosen.Add(card);
             else return;
+            MenuClick.Ask();
             ChoiceChanged();
         }
 
@@ -601,6 +635,7 @@ namespace OpenRT.UI.Screens
         {
             if (chosen.Count == 0) return;
             if (free is long room && chosenBytes > room) return;
+            MenuClick.Ask();
             foreach (var card in chosen)
             {
                 var map = card.Map;
@@ -613,6 +648,10 @@ namespace OpenRT.UI.Screens
 
         private void Press(GetMapsButton button)
         {
+            // The other buttons can find nothing to do, and ask where they do it.
+            MenuClick.AskIf(button is GetMapsButton.Retry or GetMapsButton.OpenFolder or GetMapsButton.ShowOwned
+                or GetMapsButton.PlayOwn or GetMapsButton.LookFurther or GetMapsButton.OpenReleases
+                or GetMapsButton.KeepDownloads or GetMapsButton.ShowFinished);
             switch (button)
             {
                 case GetMapsButton.Retry:
@@ -653,16 +692,19 @@ namespace OpenRT.UI.Screens
                     if (focus == GetMapsFocus.Queue && !IsLine(focusedMap)) FocusFinishedLine();
                     break;
                 case GetMapsButton.ClearFinished:
-                    DismissFinished();
+                    if (MenuClick.AskIf(finished > 0)) DismissFinished();
                     break;
                 case GetMapsButton.ChooseAll:
+                    int before = chosen.Count;
                     foreach (var card in cards)
                     {
                         if (Choosable(card) && !chosenShown.Contains(card.Number)) chosen.Add(card);
                     }
+                    MenuClick.AskIf(chosen.Count > before);
                     ChoiceChanged();
                     break;
                 case GetMapsButton.ClearChosen:
+                    MenuClick.AskIf(chosen.Count > 0);
                     chosen.Clear();
                     ChoiceChanged();
                     break;
@@ -707,6 +749,7 @@ namespace OpenRT.UI.Screens
                 or GetMapsHitKind.ModeButton or GetMapsHitKind.FiltersButton or GetMapsHitKind.AccountRow)
                 && !(panel == GetMapsPanel.Account && found?.Kind == GetMapsHitKind.UserPill))
             {
+                MenuClick.Ask();
                 panel = GetMapsPanel.None;
                 askingSignOut = false;
             }
@@ -725,6 +768,7 @@ namespace OpenRT.UI.Screens
                     environment.OpenRail(hit.Index);
                     break;
                 case GetMapsHitKind.UserPill:
+                    MenuClick.Ask();
                     if (HasAccount) OpenPanel(GetMapsPanel.Account);
                     else environment.OpenProfile();
                     break;
@@ -743,6 +787,7 @@ namespace OpenRT.UI.Screens
                     focus = GetMapsFocus.Search;
                     break;
                 case GetMapsHitKind.Layout:
+                    MenuClick.AskIf(grid != (hit.Index == 0));
                     grid = hit.Index == 0;
                     scroller.Reset();
                     Reveal();
@@ -767,6 +812,7 @@ namespace OpenRT.UI.Screens
                     Drag(line, at.X);
                     break;
                 case GetMapsHitKind.Unowned:
+                    MenuClick.Ask();
                     unownedOnly = !unownedOnly;
                     autoPages = 0;
                     break;
@@ -774,6 +820,7 @@ namespace OpenRT.UI.Screens
                     OpenPanel(GetMapsPanel.Filters);
                     break;
                 case GetMapsHitKind.FilterRow:
+                    MenuClick.Ask();
                     StepFilter((GetMapsFilter)hit.Index, 1);
                     break;
                 case GetMapsHitKind.Clear:
@@ -783,6 +830,7 @@ namespace OpenRT.UI.Screens
                     Press((GetMapsButton)hit.Index);
                     break;
                 case GetMapsHitKind.Card when card != null:
+                    MenuClick.AskIf(current != card.Number);
                     Mark(card);
                     ShowSide(GetMapsSide.Map);
                     break;
@@ -800,7 +848,7 @@ namespace OpenRT.UI.Screens
                     break;
                 case GetMapsHitKind.CardCancel when card != null:
                     Mark(card);
-                    downloads.Cancel(card.Number);
+                    CancelDownload(card.Number);
                     break;
                 case GetMapsHitKind.DetailPreview when model.Current is { } shown:
                     TogglePreview(shown);
@@ -809,7 +857,7 @@ namespace OpenRT.UI.Screens
                     Main(shown);
                     break;
                 case GetMapsHitKind.DetailCancel when model.Current is { } shown:
-                    downloads.Cancel(shown.Number);
+                    CancelDownload(shown.Number);
                     break;
                 case GetMapsHitKind.SideTab:
                     ShowSide((GetMapsSide)hit.Index);
@@ -821,7 +869,7 @@ namespace OpenRT.UI.Screens
                     Main(job);
                     break;
                 case GetMapsHitKind.QueueCancel when job != null:
-                    downloads.Cancel(job.Item.Number);
+                    CancelDownload(job.Item.Number);
                     break;
             }
         }

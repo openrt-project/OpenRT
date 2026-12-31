@@ -40,7 +40,11 @@ namespace OpenRT.Input
         {
             var hit = HitAt(point);
             if (hit == ActionToastHitKind.Outside) return false;
-            if (hit == ActionToastHitKind.Button) overlay.InvokeAction();
+            if (hit == ActionToastHitKind.Button)
+            {
+                overlay.InvokeAction();
+                MenuClick.Ask();
+            }
             return true;
         }
 
@@ -48,7 +52,9 @@ namespace OpenRT.Input
         {
             if (e.Repeat || e.Key != Key.Z) return false;
             if (!e.Modifiers.HasFlag(ModifierKeys.Control) || e.Modifiers.HasFlag(ModifierKeys.Shift)) return false;
-            return overlay.InvokeAction();
+            bool acted = overlay.InvokeAction();
+            if (acted) MenuClick.Ask();
+            return acted;
         }
 
         private ActionToastHitKind HitAt(Vector2 point)

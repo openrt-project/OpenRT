@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Input;
 using OpenRT.Rating;
 using OpenRT.Storage;
 using OpenRT.UI.Notifications;
@@ -140,6 +141,7 @@ namespace OpenRT
                     ToggleHeaderLike();
                     break;
                 case MusicPlayerAction.Open:
+                    MenuClick.Ask();
                     OpenMusic();
                     break;
             }
@@ -148,12 +150,14 @@ namespace OpenRT
         // The picture and the name are chosen in the settings, so the page hands over to the panel at those rows.
         private void ShowPictureSettings()
         {
+            MenuClick.Ask();
             OpenSettingsSidebar();
             settingsSidebar.SetQuery(Texts.Profile.PictureSearchQuery());
         }
 
         private void FindChartFromProfile(KeymodeKey keymode)
         {
+            MenuClick.Ask();
             CloseProfile();
             // Only a page of its own for each layout names one the player asked for: its charts are played in that one, where
             // it lists any.
@@ -183,12 +187,12 @@ namespace OpenRT
                 notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.PlayUnreadable(), ToastType.Warning);
                 return;
             }
-
             ChartListItem? chart = ChartsOfPlay(chartHash, chartName).FirstOrDefault()
                 ?? ChartsBySourceFile(record.SourceFileSha256, record.SourceChart, chartName).FirstOrDefault();
 
             if (chart != null)
             {
+                MenuClick.Ask();
                 // As a click on the chart and then on its score would: the chart is selected first, so that its music is what plays
                 // there and on the way back.
                 SelectInSongSelect(chart.Set, chart.Difficulty);
@@ -196,6 +200,7 @@ namespace OpenRT
             }
             else if (TryLoadKeptDifficultyForProfilePlay(record, chartName, dataRoot, playStore.ChartNotes) is { } keptDiff)
             {
+                MenuClick.Ask();
                 var syntheticSet = SyntheticSetForKeptPlay(record, keptDiff);
                 ShowPastPlay(record, syntheticSet, keptDiff, isSyntheticChart: true);
             }
@@ -204,7 +209,6 @@ namespace OpenRT
                 notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
                 return;
             }
-
             // The music player plays on through a selection only while the page is open, so the page closes last.
             CloseProfile();
             returnToProfile = true;
@@ -264,6 +268,7 @@ namespace OpenRT
                 notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
                 return;
             }
+            MenuClick.Ask();
             CloseProfile();
             // The layout of a page of its own, where it lists the chart; else song select goes by the layout in use.
             if (vsrgSettings.SplitRatings.Value && keymode.Mode == GameMode.Vsrg
