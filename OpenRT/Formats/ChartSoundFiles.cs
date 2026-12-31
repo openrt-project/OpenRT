@@ -1,13 +1,12 @@
 using System;
 using System.IO;
 using OpenRT.Beatmaps;
-using OpenRT.Formats.Importers;
 using OpenRT.Library;
 
 namespace OpenRT.Formats
 {
     /// <summary>
-    /// Reads the files the sounds of one chart set name, from its song folder or its <c>.osz</c> archive. A name is
+    /// Reads the files the sounds of one chart set name, from its song folder, its <c>.osz</c> archive or osu!lazer. A name is
     /// matched without regard to case, and then with another audio extension, as <see cref="SongFiles.FindAudio"/>
     /// matches it; in an archive it starts from <see cref="ChartSound.Folder"/>. Nothing is listed or opened before the
     /// first read, and the archive then stays open until this is disposed. Safe to call from several threads.
@@ -18,7 +17,7 @@ namespace OpenRT.Formats
         public const long MaxSoundFileBytes = 160L * 1024 * 1024;
 
         private readonly object sync = new();
-        private readonly Func<ISongFiles>? open;
+        private readonly BeatmapSet? song;
         private readonly bool packed;
         private ISongFiles? files;
         private bool disposed;
@@ -27,16 +26,8 @@ namespace OpenRT.Formats
         public ChartSoundFiles(BeatmapSet set)
         {
             ArgumentNullException.ThrowIfNull(set);
-            if (set.ArchivePath is { } archive)
-            {
-                packed = true;
-                if (archive.EndsWith(ManiaChartImporter.ArchiveExtension, StringComparison.OrdinalIgnoreCase))
-                    open = () => SongFiles.OpenArchive(archive);
-            }
-            else if (set.FolderPath is { Length: > 0 } folder)
-            {
-                open = () => SongFiles.OpenFolder(folder);
-            }
+            packed = set.ArchivePath != null;
+            if (!packed || RtmParser.IsOszArchive(set.ArchivePath)) song = set;
         }
 
         /// <summary>
@@ -52,8 +43,8 @@ namespace OpenRT.Formats
             lock (sync)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
-                if (open == null) return null;
-                if ((files ??= open()).FindAudio(sound.Name, packed ? sound.Folder : "") is not { } file) return null;
+                if (song == null || (files ??= SongFiles.OpenSong(song)) is not { } opened) return null;
+                if (opened.FindAudio(sound.Name, packed ? sound.Folder : "") is not { } file) return null;
 
                 long length = file.Length;
                 if (length > MaxSoundFileBytes)

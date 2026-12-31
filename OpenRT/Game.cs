@@ -4049,7 +4049,7 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// A chart of the library before, as <paramref name="sets"/> has it: in the same archive or song folder, or in the
+        /// A chart of the library before, as <paramref name="sets"/> has it: in the song at the same place, or in the
         /// newer copy that took the song's place. It is the one with the same notes, else the one of the same name, else any
         /// of the song, and one of another keymode only when the song has none of the same. The chart itself while its song
         /// is still in <paramref name="sets"/>, and null when there is none.
@@ -4058,7 +4058,8 @@ namespace OpenRT
         {
             if (set == null || difficulty == null) return null;
             if (sets.Contains(set)) return new ChartListItem(set, difficulty);
-            if (set.Place is not { } place) return null;
+            string place = set.Place;
+            if (place.Length == 0) return null;
             int number = set.Difficulties.IndexOf(difficulty);
 
             // Compared from the first to the last, so that each only decides between charts alike in those before it.

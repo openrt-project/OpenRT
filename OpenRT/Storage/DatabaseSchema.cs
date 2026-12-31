@@ -183,6 +183,9 @@ namespace OpenRT.Storage
                     score DESC,
                     played_at_utc DESC
                 );
+                """),
+            new UpgradeStep(2026123105, """
+                ALTER TABLE map_sets ADD COLUMN stored_files BLOB;
                 """)
         ]);
 
@@ -210,6 +213,9 @@ namespace OpenRT.Storage
         // Songs are keyed by BeatmapSet.SetKey in song_state and music_queue, never by map_sets.id, which a re-import
         // replaces, and for the same reason no foreign key ties these rows to map_sets. The title and artist find a song again
         // after its file or folder is renamed.
+        //
+        // stored_files is only there for songs of an osu!lazer library: for each file its name and its SHA-256, as
+        // LazerSongFiles packs them. source_path is then osu!'s folder and osu!'s ID of the set, and write_ticks when it was added.
         private const string TablesSql = """
             CREATE TABLE map_sets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -250,7 +256,8 @@ namespace OpenRT.Storage
                 stamp TEXT NOT NULL DEFAULT '',
                 read_by TEXT NOT NULL DEFAULT '',
                 audio_is_key_sound INTEGER NOT NULL DEFAULT 0,
-                video_entry_name TEXT
+                video_entry_name TEXT,
+                stored_files BLOB
             );
             CREATE INDEX idx_map_sets_set_key ON map_sets(set_key);
 

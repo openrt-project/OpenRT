@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using Newtonsoft.Json;
 using OpenRT.Formats;
+using OpenRT.Library.OsuLazer;
 
 namespace OpenRT.Beatmaps
 {
@@ -567,6 +568,7 @@ namespace OpenRT.Beatmaps
 
     public class BeatmapSet
     {
+        /// <summary>The song's folder, or the folder of its archive; empty for a song of <see cref="StoredFiles"/>.</summary>
         public string FolderPath { get; set; } = "";
         public BeatmapMeta Meta { get; set; } = new();
         public List<BeatmapDifficulty> Difficulties { get; set; } = new();
@@ -593,18 +595,27 @@ namespace OpenRT.Beatmaps
         public string? ArchivePath { get; set; }
 
         /// <summary>
-        /// The file or folder the set is read from, which tells two copies of one song apart: its archive, or its folder when
-        /// it has none. Null for a set that was read from neither.
-        /// </summary>
-        [JsonIgnore] public string? Place =>
-            !string.IsNullOrEmpty(ArchivePath) ? ArchivePath : !string.IsNullOrEmpty(FolderPath) ? FolderPath : null;
-
-        /// <summary>
         /// The size and write time the archive had when the set's summaries were read from it; null for a folder.
         /// </summary>
         [JsonIgnore] public (long Length, long WriteTicks)? ListedFile { get; set; }
 
-        /// <summary>Origin of the set: 0 for .rtm archive, 1 for .ortm archive, 2 for extracted folder.</summary>
+        /// <summary>
+        /// The files of a song of an osu!lazer library, which has neither a folder nor an archive of its own; else null. They
+        /// belong to osu! and are only ever read.
+        /// </summary>
+        [JsonIgnore] public LazerSongFiles? StoredFiles { get; set; }
+
+        /// <summary>
+        /// What tells the set from every other: the path of its archive or folder, or <see cref="LazerSongFiles.Place"/>, where
+        /// nothing lies. Empty for a set that is not on the disk.
+        /// </summary>
+        [JsonIgnore] public string Place =>
+            !string.IsNullOrEmpty(ArchivePath) ? ArchivePath : StoredFiles?.Place ?? FolderPath ?? "";
+
+        /// <summary>
+        /// Origin of the set: 0 for .rtm archive, 1 for .ortm archive, 2 for extracted folder, 3 for a folder the player added,
+        /// 4 for an osu!lazer library.
+        /// </summary>
         public int SourceKind { get; set; }
 
         /// <summary>Whether the package contains a storyboard (<c>storyboard/storyboard.cbor</c>).</summary>
@@ -616,7 +627,9 @@ namespace OpenRT.Beatmaps
         /// </summary>
         [JsonIgnore] public object MediaLock { get; } = new();
 
-        /// <summary>Identifies the set across folders: the online mapset id, or the file or folder name without one.</summary>
+        /// <summary>
+        /// Identifies the set across folders: the online mapset id, or without one the file or folder name, or osu!lazer's own ID.
+        /// </summary>
         public string SetKey { get; set; } = "";
 
         public string? AudioEntryName { get; set; }

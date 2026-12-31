@@ -280,9 +280,9 @@ namespace OpenRT.Gameplay
         private const int ReportedDepth = 3;
         private const int ReportedCalls = 8;
 
-        /// <summary>The file name of the song's folder or archive, for the log.</summary>
+        /// <summary>The file name of the song's folder or archive, or osu!lazer's ID of the song, for the log.</summary>
         internal static string SongName(BeatmapSet set) =>
-            Path.GetFileName(Path.TrimEndingDirectorySeparator(set.ArchivePath ?? set.FolderPath ?? ""));
+            Path.GetFileName(Path.TrimEndingDirectorySeparator(set.Place));
 
         /// <summary>
         /// One line that says enough to find a fault that shows only sometimes: each exception's type, message and the methods
@@ -298,6 +298,7 @@ namespace OpenRT.Gameplay
             if (set?.AudioFilePath is { Length: > 0 } music) line = line.Replace(music, Path.GetFileName(music));
             if (set?.ArchivePath is { Length: > 0 } archive) line = line.Replace(archive, SongName(set));
             if (set?.FolderPath is { Length: > 0 } folder) line = line.Replace(folder, SongName(set));
+            if (set?.StoredFiles is { } stored) line = line.Replace(stored.Library, "osu!");
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             // Flattened last: a folder can have a line break in its name, and is only found while that is whole.
             return (home.Length > 1 ? line.Replace(home, "~") : line).ReplaceLineEndings(" ");

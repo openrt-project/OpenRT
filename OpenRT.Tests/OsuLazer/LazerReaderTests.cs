@@ -521,8 +521,11 @@ namespace OpenRT.Tests.OsuLazer
                 dir.LastWriteTimeUtc = settled;
         }
 
-        /// <summary>Names, times, sizes and contents. Only the database, its settings and its stored files are plain files everywhere.</summary>
-        private static string[] State(string folder) =>
+        /// <summary>
+        /// Names, times, sizes and contents. Only the database, its settings and its stored files are plain files everywhere: the
+        /// database package also makes a named pipe, and opening one waits for ever.
+        /// </summary>
+        internal static string[] State(string folder) =>
         [
             .. new DirectoryInfo(folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories).Append(new DirectoryInfo(folder))
                 .OrderBy(entry => entry.FullName, StringComparer.Ordinal)

@@ -91,11 +91,46 @@ namespace OpenRT.Tests.OsuLazer
                 ], Offset: 3 - number);
         }
 
-        /// <summary>What a reader has to find of <see cref="Example"/>.</summary>
-        public static LazerSet Expected(int number, int revision = 0)
+        /// <summary>
+        /// A set whose files are really there, as osu! stores them: each once, under its hash. The charts are the .osu files among
+        /// them. It is not saved in the database.
+        /// </summary>
+        public MadeSet Store(int number, params (string Name, byte[] Content)[] files)
         {
-            MadeSet made = Example(number, revision);
-            return new LazerSet(made.Id, number, (short)made.Offset, Added,
+            var named = new List<(string Name, string? Hash)>();
+            var charts = new List<MadeChart>();
+            foreach ((string name, byte[] content) in files)
+            {
+                string hash = Convert.ToHexStringLower(SHA256.HashData(content));
+                string path = LazerLocation.FileOf(Folder, hash);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                if (!File.Exists(path)) File.WriteAllBytes(path, content);
+                named.Add((name, hash));
+                if (!name.EndsWith(".osu", StringComparison.Ordinal)) continue;
+
+                string text = Encoding.UTF8.GetString(content);
+                string Line(string key) => text.Split('\n').First(line => line.StartsWith(key + ":", StringComparison.Ordinal))[(key.Length + 1)..].Trim();
+                charts.Add(new MadeChart(Line("Version"), hash, Convert.ToHexStringLower(MD5.HashData(content)), Line("Mode") == "3" ? "mania" : "osu"));
+            }
+            return new MadeSet(number, Sha(string.Concat(charts.Select(c => c.Hash))), [.. charts], [.. named]);
+        }
+
+        /// <summary>A small 4K chart as a file, with <paramref name="sound"/> as the sound of its first note.</summary>
+        public static byte[] Chart(string title, string version, int firstNote = 1000, int mode = 3, int? online = null,
+            string audio = "audio.wav", string background = "bg.png", string sound = "") => Encoding.UTF8.GetBytes(
+            $"osu file format v14\n\n[General]\nAudioFilename: {audio}\nMode: {mode}\n\n[Metadata]\n"
+            + $"Title:{title}\nArtist:Artist\nCreator:Mapper\nVersion:{version}\n{(online == null ? "" : $"BeatmapSetID:{online}\n")}\n"
+            + "[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n\n"
+            + $"[Events]\n0,0,\"{background}\",0,0\n\n[TimingPoints]\n0,500,4,2,0,100,1,0\n1000,-50,4,2,0,60,0,0\n\n[HitObjects]\n"
+            + $"64,192,{firstNote},1,0,0:0:0:0:{sound}\n192,192,{firstNote + 400},1,0,0:0:0:0:\n448,192,{firstNote + 600},128,0,{firstNote + 900}:0:0:0:0:\n");
+
+        /// <summary>What a reader has to find of <see cref="Example"/>.</summary>
+        public static LazerSet Expected(int number, int revision = 0) => AsRead(Example(number, revision));
+
+        /// <summary>What a reader has to find of a proper set.</summary>
+        public static LazerSet AsRead(MadeSet made)
+        {
+            return new LazerSet(made.Id, made.Number, (short)made.Offset, Added,
                 [.. made.Charts.Where(c => c.Ruleset == "mania").Select(c => new LazerChart(c.Hash!, c.Md5, c.Difficulty, (int?)c.Keys))],
                 [.. made.Files.Select(f => new LazerFile(f.Name, f.Hash!))]);
         }

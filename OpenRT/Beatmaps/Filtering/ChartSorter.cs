@@ -209,7 +209,7 @@ namespace OpenRT.Beatmaps.Filtering
 
             // SetKey falls back to a file name and can repeat across folders, so the location and finally the
             // input order complete a total order.
-            if (comparison == 0) comparison = string.CompareOrdinal(left.ArchivePath ?? left.FolderPath, right.ArchivePath ?? right.FolderPath);
+            if (comparison == 0) comparison = string.CompareOrdinal(left.Place, right.Place);
             if (comparison == 0) comparison = a.Index.CompareTo(b.Index);
             return comparison;
         }

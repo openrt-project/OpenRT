@@ -294,7 +294,7 @@ namespace OpenRT.UI.Screens
             rememberedByKeymode[TabOf(difficulty.Keymode)] = new SelectionBookmark(
                 difficulty,
                 string.IsNullOrEmpty(difficulty.ChartHash) ? null : difficulty.ChartHash,
-                set?.Place,
+                string.IsNullOrEmpty(set?.Place) ? null : set.Place,
                 difficulty.Name);
         }
 

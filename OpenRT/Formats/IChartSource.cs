@@ -6,6 +6,8 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using OpenRT.Beatmaps;
+using OpenRT.Formats.Importers;
+using OpenRT.Library.OsuLazer;
 
 namespace OpenRT.Formats
 {
@@ -185,13 +187,59 @@ namespace OpenRT.Formats
                 if (!imported.Succeeded || imported.Map == null)
                     return null;
 
-                return BuildExternalBeatmapSet(imported, fullFolder, mountRoot, loadNotes);
+                var set = BuildMountedBeatmapSet(imported, FolderKey(fullFolder, mountRoot), File.Exists, loadNotes);
+                set.FolderPath = fullFolder;
+                set.SourceKind = ExternalSourceKind;
+                return set;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException or FormatException)
             {
                 Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_SKIPPED: {fullFolder}: {ex.Message}");
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Loads one song of an osu!lazer library read-only, with the importer that reads the same charts from a folder, or null
+        /// when none of its charts can be read.
+        /// </summary>
+        internal static BeatmapSet? LoadStored(LazerSongFiles stored, bool loadNotes)
+        {
+            ArgumentNullException.ThrowIfNull(stored);
+            try
+            {
+                using var files = stored.Open();
+                var imported = new ManiaChartImporter().ReadSong(files);
+                if (!imported.Succeeded || imported.Map == null)
+                    return null;
+
+                var placed = imported with
+                {
+                    AssetPaths = imported.AssetPaths.ToDictionary(asset => asset.Key, asset => stored.PathOf(asset.Value) ?? "", StringComparer.Ordinal)
+                };
+                // The library says that the files are there, and one that is not cannot be opened later either.
+                var set = BuildMountedBeatmapSet(placed, $"osu-lazer-{stored.Id:N}", isThere: path => path.Length > 0, loadNotes);
+                set.StoredFiles = stored;
+                set.SourceKind = LazerSongFiles.SourceKind;
+                return set;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException or FormatException)
+            {
+                Console.WriteLine($"[WARN] ERR_OSU_LAZER_SONG_SKIPPED: {stored.Id}: {ex.GetType().Name}");
+                return null;
+            }
+        }
+
+        /// <summary>Loads a detached, note-populated difficulty of a song of an osu!lazer library.</summary>
+        internal static BeatmapDifficulty? LoadDifficultyFromStored(BeatmapSet set, BeatmapDifficulty difficulty) =>
+            FindIn(LoadStored(set.StoredFiles!, loadNotes: true), set, difficulty);
+
+        // The name of a song without an online id: its place under the added folder.
+        private static string FolderKey(string folderPath, string? mountRoot)
+        {
+            if (string.IsNullOrEmpty(mountRoot)) return Path.GetFileName(folderPath);
+            string rel = Path.GetRelativePath(mountRoot, folderPath).Replace('\\', '/');
+            return rel == "." ? Path.GetFileName(folderPath) : rel;
         }
 
         /// <summary>Loads a detached, note-populated difficulty from an external folder set (<c>SourceKind == 3</c>).</summary>
@@ -205,7 +253,12 @@ namespace OpenRT.Formats
             if (string.IsNullOrWhiteSpace(set.FolderPath) || !Directory.Exists(set.FolderPath))
                 return null;
 
-            var loadedSet = LoadFolder(set.FolderPath, mountRoot: null, loadNotes: true, registry);
+            return FindIn(LoadFolder(set.FolderPath, mountRoot: null, loadNotes: true, registry), set, difficulty);
+        }
+
+        // The chart of a song just read that the library lists as the difficulty of the set.
+        private static BeatmapDifficulty? FindIn(BeatmapSet? loadedSet, BeatmapSet set, BeatmapDifficulty difficulty)
+        {
             if (loadedSet == null || loadedSet.Difficulties.Count == 0)
                 return null;
 
@@ -481,44 +534,33 @@ namespace OpenRT.Formats
             }
         }
 
-        private static BeatmapSet BuildExternalBeatmapSet(
+        /// <summary>
+        /// The set of a song whose files are used where they lie; <paramref name="imported"/> names them by their paths. The caller
+        /// says where the song itself is.
+        /// </summary>
+        /// <param name="keyWithoutId">The key of a song without an online id.</param>
+        /// <param name="isThere">Whether a path of <paramref name="imported"/> leads to a file.</param>
+        private static BeatmapSet BuildMountedBeatmapSet(
             ChartImportResult imported,
-            string folderPath,
-            string? mountRoot,
+            string keyWithoutId,
+            Func<string, bool> isThere,
             bool loadNotes)
         {
             var map = imported.Map!;
             var timingPoints = OrtmPackage.BuildBeatmapTimingPoints(map.TimingPoints);
             var missing = new HashSet<string>(StringComparer.Ordinal);
 
-            string? audioDiskPath = imported.AssetPaths.TryGetValue(map.Audio, out string? aPath) && File.Exists(aPath) ? aPath : null;
+            string? audioDiskPath = imported.AssetPaths.TryGetValue(map.Audio, out string? aPath) && isThere(aPath) ? aPath : null;
             string? bgEntry = map.Backgrounds.FirstOrDefault(b => imported.AssetPaths.ContainsKey(b));
-            string? bgDiskPath = bgEntry != null && imported.AssetPaths.TryGetValue(bgEntry, out string? bPath) && File.Exists(bPath) ? bPath : null;
-
-            string setKey;
-            if (!string.IsNullOrEmpty(map.OnlineId))
-            {
-                setKey = map.OnlineId;
-            }
-            else if (!string.IsNullOrEmpty(mountRoot))
-            {
-                string rel = Path.GetRelativePath(mountRoot, folderPath).Replace('\\', '/');
-                setKey = rel == "." ? Path.GetFileName(folderPath) : rel;
-            }
-            else
-            {
-                setKey = Path.GetFileName(folderPath);
-            }
+            string? bgDiskPath = bgEntry != null && imported.AssetPaths.TryGetValue(bgEntry, out string? bPath) && isThere(bPath) ? bPath : null;
 
             var meta = BuildBeatmapMeta(map, timingPoints);
             var set = new BeatmapSet
             {
-                FolderPath = folderPath,
                 ArchivePath = null,
-                SourceKind = ExternalSourceKind,
                 HasStoryboard = false,
                 Meta = meta,
-                SetKey = setKey,
+                SetKey = string.IsNullOrEmpty(map.OnlineId) ? keyWithoutId : map.OnlineId,
                 AudioFilePath = audioDiskPath,
                 AudioIsKeySound = imported.AudioIsKeySound,
                 BackgroundFilePath = bgDiskPath,
@@ -541,7 +583,7 @@ namespace OpenRT.Formats
                 diff.BackgroundEntryName = null;
                 diff.BackgroundFilePath = !string.IsNullOrEmpty(chart.Background)
                     && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgPath)
-                    && File.Exists(chartBgPath)
+                    && isThere(chartBgPath)
                     ? chartBgPath
                     : bgDiskPath;
                 set.Difficulties.Add(diff);
