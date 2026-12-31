@@ -87,8 +87,9 @@ namespace OpenRT.MapDownloads
     }
 
     /// <summary>
-    /// The map server over HTTP. A question names the game and its version and, once the player has signed in, carries the token
-    /// of that session, which goes to the server's own address only: no cookie, nothing about the computer or the maps they have.
+    /// The map server over HTTP. A question names the game, its version and that of the interface and, once the player has signed
+    /// in, carries the token of that session, which goes to the server's own address only: no cookie, nothing about the computer
+    /// or the maps they have.
     /// </summary>
     public sealed class MapServerClient : IMapServer
     {
@@ -479,6 +480,8 @@ namespace OpenRT.MapDownloads
             string? problem = body == null ? null : MapJson.ProblemCode(body);
             var (fault, code) = (status, fromServer ? problem : null) switch
             {
+                // The code alone says it: a game that is out for long outlasts the choice of a status.
+                (>= 400 and < 500, "ERR_API_VERSION_TOO_OLD") => (MapFault.GameTooOld, "ERR_MAPS_GAME_TOO_OLD"),
                 (401, "ERR_SESSION_ENDED") => (MapFault.SessionEnded, "ERR_MAPS_SESSION_ENDED"),
                 (401, "ERR_SIGN_IN_REFUSED") => (MapFault.SignInRefused, "ERR_MAPS_SIGN_IN_REFUSED"),
                 (401, _) when fromServer => (MapFault.SignInNeeded, "ERR_MAPS_SIGN_IN_NEEDED"),

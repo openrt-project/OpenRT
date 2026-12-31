@@ -57,6 +57,28 @@ common-open-folder = Open folder
 # Room: about 10 letters, one line
 common-take-back-change = Undo
 
+## A game that is too old for the map server
+
+# Where: Get Maps screen, large heading in the middle of the screen or a warning line above the list; sign-in card, warning above the fields
+# Means: the map server no longer works with this version of the game; only a newer version of the game helps
+# Room: about 40 letters, one line
+common-game-too-old = This version is too old for the server
+
+# Where: small line under common-game-too-old, on the Get Maps screen and on the sign-in card
+# Means: the player has to update the game, and the address of the page that has the new version
+# Room: about 65 letters, one line
+common-game-too-old-hint = Update OpenRT at github.com/openrt-project/OpenRT/releases.
+
+# Where: button beside or under common-game-too-old, on the Get Maps screen and on the sign-in card
+# Means: opens the page that has every version of the game, with its downloads, in the web browser
+# Room: about 16 letters, one line
+common-open-releases = Get the update
+
+# Where: notice after a press to hear part of a song, or after signing out everywhere did not work
+# Means: the map server no longer works with this version of the game, and the address of the page that has the new one
+# Room: about 90 letters; a longer line breaks
+common-game-too-old-notice = This version is too old for the server. Update OpenRT at github.com/openrt-project/OpenRT/releases.
+
 ## Key hints used by several screens (the key itself is drawn beside the words)
 
 # Where: key hints of the settings panel and page, the ruleset editor and the skin editor, beside Ctrl+Tab

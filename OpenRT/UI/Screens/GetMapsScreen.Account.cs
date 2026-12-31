@@ -6,6 +6,7 @@ using OpenRT.Localization;
 using OpenRT.MapDownloads;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
+using OpenRT.Updates;
 using Veldrid;
 
 namespace OpenRT.UI.Screens
@@ -105,9 +106,11 @@ namespace OpenRT.UI.Screens
                     if (signingIn) focus = GetMapsFocus.SignInPassword;
                     signingIn = false;
                     break;
-                case AccountState.ServerAway:
-                    if (signingOutEverywhere) environment.Notify(Texts.Signin.ToastSignOutFailed(), ToastType.Warning);
-                    else if (signingIn) focus = GetMapsFocus.SignInPassword;
+                case AccountState.ServerAway away:
+                    bool old = away.Fault == MapFault.GameTooOld;
+                    if (signingOutEverywhere)
+                        environment.Notify(old ? Texts.Common.GameTooOldNotice() : Texts.Signin.ToastSignOutFailed(), ToastType.Warning);
+                    else if (signingIn) focus = old ? GetMapsFocus.SignInSubmit : GetMapsFocus.SignInPassword;
                     signingOutEverywhere = false;
                     signingIn = false;
                     break;
@@ -243,6 +246,9 @@ namespace OpenRT.UI.Screens
                     break;
                 case GetMapsSignInPart.Submit:
                     if (Account?.State is AccountState.SigningIn) CancelSignIn();
+                    // Enter in a field still tries again, for a server that has changed its mind.
+                    else if (Account?.State is AccountState.ServerAway { Fault: MapFault.GameTooOld })
+                        environment.OpenPage(UpdateRules.AllReleasesPage);
                     else Submit();
                     break;
                 case GetMapsSignInPart.Forgot:
@@ -382,7 +388,10 @@ namespace OpenRT.UI.Screens
         // ---------------------------------------------------------------- the account's panel
 
         private AccountPanel? PanelOfAccount() =>
-            HasAccount ? new AccountPanel(accountName, askingSignOut, Account!.State is AccountState.SigningOut) : null;
+            HasAccount
+                ? new AccountPanel(accountName, askingSignOut, Account!.State is AccountState.SigningOut,
+                    Account.State is AccountState.SignedIn { StandingUnknown: true })
+                : null;
 
         private void PressAccount(GetMapsAccountRow row)
         {
@@ -447,6 +456,7 @@ namespace OpenRT.UI.Screens
                 AccountState.Refused { Reason: SignInRefusal.Suspended } => SignInNotice.Suspended,
                 AccountState.Refused { Reason: SignInRefusal.Closing } => SignInNotice.Closing,
                 AccountState.Refused => SignInNotice.Refused,
+                AccountState.ServerAway { Fault: MapFault.GameTooOld } => SignInNotice.GameTooOld,
                 AccountState.ServerAway => SignInNotice.ServerAway,
                 AccountState.SignedOut { Cause: SignOutCause.ByServer } => SignInNotice.SignedOutByServer,
                 _ => SignInNotice.None

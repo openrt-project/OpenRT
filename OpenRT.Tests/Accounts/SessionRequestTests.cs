@@ -135,6 +135,7 @@ namespace OpenRT.Tests.Accounts
         [TestCase(HttpStatusCode.TooManyRequests, "ERR_DAILY_LIMIT", MapFault.DailyLimit, true)]
         [TestCase(HttpStatusCode.TooManyRequests, "ERR_TOO_MANY_REQUESTS", MapFault.TooManyRequests, true)]
         [TestCase(HttpStatusCode.Unauthorized, "ERR_SIGN_IN_REQUIRED", MapFault.SignInNeeded, true)]
+        [TestCase(HttpStatusCode.BadRequest, "ERR_API_VERSION_TOO_OLD", MapFault.GameTooOld, true)]
         public async Task OnlyAnEndedSessionOrALimitedAccountForgetsTheToken(HttpStatusCode status, string code, MapFault fault, bool held)
         {
             server.Intercept = _ => FakeMapServer.Status(status, TimeSpan.FromHours(20), code);

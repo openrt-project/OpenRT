@@ -38,6 +38,9 @@ namespace OpenRT.Tests.MapDownloads
         /// <summary>The <c>Authorization</c> header as it was sent; null without one.</summary>
         public string? Authorization { get; init; }
 
+        /// <summary>Every <c>OpenRT-Api-Version</c> that was sent, joined by a comma; null without one.</summary>
+        public string? InterfaceVersion { get; init; }
+
         public string? Origin { get; init; }
 
         public string? ContentType { get; init; }
@@ -138,6 +141,9 @@ namespace OpenRT.Tests.MapDownloads
             return response;
         }
 
+        /// <summary>What a server answers that no longer takes the version of the interface a request names.</summary>
+        public static HttpResponseMessage TooOld() => Status(HttpStatusCode.BadRequest, code: "ERR_API_VERSION_TOO_OLD");
+
         public static HttpResponseMessage Json(JToken body)
         {
             var response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -190,6 +196,7 @@ namespace OpenRT.Tests.MapDownloads
             {
                 Method = request.Method,
                 Authorization = request.Headers.Authorization?.ToString(),
+                InterfaceVersion = request.Headers.TryGetValues("OpenRT-Api-Version", out var versions) ? string.Join(",", versions) : null,
                 Origin = request.Headers.TryGetValues("Origin", out var origins) ? origins.First() : null,
                 ContentType = request.Content?.Headers.ContentType?.ToString(),
                 Body = body

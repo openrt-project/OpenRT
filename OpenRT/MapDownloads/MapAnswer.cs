@@ -48,7 +48,12 @@ namespace OpenRT.MapDownloads
         TooManyTries,
 
         /// <summary>The downloads or previews of the day are used up (429).</summary>
-        DailyLimit
+        DailyLimit,
+
+        /// <summary>
+        /// The server no longer takes the version of the interface that this game names (400). Only a newer game mends it.
+        /// </summary>
+        GameTooOld
     }
 
     /// <param name="Fault">What kind of failure it is.</param>

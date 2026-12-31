@@ -42,7 +42,8 @@ namespace OpenRT.Accounts
         /// <summary>A sign-in, or the check of a kept one, is on its way.</summary>
         public sealed record SigningIn : AccountState;
 
-        public sealed record SignedIn(string Name) : AccountState;
+        /// <param name="StandingUnknown">Whether the server gave the account a state that this version of the game does not know.</param>
+        public sealed record SignedIn(string Name, bool StandingUnknown = false) : AccountState;
 
         /// <summary>Signing out everywhere is on its way.</summary>
         public sealed record SigningOut : AccountState;

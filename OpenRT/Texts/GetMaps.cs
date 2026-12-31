@@ -415,7 +415,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Get Maps screen, second line of a download in the list
-            /// Means: this version of the game cannot read the map; a newer one may
+            /// Means: this version of the game cannot read the map, or the server no longer works with it; a newer one may do
             /// Room: about 26 letters, one line
             /// </summary>
             public static partial string DownloadTooNew();

@@ -1,0 +1,23 @@
+{
+  "version": "2026-12-31",
+  "requests": [
+    { "call": "list", "method": "GET", "address": "api/v1/maps?limit=50&sort=newest" },
+    { "call": "counts", "method": "GET", "address": "api/v1/maps/counts" },
+    { "call": "map", "method": "GET", "address": "api/v1/maps/4821" },
+    { "call": "files", "method": "GET", "address": "api/v1/maps/4821/versions/2/files" },
+    {
+      "call": "address",
+      "method": "GET",
+      "address": "api/v1/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "call": "sign-in",
+      "method": "POST",
+      "address": "api/v1/game/sessions",
+      "body": { "name": "Invented_Player", "password": "an invented passphrase", "device": "OpenRT on Linux" }
+    },
+    { "call": "account", "method": "GET", "address": "api/v1/me" },
+    { "call": "sign-out", "method": "DELETE", "address": "api/v1/session" },
+    { "call": "sign-out-everywhere", "method": "DELETE", "address": "api/v1/me/sessions" }
+  ]
+}

@@ -241,7 +241,7 @@ namespace OpenRT.UI.Screens
             {
                 DrawSignIn(p, m, card);
             }
-            else if (m.Page is GetMapsPage.Offline or GetMapsPage.Closed or GetMapsPage.Unreachable)
+            else if (IsUnavailable(m.Page))
             {
                 DrawUnavailable(p, m);
             }
@@ -305,8 +305,7 @@ namespace OpenRT.UI.Screens
                 GetMapsFocus.Unowned => (GetMapsHitKind.Unowned, -1),
                 GetMapsFocus.Filters => (GetMapsHitKind.FiltersButton, -1),
                 GetMapsFocus.Clear => (GetMapsHitKind.Clear, -1),
-                GetMapsFocus.Banner => (GetMapsHitKind.Button,
-                    (int)(OffersFolder(m.Banner) && m.FocusIndex == 0 ? GetMapsButton.OpenFolder : GetMapsButton.Retry)),
+                GetMapsFocus.Banner => (GetMapsHitKind.Button, (int)LineButton(m.Banner, m.FocusIndex)),
                 GetMapsFocus.State => (GetMapsHitKind.Button, (int)StateButton(m.Page, m.FocusIndex)),
                 GetMapsFocus.ChooseAll => (GetMapsHitKind.Button, (int)GetMapsButton.ChooseAll),
                 GetMapsFocus.ClearChosen => (GetMapsHitKind.Button, (int)GetMapsButton.ClearChosen),
@@ -334,8 +333,14 @@ namespace OpenRT.UI.Screens
             GetMapsPage.NothingFound => GetMapsButton.ClearEverything,
             GetMapsPage.AllOwned => GetMapsButton.ShowOwned,
             GetMapsPage.OwnedSoFar => GetMapsButton.LookFurther,
-            _ => index == 0 ? GetMapsButton.Retry : GetMapsButton.PlayOwn
+            _ when index != 0 => GetMapsButton.PlayOwn,
+            GetMapsPage.GameTooOld => GetMapsButton.OpenReleases,
+            _ => GetMapsButton.Retry
         };
+
+        /// <summary>Whether the server gives nothing that could be shown, so that the page says why instead.</summary>
+        public static bool IsUnavailable(GetMapsPage page) =>
+            page is GetMapsPage.Offline or GetMapsPage.Closed or GetMapsPage.Unreachable or GetMapsPage.GameTooOld;
 
         // ---------------------------------------------------------------- header
 
@@ -613,8 +618,11 @@ namespace OpenRT.UI.Screens
             // All of them warn, except the one that says the refused downloads can go on.
             p.Outline(box, 10f, 2f, m.Banner == GetMapsBanner.DownloadsAgain ? c.Accent : c.Danger);
             float right = box.Right - 10f, cy = box.Y + box.Height / 2f;
-            // A wait the server asked for cannot be cut short.
-            if (m.Banner != GetMapsBanner.ServerBusy) right = BannerButton(p, Texts.GetMaps.TryAgain(), right, cy, GetMapsButton.Retry);
+            // Another try changes nothing for a game that is too old, and a wait the server asked for cannot be cut short.
+            if (m.Banner == GetMapsBanner.GameTooOld)
+                right = BannerButton(p, Texts.Common.OpenReleases(), right, cy, GetMapsButton.OpenReleases);
+            else if (m.Banner != GetMapsBanner.ServerBusy)
+                right = BannerButton(p, Texts.GetMaps.TryAgain(), right, cy, GetMapsButton.Retry);
             if (OffersFolder(m.Banner)) right = BannerButton(p, Texts.Common.OpenFolder(), right, cy, GetMapsButton.OpenFolder);
             string line = m.Banner switch
             {
@@ -627,6 +635,7 @@ namespace OpenRT.UI.Screens
                 GetMapsBanner.AnotherWindow => Texts.GetMaps.AnotherWindow(),
                 GetMapsBanner.DailyLimit => Texts.GetMaps.DailyLimit(),
                 GetMapsBanner.DownloadsAgain => Texts.GetMaps.RefusedDownloadsReady(),
+                GetMapsBanner.GameTooOld => Texts.Common.GameTooOld(),
                 _ => Texts.GetMaps.ConnectionLost()
             };
             Line(p, line, right - box.X - 30f, box.X + 16f, cy, 15f, c.Text, FontFace.Text, FontWeight.SemiBold, role: UiTextRole.RowLabel);
@@ -634,6 +643,12 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Whether the warning offers the maps folder beside another try.</summary>
         public static bool OffersFolder(GetMapsBanner banner) => banner is GetMapsBanner.DriveFull or GetMapsBanner.CannotSave;
+
+        /// <summary>The button of the line above the list at <paramref name="index"/>.</summary>
+        public static GetMapsButton LineButton(GetMapsBanner banner, int index) =>
+            OffersFolder(banner) && index == 0 ? GetMapsButton.OpenFolder
+            : banner == GetMapsBanner.GameTooOld ? GetMapsButton.OpenReleases
+            : GetMapsButton.Retry;
 
         private float BannerButton(UiPainter p, string label, float right, float cy, GetMapsButton button)
         {
@@ -697,20 +712,23 @@ namespace OpenRT.UI.Screens
             {
                 GetMapsPage.Closed => (Texts.GetMaps.ServerClosedHeading(), Texts.GetMaps.ServerClosedHint()),
                 GetMapsPage.Offline => (Texts.GetMaps.OfflineHeading(), Texts.GetMaps.OfflineHint()),
+                GetMapsPage.GameTooOld => (Texts.Common.GameTooOld(), Texts.Common.GameTooOldHint()),
                 _ => (Texts.GetMaps.UnreachableHeading(), Texts.GetMaps.UnreachableHint())
             };
             p.TextMiddle(heading, cx, cy - 40f, 30f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
             p.TextMiddle(hint, cx, cy + 4f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
             p.TextMiddle(Texts.GetMaps.OwnMapsUnaffected(), cx, cy + 32f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
 
-            float first = p.Measure(Texts.GetMaps.TryAgain(), 16f, FontFace.Text, FontWeight.SemiBold) + 56f;
+            var main = StateButton(m.Page, 0);
+            string label = main == GetMapsButton.OpenReleases ? Texts.Common.OpenReleases() : Texts.GetMaps.TryAgain();
+            float first = p.Measure(label, 16f, FontFace.Text, FontWeight.SemiBold) + 56f;
             float second = p.Measure(Texts.GetMaps.PlayOwnMaps(), 16f) + 56f;
             float left = cx - (first + second + 14f) / 2f;
-            var retry = new RectangleF(left, cy + 66f, first, 44f);
-            var play = new RectangleF(retry.Right + 14f, cy + 66f, second, 44f);
-            p.Button(retry, Texts.GetMaps.TryAgain(), primary: true);
+            var mend = new RectangleF(left, cy + 66f, first, 44f);
+            var play = new RectangleF(mend.Right + 14f, cy + 66f, second, 44f);
+            p.Button(mend, label, primary: true);
             p.Button(play, Texts.GetMaps.PlayOwnMaps());
-            Add(GetMapsHitKind.Button, (int)GetMapsButton.Retry, retry);
+            Add(GetMapsHitKind.Button, (int)main, mend);
             Add(GetMapsHitKind.Button, (int)GetMapsButton.PlayOwn, play);
         }
 

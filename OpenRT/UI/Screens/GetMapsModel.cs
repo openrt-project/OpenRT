@@ -28,6 +28,9 @@ namespace OpenRT.UI.Screens
         Closed,
         Unreachable,
 
+        /// <summary>The server takes only a newer version of the game.</summary>
+        GameTooOld,
+
         /// <summary>Nobody is signed in: the sign-in card takes the place of the whole page.</summary>
         SignIn
     }
@@ -55,7 +58,10 @@ namespace OpenRT.UI.Screens
         DailyLimit,
 
         /// <summary>There are downloads left again for those that a used up day refused.</summary>
-        DownloadsAgain
+        DownloadsAgain,
+
+        /// <summary>The server takes only a newer version of the game.</summary>
+        GameTooOld
     }
 
     /// <summary>The list that lies open over the page.</summary>
@@ -137,7 +143,10 @@ namespace OpenRT.UI.Screens
         ClearFinished,
         ChooseAll,
         ClearChosen,
-        DownloadChosen
+        DownloadChosen,
+
+        /// <summary>The page in the player's browser that has the newest version of the game.</summary>
+        OpenReleases
     }
 
     /// <summary>A control of the sign-in card.</summary>
@@ -152,7 +161,10 @@ namespace OpenRT.UI.Screens
         Forgot,
         Register,
 
-        /// <summary>The button that signs in, or that gives the sign-in up while it is on its way.</summary>
+        /// <summary>
+        /// The button that signs in, or that gives the sign-in up while it is on its way. Under
+        /// <see cref="SignInNotice.GameTooOld"/> it opens the page of the releases.
+        /// </summary>
         Submit
     }
 
@@ -184,6 +196,9 @@ namespace OpenRT.UI.Screens
         TooManyTries,
         Refused,
         ServerAway,
+
+        /// <summary>The server takes only a newer version of the game.</summary>
+        GameTooOld,
         SignedOutByServer,
         Suspended,
         Closing,
@@ -225,7 +240,8 @@ namespace OpenRT.UI.Screens
     /// <param name="Name">The account's name; null while the server has not said it.</param>
     /// <param name="Asking">Whether the question before signing out everywhere is up.</param>
     /// <param name="Busy">Whether signing out everywhere is on its way.</param>
-    public sealed record AccountPanel(string? Name, bool Asking, bool Busy)
+    /// <param name="StandingUnknown">Whether the server gave the account a state that this version of the game does not know.</param>
+    public sealed record AccountPanel(string? Name, bool Asking, bool Busy, bool StandingUnknown = false)
     {
         private static readonly GetMapsAccountRow[] Question = { GetMapsAccountRow.ConfirmSignOut, GetMapsAccountRow.KeepSignedIn };
         private static readonly GetMapsAccountRow[] Whole =
@@ -425,7 +441,8 @@ namespace OpenRT.UI.Screens
             {
                 DownloadFailure.NoSpace => Texts.GetMaps.DownloadNoSpace(),
                 DownloadFailure.NameUnusableHere => Texts.GetMaps.DownloadBadName(),
-                DownloadFailure.NeedsNewerVersion or DownloadFailure.UnsupportedGame => Texts.GetMaps.DownloadTooNew(),
+                DownloadFailure.NeedsNewerVersion or DownloadFailure.UnsupportedGame or DownloadFailure.GameTooOld =>
+                    Texts.GetMaps.DownloadTooNew(),
                 DownloadFailure.Gone or DownloadFailure.NotFound => Texts.GetMaps.DownloadWithdrawn(),
                 DownloadFailure.DailyLimit => Texts.GetMaps.DownloadDailyLimit(),
                 _ => Texts.GetMaps.DownloadFailed()

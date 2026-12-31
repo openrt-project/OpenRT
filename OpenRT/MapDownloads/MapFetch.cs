@@ -478,6 +478,8 @@ namespace OpenRT.MapDownloads
                     throw new SignInNeededException($"{failure.Code}: {failure.Detail}");
                 case MapFault.DailyLimit:
                     throw new DownloadFailedException(DownloadFailure.DailyLimit, $"{failure.Code}: {failure.Detail}");
+                case MapFault.GameTooOld:
+                    throw new DownloadFailedException(DownloadFailure.GameTooOld, $"{failure.Code}: {failure.Detail}");
                 default:
                     throw Lost(failure);
             }

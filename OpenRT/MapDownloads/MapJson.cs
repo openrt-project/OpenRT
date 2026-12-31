@@ -10,8 +10,9 @@ using Newtonsoft.Json.Linq;
 namespace OpenRT.MapDownloads
 {
     /// <summary>
-    /// Reads the answers of the map server. Members it does not know are ignored. A missing or wrong member that the game
-    /// needs throws <see cref="InvalidDataException"/> or <see cref="JsonException"/>.
+    /// Reads the answers of the map server. Members it does not know are ignored and kinds it does not know are kept as they are
+    /// written, as <c>docs/versions/map-server.md</c> says. A missing or wrong member that the game needs throws
+    /// <see cref="InvalidDataException"/> or <see cref="JsonException"/>.
     /// </summary>
     internal static class MapJson
     {

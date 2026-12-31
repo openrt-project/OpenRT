@@ -283,6 +283,8 @@ namespace OpenRT.MapDownloads
                         store.Delete(record.Number);
                         continue;
                     }
+                    // The game may have been updated since, so the server is asked again before it is called too old.
+                    if (record.Failure == DownloadFailure.GameTooOld) record.Failure = null;
                     DownloadState state = record.Failure is { } reason ? new DownloadState.Failed(reason)
                         : record.Paused ? new DownloadState.Paused()
                         : new DownloadState.Queued();
@@ -515,7 +517,7 @@ namespace OpenRT.MapDownloads
 
         // Whether another try can go on with the files that are here.
         private static bool CanMend(DownloadFailure reason) => reason is DownloadFailure.Connection or DownloadFailure.Closed
-            or DownloadFailure.NoSpace or DownloadFailure.Unwritable or DownloadFailure.DailyLimit;
+            or DownloadFailure.NoSpace or DownloadFailure.Unwritable or DownloadFailure.DailyLimit or DownloadFailure.GameTooOld;
 
         // What can be told before anything is downloaded.
         private DownloadOutcome? AlreadyThere(JobRecord record)

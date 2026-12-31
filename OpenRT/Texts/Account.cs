@@ -20,6 +20,13 @@ namespace OpenRT
             public static partial string SignedIn();
 
             /// <summary>
+            /// Where: account panel, under the account's name, in place of account-signed-in
+            /// Means: the player is signed in, but the server says something about the account that only a newer version of the game knows
+            /// Room: about 32 letters, one line
+            /// </summary>
+            public static partial string StandingUnknown();
+
+            /// <summary>
             /// Where: account panel, a row
             /// Means: signs out on this computer
             /// Room: about 24 letters, one line

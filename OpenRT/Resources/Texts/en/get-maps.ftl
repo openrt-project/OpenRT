@@ -306,7 +306,7 @@ get-maps-download-daily-limit = Daily limit reached
 get-maps-download-no-space = Drive is full
 
 # Where: Get Maps screen, second line of a download in the list
-# Means: this version of the game cannot read the map; a newer one may
+# Means: this version of the game cannot read the map, or the server no longer works with it; a newer one may do
 # Room: about 26 letters, one line
 get-maps-download-too-new = Needs a newer OpenRT
 

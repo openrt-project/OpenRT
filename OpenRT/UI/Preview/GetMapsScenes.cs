@@ -200,6 +200,12 @@ namespace OpenRT.UI.Preview
             return WithDownloads(model, Job(model.Cards[0], new DownloadState.Failed(DownloadFailure.DailyLimit), 0.0));
         }
 
+        public static GetMapsViewModel TooOldForDownloads()
+        {
+            var model = Results() with { Banner = GetMapsBanner.GameTooOld };
+            return WithDownloads(model, Job(model.Cards[0], new DownloadState.Failed(DownloadFailure.GameTooOld), 0.4));
+        }
+
         public static GetMapsViewModel DownloadsAgain() =>
             DailyLimit() with { Banner = GetMapsBanner.DownloadsAgain, DownloadLimit = Limit(0, 2_000) };
 
@@ -264,6 +270,7 @@ namespace OpenRT.UI.Preview
                 }, GetMapsFocus.SignInForgot)),
                 ("sign-in-checking", Card(again with { Stage = SignInStage.Checking }, GetMapsFocus.SignInSubmit)),
                 ("sign-in-server-away", Card(again with { Notice = SignInNotice.ServerAway })),
+                ("sign-in-too-old", Card(again with { Notice = SignInNotice.GameTooOld }, GetMapsFocus.SignInSubmit)),
                 ("sign-in-signed-out", Card(SignIn().SignIn! with { Notice = SignInNotice.SignedOutByServer }, GetMapsFocus.SignInName)),
                 ("sign-in-suspended", Card(again with { Notice = SignInNotice.Suspended })),
                 ("sign-in-closing", Card(again with { Notice = SignInNotice.Closing })),
@@ -341,6 +348,8 @@ namespace OpenRT.UI.Preview
                 ("offline", empty with { Page = GetMapsPage.Offline }),
                 ("closed", empty with { Page = GetMapsPage.Closed }),
                 ("unreachable", empty with { Page = GetMapsPage.Unreachable }),
+                ("too-old", empty with { Page = GetMapsPage.GameTooOld }),
+                ("too-old-downloads", TooOldForDownloads()),
                 ("daily-limit", DailyLimit()),
                 ("downloads-again", DownloadsAgain()),
                 ("few-left-today", Downloading() with { DownloadLimit = Limit(1_916, 2_000) }),
@@ -353,6 +362,10 @@ namespace OpenRT.UI.Preview
                 })),
                 ("limit-explained-long", LimitExplained(results with { DownloadLimit = Limit(999_999_999, 999_999_999) })),
                 ("account", AccountOpen()),
+                ("account-unknown", AccountOpen() with
+                {
+                    Account = new AccountPanel(StandInWords.Say("fennel_42"), false, false, StandingUnknown: true)
+                }),
                 ("account-sign-out", AccountOpen(asking: true))
             }.Concat(SignInStates()).ToArray();
         }

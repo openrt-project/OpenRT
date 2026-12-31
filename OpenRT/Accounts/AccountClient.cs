@@ -20,7 +20,12 @@ namespace OpenRT.Accounts
     {
         Active,
         Suspended,
-        Closing
+        Closing,
+
+        /// <summary>
+        /// A state this version has no name for. The player stays signed in: a server that wants the session over ends it.
+        /// </summary>
+        Unknown
     }
 
     /// <summary>Who the server takes the player to be.</summary>
@@ -140,9 +145,10 @@ namespace OpenRT.Accounts
             var root = Root(body);
             var standing = Text(root["state"]) switch
             {
+                "active" => AccountStanding.Active,
                 "suspended" => AccountStanding.Suspended,
                 "closing" => AccountStanding.Closing,
-                _ => AccountStanding.Active
+                _ => AccountStanding.Unknown
             };
             return new Account(NameOf(root), standing, ReadDownloads(root["downloads"]), serverTime);
         }

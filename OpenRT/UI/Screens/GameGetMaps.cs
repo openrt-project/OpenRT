@@ -187,6 +187,7 @@ namespace OpenRT
             {
                 MapFault.Offline => Texts.GetMaps.PreviewOffline(),
                 MapFault.DailyLimit => Texts.GetMaps.PreviewDailyLimit(),
+                MapFault.GameTooOld => Texts.Common.GameTooOldNotice(),
                 _ => Texts.GetMaps.PreviewFailed()
             }, ToastType.Warning);
         }

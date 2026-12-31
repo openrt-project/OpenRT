@@ -270,8 +270,8 @@ namespace OpenRT.Accounts
                         break;
                     case MapAnswer<Account>.Ok { Value: var account }:
                         session.DownloadsTold(held, account.Downloads, account.ServerTime);
-                        if (State is not AccountState.SignedIn { Name: var name } || name != account.Name)
-                            State = new AccountState.SignedIn(account.Name);
+                        var told = new AccountState.SignedIn(account.Name, account.Standing == AccountStanding.Unknown);
+                        if (State != told) State = told;
                         break;
                     case MapAnswer<Account>.Failed { Failure: var failure }:
                         session.DownloadsUnanswered(held);
