@@ -324,5 +324,164 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(gameType.GetField("playAudioOffsetMs", members)!.GetValue(game), Is.EqualTo(12));
             Assert.That(((Game)game).GetLocalBeatmapOffsetMs(diff), Is.EqualTo(19));
         }
+
+        [Test]
+        public async Task MidPlayPauseOffsetPersistsWithoutMutatingActivePlayOrReplay()
+        {
+            using var rig = new ScreenRig();
+            var game = (Game)typeof(ScreenRig).GetField("game", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(rig)!;
+            var gameType = typeof(Game);
+            const BindingFlags members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+            var set = rig.Sets[0];
+            var diff = set.Difficulties[0];
+            diff.Notes = new List<HitNote>
+            {
+                new() { Key = "a", TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(3000), EndTime = TimeSpan.FromMilliseconds(3000) },
+                new() { Key = "s", TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(6000), EndTime = TimeSpan.FromMilliseconds(6000) }
+            };
+            diff.IsLoaded = true;
+            diff.HasNoIdentity = false;
+            diff.ChartHash = "";
+            diff.ChartHash = NotesIdentity.Resolve(diff)!;
+
+            rig.Skins.AudioOffset.Value = 20;
+            game.SetLocalBeatmapOffsetMs(diff, 10);
+
+            var clock = new FixedClock { CurrentTime = 4200.0 };
+            var masterClock = (InterpolatingFramedClock)gameType.GetField("masterClock", members)!.GetValue(game)!;
+            masterClock.ChangeSource(clock);
+            masterClock.ProcessFrame();
+
+            var scoreProcessor = (ScoreProcessor)gameType.GetField("scoreProcessor", members)!.GetValue(game)!;
+            var recorder = (ReplayRecorder)gameType.GetField("replayRecorder", members)!.GetValue(game)!;
+            Assert.That(recorder.Start(set, diff, scoreProcessor.TickWindows, 1.0, 30, 0, 0), Is.True);
+            recorder.RecordKeyDown("a", InputTiming.MillisecondsToTicks(3030.0));
+            scoreProcessor.ApplyJudgment(HitResult.Marvelous, 0.0, 3000.0, "a");
+
+            gameType.GetField("currentScreen", members)!.SetValue(game, ScreenState.Gameplay);
+            gameType.GetField("currentBeatmapSet", members)!.SetValue(game, set);
+            gameType.GetField("currentDifficulty", members)!.SetValue(game, diff);
+            gameType.GetField("playGlobalAudioOffsetMs", members)!.SetValue(game, 20);
+            gameType.GetField("playLocalAudioOffsetMs", members)!.SetValue(game, 10);
+            gameType.GetField("playAudioOffsetMs", members)!.SetValue(game, 30);
+            gameType.GetField("playOffsetsLocked", members)!.SetValue(game, true);
+            gameType.GetField("playFirstObjectMs", members)!.SetValue(game, 3000.0);
+            gameType.GetField("leadIn", members)!.SetValue(game, new LeadInClock(clock, _ => { }, 0.0));
+            gameType.GetField("gameplayOffsetHudUntilWallMs", members)!.SetValue(game, 999_999.0);
+
+            // Pause mid-play: HUD clears and pauseMenu opens with persisted local offset (+10 ms).
+            gameType.GetMethod("HoldPlay", members)!.Invoke(game, new object[] { PauseCause.Player });
+            var pauseMenu = (PauseMenu)gameType.GetField("pauseMenu", members)!.GetValue(game)!;
+            Assert.That((double)gameType.GetField("gameplayOffsetHudUntilWallMs", members)!.GetValue(game)!, Is.EqualTo(0.0));
+            Assert.That(pauseMenu.ShowLocalOffset, Is.True);
+            Assert.That(pauseMenu.LocalOffsetMs, Is.EqualTo(10));
+
+            // Adjust mid-play in pause menu: saves to chart_state and updates pauseMenu WITHOUT mutating active play or replay.
+            game.AdjustPauseBeatmapOffset(15);
+            game.AdjustPauseBeatmapOffset(5);
+            Assert.That(game.GetLocalBeatmapOffsetMs(diff), Is.EqualTo(30));
+            Assert.That(pauseMenu.LocalOffsetMs, Is.EqualTo(30));
+            Assert.That(gameType.GetField("playLocalAudioOffsetMs", members)!.GetValue(game), Is.EqualTo(10));
+            Assert.That(gameType.GetField("playAudioOffsetMs", members)!.GetValue(game), Is.EqualTo(30));
+            Assert.That(recorder.AudioOffsetMs, Is.EqualTo(30));
+            Assert.That(scoreProcessor.Judgments.Count, Is.EqualTo(1));
+
+            var writeQueue = (DatabaseWriteQueue)gameType.GetField("dbWriteQueue", members)!.GetValue(game)!;
+            await writeQueue.FlushAsync();
+            var db = (OpenRtDatabase)gameType.GetField("database", members)!.GetValue(game)!;
+            Assert.That(new ChartStateStore(db).GetAudioOffset(diff.ChartHash), Is.EqualTo(30));
+
+            // Unpause and pause again: pauseMenu re-initializes from saved offset (+30 ms), not frozen playLocalAudioOffsetMs (+10 ms).
+            gameType.GetField("paused", members)!.SetValue(game, false);
+            gameType.GetMethod("HoldPlay", members)!.Invoke(game, new object[] { PauseCause.Player });
+            Assert.That(pauseMenu.LocalOffsetMs, Is.EqualTo(30));
+
+            // Reset from pause menu persists 0 and leaves active play frozen at +30 ms effective.
+            game.ResetPauseBeatmapOffset();
+            Assert.That(game.GetLocalBeatmapOffsetMs(diff), Is.EqualTo(0));
+            Assert.That(pauseMenu.LocalOffsetMs, Is.EqualTo(0));
+            Assert.That(gameType.GetField("playAudioOffsetMs", members)!.GetValue(game), Is.EqualTo(30));
+            Assert.That(recorder.AudioOffsetMs, Is.EqualTo(30));
+
+            // Setting +25 ms before retry persists so the next play reads +25 ms (+45 ms effective).
+            game.AdjustPauseBeatmapOffset(25);
+            Assert.That(game.GetLocalBeatmapOffsetMs(diff), Is.EqualTo(25));
+            Assert.That(rig.Skins.AudioOffset.Value + game.GetLocalBeatmapOffsetMs(diff), Is.EqualTo(45));
+        }
+
+        [Test]
+        public void PreFirstNoteGateRejectsInsideHitWindowAfterEarlyHitOrNegativeOffsetAndRefreshesPlayEnd()
+        {
+            using var rig = new ScreenRig();
+            var game = (Game)typeof(ScreenRig).GetField("game", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(rig)!;
+            var gameType = typeof(Game);
+            const BindingFlags members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+            var set = rig.Sets[0];
+            var diff = set.Difficulties[0];
+            diff.Notes = new List<HitNote>
+            {
+                new() { Key = "a", TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(3000), EndTime = TimeSpan.FromMilliseconds(3000) },
+                new() { Key = "s", TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(10000), EndTime = TimeSpan.FromMilliseconds(10000) }
+            };
+            diff.IsLoaded = true;
+            diff.HasNoIdentity = false;
+            diff.ChartHash = "";
+            diff.ChartHash = NotesIdentity.Resolve(diff)!;
+
+            var clock = new FixedClock { CurrentTime = 500.0 };
+            var masterClock = (InterpolatingFramedClock)gameType.GetField("masterClock", members)!.GetValue(game)!;
+            masterClock.ChangeSource(clock);
+            masterClock.ProcessFrame();
+
+            var scoreProcessor = (ScoreProcessor)gameType.GetField("scoreProcessor", members)!.GetValue(game)!;
+            var recorder = (ReplayRecorder)gameType.GetField("replayRecorder", members)!.GetValue(game)!;
+            Assert.That(recorder.Start(set, diff, scoreProcessor.TickWindows, 1.0, 0, 0, 0), Is.True);
+
+            gameType.GetField("currentScreen", members)!.SetValue(game, ScreenState.Gameplay);
+            gameType.GetField("currentBeatmapSet", members)!.SetValue(game, set);
+            gameType.GetField("currentDifficulty", members)!.SetValue(game, diff);
+            gameType.GetField("playGlobalAudioOffsetMs", members)!.SetValue(game, 0);
+            gameType.GetField("playLocalAudioOffsetMs", members)!.SetValue(game, 0);
+            gameType.GetField("playAudioOffsetMs", members)!.SetValue(game, 0);
+            gameType.GetField("playOffsetsLocked", members)!.SetValue(game, true);
+            gameType.GetField("playFirstObjectMs", members)!.SetValue(game, 3000.0);
+            gameType.GetMethod("ResetPlayEnd", members)!.Invoke(game, new object?[] { diff });
+
+            double initialPlayEndMs = (double)gameType.GetField("playEndMs", members)!.GetValue(game)!;
+
+            // Well before first note (500 ms < 2500 ms cutoff): adjustment mutates active play AND refreshes playEndMs.
+            Assert.That(game.TryAdjustGameplayBeatmapOffset(100), Is.True);
+            double updatedPlayEndMs = (double)gameType.GetField("playEndMs", members)!.GetValue(game)!;
+            Assert.That(updatedPlayEndMs, Is.EqualTo(initialPlayEndMs + 100.0).Within(1e-6));
+            Assert.That(recorder.AudioOffsetMs, Is.EqualTo(100));
+
+            // Inside the first note's pre-window buffer (judgedMs = 2600 - 100 = 2500 >= cutoff 2500): rejected.
+            clock.CurrentTime = 2600.0;
+            masterClock.ProcessFrame();
+            Assert.That(game.CanAdjustGameplayBeatmapOffsetNow(), Is.False);
+            Assert.That(game.TryAdjustGameplayBeatmapOffset(5), Is.False);
+
+            // Under negative audio offset (-200 ms), clock 2350 ms has judgedMs 2550 >= cutoff 2500: rejected.
+            gameType.GetField("playAudioOffsetMs", members)!.SetValue(game, -200);
+            clock.CurrentTime = 2350.0;
+            masterClock.ProcessFrame();
+            Assert.That(game.CanAdjustGameplayBeatmapOffsetNow(), Is.False);
+            Assert.That(game.TryAdjustGameplayBeatmapOffset(5), Is.False);
+
+            // Back at 500 ms with 0 offset, recording an early key press blocks active play mutation.
+            gameType.GetField("playAudioOffsetMs", members)!.SetValue(game, 0);
+            clock.CurrentTime = 500.0;
+            masterClock.ProcessFrame();
+            Assert.That(game.CanAdjustGameplayBeatmapOffsetNow(), Is.True);
+            recorder.RecordKeyDown("a", InputTiming.MillisecondsToTicks(500.0));
+            Assert.That(game.CanAdjustGameplayBeatmapOffsetNow(), Is.False);
+            Assert.That(game.TryAdjustGameplayBeatmapOffset(5), Is.False);
+
+            // Malformed/short chart hash disables adjustment altogether.
+            diff.ChartHash = "aabbccdd";
+            Assert.That(game.CanAdjustCurrentChartOffset, Is.False);
+        }
     }
 }

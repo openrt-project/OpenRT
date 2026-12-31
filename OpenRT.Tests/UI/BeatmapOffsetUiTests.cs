@@ -152,13 +152,28 @@ namespace OpenRT.Tests
             layer.HandlePointerDown(dec, 220.0);
             Assert.That(host.OffsetMs, Is.EqualTo(5));
 
-            // Wheel over offset row adjusts too.
+            // Wheel over offset row adjusts too; non-finite notches are ignored.
             host.CurrentModifiers = ModifierKeys.None;
+            layer.HandleWheel(float.NaN, reset);
+            layer.HandleWheel(float.PositiveInfinity, reset);
+            layer.HandleWheel(float.NegativeInfinity, reset);
+            Assert.That(host.OffsetMs, Is.EqualTo(5));
+
             layer.HandleWheel(1f, reset);
             Assert.That(host.OffsetMs, Is.EqualTo(10));
             host.CurrentModifiers = ModifierKeys.Shift;
             layer.HandleWheel(-1f, reset);
             Assert.That(host.OffsetMs, Is.EqualTo(9));
+
+            // Keyboard 0 and Ctrl+0 reset local offset when shown.
+            layer.HandleKeyDown(new TimestampedKeyEvent(Key.Number0, true, ModifierKeys.None, 230.0));
+            Assert.That(host.OffsetMs, Is.EqualTo(0));
+            layer.HandleKeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 232.0));
+            Assert.That(host.OffsetMs, Is.EqualTo(5));
+            layer.HandleKeyDown(new TimestampedKeyEvent(Key.Number0, true, ModifierKeys.Control, 234.0));
+            Assert.That(host.OffsetMs, Is.EqualTo(0));
+            layer.HandleKeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 236.0));
+            Assert.That(host.OffsetMs, Is.EqualTo(5));
 
             // Click value resets to 0.
             host.CurrentModifiers = ModifierKeys.None;
@@ -254,6 +269,24 @@ namespace OpenRT.Tests
             stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 230.0));
             stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 240.0));
             Assert.That(game.GetLocalBeatmapOffsetMs(diff), Is.EqualTo(0));
+
+            // Wheel events while ScoringPopover or ModeMenu is open, or with non-finite notches, do not change local offset.
+            modField.SetValue(game, ModifierKeys.None);
+            gameType.GetField("rulesetMenuOpen", members)!.SetValue(game, true);
+            stack.Wheel(1f, Center(areaRect), ModifierKeys.None, 250.0);
+            Assert.That(game.GetLocalBeatmapOffsetMs(diff), Is.EqualTo(0));
+            gameType.GetField("rulesetMenuOpen", members)!.SetValue(game, false);
+
+            var modeMenuField = typeof(SongSelectScreen).GetField("modeMenuOpen", members)!;
+            modeMenuField.SetValue(rig.SongSelect, true);
+            stack.Wheel(1f, Center(areaRect), ModifierKeys.None, 260.0);
+            Assert.That(game.GetLocalBeatmapOffsetMs(diff), Is.EqualTo(0));
+            modeMenuField.SetValue(rig.SongSelect, false);
+
+            stack.Wheel(float.NaN, Center(areaRect), ModifierKeys.None, 270.0);
+            stack.Wheel(float.PositiveInfinity, Center(areaRect), ModifierKeys.None, 275.0);
+            stack.Wheel(float.NegativeInfinity, Center(areaRect), ModifierKeys.None, 280.0);
+            Assert.That(game.GetLocalBeatmapOffsetMs(diff), Is.EqualTo(0));
         }
 
         [TestCase(ThemeMode.Light)]
@@ -336,6 +369,55 @@ namespace OpenRT.Tests
                     Assert.That(texts.Select(t => t.Text), Does.Contain(ChartStateStore.FormatSignedMilliseconds(offsetMs)));
                 });
             }
+        }
+
+        [TestCase(1280f, 720f, 0.56f)]
+        [TestCase(1280f, 720f, 0.35f)]
+        [TestCase(1920f, 1080f, 0.30f)]
+        public void SongSelectOffsetStepperNeverOverlapsOnNarrowWidths(float width, float height, float split)
+        {
+            UiCapture.EnsureVulkanLoader();
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+
+            var charts = UiCapture.BuildVsrgSampleCharts();
+            var baseView = UiCapture.BuildVsrgSongSelectView(charts, ScoringPopoverTab.RhythmJudge);
+            var view = baseView with
+            {
+                ScoringPopover = baseView.ScoringPopover! with { IsOpen = false },
+                LocalOffsetMs = -125
+            };
+            var (_, baseTheme) = canvas.ThemesFor(ThemeMode.Dark).First();
+            Func<PreviewChart, UiSkin> narrowTheme = c =>
+            {
+                var skin = baseTheme(c);
+                var layout = skin.Layout("songSelect").Clone();
+                layout.Split = split;
+                skin.Layouts = new Dictionary<string, ScreenLayout>(skin.Layouts) { ["songSelect"] = layout };
+                return skin;
+            };
+
+            IReadOnlyList<SongSelectHit> hits = Array.Empty<SongSelectHit>();
+            canvas.DrawAndRecord($"song-select-narrow-offset-{width}x{height}-{split:0.00}", r =>
+            {
+                hits = PreviewScreens.SongSelect(r, narrowTheme, view, canvas.Images, width, height);
+            });
+
+            var area = hits.Single(h => h.Action == SongSelectHit.OffsetAreaAction).Rect;
+            var dec = hits.Single(h => h.Action == SongSelectHit.OffsetDecreaseAction).Rect;
+            var val = hits.Single(h => h.Action == SongSelectHit.OffsetResetAction).Rect;
+            var inc = hits.Single(h => h.Action == SongSelectHit.OffsetIncreaseAction).Rect;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(dec.Width, Is.GreaterThan(0f));
+                Assert.That(val.Width, Is.GreaterThan(0f));
+                Assert.That(inc.Width, Is.GreaterThan(0f));
+                Assert.That(dec.X, Is.GreaterThanOrEqualTo(area.X));
+                Assert.That(dec.Right, Is.LessThan(val.X), "[-] and value must not overlap");
+                Assert.That(val.Right, Is.LessThan(inc.X), "value and [+] must not overlap");
+                Assert.That(inc.Right, Is.LessThanOrEqualTo(area.Right));
+            });
         }
     }
 }

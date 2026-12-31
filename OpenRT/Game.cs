@@ -6050,7 +6050,8 @@ namespace OpenRT
                 }
             }
             playHolds.Reset();
-            pauseMenu.Reset(cause, NowMs(), showLocalOffset: CanAdjustCurrentChartOffset, localOffsetMs: playLocalAudioOffsetMs);
+            Volatile.Write(ref gameplayOffsetHudUntilWallMs, 0.0);
+            pauseMenu.Reset(cause, NowMs(), showLocalOffset: CanAdjustCurrentChartOffset, localOffsetMs: GetLocalBeatmapOffsetMs(currentDifficulty));
             // Before the menu is drawn for the first time, so that no frame promises a sound that is not there.
             pauseMenu.ShowOutput(audioManager.HasOutput);
             // Pausing is a keyboard action, so the menu opens with its focus marked; a left-button press hides the mark as elsewhere.
@@ -6501,12 +6502,13 @@ namespace OpenRT
 
             public bool TryScrollSongSelectOffset(float notches, Vector2 windowPoint)
             {
-                if (notches == 0f) return false;
+                if (!float.IsFinite(notches) || notches == 0f || game.rulesetMenuOpen || game.songSelectScreen.IsModeMenuOpen)
+                    return false;
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
                 if (!game.songSelectScreen.IsOverLocalOffset(canvas)) return false;
                 bool fine = game.currentInputModifiers.HasFlag(ModifierKeys.Shift) || game.currentInputModifiers.HasFlag(ModifierKeys.Alt);
                 int step = fine ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs;
-                int count = Math.Max(1, (int)MathF.Round(MathF.Abs(notches)));
+                int count = Math.Max(1, (int)MathF.Round(MathF.Min(MathF.Abs(notches), 1000f)));
                 game.AdjustSelectedSongSelectOffset((notches > 0f ? 1 : -1) * step * count);
                 return true;
             }
@@ -9521,7 +9523,7 @@ namespace OpenRT
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry(),
                 BackdropDim: skinManager.SongSelectDim.Value, Layouts: tabSnap.Layouts,
                 PlaybackRatePermille: playbackRatePermille, AllSpeedsScores: allSpeeds,
-                LocalOffsetMs: diff is { HasNoIdentity: false } ? GetLocalBeatmapOffsetMs(diff) : null);
+                LocalOffsetMs: HasAdjustableChartIdentity(diff) ? GetLocalBeatmapOffsetMs(diff) : null);
         }
 
         // The name of the order the list is in, as the search box shows it.
@@ -10732,6 +10734,9 @@ namespace OpenRT
             return true;
         }
 
+        private static bool HasAdjustableChartIdentity(BeatmapDifficulty? difficulty) =>
+            difficulty is { HasNoIdentity: false } && ChartStateStore.NormalizeChartHash(difficulty.ChartHash) != null;
+
         /// <summary>Returns the cached per-difficulty local audio offset in milliseconds, or 0 when absent or unhashed.</summary>
         internal int GetLocalBeatmapOffsetMs(BeatmapDifficulty? difficulty)
         {
@@ -10754,20 +10759,37 @@ namespace OpenRT
                 if (clamped == 0) chartAudioOffsets.Remove(normalized);
                 else chartAudioOffsets[normalized] = clamped;
             }
-            chartStateStore?.TrySetAudioOffset(normalized, clamped);
+            if (chartStateStore != null && !chartStateStore.TrySetAudioOffset(normalized, clamped))
+                Console.WriteLine($"[WARN] ERR_CHART_STATE_SAVE_FAILED: failed to queue local audio offset ({clamped} ms).");
             return clamped;
         }
 
         internal bool CanAdjustCurrentChartOffset =>
-            !IsWatchingReplay && !viewingSyntheticChart && currentDifficulty is { HasNoIdentity: false };
+            !IsWatchingReplay && !viewingSyntheticChart && HasAdjustableChartIdentity(currentDifficulty);
+
+        internal bool CanMutateActivePlayOffsetNow()
+        {
+            if (!CanAdjustCurrentChartOffset || playFirstObjectMs is not double firstMs)
+                return false;
+            if (activeGameMode is VsrgGameMode vsrg ? vsrg.IsAutoplay : autoplay.IsEnabled)
+                return false;
+            if (replayRecorder.IsRecording && (replayRecorder.EventCount > 0 || replayRecorder.TypingCount > 0))
+                return false;
+            bool hasJudgments = activeGameMode is VsrgGameMode vsrgMode
+                ? (vsrgMode.JudgeSession?.GetCurrentSummary().TotalJudged ?? 0) > 0
+                : scoreProcessor.Judgments.Count > 0;
+            if (hasJudgments)
+                return false;
+            double rate = activeReplayPlayer?.PlaybackRate ?? masterClock.Rate;
+            double judgedMs = masterClock.CurrentTime - InputTiming.JudgementOffset(playAudioOffsetMs, rate);
+            double cutoffMs = firstMs - Math.Max(scoreProcessor.WindowMiss, 250.0) - 250.0;
+            return judgedMs < cutoffMs;
+        }
 
         internal bool CanAdjustGameplayBeatmapOffsetNow() =>
             currentScreen == ScreenState.Gameplay
             && !paused
-            && CanAdjustCurrentChartOffset
-            && !(activeGameMode is VsrgGameMode vsrg ? vsrg.IsAutoplay : autoplay.IsEnabled)
-            && playFirstObjectMs is double firstMs
-            && masterClock.CurrentTime < firstMs;
+            && CanMutateActivePlayOffsetNow();
 
         internal bool TryAdjustGameplayBeatmapOffset(int deltaMs)
         {
@@ -10779,15 +10801,15 @@ namespace OpenRT
         internal void AdjustPauseBeatmapOffset(int deltaMs)
         {
             if (!paused || !pauseMenu.ShowLocalOffset || !CanAdjustCurrentChartOffset) return;
-            ApplyLocalBeatmapOffsetChange(playLocalAudioOffsetMs + deltaMs, showGameplayHud: false);
-            pauseMenu.SetLocalOffset(playLocalAudioOffsetMs);
+            int clamped = ApplyLocalBeatmapOffsetChange(GetLocalBeatmapOffsetMs(currentDifficulty) + deltaMs, showGameplayHud: false);
+            pauseMenu.SetLocalOffset(clamped);
         }
 
         internal void ResetPauseBeatmapOffset()
         {
             if (!paused || !pauseMenu.ShowLocalOffset || !CanAdjustCurrentChartOffset) return;
-            ApplyLocalBeatmapOffsetChange(0, showGameplayHud: false);
-            pauseMenu.SetLocalOffset(0);
+            int clamped = ApplyLocalBeatmapOffsetChange(0, showGameplayHud: false);
+            pauseMenu.SetLocalOffset(clamped);
         }
 
         private BeatmapDifficulty? SelectedSongSelectDifficulty() =>
@@ -10799,7 +10821,7 @@ namespace OpenRT
         internal bool AdjustSelectedSongSelectOffset(int deltaMs)
         {
             var diff = SelectedSongSelectDifficulty();
-            if (diff == null || diff.HasNoIdentity) return false;
+            if (!HasAdjustableChartIdentity(diff)) return false;
             SetLocalBeatmapOffsetMs(diff, GetLocalBeatmapOffsetMs(diff) + deltaMs);
             return true;
         }
@@ -10807,29 +10829,36 @@ namespace OpenRT
         internal bool ResetSelectedSongSelectOffset()
         {
             var diff = SelectedSongSelectDifficulty();
-            if (diff == null || diff.HasNoIdentity) return false;
+            if (!HasAdjustableChartIdentity(diff)) return false;
             SetLocalBeatmapOffsetMs(diff, 0);
             return true;
         }
 
-        internal void ApplyLocalBeatmapOffsetChange(int newLocalOffsetMs, bool showGameplayHud)
+        internal int ApplyLocalBeatmapOffsetChange(int newLocalOffsetMs, bool showGameplayHud)
         {
-            if (!CanAdjustCurrentChartOffset) return;
+            if (!CanAdjustCurrentChartOffset) return 0;
             int clamped = SetLocalBeatmapOffsetMs(currentDifficulty, newLocalOffsetMs);
+            if (!CanMutateActivePlayOffsetNow())
+                return clamped;
+
             playLocalAudioOffsetMs = clamped;
             playAudioOffsetMs = playGlobalAudioOffsetMs + playLocalAudioOffsetMs;
             ApplyPlayOffsets();
             if (activeGameMode is VsrgGameMode vsrg)
                 vsrg.UpdateSessionAudioOffset(playAudioOffsetMs, skinManager.VisualOffset.Value);
             else if (activeGameMode is TypingGameMode typing)
-                typing.UpdateSessionAudioOffset(playAudioOffsetMs, playReleaseOffsetMs);
+                typing.UpdateSessionAudioOffset(playAudioOffsetMs, playReleaseOffsetMs, skinManager.VisualOffset.Value);
             if (replayRecorder.IsRecording)
                 replayRecorder.UpdateAudioOffset(playAudioOffsetMs);
+            var activeDiff = activeGameMode is VsrgGameMode vsrgMode ? vsrgMode.ActiveDifficulty ?? currentDifficulty : currentDifficulty;
+            if (activeDiff != null && GameplayTimeline.EndOf(activeDiff.Notes, activeDiff.TypingSections) is TimeSpan end)
+                playEndMs = end.TotalMilliseconds + WaitAfterLastObjectMs();
             if (showGameplayHud)
             {
                 Volatile.Write(ref gameplayOffsetHudValueMs, clamped);
                 Volatile.Write(ref gameplayOffsetHudUntilWallMs, NowMs() + 2000.0);
             }
+            return clamped;
         }
 
         /// <summary>

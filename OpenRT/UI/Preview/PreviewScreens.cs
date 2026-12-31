@@ -689,29 +689,33 @@ namespace OpenRT.UI.Preview
                         return;
                     }
 
-                    p.Label(Texts.SongSelect.LocalOffset(), offsetTile.X + 16f, offsetTile.Y + 18f);
-                    int offsetMs = view.LocalOffsetMs!.Value;
-                    float padX = 12f;
-                    float btnW = 32f;
-                    float ctrlGap = 6f;
+                    float tileW = offsetTile.Width;
+                    float padX = MathF.Min(12f, tileW * 0.06f);
+                    float ctrlGap = MathF.Min(6f, tileW * 0.03f);
+                    float innerW = MathF.Max(0f, tileW - padX * 2f);
+                    float btnW = MathF.Min(32f, MathF.Max(0f, (innerW - ctrlGap * 2f) * 0.22f));
                     float ctrlH = 34f;
                     float ctrlY = offsetTile.Y + 46f;
                     var decRect = new RectangleF(offsetTile.X + padX, ctrlY, btnW, ctrlH);
                     var incRect = new RectangleF(offsetTile.Right - padX - btnW, ctrlY, btnW, ctrlH);
                     float valX = decRect.Right + ctrlGap;
-                    float valW = Math.Max(48f, incRect.X - ctrlGap - valX);
+                    float valW = MathF.Max(0f, incRect.X - ctrlGap - valX);
                     var valRect = new RectangleF(valX, ctrlY, valW, ctrlH);
+
+                    p.Label(Texts.SongSelect.LocalOffset(), offsetTile.X + MathF.Min(16f, padX + 4f), offsetTile.Y + 18f);
+                    int offsetMs = view.LocalOffsetMs!.Value;
 
                     p.Button(decRect, "-");
                     p.Panel(valRect, raised: true);
                     var valueColour = offsetMs != 0
                         ? c.AccentOn(p.PanelFace(raised: true).Fill, UiContrastCheck.NormalText)
                         : c.Text;
+                    float offsetValueSize = valW < 64f ? 11f : valW < 76f ? 13f : 16f;
                     p.TextMiddle(
                         ChartStateStore.FormatSignedMilliseconds(offsetMs),
                         valRect.X + valRect.Width / 2f,
                         valRect.Y + valRect.Height / 2f,
-                        16f,
+                        offsetValueSize,
                         valueColour,
                         skin.Type.NumberFace,
                         FontWeight.SemiBold,

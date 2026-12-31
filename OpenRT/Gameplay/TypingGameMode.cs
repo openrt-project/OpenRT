@@ -169,12 +169,16 @@ namespace OpenRT.Gameplay
             }
         }
 
-        /// <summary>Updates the active live session's audio offset ticks. No-op during replay playback or autoplay.</summary>
-        public void UpdateSessionAudioOffset(int audioOffsetMs, int releaseOffsetMs)
+        /// <summary>Updates the active live session's audio offset ticks and playfield offsets. No-op during replay playback or autoplay.</summary>
+        public void UpdateSessionAudioOffset(int audioOffsetMs, int releaseOffsetMs, int visualOffsetMs = 0)
         {
             if (activeReplayPlayer != null || IsAutoplay) return;
+            double rate = sessionRatePermille / (double)InputTiming.RatePermilleScale;
             pressOffsetTicks = InputTiming.PressOffsetTicks(audioOffsetMs, sessionRatePermille);
             releaseOffsetTotalTicks = InputTiming.ReleaseOffsetTotalTicks(audioOffsetMs, releaseOffsetMs, sessionRatePermille);
+            playfield.JudgementOffsetMs = InputTiming.JudgementOffset(audioOffsetMs, rate);
+            playfield.ReleaseOffsetMs = releaseOffsetMs * rate;
+            playfield.RenderOffsetMs = InputTiming.RenderOffset(audioOffsetMs, visualOffsetMs, rate);
         }
 
         // An input of a recorded play is judged at the tick the replay stores, in whole ticks; without a recording at the times
