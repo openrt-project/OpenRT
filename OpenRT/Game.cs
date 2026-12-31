@@ -106,6 +106,18 @@ namespace OpenRT
         private (BeatmapSet Set, BeatmapDifficulty Diff)? replayOriginChart;
         private bool activeReplayIsEarlierReading;
         private bool viewingSyntheticChart;
+        private int replayLoadGeneration;
+        private PendingReplayLoad? pendingReplayLoad;
+
+        private sealed record PendingReplayLoad(
+            int Generation,
+            int ResultsGeneration,
+            ReplayPlaybackTarget Target,
+            BeatmapSet? OriginSet,
+            BeatmapDifficulty? OriginDiff,
+            bool WasSynthetic,
+            bool ResultIsEarlierReading,
+            string ResultPrimaryAction);
 
         /// <summary>Whether gameplay is currently driven by a recorded <c>.ortr</c> replay rather than live input or autoplay.</summary>
         public bool IsWatchingReplay => activeReplayPlayer != null;
@@ -1109,6 +1121,7 @@ namespace OpenRT
             if (libraryTask?.Exception is { } fault) EndFailedReading(fault.GetBaseException());
             updateWatch?.Step("dropped files");
             UpdateDroppedFiles();
+            TakePendingReplayLoad();
             AnswerCloseRequest();
             UpdateMapDownloads();
 
@@ -7265,29 +7278,107 @@ namespace OpenRT
 
         private void StartReplayPlayback(string? replayRelativePath)
         {
+            int loadGen = Interlocked.Increment(ref replayLoadGeneration);
+            Interlocked.Exchange(ref pendingReplayLoad, null);
+
             BeatmapSet? set = currentBeatmapSet;
             BeatmapDifficulty? diff = currentDifficulty;
+            bool wasSynthetic = viewingSyntheticChart;
+            bool resultIsEarlier = playResult?.IsEarlierReading ?? false;
+            string resultPrimaryAction = playResult?.PrimaryActionLabel ?? PlayResult.PlayAction;
+            int resGen = Volatile.Read(ref resultsGeneration);
 
             // Read first, because the file can hold other notes than when it was listed.
             if (diff != null)
                 LoadNotes(diff);
 
-            var target = ResolveReplayPlaybackTarget(
-                dataRoot,
-                replayRelativePath,
-                set,
-                diff,
-                playStore?.ChartNotes,
-                viewingSyntheticChart,
-                path =>
+            if (set != null && diff != null && !string.IsNullOrEmpty(diff.ChartHash))
+            {
+                var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.FirstTicks);
+                if (loaded.Succeeded && loaded.Player != null && loaded.NormalizedRelativePath != null)
                 {
-                    try { return playStore?.GetByReplayPath(path)?.FirstTicks; }
-                    catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
-                    {
-                        return null;
-                    }
-                });
+                    ApplyReplayPlaybackTarget(
+                        new ReplayPlaybackTarget(loaded, set, diff, UsedKeptNotes: false, IsEarlierReading: false),
+                        set, diff, wasSynthetic, resultIsEarlier, resultPrimaryAction);
+                    return;
+                }
+                if (!string.Equals(loaded.ErrorCode, "ERR_REPLAY_CHART_MISMATCH", StringComparison.Ordinal))
+                {
+                    ApplyReplayPlaybackTarget(
+                        new ReplayPlaybackTarget(loaded, null, null, UsedKeptNotes: false, IsEarlierReading: false),
+                        set, diff, wasSynthetic, resultIsEarlier, resultPrimaryAction);
+                    return;
+                }
+            }
 
+            // Earlier-reading or kept-notes lookup touches SQLite; keep it off the update thread.
+            string rootPath = dataRoot;
+            var notesStore = playStore?.ChartNotes;
+            var store = playStore;
+            _ = Task.Run(() =>
+            {
+                ReplayPlaybackTarget target;
+                try
+                {
+                    target = ResolveReplayPlaybackTarget(
+                        rootPath,
+                        replayRelativePath,
+                        set,
+                        diff,
+                        notesStore,
+                        wasSynthetic,
+                        path =>
+                        {
+                            try { return store?.GetByReplayPath(path)?.FirstTicks; }
+                            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
+                            {
+                                return null;
+                            }
+                        });
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_LOAD_FAILED: {replayRelativePath}: {ex.Message}");
+                    target = new ReplayPlaybackTarget(
+                        ReplayPlaybackLoadResult.Fail("ERR_REPLAY_LOAD_FAILED", Texts.Results.ReplayReadFailed()),
+                        null, null, UsedKeptNotes: false, IsEarlierReading: false);
+                }
+
+                if (Volatile.Read(ref replayLoadGeneration) == loadGen)
+                {
+                    Interlocked.Exchange(
+                        ref pendingReplayLoad,
+                        new PendingReplayLoad(loadGen, resGen, target, set, diff, wasSynthetic, resultIsEarlier, resultPrimaryAction));
+                }
+            });
+        }
+
+        private void TakePendingReplayLoad()
+        {
+            var pending = Interlocked.Exchange(ref pendingReplayLoad, null);
+            if (pending == null) return;
+            if (currentScreen != ScreenState.Results
+                || pending.Generation != Volatile.Read(ref replayLoadGeneration)
+                || pending.ResultsGeneration != Volatile.Read(ref resultsGeneration))
+                return;
+
+            ApplyReplayPlaybackTarget(
+                pending.Target,
+                pending.OriginSet,
+                pending.OriginDiff,
+                pending.WasSynthetic,
+                pending.ResultIsEarlierReading,
+                pending.ResultPrimaryAction);
+        }
+
+        private void ApplyReplayPlaybackTarget(
+            ReplayPlaybackTarget target,
+            BeatmapSet? originSet,
+            BeatmapDifficulty? originDiff,
+            bool wasSynthetic,
+            bool resultIsEarlierReading,
+            string resultPrimaryAction)
+        {
             if (!target.LoadResult.Succeeded
                 || target.LoadResult.Player == null
                 || target.LoadResult.NormalizedRelativePath == null
@@ -7301,12 +7392,12 @@ namespace OpenRT
                 return;
             }
 
-            if (target.UsedKeptNotes && !viewingSyntheticChart && set != null && diff != null)
-                replayOriginChart = (set, diff);
-            activeReplayIsEarlierReading = target.IsEarlierReading || (playResult?.IsEarlierReading ?? false);
-            activeReplayPrimaryActionLabel = viewingSyntheticChart
+            if (target.UsedKeptNotes && !wasSynthetic && originSet != null && originDiff != null)
+                replayOriginChart = (originSet, originDiff);
+            activeReplayIsEarlierReading = target.IsEarlierReading || resultIsEarlierReading;
+            activeReplayPrimaryActionLabel = wasSynthetic
                 ? PlayResult.DoneAction
-                : (playResult?.PrimaryActionLabel ?? PlayResult.PlayAction);
+                : resultPrimaryAction;
             BeginReplayGameplay(
                 target.LoadResult.Player,
                 target.LoadResult.NormalizedRelativePath,
