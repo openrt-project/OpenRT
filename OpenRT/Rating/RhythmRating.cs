@@ -76,7 +76,7 @@ namespace OpenRT.Rating
         /// <see cref="MapRatingsCommand"/> is told apart by it. A change of the model file alone needs no new version,
         /// because <see cref="FormulaOf"/> also names the file's content.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         /// <summary>
         /// Names the numbers the calculator gives with a model: <see cref="Version"/> and a hash of the model file.

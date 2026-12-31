@@ -1,5 +1,5 @@
 {
-  "version": "draft",
+  "version": "2026-12-31",
   "examples": [
     { "name": "at-floor", "overall": 20.0, "accuracy": 70.0, "expectedOverall": 0.0, "expectedMultiplier": 0.0 },
     { "name": "below-par", "overall": 20.0, "accuracy": 85.0, "expectedOverall": 7.8096132355961689, "expectedMultiplier": 0.39048066177980845 },

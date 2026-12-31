@@ -4,11 +4,11 @@ How the Mania Random mod (`random=<seed>`) permutes non-scratch lanes from a sig
 
 In code: `OpenRT/Gameplay/Mods/VsrgChartTransforms.cs`, `RandomVersion`
 
-## draft
+## 2026-12-31
 
 - Changed: the first version with a date. Locks the seeded SplitMix64 Fisher-Yates lane permutation, Mirror-before-Random ordering, and scratch-lane isolation as a versioned part of Mania judging rules.
 - Why: replays store only the starting Random seed, so any change to lane ordering would re-judge saved Mania plays against the wrong columns.
 - Features: none
 - Old data: any change to lane randomization must also give every Mania judging rule and R7 evaluation a new dated version.
-- Examples: OpenRT.Tests/Fixtures/Versions/lane-randomization/draft/
+- Examples: OpenRT.Tests/Fixtures/Versions/lane-randomization/2026-12-31/
 - Change: #271

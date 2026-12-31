@@ -25,7 +25,7 @@ namespace OpenRT.Gameplay.Scoring
         /// The dated version of Rhythm Judge for Mania (<c>docs/versions/rhythm-judge-mania.md</c>), or <c>draft</c> while
         /// it can still change.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         public ulong RulesetId => OrtrReplay.RulesetRhythmJudgeLanes;
         public string RulesVersion => Version;

@@ -242,7 +242,7 @@ namespace OpenRT.Gameplay.Scoring
         /// The dated version of OD judging for RhythmTyper (<c>docs/versions/od-judging-rhythmtyper.md</c>), or
         /// <c>draft</c> while it can still change.
         /// </summary>
-        public const string OpenRtRulesVersion = "draft";
+        public const string OpenRtRulesVersion = "2026-12-31";
 
         public const byte TypingKindChar = 0;
         public const byte TypingKindBackspace = 1;

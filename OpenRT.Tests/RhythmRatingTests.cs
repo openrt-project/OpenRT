@@ -233,7 +233,7 @@ namespace OpenRT.Tests
                 return FormattableString.Invariant($"{name}={RhythmRating.Rate(set, difficulty, 1.0, model).Rr:F5}");
             }));
 
-            Assert.That((RhythmRating.Version, ratings), Is.EqualTo(("draft",
+            Assert.That((RhythmRating.Version, ratings), Is.EqualTo(("2026-12-31",
                 "chords=10.79813;empty=0.00000;mixed=7.81211;offlayout=0.96940;stream=7.82740;typing=3.28224;unrated=")));
         }
 

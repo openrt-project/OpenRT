@@ -41,6 +41,7 @@ namespace OpenRT.Tests.Formats
             string[] folders = VersionFolders();
             Assert.That(folders, Is.Not.Empty);
 
+            bool sawCurrent = false;
             byte[] chartHash = Enumerable.Repeat((byte)0x5A, 32).ToArray();
             foreach (string folder in folders)
             {
@@ -48,8 +49,36 @@ namespace OpenRT.Tests.Formats
                 var doc = JObject.Parse(File.ReadAllText(Path.Combine(folder, "examples.json")));
                 string version = doc["version"]!.Value<string>()!;
                 Assert.That(version, Is.EqualTo(folderVersion));
-                Assert.That(version, Is.EqualTo(OrtrPackage.Version));
 
+                if (!string.Equals(version, OrtrPackage.Version, StringComparison.Ordinal))
+                {
+                    foreach (JObject ex in doc["examples"]!.Children<JObject>())
+                    {
+                        byte[] legacyCbor = DeterministicCbor.Encode(w =>
+                        {
+                            w.WriteStartMap(4);
+                            w.WriteUInt64(0); w.WriteTextString(version);
+                            w.WriteUInt64(1); w.WriteUInt64(OrtrReplay.OriginOpenRt);
+                            w.WriteUInt64(9); w.WriteUInt64(ex["ruleset"]!.Value<ulong>());
+                            w.WriteUInt64(10);
+                            if (ex["rulesVersion"]!.Type == JTokenType.Integer)
+                                w.WriteUInt64(ex["rulesVersion"]!.Value<ulong>());
+                            else
+                                w.WriteTextString(ex["rulesVersion"]!.Value<string>()!);
+                            w.WriteEndMap();
+                        });
+                        string legacyPath = Path.Combine(root, $"{folderVersion}-{ex["name"]!.Value<string>()}.ortr");
+                        WriteRawPackage(legacyPath, legacyCbor);
+                        byte[] originalBytes = File.ReadAllBytes(legacyPath);
+
+                        var exErr = Assert.Throws<InvalidDataException>(() => OrtrPackage.Read(legacyPath));
+                        Assert.That(exErr!.Message, Does.StartWith("ERR_ORTR_VERSION_UNSUPPORTED"));
+                        Assert.That(File.ReadAllBytes(legacyPath), Is.EqualTo(originalBytes));
+                    }
+                    continue;
+                }
+
+                sawCurrent = true;
                 foreach (JObject ex in doc["examples"]!.Children<JObject>())
                 {
                     OrtrLaneLayout? mapLayout = null;
@@ -113,6 +142,8 @@ namespace OpenRT.Tests.Formats
                     Assert.That(read.Replay.FirstTicks, Is.EqualTo(replay.FirstTicks));
                 }
             }
+
+            Assert.That(sawCurrent, Is.True);
         }
 
         [TestCase(1, 0)]

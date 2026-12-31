@@ -8,7 +8,7 @@ namespace OpenRT.Rating
         /// <summary>
         /// The dated version of Rhythm Score (<c>docs/versions/rhythm-score.md</c>), or <c>draft</c> while it can still change.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         /// <summary>Accuracy that earns exactly the Rhythm Rating.</summary>
         public const double AccuracyPar = 95.0;

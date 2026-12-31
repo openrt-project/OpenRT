@@ -41,7 +41,7 @@ namespace OpenRT.Gameplay.Mods
         /// The dated version of Mania Random lane ordering from seed (<c>docs/versions/lane-randomization.md</c>), or
         /// <c>draft</c> while it can still change.
         /// </summary>
-        public const string RandomVersion = "draft";
+        public const string RandomVersion = "2026-12-31";
 
         private const string RandomSeedPrefix = VsrgModIds.Random + "=";
 

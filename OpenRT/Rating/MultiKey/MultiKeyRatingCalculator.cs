@@ -16,7 +16,7 @@ namespace OpenRT.Rating
         /// The dated version of Mania multi-key difficulty rating (<c>docs/versions/mania-difficulty.md</c>), or
         /// <c>draft</c> while it can still change.
         /// </summary>
-        public const string DefaultCalcVersion = "draft";
+        public const string DefaultCalcVersion = "2026-12-31";
 
         /// <summary>Default 14-rate sweep from 0.7x to 2.0x in 0.1x steps.</summary>
         public static IReadOnlyList<double> DefaultSweepRates { get; } = Array.AsReadOnly(new[]

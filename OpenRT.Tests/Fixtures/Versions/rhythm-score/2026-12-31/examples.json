@@ -1,5 +1,5 @@
 {
-  "version": "draft",
+  "version": "2026-12-31",
   "examples": [
     { "name": "below-floor", "rr": 20.0, "accuracy": 79.5, "expected": 0.0 },
     { "name": "at-floor", "rr": 20.0, "accuracy": 80.0, "expected": 0.0 },

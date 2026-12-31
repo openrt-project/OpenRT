@@ -1,5 +1,5 @@
 {
-  "version": "draft",
+  "version": "2026-12-31",
   "judgeWindowsMs": [
     { "level": 4, "windows": [22.5, 45.0, 90.0, 135.0, 180.0] },
     { "level": 5, "windows": [18.9, 37.8, 75.6, 113.4, 180.0] },

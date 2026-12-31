@@ -31,7 +31,7 @@ namespace OpenRT.Rating.Official
         /// The dated version of OpenRT's RhythmTyper official star rating and pp calculator
         /// (<c>docs/versions/rhythmtyper-official-rating.md</c>), or <c>draft</c> while it can still change.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         /// <summary>The upstream formula version reported by the Rhythm Typer server, used by <see cref="CheckServerVersions"/>.</summary>
         public const string FormulaVersion = "10.0.0";

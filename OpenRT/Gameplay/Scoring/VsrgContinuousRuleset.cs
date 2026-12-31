@@ -18,7 +18,7 @@ namespace OpenRT.Gameplay.Scoring
         /// The dated version of Etterna J4 to J9 judging (<c>docs/versions/etterna-judging.md</c>), or <c>draft</c> while
         /// it can still change.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         public const double MinePenaltyPoints = -7.0;
 

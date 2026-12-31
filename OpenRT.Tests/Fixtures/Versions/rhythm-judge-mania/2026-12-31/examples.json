@@ -1,9 +1,9 @@
 {
-  "version": "draft",
+  "version": "2026-12-31",
   "examples": [
     {
-      "name": "od8-4k-random-tap-hold-roll",
-      "overallDifficulty": 8.0,
+      "name": "r7-4k-random-hold-roll-mine",
+      "level": 7,
       "keyCount": 4,
       "scratchMask": 0,
       "ratePermille": 1000,
@@ -13,12 +13,13 @@
       "notes": [
         { "column": 0, "kind": "tap", "startTicks": 10000000, "endTicks": 10000000 },
         { "column": 1, "kind": "hold", "startTicks": 15000000, "endTicks": 20000000 },
-        { "column": 2, "kind": "roll", "startTicks": 25000000, "endTicks": 32000000 }
+        { "column": 2, "kind": "roll", "startTicks": 25000000, "endTicks": 32000000 },
+        { "column": 3, "kind": "mine", "startTicks": 35000000, "endTicks": 35000000 }
       ],
       "events": [
         { "ticks": 10050000, "column": 1, "kind": "press" },
         { "ticks": 10500000, "column": 1, "kind": "release" },
-        { "ticks": 15250000, "column": 2, "kind": "press" },
+        { "ticks": 15200000, "column": 2, "kind": "press" },
         { "ticks": 20100000, "column": 2, "kind": "release" },
         { "ticks": 25000000, "column": 0, "kind": "press" },
         { "ticks": 25200000, "column": 0, "kind": "release" },
@@ -27,10 +28,11 @@
       ],
       "expected": {
         "counts": [4, 1, 0, 0, 0, 0],
-        "score": 996721,
-        "accuracyE5": 9967213,
+        "score": 992656,
+        "accuracyE5": 9953120,
         "maxCombo": 5,
-        "grade": "S"
+        "mineHits": 0,
+        "grade": "SS"
       }
     }
   ]

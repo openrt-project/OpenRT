@@ -37,7 +37,7 @@ namespace OpenRT.Storage
         /// change. Stored beside an R7 score and the rating it gives so plays evaluated by an earlier version are judged and
         /// rated again.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         /// <summary>Prefix written to <c>plays.r7_version</c> once this version has failed to judge an old play.</summary>
         public const string FailedVersionPrefix = "failed:";

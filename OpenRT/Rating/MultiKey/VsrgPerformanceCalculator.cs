@@ -12,7 +12,7 @@ namespace OpenRT.Rating
         /// The dated version of Mania play performance rating (<c>docs/versions/mania-play-rating.md</c>), or
         /// <c>draft</c> while it can still change.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         public const double AccuracyFloor = 70.0;
         public const double AccuracyPar = 93.0;

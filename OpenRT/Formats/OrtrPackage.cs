@@ -27,7 +27,7 @@ namespace OpenRT.Formats
         /// <summary>
         /// The dated version of the replay format (<c>docs/versions/replay.md</c>).
         /// </summary>
-        public const string Version = "2026-12-31";
+        public const string Version = "2026-12-31.2";
 
         /// <summary>The dated version of OpenRT OD judging for RhythmTyper (<c>docs/versions/od-judging-rhythmtyper.md</c>).</summary>
         public static string SupportedOpenRtRulesVersion => TickJudge.OpenRtRulesVersion;

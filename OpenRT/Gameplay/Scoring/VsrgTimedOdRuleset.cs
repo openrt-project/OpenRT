@@ -60,7 +60,7 @@ namespace OpenRT.Gameplay.Scoring
         /// The dated version of OD judging for Mania (<c>docs/versions/od-judging-mania.md</c>), or <c>draft</c> while it
         /// can still change.
         /// </summary>
-        public const string Version = "draft";
+        public const string Version = "2026-12-31";
 
         public const long WeightMarvelous = 305L;
         public const long WeightPerfect = 300L;

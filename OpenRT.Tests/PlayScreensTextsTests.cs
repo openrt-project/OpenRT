@@ -62,6 +62,7 @@ namespace OpenRT.Tests
                 ReplayPath = "Replays/2026-07/play.ortr",
                 PlayedAtUtc = "2026-07-15T11:50:00Z",
                 Ruleset = (int)OrtrReplay.RulesetOpenRt,
+                RulesVersion = TickJudge.OpenRtRulesVersion,
                 Grade = "A",
                 Score = 7_500_000,
                 Accuracy = 94.2,

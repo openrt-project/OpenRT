@@ -879,7 +879,7 @@ namespace OpenRT.Tests.Gameplay
             textKeyWriter.WriteStartMap(1); textKeyWriter.WriteTextString("ruleset"); textKeyWriter.WriteUInt64(0); textKeyWriter.WriteEndMap();
             Assert.That(Game.TryLoadReplayForPlayback(dataDir, WriteRawOrtrPackage(dataDir, "textkey-cbor.ortr", textKeyWriter.Encode()), null).Succeeded, Is.False);
 
-            foreach (var (rs, rv) in new[] { (1UL, "draft"), (99UL, "draft"), (0UL, "2099-01-01"), (0UL, "unknown-rules") })
+            foreach (var (rs, rv) in new[] { (1UL, "2026-12-31"), (99UL, "2026-12-31"), (0UL, "2099-01-01"), (0UL, "unknown-rules") })
             {
                 string rel = WriteRawOrtrPackage(dataDir, $"rs-{rs}-rv-{rv}.ortr", EncodeCustomCbor(ruleset: rs, rulesVersion: rv));
                 var load = Game.TryLoadReplayForPlayback(dataDir, rel, null);
