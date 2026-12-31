@@ -66,7 +66,7 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void ChartReadingVersionExamplesMatchCurrentReader()
         {
-            string examplesPath = FixturesPath("Versions", "chart-reading", "draft", "examples.json");
+            string examplesPath = FixturesPath("Versions", "chart-reading", "2026-12-31", "examples.json");
             using var doc = JsonDocument.Parse(File.ReadAllText(examplesPath));
             Assert.That(doc.RootElement.GetProperty("version").GetString(), Is.EqualTo(ChartReading.Version));
 
@@ -201,7 +201,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(loaded.TwoHalves, Is.True);
 
             // Tamper with compressed blob: valid GZip holding different notes text -> SHA-256 mismatch refused cleanly.
-            byte[] wrongText = Encoding.ASCII.GetBytes("openrt notes draft\nlanes 8\n0 1 tap\n");
+            byte[] wrongText = Encoding.ASCII.GetBytes($"openrt notes {NotesIdentity.Version}\nlanes 8\n0 1 tap\n");
             byte[] tamperedGzip;
             using (var ms = new MemoryStream())
             {
@@ -306,7 +306,7 @@ namespace OpenRT.Tests.Formats
                 KeyCount = 4,
                 OverallDifficulty = 7.0,
                 SourceFileSha256 = sourceSha,
-                ReadingVersion = "chart-reading 2026-01-01",
+                ReadingVersion = "2026-01-01",
                 SourceChart = "",
                 Notes = { new HitNote { Column = 0, Time = TimeSpan.FromMilliseconds(1000), TypeString = "tap" } },
                 TimingPoints = { new TimingPoint { Time = TimeSpan.Zero, Bpm = 120.0 } },
@@ -419,7 +419,7 @@ namespace OpenRT.Tests.Formats
                 new PlayRecord
                 {
                     ReplayPath = "Replays/chart-a.ortr", ReplaySha256 = new string('a', 64),
-                    ChartHash = hashA1, SourceFileSha256 = sharedStepSha, SourceChart = "0", ReadingVersion = "chart-reading 2026-01-01",
+                    ChartHash = hashA1, SourceFileSha256 = sharedStepSha, SourceChart = "0", ReadingVersion = "2026-01-01",
                     PlayedAtUtc = "2026-01-01T00:00:00Z", Score = 950_000, Grade = "S", R7Grade = "S", R7Score = 950_000, R7Accuracy = 99.0, R7AccuracyE5 = 9_900_000
                 },
                 new PlayRecord
@@ -517,7 +517,7 @@ namespace OpenRT.Tests.Formats
                 KeyCount = 4,
                 OverallDifficulty = 7.0,
                 SourceFileSha256 = sourceSha,
-                ReadingVersion = "chart-reading 2026-01-01",
+                ReadingVersion = "2026-01-01",
                 SourceChart = "0",
                 Notes = { new HitNote { Column = 0, Time = TimeSpan.FromMilliseconds(1000), TypeString = "tap" } },
                 TimingPoints = { new TimingPoint { Time = TimeSpan.Zero, Bpm = 120.0 } },

@@ -9,9 +9,9 @@ namespace OpenRT.Formats
     public static class ChartReading
     {
         /// <summary>
-        /// The dated version of the chart reader, or <c>chart-reading draft</c> while it can still change.
+        /// The dated version of the chart reader, or <c>draft</c> while it can still change.
         /// </summary>
-        public const string Version = "chart-reading draft";
+        public const string Version = "2026-12-31";
 
         /// <summary>Computes the 64-character lowercase SHA-256 hex digest of a source chart file's raw bytes.</summary>
         public static string Sha256Of(ReadOnlySpan<byte> bytes) =>

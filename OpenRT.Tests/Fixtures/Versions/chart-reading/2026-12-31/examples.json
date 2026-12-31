@@ -1,5 +1,5 @@
 {
-  "version": "chart-reading draft",
+  "version": "2026-12-31",
   "examples": [
     {
       "name": "osu-4k-tap",
@@ -10,7 +10,7 @@
         {
           "name": "Hard",
           "sourceChart": "",
-          "readingVersion": "chart-reading draft"
+          "readingVersion": "2026-12-31"
         }
       ]
     },
@@ -23,12 +23,12 @@
         {
           "name": "Easy 3",
           "sourceChart": "0",
-          "readingVersion": "chart-reading draft"
+          "readingVersion": "2026-12-31"
         },
         {
           "name": "Hard 8",
           "sourceChart": "1",
-          "readingVersion": "chart-reading draft"
+          "readingVersion": "2026-12-31"
         }
       ]
     }
