@@ -127,6 +127,26 @@ import-song-folder-remove-failed = { $folder } could not be removed from your so
 # Room: wraps, about 45 letters a line, 3 lines at most
 import-song-folders-unreadable = Your song folder list could not be read completely. Nothing was deleted. Add any missing folders again in Settings.
 
+# Where: title bar of the system's folder window opened by settings-choose-osu-lazer-folder
+# Means: what the window is asking for: the folder in which the game osu!lazer keeps its songs
+# Room: about 50 letters, one line
+import-osu-lazer-window-title = Choose osu!lazer data folder
+
+# Where: warning toast under settings-osu-lazer-library
+# Means: the picked folder is not one of osu!lazer, so nothing changes; client.realm is the name of a file that lies in the right one
+# Room: wraps, about 45 letters a line, 3 lines at most
+import-osu-lazer-not-in-folder = That folder has no osu!lazer library. Choose the folder with client.realm.
+
+# Where: warning toast under settings-osu-lazer-library
+# Means: the switch or the folder stays as it was, because the game's own data could not be opened or saved: mostly a full disk or one that takes no changes
+# Room: wraps, about 45 letters a line, 3 lines at most
+import-osu-lazer-unsaved = The change could not be saved. The drive OpenRT saves to may be full or read-only.
+
+# Where: warning toast under settings-osu-lazer-library, once each time the library goes away
+# Means: the library was there before and is not now, mostly because its drive is not connected; its songs are not listed until it is back, and nothing is lost
+# Room: wraps, about 45 letters a line, 3 lines at most
+import-osu-lazer-away = Library not found. Make sure its drive is connected; its songs are hidden until it returns.
+
 # Where: warning toast under settings-group-song-folders
 # Means: the system's folder window did not open
 # Room: wraps, about 45 letters a line

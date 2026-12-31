@@ -79,8 +79,12 @@ namespace OpenRT
         /// Reads the chart library in the background, after stopping a scan that still runs. Songs reach the update thread
         /// in portions while the rest is read, and <see cref="ShowLibrary"/> takes each.
         /// </summary>
-        private void DiscoverBeatmaps()
+        private void DiscoverBeatmaps() => ReadLibrary(onlyOsuLazer: false);
+
+        /// <param name="onlyOsuLazer">Whether only the songs of osu!lazer are looked at and the others stay as they are.</param>
+        private void ReadLibrary(bool onlyOsuLazer)
         {
+            osuLazerDue = false;
             libraryStop?.Cancel();
             var stop = libraryStop = new CancellationTokenSource();
             int scan = Interlocked.Increment(ref libraryScan);
@@ -109,7 +113,7 @@ namespace OpenRT
                     var sets = songLibrary.Load(Report, portions == null ? null : portion =>
                     {
                         if (portions.Add(portion) is { } shown) Hand(PrepareLibrary(scan, shown, final: false, everyFolderPresent: false));
-                    }, stop.Token);
+                    }, stop.Token, onlyOsuLazer);
                     // A list cut short, by closing or by a newer scan, is not the library: taken for it, the songs not yet read
                     // would look renamed or gone.
                     if (stop.IsCancellationRequested || songLibrary.Stopped) return;

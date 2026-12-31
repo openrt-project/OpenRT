@@ -26,6 +26,7 @@ namespace OpenRT.Tests
                 "AccountService.TakeLoaded -> Task`1.get_Result",
                 "AccountService.Update -> Task`1.get_Result",
                 "ChartSoundLoader.Update -> Task`1.get_Result",
+                "Game.TakeOsuLazerFolder -> Task`1.get_Result",
                 "Game.UpdateDroppedFiles -> Task`1.get_Result",
                 "Game.UpdateSettingsImport -> Task`1.get_Result",
                 "MapPreviewPlayer.Play -> Task`1.get_Result",

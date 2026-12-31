@@ -18,6 +18,7 @@ using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
 using OpenRT.Library;
+using OpenRT.Library.OsuLazer;
 using OpenRT.MapDownloads;
 using OpenRT.Rating;
 using OpenRT.Skinning;
@@ -50,6 +51,7 @@ namespace OpenRT.Tests
         public readonly NotificationOverlay Toasts;
         public readonly ChartList Charts = new();
         public readonly SongSelectScreen SongSelect;
+        public readonly SettingsEnvironment Environment;
         public readonly SettingsScreen Page;
         public readonly SettingsSidebar Panel;
         public readonly ModSelectScreen Mods;
@@ -63,7 +65,8 @@ namespace OpenRT.Tests
         /// </param>
         /// <param name="maps">A map server's side of the game, which gives the rail its entry and the game its page of maps.</param>
         /// <param name="songFolders">Gives the settings the rows of the song folders, with the game's own way to add and remove one.</param>
-        public ScreenRig(bool laneModes = false, MapDownloadService? maps = null, bool songFolders = false)
+        /// <param name="osuLazer">Makes the library of osu!lazer for the rig's data folder, and gives the settings its row; needs <paramref name="songFolders"/>.</param>
+        public ScreenRig(bool laneModes = false, MapDownloadService? maps = null, bool songFolders = false, Func<string, LazerLibrary>? osuLazer = null)
         {
             Sets = library.Songs("Alpha", "Bravo");
             Root = Path.Combine(library.Root, "data");
@@ -95,16 +98,22 @@ namespace OpenRT.Tests
             }
             if (songFolders)
             {
-                Set("songLibrary", new SongLibrary(Root, new LibraryStore(database, writes)));
+                var lazer = osuLazer?.Invoke(Root);
+                Set("osuLazer", lazer);
+                Set("songLibrary", new SongLibrary(Root, new LibraryStore(database, writes)) { OsuLazer = lazer });
                 environment = environment with
                 {
                     ExternalFolders = () => ChartLibrary.ExternalFolders(Root),
                     AddExternalFolder = () => Call("AddExternalFolderWithPicker"),
                     RemoveExternalFolder = folder => Call("RemoveExternalFolderByPath", folder),
-                    IsExternalFolderAway = folder => Get<SongLibrary>("songLibrary").IsAway(folder)
+                    IsExternalFolderAway = folder => Get<SongLibrary>("songLibrary").IsAway(folder),
+                    OsuLazer = lazer == null ? null : () => (LazerStatus)Call("OsuLazerStatus")!,
+                    SwitchOsuLazer = () => Call("SwitchOsuLazer"),
+                    ChooseOsuLazerFolder = () => Call("ChooseOsuLazerFolder")
                 };
             }
 
+            Environment = environment;
             Page = new SettingsScreen(environment, () => Call("CloseSettings"),
                 (query, bySpace) => Call("OpenSettingsPanelFromPage", query, bySpace)) { Visibility = visibility };
             Panel = new SettingsSidebar(environment, () => Call("CloseSettingsSidebar"),

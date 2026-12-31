@@ -9,6 +9,7 @@ using OpenRT.Framework.Bindables;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Input;
+using OpenRT.Library.OsuLazer;
 using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Threading;
@@ -33,6 +34,9 @@ namespace OpenRT.UI.Screens
     /// <param name="Toasts">Where a kept colour change and a reset post their undo toast; no toast is posted when null.</param>
     /// <param name="IsExternalFolderAway">Whether an added song folder was missing when the songs were last read, which its row then says.</param>
     /// <param name="FolderNote">What the row of an added song folder says in place of its path while the folder is read, or once parts of it were left out; null for the path.</param>
+    /// <param name="OsuLazer">How the library of osu!lazer is, asked by the drawing thread too; its row is left out when null.</param>
+    /// <param name="SwitchOsuLazer">Puts the songs of osu!lazer into the library or takes them out.</param>
+    /// <param name="ChooseOsuLazerFolder">Asks for the folder of osu!lazer.</param>
     /// <param name="AccentSkin">The UI skin whose ready accent colours the Accent color rows offer; the rows are left out when null.</param>
     /// <param name="ScreenRefreshHz">The refresh rate of the screen the window is on, for the Frame limit row's numbers; unknown when null or 0.</param>
     /// <param name="SongSelectSkinDim">
@@ -65,6 +69,9 @@ namespace OpenRT.UI.Screens
         Action<string>? RemoveExternalFolder = null,
         Func<string, bool>? IsExternalFolderAway = null,
         Func<string, string?>? FolderNote = null,
+        Func<LazerStatus>? OsuLazer = null,
+        Action? SwitchOsuLazer = null,
+        Action? ChooseOsuLazerFolder = null,
         Action? OpenRulesets = null,
         Func<UiSkin>? AccentSkin = null,
         Func<double>? ScreenRefreshHz = null,
@@ -349,6 +356,8 @@ namespace OpenRT.UI.Screens
                 };
             }
 
+            if (OsuLazerRow(env) is { } osuLazer) yield return osuLazer;
+
             if (env.ExternalFolders is not { } getFolders) yield break;
             var folders = getFolders();
             var usedNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -374,6 +383,39 @@ namespace OpenRT.UI.Screens
                 };
             }
         }
+
+        /// <summary>
+        /// The library of osu!lazer: a switch, or a button that asks for its folder while none is found; each screen rebuilds its
+        /// rows when that changes. Null when the game has no such library.
+        /// </summary>
+        private static SettingRow? OsuLazerRow(SettingsEnvironment env)
+        {
+            if (env.OsuLazer is not { } library) return null;
+            if (library().IsMissing)
+            {
+                return new ActionRow(Texts.Settings.OsuLazerLibrary, Texts.Settings.OsuLazerMissing, Texts.Settings.ChooseOsuLazerFolder,
+                    () => env.ChooseOsuLazerFolder?.Invoke(),
+                    describe: () => env.CanPickFiles() ? Texts.Settings.OsuLazerMissing() : Texts.Settings.OsuLazerNoPicker(),
+                    enabled: env.CanPickFiles)
+                {
+                    SearchWords = Texts.Settings.OsuLazerSearch
+                };
+            }
+            return new ToggleRow(Texts.Settings.OsuLazerLibrary, Texts.Settings.OsuLazerLibraryDescription, () => library().Choice.On,
+                () => env.SwitchOsuLazer?.Invoke(), describe: () => OsuLazerState(library(), env))
+            {
+                SearchWords = Texts.Settings.OsuLazerSearch
+            };
+        }
+
+        // What stops the songs comes first, then how far they are read.
+        private static string OsuLazerState(LazerStatus library, SettingsEnvironment env) =>
+            library.IsAway ? Texts.Settings.OsuLazerAway()
+            : library.Trouble == LazerOutcome.OtherLayout ? Texts.Settings.OsuLazerOtherVersion()
+            : library.Trouble == LazerOutcome.Unreadable ? Texts.Settings.OsuLazerDamaged()
+            : library is { Choice.On: true, Place.Folder: { } folder } && env.FolderNote?.Invoke(folder) is { } note ? note
+            : library.Songs is int songs ? Texts.Settings.OsuLazerSongs(songs)
+            : Texts.Settings.OsuLazerLibraryDescription();
 
         /// <summary>
         /// How a Mania long note looks once it was let go. The color of a note held again is listed only while it is the
