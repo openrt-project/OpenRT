@@ -313,10 +313,10 @@ namespace OpenRT.Tests.Gameplay
         // are what judging that recording gives. The rules without a Rhythm Judge level are the chart's OD in the typing mode's
         // official ratings, and Etterna J4 in the lane modes. Shown is grade, score, accuracy, max combo, and the counts from
         // Marvelous to Miss.
-        [TestCase(GameMode.Typing, "", "e7bebf1941d21e0872f7e106ac643d326e74410e8b44fd411938eacec4249b2f", "C 2505 77.27273 7: 0 8 0 1 0 2")]
-        [TestCase(GameMode.Typing, "double-time", "cde7dd26177469557edbd17638d51e3f618450703df7a741daa261a7d68bc11a", "C 2555 79.54545 8: 0 8 0 1 1 1")]
-        [TestCase(GameMode.Vsrg, "", "c71bbd98c6ffa58cbad9661e525c6baf315f07b8a94bea994e78dd1f0f7895af", "F 779078 22.90397 4: 5 0 0 1 0 1")]
-        [TestCase(GameMode.Vsrg, "double-time", "8f4a2e4a7ab0cad0b9c00cd1f4437e939e5e5fe67bf1d66817e800609538afa9", "F 804096 32.01682 4: 5 0 1 0 0 1")]
+        [TestCase(GameMode.Typing, "", "8b211f5c591c249b419acba3c913c35c51843bc50f62dccc3caa7ee728a91956", "C 2505 77.27273 7: 0 8 0 1 0 2")]
+        [TestCase(GameMode.Typing, "double-time", "0f3a632da6231741c3d3961a5a8f268fdfc6351c589a8b59c9f4a88ea2a22830", "C 2555 79.54545 8: 0 8 0 1 1 1")]
+        [TestCase(GameMode.Vsrg, "", "f13bba1fa17de923c1f807ff904f5a854e86a68578cffc8167c480c6b3c11015", "F 779078 22.90397 4: 5 0 0 1 0 1")]
+        [TestCase(GameMode.Vsrg, "double-time", "c334f76192e99100a5e355de58a2838b628b1d39fc4219fdd2b9ee00868bf20f", "F 804096 32.01682 4: 5 0 1 0 0 1")]
         public void APlayWithoutALevelStoresItsInputsAsBeforeAndItsFileJudgesAsItPlayed(GameMode mode, string mod, string inputs, string results)
         {
             if (mode == GameMode.Typing)

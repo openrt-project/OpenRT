@@ -107,7 +107,7 @@ namespace OpenRT.Tests.Formats
 
             using var db = OpenRtDatabase.Open(dataRoot);
             var playStore = new PlayStore(db);
-            var scanner = new ReplayRepairScanner(dataRoot, playStore);
+            using var scanner = new ReplayRepairScanner(dataRoot, playStore);
             var report = scanner.ScanOnce();
 
             Assert.That(report.ScannedFiles, Is.EqualTo(4));
@@ -122,6 +122,57 @@ namespace OpenRT.Tests.Formats
             Assert.That(File.ReadAllBytes(legacyV1Path), Is.EqualTo(legacyV1Bytes));
             Assert.That(File.ReadAllBytes(legacyV21Path), Is.EqualTo(legacyV21Bytes));
             Assert.That(File.ReadAllBytes(futurePath), Is.EqualTo(futureBytes));
+        }
+
+        [Test]
+        public void RepairScannerIgnoresPreDatedNumberedReplaysWithoutInsertingOrTouchingFiles()
+        {
+            string dataRoot = Path.Combine(root, "legacy-only");
+            string replaysDir = Path.Combine(dataRoot, "Replays", "2026-12");
+            Directory.CreateDirectory(replaysDir);
+
+            (ulong Major, ulong Minor)[] legacyVersions =
+            {
+                (1UL, 0UL),
+                (1UL, 1UL),
+                (2UL, 0UL),
+                (2UL, 1UL)
+            };
+
+            var snapshots = new List<(string RelativePath, string FullPath, byte[] Bytes, DateTime WriteTimeUtc)>();
+            foreach (var (major, minor) in legacyVersions)
+            {
+                string fileName = $"legacy-{major}-{minor}.ortr";
+                string fullPath = Path.Combine(replaysDir, fileName);
+                string relativePath = $"Replays/2026-12/{fileName}";
+                byte[] cbor = MakeRawVersionedReplay(w =>
+                {
+                    w.WriteStartArray(2);
+                    w.WriteUInt64(major);
+                    w.WriteUInt64(minor);
+                    w.WriteEndArray();
+                });
+                WriteRawOrtr(fullPath, cbor);
+                snapshots.Add((relativePath, fullPath, File.ReadAllBytes(fullPath), File.GetLastWriteTimeUtc(fullPath)));
+            }
+
+            using var db = OpenRtDatabase.Open(dataRoot);
+            var playStore = new PlayStore(db);
+            using var scanner = new ReplayRepairScanner(dataRoot, playStore);
+            var report = scanner.ScanOnce();
+
+            Assert.That(report.ScannedFiles, Is.EqualTo(4));
+            Assert.That(report.IndexedPlays, Is.EqualTo(0));
+            Assert.That(report.CorruptFiles, Is.EqualTo(4));
+            Assert.That(playStore.CountPlays(), Is.EqualTo(0));
+
+            foreach (var (relativePath, fullPath, expectedBytes, expectedWriteTimeUtc) in snapshots)
+            {
+                Assert.That(playStore.GetByReplayPath(relativePath), Is.Null, relativePath);
+                Assert.That(File.Exists(fullPath), Is.True, relativePath);
+                Assert.That(File.ReadAllBytes(fullPath), Is.EqualTo(expectedBytes), relativePath);
+                Assert.That(File.GetLastWriteTimeUtc(fullPath), Is.EqualTo(expectedWriteTimeUtc), relativePath);
+            }
         }
 
         [Test]
