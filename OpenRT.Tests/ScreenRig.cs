@@ -107,7 +107,8 @@ namespace OpenRT.Tests
                     AddExternalFolder = () => Call("AddExternalFolderWithPicker"),
                     RemoveExternalFolder = folder => Call("RemoveExternalFolderByPath", folder),
                     IsExternalFolderAway = folder => Get<SongLibrary>("songLibrary").IsAway(folder),
-                    OsuLazer = lazer == null ? null : () => (LazerStatus)Call("OsuLazerStatus")!,
+                    OsuLazer = lazer == null ? null : () => lazer.Status,
+                    OsuLazerShown = () => lazer?.WantCount(),
                     SwitchOsuLazer = () => Call("SwitchOsuLazer"),
                     ChooseOsuLazerFolder = () => Call("ChooseOsuLazerFolder")
                 };

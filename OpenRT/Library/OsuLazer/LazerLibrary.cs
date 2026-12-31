@@ -28,6 +28,12 @@ namespace OpenRT.Library.OsuLazer
     {
         public bool IsAway => Place?.Presence == LazerPresence.Away;
 
+        /// <summary>
+        /// Whether it was away at the look before too. osu! has no database for a moment while it tidies it up or moves it, so only
+        /// this is worth telling the player.
+        /// </summary>
+        public bool StaysAway { get; init; }
+
         /// <summary>Whether it was looked for and there is none, so that the player has to say where it is.</summary>
         public bool IsMissing => Place?.Presence == LazerPresence.None;
 
@@ -42,7 +48,14 @@ namespace OpenRT.Library.OsuLazer
     internal sealed class LazerLibrary
     {
         /// <summary>What was last read: the state of the database, how it went, and the mark of every song that was listed.</summary>
-        internal sealed record LastRead(string Folder, LazerMark? State, LazerOutcome Outcome, IReadOnlyDictionary<Guid, string> Songs);
+        /// <param name="Fresh">
+        /// The files of those songs that the game's own database did not have. It takes no song with a chart that cannot be
+        /// opened, so a later scan finds the files of such a one here.
+        /// </param>
+        internal sealed record LastRead(
+            string Folder, LazerMark? State, LazerOutcome Outcome, IReadOnlyDictionary<Guid, string> Songs, IReadOnlyDictionary<Guid, LazerSongFiles> Fresh);
+
+        private static readonly IReadOnlyDictionary<Guid, LazerSongFiles> NoFiles = new Dictionary<Guid, LazerSongFiles>();
 
         private readonly record struct Handed(LazerReading Reading, LastRead Since);
 
@@ -53,7 +66,6 @@ namespace OpenRT.Library.OsuLazer
         private volatile LazerStatus status;
         private LastRead? last;
         private Handed? handed;
-        private (string Folder, LazerMark? State)? counted;
         private volatile bool countWanted;
 
         public LazerLibrary(string dataRoot)
@@ -124,7 +136,6 @@ namespace OpenRT.Library.OsuLazer
                 status = elsewhere ? new LazerStatus(saved, null, null, null) : status with { Choice = saved };
                 last = null;
                 handed = null;
-                if (elsewhere) counted = null;
             }
         }
 
@@ -151,10 +162,18 @@ namespace OpenRT.Library.OsuLazer
             {
                 // The player can have chosen another place meanwhile.
                 if (status.Choice.Folder == choice.Folder)
-                    status = place.Folder == status.Place?.Folder ? status with { Place = place } : status with { Place = place, Songs = null, Trouble = null };
+                {
+                    bool staysAway = status.IsAway && place.Presence == LazerPresence.Away;
+                    status = place.Folder == status.Place?.Folder
+                        ? status with { Place = place, StaysAway = staysAway }
+                        : status with { Place = place, StaysAway = staysAway, Songs = null, Trouble = null };
+                }
             }
             return place;
         }
+
+        /// <summary>osu!'s folder while its songs are in the library, or null while they are off or away. It asks the disk.</summary>
+        internal string? ShownFolder() => status.Choice.On && Look() is { Presence: LazerPresence.Found, Folder: { } folder } ? folder : null;
 
         private void Remember(LazerChoice asked, string found)
         {
@@ -201,7 +220,7 @@ namespace OpenRT.Library.OsuLazer
         /// watch has read a moment ago when that says all, else read now.
         /// </summary>
         /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the reading.</exception>
-        internal (LazerReading Reading, IReadOnlyDictionary<Guid, string> Since) ReadFor(
+        internal (LazerReading Reading, LastRead Since) ReadFor(
             string folder, IReadOnlyDictionary<Guid, string> known, CancellationToken cancel)
         {
             Handed? ready;
@@ -210,11 +229,11 @@ namespace OpenRT.Library.OsuLazer
                 ready = handed;
                 handed = null;
             }
-            // A song that the database did not take is in the last list and not in what is known.
             if (ready is { } waiting && waiting.Since.Folder == folder
-                && waiting.Since.Songs.All(song => known.TryGetValue(song.Key, out string? mark) && mark == song.Value))
-                return (waiting.Reading, waiting.Since.Songs);
-            return (Read(folder, known, cancel), known);
+                && waiting.Since.Songs.All(song => (known.TryGetValue(song.Key, out string? mark) && mark == song.Value) || waiting.Since.Fresh.ContainsKey(song.Key)))
+                return (waiting.Reading, waiting.Since);
+            LazerReading reading = Read(folder, known, cancel);
+            return (reading, new LastRead(folder, reading.Mark, reading.Outcome, known, NoFiles));
         }
 
         /// <summary>Notes what a scan has listed, so that the next look needs to read only what changed since.</summary>
@@ -255,6 +274,8 @@ namespace OpenRT.Library.OsuLazer
             Console.WriteLine(reading.Songs is { } songs
                 ? $"[INFO] osu!lazer library: {songs.Total} sets, {songs.Changed.Count} new or changed, {songs.Gone.Count} gone, {songs.LeftOut} left out, in {clock.Elapsed.TotalSeconds:F1} s"
                 : $"[WARN] {reading.Problem}");
+            // Without a copy the reading knows no state. It is that of now: only a later change is a reason to try again at once.
+            if (reading.Mark == null) reading = reading with { Mark = StateOf(folder) };
             lock (sync)
             {
                 if (status.Place?.Folder == folder)
@@ -264,23 +285,23 @@ namespace OpenRT.Library.OsuLazer
             return reading;
         }
 
-        /// <summary>Asks for the number of songs of a library that is off; the watch counts them once, and again after a change.</summary>
+        /// <summary>
+        /// Asks for the number of songs of a library that is off. Call it with every frame that shows the number: the watch counts
+        /// only while it is wanted, and again after a change.
+        /// </summary>
         public void WantCount() => countWanted = true;
 
-        /// <summary>Counts the songs when they are wanted and not counted yet. It reads the disk.</summary>
-        /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the reading.</exception>
-        internal void CountIfWanted(CancellationToken cancel)
+        /// <summary>Whether the number was wanted since the last call.</summary>
+        internal bool TakeCountWanted()
         {
-            if (!countWanted || status is not { Choice.On: false, IsFound: true, Place.Folder: { } folder }) return;
+            bool wanted = countWanted;
             countWanted = false;
-            if (StateOf(folder) is not { } state) return;
-            lock (sync)
-            {
-                if (counted == (folder, state)) return;
-            }
-            LazerReading reading = Read(folder, known: null, cancel);
-            lock (sync) counted = (folder, reading.Mark);
+            return wanted;
         }
+
+        /// <summary>Counts the songs of the library in <paramref name="folder"/>. It reads the disk.</summary>
+        /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the reading.</exception>
+        internal LazerReading Count(string folder, CancellationToken cancel) => Read(folder, known: null, cancel);
 
         /// <summary>The state of the database in <paramref name="folder"/>, or null when it cannot be looked at.</summary>
         internal static LazerMark? StateOf(string folder)

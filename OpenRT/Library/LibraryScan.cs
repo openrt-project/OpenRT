@@ -49,8 +49,8 @@ namespace OpenRT.Library
         private readonly Action<LibraryProgress>? progress;
         private readonly Action<IReadOnlyList<BeatmapSet>>? portion;
         private readonly CancellationToken stop;
-        // The source kind whose songs alone can turn out to be missing, when the other places are taken as they were; null for all.
-        private readonly int? onlyKind;
+        // Whether a remembered song that is not found counts as missing, asked once every place has been listed; null for all.
+        private readonly Func<ChartIndexEntry, bool>? canBeGone;
 
         private readonly Counts[] counts;
         private readonly ConcurrentQueue<string> unlisted = new();
@@ -77,26 +77,30 @@ namespace OpenRT.Library
             Action<LibraryProgress>? progress,
             Action<IReadOnlyList<BeatmapSet>>? portion,
             CancellationToken stop,
-            int? onlyKind = null)
+            Func<ChartIndexEntry, bool>? canBeGone = null)
         {
-            this.onlyKind = onlyKind;
+            this.canBeGone = canBeGone;
             this.library = library;
             this.sources = sources;
             this.known = known;
             this.progress = progress;
             this.portion = portion;
             this.stop = stop;
-            counts = sources.Select(_ => new Counts()).ToArray();
+            counts = sources.Select(source => new Counts { NotSearched = (source as KeptSource)?.NotSearched ?? 0 }).ToArray();
         }
 
         /// <summary>
         /// False when a song that may still be there is not in the result of <see cref="Run"/>; see
-        /// <see cref="SongLibrary.LastScanWhole"/>. It speaks of the songs of one source kind, or, with null, of all others.
+        /// <see cref="SongLibrary.LastScanWhole"/>. It speaks of the songs of the source kind
+        /// <paramref name="kind"/> or, with <paramref name="others"/>, of all the rest.
         /// </summary>
         public bool IsWhole(int kind, bool others) =>
             finished && !counts.Where((count, i) => (sources[i].SourceKind != kind) == others && count.Incomplete).Any();
 
         private bool finished;
+
+        /// <summary>How many folders inside the source with this number were left out.</summary>
+        public int NotSearched(int source) => Volatile.Read(ref counts[source].NotSearched);
 
         public List<BeatmapSet> Run()
         {
@@ -146,8 +150,7 @@ namespace OpenRT.Library
             finished = !stop.IsCancellationRequested;
             if (!stop.IsCancellationRequested)
             {
-                var canBeGone = onlyKind == null ? known : known.Where(song => song.Value.SourceKind == onlyKind).ToDictionary(StringComparer.Ordinal);
-                library.MarkMissing(canBeGone, found, unlisted.ToList(), changes);
+                library.MarkMissing(known.Where(song => canBeGone?.Invoke(song.Value) != false), found, unlisted.ToList(), changes);
                 library.Forget(found);
             }
             library.Save(changes);

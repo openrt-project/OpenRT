@@ -130,7 +130,7 @@ namespace OpenRT.Tests.OsuLazer
 
         private string Kept() => string.Join('\n',
             folder.Data.Query<string>("SELECT group_concat(song_key || ' ' || (liked_at_utc IS NOT NULL) || ' ' || listen_count) FROM song_state"),
-            folder.Data.Query<string>("SELECT group_concat(chart_hash) FROM plays"));
+            folder.Data.Query<string>("SELECT coalesce(group_concat(chart_hash), '') FROM plays"));
 
         [TestCase(true)]
         [TestCase(false)]
@@ -173,6 +173,36 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(Titles, Is.EqualTo("A A B"));
             Close();
             Assert.That(Kept(), Is.EqualTo(kept));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ARenamedFolderSongIsFollowedWhileTheSongsOfOsuAreHidden(bool switchedOff)
+        {
+            string before = folder.Data.OsuFolder("before", "Zebra");
+            Start();
+            var song = SongRef.Of(Sets.Single(set => set.Meta.SongName == "Zebra"));
+            Close();
+            if (!switchedOff) folder.Unplug();
+            Start(on: !switchedOff);
+            Close();
+            using (var database = OpenRtDatabase.Open(folder.Data.Root))
+            {
+                var music = new MusicStore(database);
+                Assert.That(music.TrySetLiked(song, true, DateTime.UtcNow), Is.True);
+                Assert.That(music.TryCountListen(song, DateTime.UtcNow), Is.True);
+                Assert.That(music.TrySaveQueue(SavedMusic.Empty with { UpNext = [song] }), Is.True);
+            }
+            Assert.That(Kept(), Does.StartWith("before 1 1"));
+
+            Directory.Move(before, Path.Combine(folder.Data.External, "after"));
+            Start(on: !switchedOff);
+            Assert.That(Titles, Is.EqualTo("Zebra"));
+            Close();
+
+            Assert.That(Kept(), Does.StartWith("after 1 1"));
+            using var renamed = OpenRtDatabase.Open(folder.Data.Root);
+            Assert.That(new MusicStore(renamed).LoadQueue().UpNext.Select(next => next.Key), Is.EqualTo(new[] { "after" }));
         }
 
         // ---------------------------------------------------------------- osu!'s folder

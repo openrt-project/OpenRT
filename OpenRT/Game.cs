@@ -813,7 +813,8 @@ namespace OpenRT
                 RemoveExternalFolder: RemoveExternalFolderByPath,
                 IsExternalFolderAway: folder => songLibrary.IsAway(folder),
                 FolderNote: SongFolderNote,
-                OsuLazer: osuLazer == null ? null : OsuLazerStatus,
+                OsuLazer: osuLazer == null ? null : () => osuLazer.Status,
+                OsuLazerShown: () => osuLazer?.WantCount(),
                 SwitchOsuLazer: SwitchOsuLazer,
                 ChooseOsuLazerFolder: ChooseOsuLazerFolder,
                 OpenRulesets: OpenRulesetManager);

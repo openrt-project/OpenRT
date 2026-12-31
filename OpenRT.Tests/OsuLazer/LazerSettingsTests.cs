@@ -26,6 +26,7 @@ namespace OpenRT.Tests.OsuLazer
         private LazerTestLibrary osu = null!;
         private ScreenRig rig = null!;
         private bool there;
+        private int readings;
 
         [OneTimeSetUp]
         public void OneTimeSetUp()
@@ -48,10 +49,14 @@ namespace OpenRT.Tests.OsuLazer
             osu = new LazerTestLibrary();
             osu.Save(LazerTestLibrary.Example(1), LazerTestLibrary.Example(2));
             there = true;
+            readings = 0;
             rig = new ScreenRig(songFolders: true, osuLazer: root => new LazerLibrary(root,
                 new LazerReader(osu.WorkFolder, LazerStandIn.TheGame, HangGuard.Limit),
                 choice => choice.Folder is { } folder ? LazerLocation.In(folder, choice.Found != null)
-                    : there ? LazerLocation.In(osu.Folder, choice.Found != null) : new LazerLocation(LazerPresence.None, null)));
+                    : there ? LazerLocation.In(osu.Folder, choice.Found != null) : new LazerLocation(LazerPresence.None, null))
+            {
+                ReadDone = _ => readings++
+            });
         }
 
         [TearDown]
@@ -125,13 +130,38 @@ namespace OpenRT.Tests.OsuLazer
         }
 
         [Test]
-        public void TheNumberOfSongsIsCountedWhileTheRowIsShown()
+        public void TheDatabaseIsLeftAloneUntilThePlayerSeesTheRow()
         {
+            var now = TimeSpan.FromHours(1);
+            using var watch = new LazerWatch(rig.Get<OpenRT.Library.SongLibrary>("songLibrary"), Lazer, () => false, () => now);
+            void Look(bool drawn = false)
+            {
+                for (int second = 0; second < 5; second++)
+                {
+                    if (drawn) rig.Draw(canvas!);
+                    now += LazerWatch.Every;
+                    watch.Step();
+                }
+            }
+
+            Look();
+            rig.Page.RefreshCatalog();
+            rig.Panel.RefreshCatalog();
+            Look();
+            Assert.That(readings, Is.Zero, "the settings are closed");
+
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             Open();
+            rig.Page.SelectSection(Texts.Settings.SectionScreen());
+            Look(drawn: true);
+            rig.Page.RefreshCatalog();
+            Look(drawn: true);
+            Assert.That(readings, Is.Zero, "another part of the settings is open");
+
+            rig.Page.SelectSection(Texts.Settings.SectionBringOver());
             Assert.That(Description, Is.EqualTo(Texts.Settings.OsuLazerLibraryDescription()));
-
-            Lazer.CountIfWanted(CancellationToken.None);
-
+            Look(drawn: true);
+            Assert.That(readings, Is.EqualTo(1));
             Assert.That(Description, Is.EqualTo(Texts.Settings.OsuLazerSongs(2)));
         }
 
@@ -170,10 +200,11 @@ namespace OpenRT.Tests.OsuLazer
             for (int time = 1; time <= 2; time++)
             {
                 Directory.Move(osu.Folder, osu.Folder + "-unplugged");
-                for (int look = 0; look < 3; look++)
+                for (int look = 1; look <= 3; look++)
                 {
                     Lazer.Look();
                     rig.Call("UpdateOsuLazer");
+                    if (look == 1) Assert.That(Told, Has.Count.EqualTo(time - 1), "osu! can be moving it at this moment");
                 }
                 Assert.That(Told, Is.EqualTo(Enumerable.Repeat(Texts.Import.OsuLazerAway(), time)));
                 Directory.Move(osu.Folder + "-unplugged", osu.Folder);

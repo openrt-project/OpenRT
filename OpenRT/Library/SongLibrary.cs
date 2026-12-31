@@ -39,9 +39,12 @@ namespace OpenRT.Library
         private readonly ConcurrentDictionary<string, bool> foldersAway = new(StringComparer.Ordinal);
         private volatile bool foldersUnread;
         // The places of the last scan that came to its end, for one that asks osu!lazer alone; null where osu!lazer was.
-        private IReadOnlyList<SongSource?>? places;
+        private IReadOnlyList<SearchedPlace?>? places;
         private bool placesWhole;
         private volatile CancellationTokenSource turn = new();
+
+        /// <summary>A place of songs, and how many folders inside it a scan left out.</summary>
+        private readonly record struct SearchedPlace(SongSource Source, int NotSearched);
 
         /// <summary>
         /// A song as a scan took it: what it was like, the set made of it, when it was written, and the number of its source in
@@ -86,12 +89,18 @@ namespace OpenRT.Library
         internal bool Paused => !running.IsSet;
 
         /// <summary>
-        /// Whether the last <see cref="Load"/> saw every song there is. False when a song that may still be there is not in
-        /// its list: the scan was stopped, a folder was missing or could not be read, library.json could not be read, another
-        /// program held a file, or a song listed once could not be read. Such a list says nothing about which songs have
-        /// gone or were renamed.
+        /// Whether the last <see cref="Load"/> saw every song there is, but for <see cref="HiddenSongs"/>. False when another song
+        /// that may still be there is not in its list: the scan was stopped, a folder was missing or could not be read,
+        /// library.json could not be read, another program held a file, or a song listed once could not be read. Such a list
+        /// says nothing about which songs have gone or were renamed.
         /// </summary>
         internal bool LastScanWhole { get; private set; }
+
+        /// <summary>
+        /// The keys of the songs of osu!lazer that the last <see cref="Load"/> knew without reading osu!'s database: they are
+        /// switched off or away, or the database cannot be read. Those that are not in its list have not gone.
+        /// </summary>
+        internal IReadOnlySet<string> HiddenSongs { get; private set; } = new HashSet<string>();
 
         /// <summary>Whether the last <see cref="Load"/> could not read library.json, or a part of its lists of folders.</summary>
         internal bool FoldersUnread => foldersUnread;
@@ -165,29 +174,34 @@ namespace OpenRT.Library
                 bool foldersRead = before != null ? !foldersUnread : settingsRead;
                 var osu = OsuLazer?.Source(known, ReadBy, Unread, () => CancellationTokenSource.CreateLinkedTokenSource(turn.Token, either.Token));
                 if (osu != null) sources.Add(osu);
-                // Its songs are hidden, not gone, while the player has switched them off.
-                bool hidden = OsuLazer != null && osu == null
-                    && known.Values.Any(song => song.SourceKind == LazerSongFiles.SourceKind && song.SetKey.Length > 0);
                 foldersUnread = !foldersRead || !settingsRead;
 
-                var scan = new LibraryScan(this, sources, known, progress, portion, either.Token, before == null ? null : LazerSongFiles.SourceKind);
+                // Only osu!'s database says that a song of osu! has gone, and a scan of osu!lazer alone says it of no other song.
+                bool CanBeGone(ChartIndexEntry song) => song.SourceKind == LazerSongFiles.SourceKind ? osu?.WasRead == true : before == null;
+                var scan = new LibraryScan(this, sources, known, progress, portion, either.Token, CanBeGone);
                 var sets = scan.Run();
+                bool osuRead = osu?.WasRead == true;
+                HiddenSongs = osuRead ? new HashSet<string>() : known.Values
+                    .Where(song => song.SourceKind == LazerSongFiles.SourceKind && song.State != StoredSongState.Missing && song.SetKey.Length > 0)
+                    .Select(song => song.SetKey).ToHashSet(StringComparer.Ordinal);
                 placesWhole = (before == null || placesWhole) && foldersRead && scan.IsWhole(LazerSongFiles.SourceKind, others: true);
-                LastScanWhole = placesWhole && settingsRead && !hidden && scan.IsWhole(LazerSongFiles.SourceKind, others: false);
-                if (!either.IsCancellationRequested) places = sources.Select(source => source is LazerSource ? null : source).ToList();
+                LastScanWhole = placesWhole && settingsRead && (!osuRead || scan.IsWhole(LazerSongFiles.SourceKind, others: false));
+                if (!either.IsCancellationRequested)
+                    places = sources.Select((source, i) => source is LazerSource ? (SearchedPlace?)null : new SearchedPlace(source, scan.NotSearched(i))).ToList();
                 return sets;
             }
         }
 
         // The places of the scan before with the songs it took from each. Their order stays, which decides between two copies.
-        private List<SongSource> AsBefore(IReadOnlyList<SongSource?> before)
+        private List<SongSource> AsBefore(IReadOnlyList<SearchedPlace?> before)
         {
             var songs = before.Select(_ => new Dictionary<string, FoundSong>(StringComparer.Ordinal)).ToList();
             foreach (var (path, song) in kept)
             {
                 if (song.Source >= 0) songs[song.Source][path] = new FoundSong(song.Length, song.WriteTicks, song.Stamp, song.Written, song.IsFolder);
             }
-            return before.Select((place, i) => place == null ? null : new KeptSource(place, songs[i])).OfType<SongSource>().ToList();
+            return before.Select((place, i) => place is var (source, notSearched) ? new KeptSource(source, songs[i], notSearched) : null)
+                .OfType<SongSource>().ToList();
         }
 
         /// <summary>The order of the library: by title, then artist; the set key settles what is equal in both.</summary>
@@ -286,7 +300,6 @@ namespace OpenRT.Library
                 // A file another program holds, or one the player may not open, is no property of the song: nothing is
                 // remembered about this read, and the next scan tries again. The check runs on both sides of the read.
                 ChartIndexEntry? upsert = null;
-                Kept? keep = null;
                 bool recorded = free && CanOpen(source, path);
                 if (recorded)
                 {
@@ -302,8 +315,9 @@ namespace OpenRT.Library
                     upsert.WriteTicks = now.IsFolder ? now.Written.Ticks : now.WriteTicks;
                     upsert.Stamp = now.Stamp;
                     upsert.ReadBy = ReadBy;
-                    if (readable) keep = new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, set!, now.Written);
                 }
+                // Also when nothing is remembered: the song is listed, so a scan that takes this place as it was has to know it.
+                Kept? keep = readable ? new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, set!, now.Written) : null;
                 return new Taken(readable ? set : null, now.Written, There: true, Upsert: upsert, Held: !readable && !recorded, Keep: keep);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException
@@ -344,8 +358,13 @@ namespace OpenRT.Library
         {
             var read = ReadBeforeAFault;
             var readNow = read.Select(song => song.Path).ToHashSet(StringComparer.Ordinal);
+            // The database keeps the songs of osu! as they were while they are hidden.
+            string? osu = OsuLazer?.ShownFolder();
+            bool IsShown(string path, ChartIndexEntry song) =>
+                song.SourceKind != LazerSongFiles.SourceKind || (osu != null && IsUnder(path, osu));
             var before = store.LoadEntries()
-                .Where(song => song.Value.State == StoredSongState.Here && song.Value.Difficulties.Count > 0 && !readNow.Contains(song.Key))
+                .Where(song => song.Value.State == StoredSongState.Here && song.Value.Difficulties.Count > 0 && !readNow.Contains(song.Key)
+                    && IsShown(song.Key, song.Value))
                 .OrderBy(song => song.Key, StringComparer.Ordinal)
                 .Select(song => (song.Value.SetKey, song.Value.WriteTicks,
                     Set: (Func<BeatmapSet>)(() => kept.TryGetValue(song.Key, out var old) ? old.Set : song.Value.ToSet(song.Key))));
@@ -432,7 +451,7 @@ namespace OpenRT.Library
         // A remembered song that was not found keeps its row, so that it comes back with everything it had. A row of
         // unreadable files holds nothing to keep, unless the song was listed once and the row holds its key.
         internal void MarkMissing(
-            Dictionary<string, ChartIndexEntry> known,
+            IEnumerable<KeyValuePair<string, ChartIndexEntry>> known,
             HashSet<string> found,
             List<string> unlisted,
             Changes changes)

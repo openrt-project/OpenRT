@@ -35,6 +35,7 @@ namespace OpenRT.UI.Screens
     /// <param name="IsExternalFolderAway">Whether an added song folder was missing when the songs were last read, which its row then says.</param>
     /// <param name="FolderNote">What the row of an added song folder says in place of its path while the folder is read, or once parts of it were left out; null for the path.</param>
     /// <param name="OsuLazer">How the library of osu!lazer is, asked by the drawing thread too; its row is left out when null.</param>
+    /// <param name="OsuLazerShown">Called by the drawing thread for every frame that shows the switch of osu!lazer with its number of songs.</param>
     /// <param name="SwitchOsuLazer">Puts the songs of osu!lazer into the library or takes them out.</param>
     /// <param name="ChooseOsuLazerFolder">Asks for the folder of osu!lazer.</param>
     /// <param name="AccentSkin">The UI skin whose ready accent colours the Accent color rows offer; the rows are left out when null.</param>
@@ -70,6 +71,7 @@ namespace OpenRT.UI.Screens
         Func<string, bool>? IsExternalFolderAway = null,
         Func<string, string?>? FolderNote = null,
         Func<LazerStatus>? OsuLazer = null,
+        Action? OsuLazerShown = null,
         Action? SwitchOsuLazer = null,
         Action? ChooseOsuLazerFolder = null,
         Action? OpenRulesets = null,
@@ -404,6 +406,7 @@ namespace OpenRT.UI.Screens
             return new ToggleRow(Texts.Settings.OsuLazerLibrary, Texts.Settings.OsuLazerLibraryDescription, () => library().Choice.On,
                 () => env.SwitchOsuLazer?.Invoke(), describe: () => OsuLazerState(library(), env))
             {
+                Shown = env.OsuLazerShown,
                 SearchWords = Texts.Settings.OsuLazerSearch
             };
         }

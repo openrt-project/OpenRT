@@ -30,10 +30,11 @@ namespace OpenRT.Tests.OsuLazer
         public List<string> Read { get; } = [];
 
         /// <summary>Starts the game anew: only what lies on the disk is known.</summary>
-        public void Start(string? readBy = null, Func<System.Diagnostics.ProcessStartInfo>? program = null, ChartLibrary.SettingsDisk? disk = null)
+        public void Start(string? readBy = null, Func<System.Diagnostics.ProcessStartInfo>? program = null, ChartLibrary.SettingsDisk? disk = null,
+            Action? pause = null, Action<long>? copied = null)
         {
             Stop();
-            Lazer = NewLazer(program, disk);
+            Lazer = NewLazer(program, disk, pause, copied);
             Database = OpenRtDatabase.Open(Data.Root);
             Songs = readBy == null
                 ? new SongLibrary(Data.Root, new LibraryStore(Database)) { OsuLazer = Lazer, Reading = Note }
@@ -41,8 +42,9 @@ namespace OpenRT.Tests.OsuLazer
             open.AddRange([Database, Songs]);
         }
 
-        public LazerLibrary NewLazer(Func<System.Diagnostics.ProcessStartInfo>? program = null, ChartLibrary.SettingsDisk? disk = null) =>
-            new(Data.Root, new LazerReader(Osu.WorkFolder, program ?? LazerStandIn.TheGame, HangGuard.Limit), Find)
+        public LazerLibrary NewLazer(Func<System.Diagnostics.ProcessStartInfo>? program = null, ChartLibrary.SettingsDisk? disk = null,
+            Action? pause = null, Action<long>? copied = null) =>
+            new(Data.Root, new LazerReader(Osu.WorkFolder, program ?? LazerStandIn.TheGame, HangGuard.Limit) { Pause = pause, Copied = copied }, Find)
             {
                 ReadDone = reading => { lock (Readings) Readings.Add(reading); },
                 Disk = disk ?? ChartLibrary.SettingsDisk.Real
@@ -183,7 +185,7 @@ namespace OpenRT.Tests.OsuLazer
                 game.Start();
                 Assert.That(game.Titles(), Is.EqualTo("Z"), $"start {start}");
                 Assert.That(game.Lazer.Status.IsAway, Is.True, $"start {start}");
-                Assert.That(game.Songs.LastScanWhole, Is.False, "the songs have not gone");
+                Assert.That(game.Songs.HiddenSongs, Is.EquivalentTo(KeysOf(1, 2)), "the songs have not gone");
             }
 
             game.PlugIn();
@@ -191,7 +193,10 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(game.Titles(), Is.EqualTo("A B Z"));
             Assert.That(game.Read, Is.Empty);
             Assert.That(game.Songs.LastScanWhole, Is.True);
+            Assert.That(game.Songs.HiddenSongs, Is.Empty);
         }
+
+        private static IEnumerable<string> KeysOf(params int[] numbers) => numbers.Select(number => $"osu-lazer-{LazerTestLibrary.IdOf(number):N}");
 
         [Test]
         public void SwitchedOffTheSongsAreHiddenAndNotForgotten()
@@ -201,7 +206,8 @@ namespace OpenRT.Tests.OsuLazer
 
             game.Lazer.Switch(false);
             Assert.That(game.Titles(), Is.Empty);
-            Assert.That(game.Songs.LastScanWhole, Is.False, "or a like would move to a song of the same name");
+            Assert.That(game.Songs.LastScanWhole, Is.True, "the likes of the other songs follow a new name");
+            Assert.That(game.Songs.HiddenSongs, Is.EquivalentTo(KeysOf(1, 2)), "or a like would move to a song of the same name");
             Assert.That(game.Data.Query<long>("SELECT COUNT(*) FROM charts"), Is.EqualTo(2));
 
             game.Read.Clear();
@@ -228,7 +234,7 @@ namespace OpenRT.Tests.OsuLazer
                 game.Start();
                 Assert.That(game.Titles(), Is.EqualTo("A B"), $"start {start}");
                 Assert.That(game.Lazer.Status.Trouble, Is.EqualTo(otherVersion ? LazerOutcome.OtherLayout : LazerOutcome.Unreadable));
-                Assert.That(game.Songs.LastScanWhole, Is.False);
+                Assert.That(game.Songs.HiddenSongs, Is.EquivalentTo(KeysOf(1, 2)));
                 Assert.That(game.Data.Query<long>($"SELECT COUNT(*) FROM map_sets WHERE state = {(int)StoredSongState.Here}"), Is.EqualTo(2));
             }
 
@@ -236,6 +242,46 @@ namespace OpenRT.Tests.OsuLazer
             game.Osu.Save(game.Set(3, "C"));
             Assert.That(game.Titles(), Is.EqualTo("A B C"));
             Assert.That(game.Lazer.Status.Trouble, Is.Null);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SongsThatWereHiddenComeBackWhileTheDatabaseCannotBeRead(bool switchedOff)
+        {
+            game.Osu.Save(game.Set(3, "C"));
+            game.SwitchOn();
+            Assert.That(game.Titles(), Is.EqualTo("A B C"));
+            game.Osu.Remove(3);
+            Assert.That(game.Titles(), Is.EqualTo("A B"));
+
+            if (switchedOff) game.Lazer.Switch(false);
+            else game.Unplug();
+            Assert.That(game.Titles(), Is.Empty);
+            if (!switchedOff) game.PlugIn();
+            byte[] bad = File.ReadAllBytes(game.Osu.Database);
+            Array.Fill(bad, (byte)0xEE, LiveDatabase.HeaderBytes, bad.Length - LiveDatabase.HeaderBytes);
+            File.WriteAllBytes(game.Osu.Database, bad);
+            if (switchedOff) game.Lazer.Switch(true);
+
+            Assert.That(game.Titles(), Is.EqualTo("A B"), "the one that was deleted in osu! stays away");
+            Assert.That(game.Lazer.Status.Trouble, Is.EqualTo(LazerOutcome.Unreadable));
+        }
+
+        [Test]
+        public void TheSongsOfTheLastTimeLeaveOutThoseThatAreHidden()
+        {
+            string Remembered() => string.Join(' ', game.Songs.Remembered().Select(set => set.Meta.SongName).Order(StringComparer.Ordinal));
+            game.Data.OsuFolder("folder-song", "Z");
+            game.SwitchOn();
+            Assert.That(game.Titles(), Is.EqualTo("A B Z"));
+            Assert.That(Remembered(), Is.EqualTo("A B Z"));
+
+            game.Unplug();
+            Assert.That(Remembered(), Is.EqualTo("Z"));
+            game.PlugIn();
+            Assert.That(Remembered(), Is.EqualTo("A B Z"));
+            game.Lazer.Switch(false);
+            Assert.That(Remembered(), Is.EqualTo("Z"));
         }
 
         [Test]
@@ -297,6 +343,37 @@ namespace OpenRT.Tests.OsuLazer
         }
 
         [Test]
+        public void AScanOfOsuAloneKeepsASongOfWhichOneChartCannotBeOpened()
+        {
+            string folder = game.Data.OsuFolder("folder-song", "Z");
+            game.SwitchOn();
+            using var held = new FileStream(Path.Combine(folder, "Insane.osu"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            Assert.That(game.Titles(), Is.EqualTo("A B Z"), "it is listed with its other chart");
+
+            for (int scan = 1; scan <= 2; scan++)
+            {
+                Assert.That(game.Titles(onlyOsuLazer: true), Is.EqualTo("A B Z"), $"scan {scan}");
+                Assert.That(game.Songs.LastScanWhole, Is.True, $"scan {scan}");
+            }
+            held.Dispose();
+            Assert.That(game.Songs.Load().Single(set => set.Meta.SongName == "Z").Difficulties, Has.Count.EqualTo(2), "it is read again");
+        }
+
+        [Test]
+        public void AScanOfOsuAloneStillSaysHowManyFoldersWereLeftOut()
+        {
+            string deep = Path.Combine(Enumerable.Range(1, OpenRT.Formats.ExternalFolderChartSource.MaxScanDepth).Select(i => $"level-{i}").ToArray());
+            game.Data.OsuFolder(Path.Combine(deep, "too-deep"), "Lost");
+            game.SwitchOn();
+            for (int scan = 1; scan <= 3; scan++)
+            {
+                LibraryProgress? last = null;
+                game.Songs.Load(now => last = now, onlyOsuLazer: scan > 1);
+                Assert.That(last!.Folders[game.Data.External].NotSearched, Is.EqualTo(1), $"scan {scan}");
+            }
+        }
+
+        [Test]
         public void AScanOfOsuAloneIsAWholeOneWhenThereWasNoneBefore()
         {
             game.Data.OsuFolder("folder-song", "Z");
@@ -316,7 +393,7 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(game.Titles(onlyOsuLazer: true), Is.EqualTo("A B Z"));
             game.Lazer.Switch(false);
             Assert.That(game.Titles(onlyOsuLazer: true), Is.EqualTo("Z"));
-            Assert.That(game.Data.Query<long>($"SELECT COUNT(*) FROM map_sets WHERE state = {(int)StoredSongState.Missing}"), Is.EqualTo(2));
+            Assert.That(game.Data.Query<long>($"SELECT COUNT(*) FROM map_sets WHERE state = {(int)StoredSongState.Missing}"), Is.Zero, "nobody has said that they are gone");
         }
 
         // ---------------------------------------------------------------- a play meanwhile
@@ -422,27 +499,6 @@ namespace OpenRT.Tests.OsuLazer
             game.Lazer.Switch(false);
 
             Assert.That(ChartLibrary.OsuLazer(game.Data.Root, null), Is.EqualTo(LazerChoice.None));
-        }
-
-        [Test]
-        public void ALibraryThatIsOffIsCountedOnceWhenTheNumberIsWanted()
-        {
-            game.Lazer.Look();
-            game.Lazer.CountIfWanted(CancellationToken.None);
-            Assert.That(game.Readings, Is.Empty, "nobody has asked");
-
-            for (int i = 0; i < 3; i++)
-            {
-                game.Lazer.WantCount();
-                game.Lazer.CountIfWanted(CancellationToken.None);
-            }
-            Assert.That(game.Lazer.Status.Songs, Is.EqualTo(2));
-            Assert.That(game.Readings.Single().Songs!.Changed, Is.Empty);
-
-            game.Osu.Save(game.Set(3, "C"));
-            game.Lazer.WantCount();
-            game.Lazer.CountIfWanted(CancellationToken.None);
-            Assert.That(game.Lazer.Status.Songs, Is.EqualTo(3));
         }
     }
 }

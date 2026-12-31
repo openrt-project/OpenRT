@@ -57,6 +57,9 @@ namespace OpenRT
             /// <summary>Whether the reading ended in a fault, so that these are the songs that were there before.</summary>
             public bool Failed { get; init; }
 
+            /// <summary>The songs that are not among these and have not gone (<see cref="SongLibrary.HiddenSongs"/>).</summary>
+            public IReadOnlySet<string>? Hidden { get; init; }
+
             /// <summary>Whether it is shown though the question has changed, because making it ready again failed.</summary>
             public bool ShownAsMade { get; init; }
         }
@@ -123,7 +126,7 @@ namespace OpenRT
                     // Before the rows are made, which can be in the order of these dates.
                     dateAdded.Clear();
                     // Likes follow renamed songs only when the list holds every song there is.
-                    Hand(PrepareLibrary(scan, sets, final: true, songLibrary.LastScanWhole && SongFoldersPresent()));
+                    Hand(PrepareLibrary(scan, sets, final: true, songLibrary.LastScanWhole && SongFoldersPresent()) with { Hidden = songLibrary.HiddenSongs });
                     if (scan == Volatile.Read(ref libraryScan)) libraryReading = new LibraryReading(latest, null, startedMs, Running: false);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -182,7 +185,12 @@ namespace OpenRT
         {
             try
             {
-                Hand(PrepareLibrary(stale.Scan, stale.Sets, stale.Final, stale.EveryFolderPresent) with { Order = stale.Order, Failed = stale.Failed });
+                Hand(PrepareLibrary(stale.Scan, stale.Sets, stale.Final, stale.EveryFolderPresent) with
+                {
+                    Order = stale.Order,
+                    Failed = stale.Failed,
+                    Hidden = stale.Hidden
+                });
             }
             catch (Exception ex)
             {
@@ -324,7 +332,7 @@ namespace OpenRT
             if (!final) return;
 
             updateWatch?.Step("library music list");
-            musicPlayer.LibraryLoaded(sets, library.EveryFolderPresent && UnlistedSongsAreGone);
+            musicPlayer.LibraryLoaded(sets, library.EveryFolderPresent && UnlistedSongsAreGone, library.Hidden);
             if (!library.Failed && (firstLoad || libraryRefreshRequested))
             {
                 int difficulties = sets.Sum(s => s.Difficulties.Count);

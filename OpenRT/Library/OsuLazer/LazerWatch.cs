@@ -13,18 +13,6 @@ namespace OpenRT.Library.OsuLazer
     {
         internal static readonly TimeSpan Every = TimeSpan.FromSeconds(1);
 
-        // osu! saves many times while it brings in songs. A reading in between would be out of date at once.
-        internal static readonly TimeSpan LongestWaitForQuiet = TimeSpan.FromSeconds(10);
-
-        // After a reading at least this many times what it took, so that a large library in constant change costs little.
-        internal const int RestFactor = 4;
-
-        // A library that was busy is tried again soon. The cause of one that could not be read may be this computer, such as a
-        // full drive, so it is tried again without a change too, each time after twice as long.
-        internal static readonly TimeSpan AfterBusy = TimeSpan.FromSeconds(5);
-        internal static readonly TimeSpan AfterUnreadable = TimeSpan.FromMinutes(1);
-        internal static readonly TimeSpan LongestAfterUnreadable = TimeSpan.FromMinutes(16);
-
         private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
 
         private readonly SongLibrary songs;
@@ -34,12 +22,11 @@ namespace OpenRT.Library.OsuLazer
         private readonly CancellationTokenSource stop = new();
         private Thread? thread;
 
+        private readonly LazerPace following = new();
         private LazerLibrary.LastRead? watched;
-        private LazerMark? seen;
-        private TimeSpan? changedAt;
-        private TimeSpan restUntil;
-        private TimeSpan? tryAgainAt;
-        private TimeSpan tryAgainAfter = AfterUnreadable;
+        // Which library was counted last, and when to count it again.
+        private string? countedIn;
+        private LazerPace counting = new();
         private bool elsewhere;
         private (string? Folder, TimeSpan Again) askedFor;
         private volatile bool scanDue;
@@ -88,13 +75,15 @@ namespace OpenRT.Library.OsuLazer
         /// <summary>One look, and a reading when it is time for one.</summary>
         internal void Step()
         {
+            // Asked for anew with every frame that shows the number, so what nobody looks at any more is not counted later.
+            bool countWanted = library.TakeCountWanted();
             if (songs.Paused || scanDue || beingRead()) return;
             LazerLocation place = library.Look();
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(songs.Turn, stop.Token);
             try
             {
-                if (!library.Status.Choice.On) library.CountIfWanted(interrupted.Token);
-                else Follow(place, interrupted.Token);
+                if (library.Status.Choice.On) Follow(place, interrupted.Token);
+                else Count(place, countWanted, interrupted.Token);
             }
             catch (OperationCanceledException)
             {
@@ -113,7 +102,7 @@ namespace OpenRT.Library.OsuLazer
                 // are, and is not asked for again at once.
                 if (elsewhere && (there != askedFor.Folder || now >= askedFor.Again))
                 {
-                    askedFor = (there, now + AfterUnreadable);
+                    askedFor = (there, now + LazerPace.AfterUnreadable);
                     scanDue = true;
                 }
                 elsewhere = true;
@@ -123,49 +112,46 @@ namespace OpenRT.Library.OsuLazer
             askedFor = default;
             if (last == null) return;
 
-            if (!ReferenceEquals(last, watched)) Watch(last, now);
-            if (LazerLibrary.StateOf(last.Folder) is not { } state) return;
-
-            bool tryAgain = now >= tryAgainAt;
-            if (state == last.State && !tryAgain)
-            {
-                changedAt = null;
-                return;
-            }
-            if (state != last.State)
-            {
-                bool quiet = state == seen;
-                seen = state;
-                changedAt ??= now;
-                if (!quiet && now - changedAt < LongestWaitForQuiet) return;
-            }
-            if (now < restUntil) return;
-
+            // A scan has read since.
+            if (!ReferenceEquals(last, watched)) Note(last, now);
+            if (LazerLibrary.StateOf(last.Folder) is not { } state || !following.IsDue(state, now)) return;
             try
             {
                 scanDue = library.ReadChanges(last, interrupted);
             }
             finally
             {
-                TimeSpan end = clock();
-                restUntil = end + RestFactor * (end - now);
+                following.Rest(now, clock());
             }
-            if (library.Last is { } read) Watch(read, clock());
+            if (library.Last is { } read) Note(read, clock());
         }
 
-        private void Watch(LazerLibrary.LastRead read, TimeSpan now)
+        private void Note(LazerLibrary.LastRead read, TimeSpan now)
         {
-            if (read.Outcome == LazerOutcome.Unreadable && watched?.Outcome == LazerOutcome.Unreadable)
-                tryAgainAfter = tryAgainAfter * 2 < LongestAfterUnreadable ? tryAgainAfter * 2 : LongestAfterUnreadable;
-            else tryAgainAfter = AfterUnreadable;
-            tryAgainAt = read.Outcome switch
-            {
-                LazerOutcome.Busy => now + AfterBusy,
-                LazerOutcome.Unreadable => now + tryAgainAfter,
-                _ => null
-            };
+            following.Ended(read.State, read.Outcome, now);
             watched = read;
-            changedAt = null;
+        }
+
+        // The number of songs of a library that is off.
+        private void Count(LazerLocation place, bool wanted, CancellationToken interrupted)
+        {
+            string? folder = place.Presence == LazerPresence.Found ? place.Folder : null;
+            if (folder != countedIn)
+            {
+                countedIn = folder;
+                counting = new LazerPace();
+            }
+            TimeSpan now = clock();
+            if (!wanted || folder == null || LazerLibrary.StateOf(folder) is not { } state || !counting.IsDue(state, now)) return;
+            try
+            {
+                LazerReading read = library.Count(folder, interrupted);
+                counting.Ended(read.Mark, read.Outcome, clock());
+            }
+            finally
+            {
+                counting.Rest(now, clock());
+            }
         }
 
         /// <summary>Ends a reading that runs, and the watch.</summary>

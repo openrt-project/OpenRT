@@ -22,6 +22,7 @@ namespace OpenRT.Library.OsuLazer
         private readonly string readBy;
         private readonly Func<CancellationTokenSource> interrupted;
         private readonly ConcurrentDictionary<string, Song> songs = new(StringComparer.Ordinal);
+        private volatile bool wasRead;
 
         /// <param name="root">osu!'s folder, or where it should be.</param>
         /// <param name="readBy">The build that reads songs; a song that it could not read is not read again until osu! changes it.</param>
@@ -35,6 +36,11 @@ namespace OpenRT.Library.OsuLazer
             this.readBy = readBy;
             this.interrupted = interrupted;
         }
+
+        /// <summary>
+        /// Whether osu!'s database was read and its songs are listed. Until then a song that is not listed is not known to be gone.
+        /// </summary>
+        public bool WasRead => wasRead;
 
         public override bool IsAddedFolder => true;
 
@@ -55,18 +61,22 @@ namespace OpenRT.Library.OsuLazer
             if (ReadWithTurns(marks, goOn) is not var (reading, since)) yield break;
 
             var listed = new Dictionary<Guid, string>();
+            var fresh = new Dictionary<Guid, LazerSongFiles>();
             if (reading.Songs is { } read)
             {
                 foreach (LazerSet set in read.Changed)
                 {
                     var files = new LazerSongFiles(Root, set);
                     songs[files.Place] = new Song(files, listed[set.Id] = set.ComputeMark(), files.AddedUtc);
+                    fresh[set.Id] = files;
                 }
                 var gone = read.Gone.ToHashSet();
-                foreach (var (id, mark) in since)
+                foreach (var (id, mark) in since.Songs)
                 {
-                    if (gone.Contains(id) || listed.ContainsKey(id) || !remembered.TryGetValue(id, out var song)) continue;
-                    songs[song.Place] = AsRemembered(song.Entry);
+                    if (gone.Contains(id) || listed.ContainsKey(id)) continue;
+                    if (remembered.TryGetValue(id, out var song) && song.Entry.Stamp == mark) songs[song.Place] = AsRemembered(song.Entry);
+                    else if (since.Fresh.TryGetValue(id, out var files)) songs[files.Place] = new Song(fresh[id] = files, mark, files.AddedUtc);
+                    else continue;
                     listed[id] = mark;
                 }
             }
@@ -81,13 +91,14 @@ namespace OpenRT.Library.OsuLazer
             }
 
             foreach (string place in songs.Keys.Order(StringComparer.Ordinal)) yield return place;
-            library.Listed(new LazerLibrary.LastRead(Root, reading.Mark, reading.Outcome, listed));
+            library.Listed(new LazerLibrary.LastRead(Root, reading.Mark, reading.Outcome, listed, fresh));
             // The scan then takes the source for one that was not listed whole, and no song for gone.
             if (reading.Songs == null) throw new IOException($"osu!lazer: {reading.Outcome}");
+            wasRead = true;
         }
 
         // A play ends the reading, which goes on from its start afterwards; null once the scan is to stop.
-        private (LazerReading Reading, IReadOnlyDictionary<Guid, string> Since)? ReadWithTurns(IReadOnlyDictionary<Guid, string> marks, Func<bool> goOn)
+        private (LazerReading Reading, LazerLibrary.LastRead Since)? ReadWithTurns(IReadOnlyDictionary<Guid, string> marks, Func<bool> goOn)
         {
             while (goOn())
             {

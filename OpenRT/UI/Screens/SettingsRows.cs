@@ -132,8 +132,15 @@ namespace OpenRT.UI.Screens
         /// <summary>The number <paramref name="part"/> of the row, or null when the row has no such number.</summary>
         public virtual INumberSource? NumberAt(int part) => null;
 
-        /// <summary>The row as the drawing code takes it.</summary>
-        public Setting ToSetting() => new(Label, Description, Display(), Enabled);
+        /// <summary>Called for every frame that shows the row's section, or a search that finds the row.</summary>
+        public Action? Shown { get; init; }
+
+        /// <summary>The row as the drawing code takes it, once for every frame.</summary>
+        public Setting ToSetting()
+        {
+            Shown?.Invoke();
+            return new Setting(Label, Description, Display(), Enabled);
+        }
     }
 
     internal sealed class ToggleRow : SettingRow

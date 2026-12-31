@@ -49,7 +49,7 @@ namespace OpenRT
             osuLazerShown = status;
             if (otherRow) RefreshSettingsRows();
 
-            bool away = status.Choice.On && status.IsAway;
+            bool away = status.Choice.On && status.StaysAway;
             if (away && !toldOsuLazerAway)
                 notificationOverlay.Post(Texts.Settings.OsuLazerLibrary(), Texts.Import.OsuLazerAway(), ToastType.Warning, OsuLazerAdviceMs);
             toldOsuLazerAway = away;
@@ -59,12 +59,6 @@ namespace OpenRT
         {
             settingsScreen?.RefreshCatalog();
             settingsSidebar?.RefreshCatalog();
-        }
-
-        private LazerStatus OsuLazerStatus()
-        {
-            osuLazer!.WantCount();
-            return osuLazer.Status;
         }
 
         private void SwitchOsuLazer()

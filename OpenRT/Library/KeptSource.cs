@@ -15,11 +15,15 @@ namespace OpenRT.Library
         private readonly SongSource place;
         private readonly IReadOnlyDictionary<string, FoundSong> songs;
 
-        public KeptSource(SongSource place, IReadOnlyDictionary<string, FoundSong> songs) : base(place.Root)
+        /// <param name="notSearched">How many folders inside the place that scan left out.</param>
+        public KeptSource(SongSource place, IReadOnlyDictionary<string, FoundSong> songs, int notSearched) : base(place.Root)
         {
+            NotSearched = notSearched;
             this.place = place is KeptSource kept ? kept.place : place;
             this.songs = songs;
         }
+
+        public int NotSearched { get; }
 
         public override bool IsAddedFolder => place.IsAddedFolder;
 
