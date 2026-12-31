@@ -1,12 +1,12 @@
 # OpenRT file formats
 
-OpenRT defines its own file formats for maps, skins, replays and storyboards. They are compact and quick to read, and maps, skins and replays convert to and from Rhythm Typer's formats.
+OpenRT defines its own file formats for maps, skins, replays and storyboards. They are compact and quick to read, and maps and skins convert to and from Rhythm Typer's formats.
 
 | File | What it holds | Converts to Rhythm Typer | Page |
 |---|---|---|---|
 | `.ortm` | A map: its charts, the song, images and an optional storyboard | Yes, to `.rtm` | [Map format](ortm.md) |
 | `.orts` | A skin: colors, sizes, images and sounds | Yes, to `.rts` | [Skin format](orts.md) |
-| `.ortr` | A replay: every key press and release of one play | Yes, to `.rtr` (with less precision) | [Replay format](ortr.md) |
+| `.ortr` | A replay: every key press and release of one play | No | [Replay format](ortr.md) |
 | `.ortb` | A storyboard: a timeline, and the scripts that build it, that animate the game's visuals | No | [Storyboard format](ortb.md) |
 
 This page lists the rules every format shares. Each format's page describes its own contents.
@@ -59,8 +59,8 @@ Every main entry stores its version as `[major, minor]`: key `0` in the CBOR fil
 
 - A minor version adds optional keys, or note kinds for which an older reader leaves the chart out. A reader opens a file with a newer minor version and skips what it does not know.
 - A major version may change or remove keys. A reader refuses a file with a newer major version than it supports, and says which version it found.
-- Formats that use a date as their version instead of `[major, minor]` list their changes on a page in [docs/versions](../versions/README.md).
-- **Conditional versioning.** Pure Typing files keep writing version `[1, 0]` with byte-identical output. Writers emit `[2, 0]` for `.ortm` maps and `.ortr` replays only when VSRG features are used, and `[1, 1]` for `.orts` skins only when a `vsrg` section is present, or `[1, 2]` or `[1, 3]` only when a field added in that version is. A map with `audioReader` writes minor version `1`, `.ortm` maps with a chart that states its `halves` or the scratch lanes of its layout write `[2, 2]`, and those with a roll `[2, 3]`. Rhythm Judge replays are the exception: `[1, 1]` for Typing and `[2, 1]` for VSRG.
+- Formats that use a date as their version instead of `[major, minor]` list their changes on a page in [docs/versions](../versions/README.md). `.ortr` replays use a dated version ([docs/versions/replay.md](../versions/replay.md)).
+- **Conditional versioning.** Pure Typing files keep writing version `[1, 0]` with byte-identical output. Writers emit `[2, 0]` for `.ortm` maps only when VSRG features are used, and `[1, 1]` for `.orts` skins only when a `vsrg` section is present, or `[1, 2]` or `[1, 3]` only when a field added in that version is. A map with `audioReader` writes minor version `1`, `.ortm` maps with a chart that states its `halves` or the scratch lanes of its layout write `[2, 2]`, and those with a roll `[2, 3]`.
 
 ## Time
 
