@@ -55,7 +55,7 @@ namespace OpenRT.Gameplay
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
-                Console.WriteLine($"[WARN] ERR_AUDIO_HITSOUND_MAP_UNREADABLE: {Path.GetFileName(set.ArchivePath ?? set.FolderPath)}: {ex.GetType().Name}");
+                Console.WriteLine($"[WARN] ERR_AUDIO_HITSOUND_MAP_UNREADABLE: {Path.GetFileName(set.Place)}: {ex.GetType().Name}");
             }
         }
 

@@ -34,6 +34,8 @@ namespace OpenRT.Library
             public int Done;
             public volatile bool Searched;
             public int NotSearched;
+            // A song of this source that may still be there is not in the result.
+            public volatile bool Incomplete;
         }
 
         /// <summary>The newest copy of a song that a scan has read, when it was written and where it lies.</summary>
@@ -47,6 +49,8 @@ namespace OpenRT.Library
         private readonly Action<LibraryProgress>? progress;
         private readonly Action<IReadOnlyList<BeatmapSet>>? portion;
         private readonly CancellationToken stop;
+        // Whether a remembered song that is not found counts as missing, asked once every place has been listed; null for all.
+        private readonly Func<ChartIndexEntry, bool>? canBeGone;
 
         private readonly Counts[] counts;
         private readonly ConcurrentQueue<string> unlisted = new();
@@ -64,8 +68,6 @@ namespace OpenRT.Library
         private int done;
         private string current = "";
         private volatile bool searched;
-        private volatile bool folderAway;
-        private bool missed;
         private volatile ExceptionDispatchInfo? searchFailure;
 
         public LibraryScan(
@@ -74,22 +76,31 @@ namespace OpenRT.Library
             Dictionary<string, ChartIndexEntry> known,
             Action<LibraryProgress>? progress,
             Action<IReadOnlyList<BeatmapSet>>? portion,
-            CancellationToken stop)
+            CancellationToken stop,
+            Func<ChartIndexEntry, bool>? canBeGone = null)
         {
+            this.canBeGone = canBeGone;
             this.library = library;
             this.sources = sources;
             this.known = known;
             this.progress = progress;
             this.portion = portion;
             this.stop = stop;
-            counts = sources.Select(_ => new Counts()).ToArray();
+            counts = sources.Select(source => new Counts { NotSearched = (source as KeptSource)?.NotSearched ?? 0 }).ToArray();
         }
 
         /// <summary>
         /// False when a song that may still be there is not in the result of <see cref="Run"/>; see
-        /// <see cref="SongLibrary.LastScanWhole"/>.
+        /// <see cref="SongLibrary.LastScanWhole"/>. It speaks of the songs of the source kind
+        /// <paramref name="kind"/> or, with <paramref name="others"/>, of all the rest.
         /// </summary>
-        public bool Whole { get; private set; }
+        public bool IsWhole(int kind, bool others) =>
+            finished && !counts.Where((count, i) => (sources[i].SourceKind != kind) == others && count.Incomplete).Any();
+
+        private bool finished;
+
+        /// <summary>How many folders inside the source with this number were left out.</summary>
+        public int NotSearched(int source) => Volatile.Read(ref counts[source].NotSearched);
 
         public List<BeatmapSet> Run()
         {
@@ -136,10 +147,10 @@ namespace OpenRT.Library
             // Marking, saving and sorting cost time and memory that grow with the library, so they wait for a play that
             // began as the last songs were read. A stopped scan does not wait.
             library.WaitForTurn(stop);
-            Whole = !stop.IsCancellationRequested && !folderAway && !missed && unlisted.IsEmpty;
+            finished = !stop.IsCancellationRequested;
             if (!stop.IsCancellationRequested)
             {
-                library.MarkMissing(known, found, unlisted.ToList(), changes);
+                library.MarkMissing(known.Where(song => canBeGone?.Invoke(song.Value) != false), found, unlisted.ToList(), changes);
                 library.Forget(found);
             }
             library.Save(changes);
@@ -169,7 +180,7 @@ namespace OpenRT.Library
                     var count = counts[i];
                     if (!library.WaitForTurn(halt)) return;
                     // Before and after the listing: a drive can go away, and come back, while its folders are listed.
-                    Look(source);
+                    Look(source, count);
                     try
                     {
                         foreach (string path in source.List((folder, reason) => Skipped(count, folder, reason), () => library.WaitForTurn(halt)))
@@ -184,9 +195,10 @@ namespace OpenRT.Library
                     {
                         Console.WriteLine($"[WARN] ERR_LIBRARY_SOURCE_UNREADABLE: {source.Root}: {ex.Message}");
                         unlisted.Enqueue(source.Root);
+                        count.Incomplete = true;
                     }
                     if (!library.WaitForTurn(halt)) return;
-                    Look(source);
+                    Look(source, count);
                     count.Searched = true;
                 }
                 searched = true;
@@ -206,12 +218,12 @@ namespace OpenRT.Library
             }
         }
 
-        private void Look(SongSource source)
+        private void Look(SongSource source, Counts count)
         {
             if (!source.MustBeThere) return;
-            bool away = !library.LookForFolder(source.Root, known);
+            bool away = !source.IsThere(folder => library.LookForFolder(folder, known));
             looked.Enqueue((source.Root, away));
-            if (away) folderAway = true;
+            if (away) count.Incomplete = true;
         }
 
         private void TellOfFolders()
@@ -223,7 +235,9 @@ namespace OpenRT.Library
         private void Skipped(Counts count, string folder, Formats.FolderSkip reason)
         {
             Interlocked.Increment(ref count.NotSearched);
-            if (reason == Formats.FolderSkip.Unreadable) unlisted.Enqueue(folder);
+            if (reason != Formats.FolderSkip.Unreadable) return;
+            unlisted.Enqueue(folder);
+            count.Incomplete = true;
         }
 
         private void ReadSongs(BlockingCollection<Listed> toRead, BlockingCollection<Read> read, CancellationToken halt)
@@ -278,12 +292,13 @@ namespace OpenRT.Library
             var (song, taken, _) = read;
             done++;
             counts[song.SourceIndex].Done++;
-            current = Path.GetFileName(song.Path);
-            if (taken.Keep is { } keep) library.Keep(song.Path, keep);
+            if (song.Source.NameOf(song.Path, taken.Set) is { Length: > 0 } name) current = name;
+            if (taken.Keep is { } keep) library.Keep(song.Path, keep with { Source = song.SourceIndex });
+            else library.KeepOutOfPlace(song.Path);
             if (taken.There) found.Add(song.Path);
             // A song listed once, which has a key, may still be there while it cannot be read.
-            missed |= !taken.There || taken.Held
-                || (taken.Set == null && known.TryGetValue(song.Path, out var was) && was.SetKey.Length > 0);
+            if (!taken.There || taken.Held || (taken.Set == null && known.TryGetValue(song.Path, out var was) && was.SetKey.Length > 0))
+                counts[song.SourceIndex].Incomplete = true;
             if (taken.Upsert is { } upsert) changes.Upserts[song.Path] = upsert;
             if (taken.NewState is { } state) changes.States[song.Path] = state;
             if (changes.Upserts.Count >= SongLibrary.BatchSize) library.Save(changes);

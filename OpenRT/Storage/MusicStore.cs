@@ -263,8 +263,10 @@ namespace OpenRT.Storage
         /// </summary>
         /// <param name="songs">The remembered songs, as <see cref="LoadSongs"/> gives them.</param>
         /// <param name="sets">The whole library; a partly loaded one would make present songs look renamed.</param>
+        /// <param name="hidden">The keys of songs that are not in <paramref name="sets"/> and have not gone; null for none.</param>
         /// <returns>New key by old key.</returns>
-        public static Dictionary<string, string> FindRenames(IReadOnlyDictionary<string, SongState> songs, IEnumerable<BeatmapSet> sets)
+        public static Dictionary<string, string> FindRenames(
+            IReadOnlyDictionary<string, SongState> songs, IEnumerable<BeatmapSet> sets, IReadOnlySet<string>? hidden = null)
         {
             ArgumentNullException.ThrowIfNull(songs);
             ArgumentNullException.ThrowIfNull(sets);
@@ -288,7 +290,7 @@ namespace OpenRT.Storage
             var claims = new Dictionary<string, List<SongState>>(StringComparer.Ordinal);
             foreach (var song in songs.Values)
             {
-                if (listed.Contains(song.Key)) continue;
+                if (listed.Contains(song.Key) || hidden?.Contains(song.Key) == true) continue;
                 if (!byName.TryGetValue((song.Title, song.Artist), out var keys) || keys.Count != 1) continue;
                 string target = keys.First();
                 if (songs.TryGetValue(target, out var there) && there.HasHistory) continue;
@@ -315,10 +317,11 @@ namespace OpenRT.Storage
         /// songs of the same name elsewhere.
         /// </summary>
         /// <returns>What <see cref="FindRenames"/> found, for the queue in memory (<see cref="MusicQueue.Rename"/>).</returns>
-        public Dictionary<string, string> FollowRenames(IDictionary<string, SongState> songs, IEnumerable<BeatmapSet> sets)
+        public Dictionary<string, string> FollowRenames(
+            IDictionary<string, SongState> songs, IEnumerable<BeatmapSet> sets, IReadOnlySet<string>? hidden = null)
         {
             ArgumentNullException.ThrowIfNull(songs);
-            var renames = FindRenames(new Dictionary<string, SongState>(songs, StringComparer.Ordinal), sets);
+            var renames = FindRenames(new Dictionary<string, SongState>(songs, StringComparer.Ordinal), sets, hidden);
             if (renames.Count == 0) return renames;
 
             foreach (var (oldKey, newKey) in renames)

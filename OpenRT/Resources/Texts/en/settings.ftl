@@ -1707,6 +1707,60 @@ settings-new-song-folder = Add song folder
 # Room: the button grows with the text; about 20 letters keeps the row readable
 settings-add-song-folder = Add folder…
 
+# Where: Settings, section settings-section-bring-over, one setting row, and the title of the toasts about it
+# Means: the songs of the game osu!lazer on this computer, which can be played here without copying them. A switch, or the button settings-choose-osu-lazer-folder while the game does not find osu!lazer. .search holds words that find this setting
+# Room: name about 38 letters, one line; description about 48 letters a line, 3 lines at most
+# .description
+# Where: Settings, under the name settings-osu-lazer-library
+# Means: says what the switch does; shows until the songs are counted
+# Room: about 48 letters a line, 3 lines at most
+# .description-away
+# Where: Settings, under the name settings-osu-lazer-library
+# Means: the library was there before and is not now, mostly because its drive is not connected; the songs come back by themselves
+# Room: about 48 letters a line, 3 lines at most
+# .description-damaged
+# Where: Settings, under the name settings-osu-lazer-library
+# Means: the file in which osu!lazer lists its songs could not be read; the songs read before stay
+# Room: about 48 letters a line, 3 lines at most
+# .description-missing
+# Where: Settings, under the name settings-osu-lazer-library, beside the button settings-choose-osu-lazer-folder
+# Means: osu!lazer is not where it usually is, so the player has to say where
+# Room: about 48 letters a line, 3 lines at most
+# .description-no-picker
+# Where: Settings, under the name settings-osu-lazer-library
+# Means: as .description-missing, where the system has no folder window, so the button does nothing
+# Room: about 48 letters a line, 3 lines at most
+# .description-other-version
+# Where: Settings, under the name settings-osu-lazer-library
+# Means: osu!lazer is newer or older than OpenRT knows, so the songs read before stay and no new ones come
+# Room: about 48 letters a line, 3 lines at most
+# .description-songs
+# Where: Settings, under the name settings-osu-lazer-library
+# Means: how many songs osu!lazer has with charts of osu!mania, whether the switch is on or off; they stay where they are
+# Room: about 48 letters a line, 3 lines at most
+# $count: a number, such as 1,200
+# .search
+# Where: not shown; typed into the search box of Settings
+# Means: words that find settings-osu-lazer-library, single words separated by commas
+# Room: 6 words at most
+settings-osu-lazer-library = osu!lazer library
+    .description = Play osu!mania songs from osu!lazer without copying files.
+    .description-songs = { $count ->
+        [one] { $count } osu!mania song found. No files are copied.
+       *[other] { $count } osu!mania songs found. No files are copied.
+    }
+    .description-away = Library not found. Make sure its drive is connected.
+    .description-other-version = OpenRT cannot read this version of osu!lazer.
+    .description-damaged = The osu!lazer library could not be read. It may be damaged.
+    .description-missing = osu!lazer was not found. Choose its data folder.
+    .description-no-picker = osu!lazer was not found, and no folder picker is available on this system.
+    .search = osu, lazer, osulazer, mania, songs, import
+
+# Where: Settings, section settings-section-bring-over, the button on the row settings-osu-lazer-library
+# Means: opens a folder window
+# Room: the button grows with the text; about 20 letters keeps the row readable
+settings-choose-osu-lazer-folder = Choose folder…
+
 # Where: Settings, section settings-section-bring-over, one setting row (one per added folder; the line under it is the full path)
 # Means: one folder the player has added. .search holds words that find this setting in the search box.
 # Room: name about 38 letters, one line; description about 48 letters a line, 3 lines at most

@@ -39,7 +39,7 @@ Alpha builds are not signed yet, so your operating system may warn you on first 
 OpenRT does **not** include starter songs yet. Use your own songs (charts) from Rhythm Typer, osu!mania, StepMania, Etterna, or BMS/PMS, and add them in either of two ways:
 
 1. **Drag and drop** `.rtm`, `.ortm`, or `.osz` files onto the OpenRT window, or drop a folder that has those files directly inside it (subfolders are skipped). The game imports them into `Beatmaps/` automatically. You can also copy chart files directly into `Beatmaps/`.
-2. **Link existing song folders** without copying them: open **Settings -> Import -> Song folders** to add unpacked osu!mania, StepMania, Etterna, or BMS/PMS song folders. This works on Windows and on Linux desktops with a file picker (`zenity` or `kdialog`). osu!lazer's library cannot be linked yet.
+2. **Link existing song folders** without copying them: open **Settings -> Import -> Song folders** to add unpacked osu!mania, StepMania, Etterna, or BMS/PMS song folders. This works on Windows and on Linux desktops with a file picker (`zenity` or `kdialog`). For osu!lazer, turn on **osu!lazer library** in the same place to play its osu!mania songs directly (OpenRT finds it automatically, or lets you choose its data folder).
 
 **Where your data is stored:** Charts, skins, replays, and settings stay inside the unpacked game folder, so you can move or back up your setup by copying it.
 

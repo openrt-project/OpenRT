@@ -316,6 +316,8 @@ namespace OpenRT.Beatmaps
             if (difficulty.IsLoaded) return difficulty;
             var set = difficulty.ParentSet;
             if (set == null) return null;
+            if (set.StoredFiles != null)
+                return ExternalFolderChartSource.LoadDifficultyFromStored(set, difficulty);
             if (set.SourceKind == ExternalFolderSourceKind && !string.IsNullOrEmpty(set.FolderPath))
                 return ExternalFolderChartSource.LoadDifficultyFromFolder(set, difficulty);
             if (set.ArchivePath == null)

@@ -229,12 +229,13 @@ namespace OpenRT.Audio
         /// The library was read. Renamed songs are followed first, unless a song folder is missing, since its songs would look
         /// renamed; the list is then made off the update thread and taken over by <see cref="Update"/>.
         /// </summary>
-        public void LibraryLoaded(IReadOnlyList<BeatmapSet> sets, bool everyFolderPresent)
+        /// <param name="hidden">The keys of songs that are not in <paramref name="sets"/> and have not gone; null for none.</param>
+        public void LibraryLoaded(IReadOnlyList<BeatmapSet> sets, bool everyFolderPresent, IReadOnlySet<string>? hidden = null)
         {
             ArgumentNullException.ThrowIfNull(sets);
             if (everyFolderPresent && environment.Store is { } store)
             {
-                var renames = store.FollowRenames(songs, sets);
+                var renames = store.FollowRenames(songs, sets, hidden);
                 if (renames.Count > 0)
                 {
                     Queue.Rename(renames);

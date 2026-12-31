@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Library.OsuLazer;
 
 namespace OpenRT.Storage
 {
@@ -21,7 +22,7 @@ namespace OpenRT.Storage
 
     /// <summary>
     /// Reads and updates the metadata of every song in SQLite (<c>map_sets</c> and <c>charts</c>); rows of archives have
-    /// <c>is_archive = 1</c>, rows of song folders 0.
+    /// <c>is_archive = 1</c>, rows of song folders and of songs of osu!lazer 0.
     /// </summary>
     public sealed class LibraryStore
     {
@@ -61,7 +62,8 @@ namespace OpenRT.Storage
                 stamp,
                 read_by,
                 audio_is_key_sound,
-                video_entry_name
+                video_entry_name,
+                stored_files
             FROM map_sets;
             """;
 
@@ -113,7 +115,8 @@ namespace OpenRT.Storage
                 mapper, source, description, tags, language, is_explicit, bpm,
                 offset_ticks, preview_time_ticks, audio_file, video_file, video_start_ticks,
                 has_custom_hitsounds, has_storyboard, audio_entry_name, background_entry_name,
-                background_files_json, timing_points_json, state, stamp, read_by, audio_is_key_sound, video_entry_name
+                background_files_json, timing_points_json, state, stamp, read_by, audio_is_key_sound, video_entry_name,
+                stored_files
             ) VALUES (
                 $set_key, $source_path, $source_kind, $is_archive, $file_length, $write_ticks,
                 $converted_ortm_path, $converted_length, $converted_write_ticks,
@@ -121,7 +124,8 @@ namespace OpenRT.Storage
                 $mapper, $source, $description, $tags, $language, $is_explicit, $bpm,
                 $offset_ticks, $preview_time_ticks, $audio_file, $video_file, $video_start_ticks,
                 $has_custom_hitsounds, $has_storyboard, $audio_entry_name, $background_entry_name,
-                $background_files_json, $timing_points_json, $state, $stamp, $read_by, $audio_is_key_sound, $video_entry_name
+                $background_files_json, $timing_points_json, $state, $stamp, $read_by, $audio_is_key_sound, $video_entry_name,
+                $stored_files
             ) RETURNING id;
             """;
 
@@ -197,7 +201,7 @@ namespace OpenRT.Storage
             WriteQueue = writeQueue;
         }
 
-        /// <summary>Every song the database remembers, by the full path of its archive or folder.</summary>
+        /// <summary>Every song the database remembers, by its <see cref="BeatmapSet.Place"/>.</summary>
         public Dictionary<string, ChartIndexEntry> LoadEntries()
         {
             var byPath = new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal);
@@ -418,7 +422,21 @@ namespace OpenRT.Storage
                 reader.IsDBNull(4) ? null : reader.GetInt64(4));
         }
 
-        private static ChartIndexEntry ReadEntry(SqliteDataReader reader) => new()
+        private static ChartIndexEntry ReadEntry(SqliteDataReader reader)
+        {
+            var entry = ReadColumns(reader);
+            if (entry.SourceKind != LazerSongFiles.SourceKind || entry.State == StoredSongState.Unreadable) return entry;
+            entry.StoredFiles = LazerSongFiles.Restore(reader.GetString(2), entry.WriteTicks, reader.IsDBNull(35) ? null : reader.GetFieldValue<byte[]>(35));
+            if (entry.StoredFiles == null)
+            {
+                // Without its files the song cannot be opened, so it is read anew; it keeps its key, as it has not gone.
+                entry.State = StoredSongState.Unreadable;
+                entry.Stamp = "";
+            }
+            return entry;
+        }
+
+        private static ChartIndexEntry ReadColumns(SqliteDataReader reader) => new()
         {
             SetKey = reader.GetString(1),
             SourceKind = reader.GetInt32(3),
@@ -512,7 +530,7 @@ namespace OpenRT.Storage
             SqliteParameter VideoStartTicks, SqliteParameter HasCustomHitsounds, SqliteParameter HasStoryboard,
             SqliteParameter AudioEntryName, SqliteParameter BackgroundEntryName, SqliteParameter BackgroundFilesJson,
             SqliteParameter TimingPointsJson, SqliteParameter IsArchive, SqliteParameter State, SqliteParameter Stamp,
-            SqliteParameter ReadBy, SqliteParameter AudioIsKeySound, SqliteParameter VideoEntryName);
+            SqliteParameter ReadBy, SqliteParameter AudioIsKeySound, SqliteParameter VideoEntryName, SqliteParameter StoredFiles);
 
         private static SqliteCommand CreateInsertSetCommand(SqliteConnection connection, SqliteTransaction transaction, out SetParameters p)
         {
@@ -556,7 +574,8 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$stamp", SqliteType.Text),
                 cmd.Parameters.Add("$read_by", SqliteType.Text),
                 cmd.Parameters.Add("$audio_is_key_sound", SqliteType.Integer),
-                cmd.Parameters.Add("$video_entry_name", SqliteType.Text));
+                cmd.Parameters.Add("$video_entry_name", SqliteType.Text),
+                cmd.Parameters.Add("$stored_files", SqliteType.Blob));
             return cmd;
         }
 
@@ -606,6 +625,7 @@ namespace OpenRT.Storage
             p.ReadBy.Value = entry.ReadBy;
             p.AudioIsKeySound.Value = entry.AudioIsKeySound ? 1 : 0;
             p.VideoEntryName.Value = (object?)entry.VideoEntryName ?? DBNull.Value;
+            p.StoredFiles.Value = (object?)entry.StoredFiles?.Packed.ToArray() ?? DBNull.Value;
         }
 
         private readonly record struct ChartParameters(

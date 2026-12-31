@@ -94,6 +94,16 @@ namespace OpenRT.Library.OsuLazer
         /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the reading, or the wait for another one.</exception>
         public LazerReading Read(string folder, IReadOnlyDictionary<Guid, string> known, CancellationToken cancel = default)
         {
+            ArgumentNullException.ThrowIfNull(known);
+            return ReadOrCount(folder, known, cancel);
+        }
+
+        /// <summary>The same without the songs: it only says how many there are.</summary>
+        /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the reading, or the wait for another one.</exception>
+        public LazerReading Count(string folder, CancellationToken cancel = default) => ReadOrCount(folder, known: null, cancel);
+
+        private LazerReading ReadOrCount(string folder, IReadOnlyDictionary<Guid, string>? known, CancellationToken cancel)
+        {
             RemoveLeftovers(cancel);
             string own = Path.Combine(workFolder, FolderPrefix + Guid.NewGuid().ToString("N"));
             LazerMark? mark = null;

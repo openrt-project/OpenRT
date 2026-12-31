@@ -86,7 +86,7 @@ namespace OpenRT.Tests.Storage
                 "video_start_ticks", "has_custom_hitsounds", "has_storyboard",
                 "audio_entry_name", "background_entry_name", "background_files_json",
                 "timing_points_json", "date_added_ticks",
-                "state", "stamp", "read_by", "audio_is_key_sound", "video_entry_name"
+                "state", "stamp", "read_by", "audio_is_key_sound", "video_entry_name", "stored_files"
             }));
             Assert.That(ReadColumns(conn, "charts"), Is.EquivalentTo(new[]
             {

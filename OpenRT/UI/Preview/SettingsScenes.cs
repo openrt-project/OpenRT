@@ -9,6 +9,7 @@ using OpenRT.Configuration;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Library.OsuLazer;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
@@ -29,6 +30,36 @@ namespace OpenRT.UI.Preview
                 ActiveMode: mode, ActiveKeymode: () => mode() == GameMode.Vsrg ? KeymodeKey.Vsrg(4) : KeymodeKey.Typing,
                 OpenRulesets: () => { });
 
+        /// <summary>
+        /// How the osu!lazer library can be, each with the word that names its picture's file: what its row says and whether it is
+        /// a switch or a button follow from it.
+        /// </summary>
+        internal static IEnumerable<(string File, LazerStatus Library, bool CanPickFiles)> OsuLazerStates()
+        {
+            const string Folder = "/songs/osu";
+            const int Songs = 1234;
+            var on = new LazerChoice(true, null, Folder);
+            var found = new LazerLocation(LazerPresence.Found, Folder);
+            var none = new LazerLocation(LazerPresence.None, null);
+            yield return ("off", new LazerStatus(LazerChoice.None, found, Songs, null), true);
+            yield return ("on", new LazerStatus(on, found, Songs, null), true);
+            yield return ("missing", new LazerStatus(LazerChoice.None, none, null, null), true);
+            yield return ("no-picker", new LazerStatus(LazerChoice.None, none, null, null), false);
+            yield return ("away", new LazerStatus(on, new LazerLocation(LazerPresence.Away, Folder), null, null), true);
+            yield return ("other-version", new LazerStatus(on, found, Songs, LazerOutcome.OtherLayout), true);
+            yield return ("damaged", new LazerStatus(on, found, Songs, LazerOutcome.Unreadable), true);
+        }
+
+        /// <summary><paramref name="environment"/> with the rows of the song folders, the osu!lazer library among them.</summary>
+        internal static SettingsEnvironment WithOsuLazer(SettingsEnvironment environment, LazerStatus library, bool canPickFiles) => environment with
+        {
+            CanPickFiles = () => canPickFiles,
+            AddExternalFolder = () => { },
+            OsuLazer = () => library,
+            SwitchOsuLazer = () => { },
+            ChooseOsuLazerFolder = () => { }
+        };
+
         public static IEnumerable<PreviewScene> All(UiSkin shipped, UiImageCache images, AudioManager audio, string storageRoot)
         {
             var black = new RgbaFloat(0f, 0f, 0f, 1f);
@@ -38,7 +69,8 @@ namespace OpenRT.UI.Preview
 
             // Each scene has its own settings and surface, so what one sets up does not show in the next.
             PreviewScene Panel(string name, ThemeMode mode, Action<SettingsSidebar> arrange, MenuRailStyle rail = MenuRailStyle.IconsAndLabels,
-                GameMode game = GameMode.Typing, bool headerList = false, uint width = UiCapture.Width, uint height = UiCapture.Height)
+                GameMode game = GameMode.Typing, bool headerList = false, uint width = UiCapture.Width, uint height = UiCapture.Height,
+                Func<SettingsEnvironment, SettingsEnvironment>? with = null)
             {
                 var theme = PreviewTheme.For(shipped, new UiPreferences { Mode = mode });
                 return new PreviewScene($"settings-{name}", black, r =>
@@ -46,7 +78,8 @@ namespace OpenRT.UI.Preview
                     var skins = new SkinManager(skinsDirectory);
                     skins.InterfaceMode.Value = mode;
                     skins.MenuRail.Value = rail;
-                    var panel = new SettingsSidebar(Environment(skins, audio, shipped, () => game), () => { }, (_, _) => { });
+                    var environment = Environment(skins, audio, shipped, () => game);
+                    var panel = new SettingsSidebar(with?.Invoke(environment) ?? environment, () => { }, (_, _) => { });
                     arrange(panel);
                     var modes = headerList ? MenuRailScenes.TwelveModes : MenuRailScenes.FourModes;
                     var view = MenuRailScenes.Build(charts, modes, game == GameMode.Vsrg ? 1 : 0, rail) with
@@ -135,6 +168,13 @@ namespace OpenRT.UI.Preview
             // The button to the full page is the second from the panel's right edge, centred on the title line.
             yield return Panel("panel-light-expand-tooltip", light, panel =>
                 panel.PointerMoved(new Vector2(panelRect.Right - 28f - 42f - 16f - 21f, panelRect.Y + 37f), 0));
+            foreach (var (file, library, canPickFiles) in OsuLazerStates())
+            {
+                yield return Panel($"panel-light-osu-lazer-{file}", light, panel => panel.SetQuery(Texts.Settings.OsuLazerLibrary()),
+                    with: environment => WithOsuLazer(environment, library, canPickFiles));
+            }
+            yield return Panel("panel-light-osu-lazer-window-1280x720", light, panel => panel.SelectSection(Texts.Settings.SectionBringOver()), width: 1280, height: 720,
+                with: environment => WithOsuLazer(environment, OsuLazerStates().Single(state => state.File == "away").Library, canPickFiles: true));
             yield return Panel("panel-light-header-list", light, _ => { }, headerList: true);
             yield return Panel("panel-light-window-1280x720", light, _ => { }, width: 1280, height: 720);
             yield return Panel("panel-light-window-4x3", light, _ => { }, rail: MenuRailStyle.IconsOnly, width: 1440, height: 1080);

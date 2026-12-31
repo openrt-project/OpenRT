@@ -57,6 +57,9 @@ namespace OpenRT
             /// <summary>Whether the reading ended in a fault, so that these are the songs that were there before.</summary>
             public bool Failed { get; init; }
 
+            /// <summary>The songs that are not among these and have not gone (<see cref="SongLibrary.HiddenSongs"/>).</summary>
+            public IReadOnlySet<string>? Hidden { get; init; }
+
             /// <summary>Whether it is shown though the question has changed, because making it ready again failed.</summary>
             public bool ShownAsMade { get; init; }
         }
@@ -79,8 +82,12 @@ namespace OpenRT
         /// Reads the chart library in the background, after stopping a scan that still runs. Songs reach the update thread
         /// in portions while the rest is read, and <see cref="ShowLibrary"/> takes each.
         /// </summary>
-        private void DiscoverBeatmaps()
+        private void DiscoverBeatmaps() => ReadLibrary(onlyOsuLazer: false);
+
+        /// <param name="onlyOsuLazer">Whether only the songs of osu!lazer are looked at and the others stay as they are.</param>
+        private void ReadLibrary(bool onlyOsuLazer)
         {
+            osuLazerDue = false;
             libraryStop?.Cancel();
             var stop = libraryStop = new CancellationTokenSource();
             int scan = Interlocked.Increment(ref libraryScan);
@@ -109,7 +116,7 @@ namespace OpenRT
                     var sets = songLibrary.Load(Report, portions == null ? null : portion =>
                     {
                         if (portions.Add(portion) is { } shown) Hand(PrepareLibrary(scan, shown, final: false, everyFolderPresent: false));
-                    }, stop.Token);
+                    }, stop.Token, onlyOsuLazer);
                     // A list cut short, by closing or by a newer scan, is not the library: taken for it, the songs not yet read
                     // would look renamed or gone.
                     if (stop.IsCancellationRequested || songLibrary.Stopped) return;
@@ -119,7 +126,7 @@ namespace OpenRT
                     // Before the rows are made, which can be in the order of these dates.
                     dateAdded.Clear();
                     // Likes follow renamed songs only when the list holds every song there is.
-                    Hand(PrepareLibrary(scan, sets, final: true, songLibrary.LastScanWhole && SongFoldersPresent()));
+                    Hand(PrepareLibrary(scan, sets, final: true, songLibrary.LastScanWhole && SongFoldersPresent()) with { Hidden = songLibrary.HiddenSongs });
                     if (scan == Volatile.Read(ref libraryScan)) libraryReading = new LibraryReading(latest, null, startedMs, Running: false);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -178,7 +185,12 @@ namespace OpenRT
         {
             try
             {
-                Hand(PrepareLibrary(stale.Scan, stale.Sets, stale.Final, stale.EveryFolderPresent) with { Order = stale.Order, Failed = stale.Failed });
+                Hand(PrepareLibrary(stale.Scan, stale.Sets, stale.Final, stale.EveryFolderPresent) with
+                {
+                    Order = stale.Order,
+                    Failed = stale.Failed,
+                    Hidden = stale.Hidden
+                });
             }
             catch (Exception ex)
             {
@@ -320,7 +332,7 @@ namespace OpenRT
             if (!final) return;
 
             updateWatch?.Step("library music list");
-            musicPlayer.LibraryLoaded(sets, library.EveryFolderPresent && UnlistedSongsAreGone);
+            musicPlayer.LibraryLoaded(sets, library.EveryFolderPresent && UnlistedSongsAreGone, library.Hidden);
             if (!library.Failed && (firstLoad || libraryRefreshRequested))
             {
                 int difficulties = sets.Sum(s => s.Difficulties.Count);

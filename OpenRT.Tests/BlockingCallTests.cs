@@ -26,6 +26,7 @@ namespace OpenRT.Tests
                 "AccountService.TakeLoaded -> Task`1.get_Result",
                 "AccountService.Update -> Task`1.get_Result",
                 "ChartSoundLoader.Update -> Task`1.get_Result",
+                "Game.TakeOsuLazerFolder -> Task`1.get_Result",
                 "Game.UpdateDroppedFiles -> Task`1.get_Result",
                 "Game.UpdateSettingsImport -> Task`1.get_Result",
                 "MapPreviewPlayer.Play -> Task`1.get_Result",
@@ -38,9 +39,9 @@ namespace OpenRT.Tests
             ("One file or folder of the game, once, when the player asks for it: adding a song folder, importing or saving "
                 + "a skin or a rule set, exporting a replay, reloading the words or the looks. None grows with the library.", new[]
             {
-                "ChartLibrary.ChangeExternalFolders -> File.Copy",
-                "ChartLibrary.ChangeExternalFolders -> File.Delete",
-                "ChartLibrary.ChangeExternalFolders -> File.WriteAllText",
+                "ChartLibrary.ChangeSettings -> File.Copy",
+                "ChartLibrary.ChangeSettings -> File.Delete",
+                "ChartLibrary.ChangeSettings -> File.WriteAllText",
                 "FileReplacement.Move -> Thread.Sleep",
                 "FluentFiles.Read -> Directory.GetFiles",
                 "FluentFiles.Read -> File.ReadAllText",

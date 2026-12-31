@@ -49,7 +49,7 @@ dotnet test OpenRT.slnx --configuration Release --filter TestCategory=Performanc
 | `AFrameOfADenseChartByBeatTakesNoLongerThanByLane` | A frame of a dense Mania chart colored by beat: under 1.1 times the frame by lane |
 | `TheFirstQuestionAboutALargeLibraryDoesNotHoldItsCaller` | Asking whether the library of 20,000 charts has a listed map, right after it was read again: under 1 ms |
 
-`TimeTheDrawThreadSpendsOnANewSearchAndAScroll`, in the same category, holds nothing to a number: it prints what the draw call of the page of maps takes for the first frame of a new search and for the frames of a scroll, to compare two runs on one machine.
+`TimeTheDrawThreadSpendsOnANewSearchAndAScroll`, in the same category, holds nothing to a number: it prints what the draw call of the page of maps takes for the first frame of a new search and for the frames of a scroll, to compare two runs on one machine. `TimeAScanOfThirtyThousandSetsWithNothingChanged` does the same for an osu!lazer library: what a start, a look for changes and one new set cost in time and memory.
 
 The fast check still runs what these tests check apart from the time: that a saved play is stored exactly as it was judged, the index plans, the ranking order, that a cold load parses no chart, the rating results, and that a storyboard frame allocates nothing. The search claim has no such counterpart: the fast check does not search a library of that size. The precise wait has its own tests in the fast check, which hold the earliest of 60 waits to half a millisecond.
 

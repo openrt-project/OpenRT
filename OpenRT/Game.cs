@@ -25,6 +25,7 @@ using OpenRT.Graphics;
 using OpenRT.Graphics.Textures;
 using OpenRT.Input;
 using OpenRT.Library;
+using OpenRT.Library.OsuLazer;
 using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Rating.Official;
@@ -651,7 +652,8 @@ namespace OpenRT
             }, note: (title, message) => ErrorDialog.ShowNote(window.SdlWindowHandle, title, message));
             dbWriteQueue = new DatabaseWriteQueue(database);
             libraryStore = new LibraryStore(database, dbWriteQueue);
-            songLibrary = new SongLibrary(dataRoot, libraryStore);
+            if (snapshotDirectory == null) osuLazer = new LazerLibrary(dataRoot);
+            songLibrary = new SongLibrary(dataRoot, libraryStore) { OsuLazer = osuLazer };
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
             ratingCache = new RatingCache(ratingStore, persist: snapshotDirectory == null);
@@ -730,6 +732,7 @@ namespace OpenRT
             // Load default hitsounds & beatmaps
             LoadDefaultSounds();
             DiscoverBeatmaps();
+            WatchOsuLazer();
 
             uiSkins = new UiSkinLibrary(UiSkinLibrary.FindDirectory(dataRoot), watch: true);
             skinGallery = new SkinGallery(uiSkins, images =>
@@ -810,6 +813,10 @@ namespace OpenRT
                 RemoveExternalFolder: RemoveExternalFolderByPath,
                 IsExternalFolderAway: folder => songLibrary.IsAway(folder),
                 FolderNote: SongFolderNote,
+                OsuLazer: osuLazer == null ? null : () => osuLazer.Status,
+                OsuLazerShown: () => osuLazer?.WantCount(),
+                SwitchOsuLazer: SwitchOsuLazer,
+                ChooseOsuLazerFolder: ChooseOsuLazerFolder,
                 OpenRulesets: OpenRulesetManager);
             settingsScreen = new SettingsScreen(settingsEnvironment, CloseSettings, OpenSettingsPanelFromPage)
             {
@@ -1120,6 +1127,7 @@ namespace OpenRT
                 ShowLibrary(library);
             if (libraryTask?.Exception is { } fault) EndFailedReading(fault.GetBaseException());
             updateWatch?.Step("dropped files");
+            UpdateOsuLazer();
             UpdateDroppedFiles();
             TakePendingReplayLoad();
             AnswerCloseRequest();
@@ -4049,7 +4057,7 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// A chart of the library before, as <paramref name="sets"/> has it: in the same archive or song folder, or in the
+        /// A chart of the library before, as <paramref name="sets"/> has it: in the song at the same place, or in the
         /// newer copy that took the song's place. It is the one with the same notes, else the one of the same name, else any
         /// of the song, and one of another keymode only when the song has none of the same. The chart itself while its song
         /// is still in <paramref name="sets"/>, and null when there is none.
@@ -4058,7 +4066,8 @@ namespace OpenRT
         {
             if (set == null || difficulty == null) return null;
             if (sets.Contains(set)) return new ChartListItem(set, difficulty);
-            if (set.Place is not { } place) return null;
+            string place = set.Place;
+            if (place.Length == 0) return null;
             int number = set.Difficulties.IndexOf(difficulty);
 
             // Compared from the first to the last, so that each only decides between charts alike in those before it.
@@ -4099,10 +4108,11 @@ namespace OpenRT
 
             // A scan that still runs is stopped for the new one, so that a folder added or removed meanwhile counts at once.
             // What it has read is kept.
-            if (libraryReloadDue && currentScreen == ScreenState.SongSelect)
+            if ((libraryReloadDue || osuLazerDue) && currentScreen == ScreenState.SongSelect)
             {
+                bool onlyOsuLazer = !libraryReloadDue;
                 libraryReloadDue = false;
-                DiscoverBeatmaps();
+                ReadLibrary(onlyOsuLazer);
             }
 
             UpdateSettingsImport();
@@ -5176,7 +5186,7 @@ namespace OpenRT
         /// cover the whole reload. The first scan only adds songs, so it changes nothing that is playing.
         /// </summary>
         private bool KeepsMusic(BeatmapSet set) =>
-            PlaysSong(set) && currentTrack?.ReadFailed != true && !libraryReloadDue && (!libraryLoading || !libraryApplied);
+            PlaysSong(set) && currentTrack?.ReadFailed != true && !libraryReloadDue && !osuLazerDue && (!libraryLoading || !libraryApplied);
 
         private PreviewLoad? TakeLoadedPreview()
         {
@@ -10861,6 +10871,7 @@ namespace OpenRT
             settings?.Dispose();
             // Stopped first: a list cut short by closing must not be shown as the whole library.
             libraryStop?.Cancel();
+            osuLazerWatch?.Dispose();
             songLibrary?.Dispose();
             ratingCache?.Dispose();
             odRatings?.Dispose();

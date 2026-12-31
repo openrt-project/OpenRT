@@ -22,7 +22,7 @@ namespace OpenRT
         // folder can be taken back, nor when the folders have changed since, nor in a run that met a damaged list, whose
         // folders the player adds again one by one: likes would move to another song for good. A later load finds the same
         // renames again.
-        private bool UnlistedSongsAreGone => !libraryReloadDue && !toldOfUnreadSongFolders && songFolders?.OffersPutBack != true;
+        private bool UnlistedSongsAreGone => !libraryReloadDue && !osuLazerDue && !toldOfUnreadSongFolders && songFolders?.OffersPutBack != true;
 
         // Once in a run of the game: the list is read again with every reload.
         private void TellOfUnreadSongFolders()

@@ -177,9 +177,9 @@ namespace OpenRT.Rating
         internal static string KeyOf(string chartHash, string ratingHash) =>
             string.IsNullOrEmpty(ratingHash) ? chartHash : $"{chartHash}:{ratingHash}";
 
-        /// <summary>The archive (or folder) of a difficulty and its entry in it.</summary>
+        /// <summary>The place of a difficulty's song and its entry in it.</summary>
         internal static string PlaceKeyOf(BeatmapDifficulty difficulty) =>
-            $"{difficulty.ParentSet?.ArchivePath ?? difficulty.ParentSet?.FolderPath}|{difficulty.EntryName ?? difficulty.Name}";
+            $"{difficulty.ParentSet?.Place}|{difficulty.EntryName ?? difficulty.Name}";
 
         /// <summary>The ratings of <paramref name="difficulty"/> when they are known (cheap: one lookup, safe on any thread).</summary>
         public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings)
@@ -908,13 +908,15 @@ namespace OpenRT.Rating
 
         /// <summary>
         /// What a set's ratings were made from: its archive's size and write time, or for a folder set the total size and the
-        /// latest write time of its meta.json and chart files, so an edit rates it again and a chart that failed can recover.
+        /// latest write time of its meta.json and chart files, so an edit rates it again and a chart that failed can recover. A
+        /// song of osu!lazer has a mark of its chart files in place of the write time.
         /// (0, 0) when there is nothing to read.
         /// </summary>
         private static (long Length, long Ticks) Stamp(BeatmapSet set)
         {
             try
             {
+                if (set.StoredFiles is { } stored) return stored.ChartStamp();
                 if (set.ArchivePath != null)
                 {
                     var info = ChartLibrary.ResolveArchiveFile(set.ArchivePath);

@@ -34,6 +34,17 @@ namespace OpenRT.Library
         /// <summary>Whether the player added the directory, so that song settings show how far it is read.</summary>
         public virtual bool IsAddedFolder => false;
 
+        /// <summary><see cref="BeatmapSet.SourceKind"/> of every song from here, or null when the song itself says it.</summary>
+        public virtual int? SourceKind => null;
+
+        /// <summary>Whether a source that <see cref="MustBeThere"/> is there now.</summary>
+        /// <param name="folderIsThere">Whether a folder is there with its songs.</param>
+        public virtual bool IsThere(Func<string, bool> folderIsThere) => folderIsThere(Root);
+
+        /// <summary>What to call a song while the library is read; empty when there is no name for it.</summary>
+        /// <param name="read">The song, or null when it could not be read.</param>
+        public virtual string NameOf(string path, BeatmapSet? read) => Path.GetFileName(path);
+
         /// <summary>
         /// The full paths of the songs, as they are found; none when the directory is not there.
         /// <paramref name="skipped"/> is told of each folder below it that is left out.

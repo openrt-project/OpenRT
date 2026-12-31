@@ -2555,6 +2555,85 @@ namespace OpenRT
             public static partial string AddSongFolder();
 
             /// <summary>
+            /// Where: Settings, section settings-section-bring-over, one setting row, and the title of the toasts about it
+            /// Means: the songs of the game osu!lazer on this computer, which can be played here without copying them. A switch, or the button settings-choose-osu-lazer-folder while the game does not find osu!lazer. .search holds words that find this setting
+            /// Room: name about 38 letters, one line; description about 48 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string OsuLazerLibrary();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-osu-lazer-library
+            /// Means: says what the switch does; shows until the songs are counted
+            /// Room: about 48 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(OsuLazerLibrary), "description")]
+            public static partial string OsuLazerLibraryDescription();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-osu-lazer-library
+            /// Means: how many songs osu!lazer has with charts of osu!mania, whether the switch is on or off; they stay where they are
+            /// Room: about 48 letters a line, 3 lines at most
+            /// </summary>
+            /// <param name="count">a number, such as 1,200</param>
+            [TextPart(nameof(OsuLazerLibrary), "description-songs")]
+            public static partial string OsuLazerSongs(int count);
+
+            /// <summary>
+            /// Where: Settings, under the name settings-osu-lazer-library
+            /// Means: the library was there before and is not now, mostly because its drive is not connected; the songs come back by themselves
+            /// Room: about 48 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(OsuLazerLibrary), "description-away")]
+            public static partial string OsuLazerAway();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-osu-lazer-library
+            /// Means: osu!lazer is newer or older than OpenRT knows, so the songs read before stay and no new ones come
+            /// Room: about 48 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(OsuLazerLibrary), "description-other-version")]
+            public static partial string OsuLazerOtherVersion();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-osu-lazer-library
+            /// Means: the file in which osu!lazer lists its songs could not be read; the songs read before stay
+            /// Room: about 48 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(OsuLazerLibrary), "description-damaged")]
+            public static partial string OsuLazerDamaged();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-osu-lazer-library, beside the button settings-choose-osu-lazer-folder
+            /// Means: osu!lazer is not where it usually is, so the player has to say where
+            /// Room: about 48 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(OsuLazerLibrary), "description-missing")]
+            public static partial string OsuLazerMissing();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-osu-lazer-library
+            /// Means: as .description-missing, where the system has no folder window, so the button does nothing
+            /// Room: about 48 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(OsuLazerLibrary), "description-no-picker")]
+            public static partial string OsuLazerNoPicker();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-osu-lazer-library, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(OsuLazerLibrary), "search")]
+            public static partial string OsuLazerSearch();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-bring-over, the button on the row settings-osu-lazer-library
+            /// Means: opens a folder window
+            /// Room: the button grows with the text; about 20 letters keeps the row readable
+            /// </summary>
+            public static partial string ChooseOsuLazerFolder();
+
+            /// <summary>
             /// Where: Settings, section settings-section-bring-over, one setting row (one per added folder; the line under it is the full path)
             /// Means: one folder the player has added. .search holds words that find this setting in the search box.
             /// Room: name about 38 letters, one line; description about 48 letters a line, 3 lines at most

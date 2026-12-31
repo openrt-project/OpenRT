@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using OpenRT.Formats;
+using OpenRT.Library.OsuLazer;
 
 namespace OpenRT.Beatmaps
 {
@@ -65,7 +66,8 @@ namespace OpenRT.Beatmaps
 
     /// <summary>
     /// One song as it is remembered. An archive stays valid while the file keeps its size and write time, a song folder
-    /// while it keeps its <see cref="Stamp"/>. For a song folder the audio, background and video names are relative to it.
+    /// while it keeps its <see cref="Stamp"/>, and so does a song of <see cref="StoredFiles"/>. For both, the audio, background
+    /// and video names are those inside the song.
     /// </summary>
     public class ChartIndexEntry
     {
@@ -79,7 +81,12 @@ namespace OpenRT.Beatmaps
         public string? BackgroundEntryName { get; set; }
         public List<DifficultySummary> Difficulties { get; set; } = new();
 
+        /// <summary>Whether the song is not one archive file: a folder, or a song of <see cref="StoredFiles"/>.</summary>
         public bool IsFolder { get; set; }
+
+        /// <summary>The files of a song of an osu!lazer library; null for every other song.</summary>
+        public LazerSongFiles? StoredFiles { get; set; }
+
         public StoredSongState State { get; set; }
         public string Stamp { get; set; } = "";
         /// <summary>The build of the game that read the song.</summary>
@@ -98,14 +105,17 @@ namespace OpenRT.Beatmaps
             return entry;
         }
 
-        /// <summary>The entry of a song folder, whose files are named relative to it.</summary>
+        /// <summary>The entry of a song folder or of a song of <see cref="BeatmapSet.StoredFiles"/>, with the names inside the song.</summary>
         public static ChartIndexEntry FromFolder(BeatmapSet set)
         {
             string? InFolder(string? path) =>
-                string.IsNullOrEmpty(path) ? null : Path.GetRelativePath(set.FolderPath, path).Replace(Path.DirectorySeparatorChar, '/');
+                string.IsNullOrEmpty(path) ? null
+                : set.StoredFiles is { } stored ? stored.NameOf(path)
+                : Path.GetRelativePath(set.FolderPath, path).Replace(Path.DirectorySeparatorChar, '/');
 
             var entry = Summarize(set);
             entry.IsFolder = true;
+            entry.StoredFiles = set.StoredFiles;
             entry.AudioIsKeySound = set.AudioIsKeySound;
             entry.AudioEntryName = InFolder(set.AudioFilePath);
             entry.BackgroundEntryName = InFolder(set.BackgroundFilePath);
@@ -161,18 +171,21 @@ namespace OpenRT.Beatmaps
 
         /// <summary>
         /// The set this entry describes, with summaries only (notes load on selection), for the archive or song folder at
-        /// <paramref name="path"/>.
+        /// <paramref name="path"/>, or the song of <see cref="StoredFiles"/>.
         /// </summary>
         public BeatmapSet ToSet(string path)
         {
             string? InFolder(string? name) =>
-                IsFolder && !string.IsNullOrEmpty(name) ? Path.Combine(path, name.Replace('/', Path.DirectorySeparatorChar)) : null;
+                !IsFolder || string.IsNullOrEmpty(name) ? null
+                : StoredFiles != null ? StoredFiles.PathOf(name)
+                : Path.Combine(path, name.Replace('/', Path.DirectorySeparatorChar));
 
             var set = new BeatmapSet
             {
                 ArchivePath = IsFolder ? null : path,
                 ListedFile = IsFolder ? null : (Length, WriteTicks),
-                FolderPath = IsFolder ? path : Path.GetDirectoryName(path) ?? "",
+                FolderPath = StoredFiles != null ? "" : IsFolder ? path : Path.GetDirectoryName(path) ?? "",
+                StoredFiles = StoredFiles,
                 SetKey = SetKey,
                 SourceKind = SourceKind,
                 HasStoryboard = HasStoryboard,

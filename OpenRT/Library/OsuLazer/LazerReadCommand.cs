@@ -40,7 +40,7 @@ namespace OpenRT.Library.OsuLazer
             if (OperatingSystem.IsWindows()) SetErrorMode(NoErrorWindows);
             try
             {
-                var known = JsonSerializer.Deserialize<Dictionary<Guid, string>>(File.ReadAllBytes(Path.Combine(folder, KnownName))) ?? [];
+                var known = JsonSerializer.Deserialize<Dictionary<Guid, string>>(File.ReadAllBytes(Path.Combine(folder, KnownName)));
                 using var list = new LazerList.Writer(Path.Combine(folder, ListName));
                 RealmSongs.Write(Path.Combine(folder, CopyName), known, list);
                 return ExitRead;

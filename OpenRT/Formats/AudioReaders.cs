@@ -45,6 +45,9 @@ namespace OpenRT.Formats
                 return OrtmPackage.Read(files).Map.AudioReader;
             }
 
+            // osu!'s own charts are the only ones there.
+            if (set.StoredFiles != null) return AudioReader.Default;
+
             return ChartImporterRegistry.Default.FindForDirectory(set.FolderPath) switch
             {
                 null => null,

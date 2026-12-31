@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Formats.Importers;
 using OpenRT.Storage;
@@ -11,21 +12,21 @@ using OpenRT.Storage;
 namespace OpenRT.Library
 {
     /// <summary>
-    /// The files of one song, whether they lie in a folder or in an archive. Only the song's own files are listed and
-    /// found, and no file is unpacked before it is read. Use it from one thread at a time, and dispose it to let go of
-    /// an archive.
+    /// The files of one song, whether they lie in a folder, in an archive or under other names among those of other songs. Only
+    /// the song's own files are listed and found, and no file is unpacked before it is read. Use it from one thread at a time,
+    /// and dispose it to let go of an archive.
     /// </summary>
     public interface ISongFiles : IDisposable
     {
-        /// <summary>The file name of the song's folder or of its archive.</summary>
+        /// <summary>The file name of the song's folder or of its archive; empty for a song that has neither.</summary>
         string Name { get; }
 
         /// <summary>Whether the files are packed in an archive, which formats read as one unit.</summary>
         bool IsPacked { get; }
 
         /// <summary>
-        /// The names of the files, with '/' between folders: of a folder the files directly in it, by name; of an archive
-        /// every file, in the archive's order.
+        /// The names of the files, with '/' between folders: of an archive every file, in its order; else the files that lie in
+        /// no folder inside the song, by name or in the order of the list.
         /// </summary>
         IReadOnlyList<string> Names { get; }
 
@@ -112,6 +113,24 @@ namespace OpenRT.Library
             filesOpened++;
             return new FileStream(path, FileMode.Open, FileAccess.Read, Sharing);
         }
+
+        /// <summary>
+        /// The files of a song of the library, wherever it lies, or null when <paramref name="set"/> lies nowhere. It throws what
+        /// <see cref="OpenArchive"/> throws.
+        /// </summary>
+        public static ISongFiles? OpenSong(BeatmapSet set)
+        {
+            ArgumentNullException.ThrowIfNull(set);
+            if (set.StoredFiles is { } stored) return stored.Open();
+            if (set.ArchivePath is { } archive) return OpenArchive(archive);
+            return string.IsNullOrEmpty(set.FolderPath) ? null : OpenFolder(set.FolderPath);
+        }
+
+        /// <summary>
+        /// The files of a song that lie under other names: <paramref name="files"/> gives the path of each name in the song. Of
+        /// two files with one name the first counts. Nothing on the disk is asked before a file is read.
+        /// </summary>
+        internal static ISongFiles OpenListed(IEnumerable<(string Name, string Path)> files) => new ListedFiles(files);
 
         /// <summary>The files of the song folder <paramref name="path"/>. Nothing is listed until it is asked for.</summary>
         /// <param name="listFolder">Lists the entries of one folder; null reads the disk.</param>
@@ -345,6 +364,43 @@ namespace OpenRT.Library
                 return index.Resolve(name) is { } path
                     ? new DiskFile(Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/'), path)
                     : null;
+            }
+
+            public void Dispose() => disposed = true;
+        }
+
+        private sealed class ListedFiles : ISongFiles
+        {
+            private readonly Dictionary<string, string> paths = new(StringComparer.Ordinal);
+            private readonly ChartFolderIndex.EntryNames lookup;
+            private bool disposed;
+
+            public ListedFiles(IEnumerable<(string Name, string Path)> files)
+            {
+                var listed = new List<string>();
+                foreach (var (name, path) in files)
+                {
+                    if (paths.TryAdd(name, path)) listed.Add(name);
+                }
+                Names = listed.Where(name => !name.Contains('/')).ToList();
+                lookup = new ChartFolderIndex.EntryNames(new List<string>(listed));
+            }
+
+            public string Name => "";
+
+            public bool IsPacked => false;
+
+            public IReadOnlyList<string> Names { get; }
+
+            public SongFile? Find(string? name)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                if (string.IsNullOrEmpty(name)) return null;
+
+                string? found = paths.ContainsKey(name) ? name
+                    : ChartImportUtilities.SanitizeRelativeEntryName(name) is { } safe ? lookup.Find(safe)
+                    : null;
+                return found == null ? null : new DiskFile(found, paths[found]);
             }
 
             public void Dispose() => disposed = true;

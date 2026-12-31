@@ -4,6 +4,15 @@ The tables of `playdata.db` in the data folder: songs, ratings, plays, likes, li
 
 In code: `OpenRT/Storage/OpenRtDatabase.cs`, `CurrentSchemaVersion`
 
+## 2026-12-31.6
+
+- Changed: `map_sets` adds `stored_files`.
+- Why: a song of an osu!lazer library has neither a folder nor an archive, so the names and hashes of its files are kept with it.
+- Features: none
+- Old data: databases of 2026-12-31.5 are upgraded in place after a backup copy; existing songs keep their rows with `NULL` in `stored_files`.
+- Examples: OpenRT.Tests/Fixtures/Versions/database/2026-12-31.6/
+- Change: #10
+
 ## 2026-12-31.5
 
 - Changed: `chart_ratings` adds `overall_difficulty`, `tempo_bpm` and `timing_hash`; `plays` changes `rules_version` and `r7_version` to text and adds `chart_rating_version`, `play_rating_version` and `official_rating_version`.

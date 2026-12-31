@@ -7,6 +7,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OpenRT.Formats;
 using OpenRT.Library;
+using OpenRT.Library.OsuLazer;
 using OpenRT.Storage;
 
 namespace OpenRT.Beatmaps
@@ -158,10 +159,70 @@ namespace OpenRT.Beatmaps
             public static SettingsDisk Real { get; } = new(File.ReadAllText, FileReplacement.Move);
         }
 
-        // The change is made to the list as it was read here, once, and saved when it returns true. What saving would drop is
-        // copied to .bad first. A file that cannot be opened, or no copy of it made, stops the change: taken for an empty list,
-        // it would replace the player's folders.
-        private static bool ChangeExternalFolders(string dataRoot, SettingsDisk disk, Func<List<string>, bool> change)
+        private static bool ChangeExternalFolders(string dataRoot, SettingsDisk disk, Func<List<string>, bool> change) =>
+            ChangeSettings(dataRoot, disk, (root, ignored) =>
+            {
+                var folders = FoldersIn(dataRoot, root["externalFolders"], _ => ignored()).Distinct(PathComparer).ToList();
+                if (!change(folders)) return false;
+                root["externalFolders"] = new JArray(folders);
+                return true;
+            });
+
+        /// <summary>
+        /// What the player chose about the songs of osu!lazer, under <c>"osuLazer"</c> in <c>library.json</c>; off without an entry.
+        /// <paramref name="unread"/> is called when library.json, or the entry, cannot be read.
+        /// </summary>
+        internal static LazerChoice OsuLazer(string dataRoot, Action? unread)
+        {
+            var root = ReadSettings(dataRoot, unread, out var report);
+            return ChoiceIn(dataRoot, root?[OsuLazerKey], () => report($"{OsuLazerKey} is not what the game writes"));
+        }
+
+        /// <summary>Changes the player's choice about osu!lazer in one step, without disturbing the rest of library.json, and returns the new one.</summary>
+        /// <exception cref="IOException">library.json cannot be read or written, and is as it was.</exception>
+        /// <exception cref="UnauthorizedAccessException">library.json may not be read or written, and is as it was.</exception>
+        internal static LazerChoice ChangeOsuLazer(string dataRoot, SettingsDisk disk, Func<LazerChoice, LazerChoice> change)
+        {
+            var chosen = LazerChoice.None;
+            ChangeSettings(dataRoot, disk, (root, ignored) =>
+            {
+                var before = ChoiceIn(dataRoot, root[OsuLazerKey], ignored);
+                chosen = change(before);
+                if (chosen == before) return false;
+                var entry = new JObject { ["on"] = chosen.On };
+                if (chosen.Folder != null) entry["folder"] = chosen.Folder;
+                if (chosen.Found != null) entry["found"] = chosen.Found;
+                root[OsuLazerKey] = entry;
+                return true;
+            });
+            return chosen;
+        }
+
+        private const string OsuLazerKey = "osuLazer";
+
+        // An entry that is not wholly understood counts as none: half a choice could show the songs of another library.
+        private static LazerChoice ChoiceIn(string dataRoot, JToken? entry, Action ignored)
+        {
+            if (entry == null || entry.Type == JTokenType.Null) return LazerChoice.None;
+            bool understood = entry is JObject && entry["on"] is null or { Type: JTokenType.Boolean };
+            string? Folder(string key)
+            {
+                if (!understood || entry[key] is not { Type: not JTokenType.Null } named) return null;
+                var folders = FoldersIn(dataRoot, named, _ => understood = false);
+                understood &= named.Type == JTokenType.String;
+                return folders.FirstOrDefault();
+            }
+
+            string? folder = Folder("folder"), found = Folder("found");
+            if (understood) return new LazerChoice(entry.Value<bool?>("on") == true, folder, found);
+            ignored();
+            return LazerChoice.None;
+        }
+
+        // The change is made to the file as it was read here, once, and saved when it returns true; it calls its second argument for
+        // what it cannot read. What saving would drop is copied to .bad first. A file that cannot be opened, or no copy of it made,
+        // stops the change: taken for an empty one, it would replace the player's folders.
+        private static bool ChangeSettings(string dataRoot, SettingsDisk disk, Func<JObject, Action, bool> change)
         {
             string settingsPath = Path.Combine(dataRoot, SettingsFileName);
             lock (LibrarySettingsLock)
@@ -169,11 +230,9 @@ namespace OpenRT.Beatmaps
                 string? fault = null;
                 JObject root = (File.Exists(settingsPath) ? ParseSettings(disk.Read(settingsPath), out fault) : null) ?? new JObject();
                 bool everythingRead = fault == null;
-                var folders = FoldersIn(dataRoot, root["externalFolders"], ignored: _ => everythingRead = false).Distinct(PathComparer).ToList();
-                if (!change(folders)) return false;
+                if (!change(root, () => everythingRead = false)) return false;
 
                 if (!everythingRead) File.Copy(settingsPath, settingsPath + ".bad", overwrite: true);
-                root["externalFolders"] = new JArray(folders);
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!);
                 string tempPath = $"{settingsPath}.{Guid.NewGuid():N}.tmp";
                 try
@@ -258,14 +317,22 @@ namespace OpenRT.Beatmaps
 
         private static List<string> ReadConfiguredFolders(string dataRoot, string propertyName, Action? unread)
         {
-            string settingsPath = Path.Combine(dataRoot, SettingsFileName);
-            if (!File.Exists(settingsPath)) return new List<string>();
+            var root = ReadSettings(dataRoot, unread, out var report);
+            return FoldersIn(dataRoot, root?[propertyName], entry => report($"{propertyName} holds an entry of the kind {entry.Type} that names no folder"));
+        }
 
+        /// <summary>What library.json holds, or null without the file or when it cannot be read.</summary>
+        /// <param name="report">Logs why a part cannot be used, and calls <paramref name="unread"/>.</param>
+        private static JObject? ReadSettings(string dataRoot, Action? unread, out Action<string> report)
+        {
+            string settingsPath = Path.Combine(dataRoot, SettingsFileName);
             void Unread(string reason)
             {
                 Console.WriteLine($"[WARN] ERR_LIBRARY_SETTINGS_INVALID: {settingsPath}: {reason}");
                 unread?.Invoke();
             }
+            report = Unread;
+            if (!File.Exists(settingsPath)) return null;
 
             string text;
             try
@@ -275,11 +342,11 @@ namespace OpenRT.Beatmaps
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Unread(ex.Message);
-                return new List<string>();
+                return null;
             }
             var root = ParseSettings(text, out string? fault);
             if (fault != null) Unread(fault);
-            return FoldersIn(dataRoot, root?[propertyName], entry => Unread($"{propertyName} holds an entry of the kind {entry.Type} that names no folder"));
+            return root;
         }
 
         /// <summary>
