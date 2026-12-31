@@ -485,14 +485,13 @@ namespace OpenRT.Tests
             Assert.That(pack.AudioFileOf(clipOnly), Is.Null);
             Assert.That(BeatmapSet.ClipOf(clipOnly), Is.EqualTo(clip.AudioFilePath));
 
-            var mods = Get<ModManager>("modManager");
-            mods.ToggleMod("double-time");
+            game.SetPlaybackRatePermille(1500);
             Select(clipOnly);
             Assert.That(Track, Is.Not.Null);
             Assert.That(Track!.Length, Is.EqualTo(clipMs).Within(1.0));
             Assert.That(Track.Rate, Is.EqualTo(1.5).Within(1e-6));
 
-            mods.ToggleMod("half-time");
+            game.SetPlaybackRatePermille(750);
             Select(Easy);
             Select(clipOnly);
             Assert.That(Track!.Length, Is.EqualTo(clipMs).Within(1.0));
