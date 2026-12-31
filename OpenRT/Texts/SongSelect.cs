@@ -145,6 +145,13 @@ namespace OpenRT
             /// <param name="value">a length such as 2:23, or a tempo such as 192</param>
             public static partial string BaseValue(string value);
 
+            /// <summary>
+            /// Where: heading of the timing offset box under the details of a song
+            /// Means: the per-difficulty audio offset saved for the chosen difficulty, adjusted with the minus and plus buttons
+            /// Room: about 18 letters
+            /// </summary>
+            public static partial string LocalOffset();
+
             // ---------------------------------------------------------------- rows of the list
 
             /// <summary>

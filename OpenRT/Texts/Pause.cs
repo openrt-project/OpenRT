@@ -67,6 +67,13 @@ namespace OpenRT
             /// Room: about 35 letters, one line
             /// </summary>
             public static partial string ContinueSilently();
+
+            /// <summary>
+            /// Where: pause menu, label on the left of the timing offset stepper below the buttons
+            /// Means: names the per-difficulty audio offset that the stepper adjusts for this difficulty
+            /// Room: about 18 letters, one line
+            /// </summary>
+            public static partial string LocalOffsetLabel();
         }
     }
 }

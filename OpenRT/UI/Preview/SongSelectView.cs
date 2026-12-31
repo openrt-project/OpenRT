@@ -322,7 +322,8 @@ namespace OpenRT.UI.Preview
         bool ModeMenuLayouts = false,
         int PlaybackRatePermille = PlaybackSpeed.DefaultPermille,
         bool SpeedChipHovered = false,
-        bool AllSpeedsScores = false);
+        bool AllSpeedsScores = false,
+        int? LocalOffsetMs = null);
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
@@ -376,6 +377,10 @@ namespace OpenRT.UI.Preview
         public const string ModeChoiceAction = "mode-choice";
         public const string ModeToggleAction = "mode-toggle";
         public const string ModeMenuAreaAction = "mode-menu-area";
+        public const string OffsetAreaAction = "offset-area";
+        public const string OffsetDecreaseAction = "offset-decrease";
+        public const string OffsetResetAction = "offset-reset";
+        public const string OffsetIncreaseAction = "offset-increase";
 
         /// <summary>Whether <paramref name="action"/> is a row of a list of modes that can be picked.</summary>
         public static bool IsModeRow(string action) => action is ModeChoiceAction or ModeToggleAction;

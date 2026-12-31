@@ -19,6 +19,9 @@ namespace OpenRT.Input
         /// <summary>Maps a window point onto a canvas of the given size letterboxed into the window.</summary>
         Vector2 ToCanvas(Vector2 windowPoint, float canvasWidth, float canvasHeight);
 
+        /// <summary>Modifier keys held for the pointer or wheel event currently being routed.</summary>
+        ModifierKeys CurrentModifiers => ModifierKeys.None;
+
         // ---------------------------------------------------------------- global shortcuts
 
         /// <summary>Takes a screenshot of the next frame.</summary>
@@ -204,6 +207,12 @@ namespace OpenRT.Input
         /// <summary>Moves across top-bar controls with <paramref name="modifiers"/> held; defaults to <see cref="MoveSongSelectTopControl(int)"/>.</summary>
         bool MoveSongSelectTopControl(int direction, ModifierKeys modifiers) => MoveSongSelectTopControl(direction);
 
+        /// <summary>Adjusts the selected difficulty's local audio offset when focused on the Song Select offset stepper (Left/Right); false otherwise.</summary>
+        bool AdjustFocusedSongSelectOffset(int deltaMs) => false;
+
+        /// <summary>Adjusts the selected difficulty's local audio offset when the wheel turns over the Song Select offset tile; false otherwise.</summary>
+        bool TryScrollSongSelectOffset(float notches, Vector2 windowPoint) => false;
+
         /// <summary>Opens or closes the profile page.</summary>
         void ToggleProfile() { }
 
@@ -296,5 +305,11 @@ namespace OpenRT.Input
 
         /// <summary>Closes the pause menu and lets the play carry on from the moment it stopped.</summary>
         void ResumePlay();
+
+        /// <summary>Adjusts the current difficulty's local audio offset by <paramref name="deltaMs"/> from the pause menu.</summary>
+        void AdjustPauseBeatmapOffset(int deltaMs) { }
+
+        /// <summary>Resets the current difficulty's local audio offset to 0 ms from the pause menu.</summary>
+        void ResetPauseBeatmapOffset() { }
     }
 }

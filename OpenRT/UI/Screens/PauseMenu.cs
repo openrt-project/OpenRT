@@ -5,6 +5,7 @@ using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Input;
+using OpenRT.Storage;
 using OpenRT.UI.Kit;
 
 namespace OpenRT.UI.Screens
@@ -28,6 +29,14 @@ namespace OpenRT.UI.Screens
 
         /// <summary>The device the sound came from has stopped.</summary>
         SoundStopped
+    }
+
+    /// <summary>Which part of the pause menu's local offset control was clicked.</summary>
+    public enum PauseOffsetControl
+    {
+        Decrease,
+        Reset,
+        Increase
     }
 
     /// <summary>
@@ -59,6 +68,12 @@ namespace OpenRT.UI.Screens
         private const float CauseHeight = 34f;
         private const float ButtonHeight = 56f;
         private const float ButtonStep = 76f;
+        private const float OffsetRowGap = 20f;
+        private const float OffsetRowHeight = 44f;
+        private const float OffsetButtonWidth = 38f;
+        private const float OffsetValueWidth = 96f;
+        private const float OffsetControlHeight = 36f;
+        private const float OffsetControlGap = 6f;
         private const float HintGap = 36f;
         private const float HintHeight = 26f;
         private const float HintSpacing = 28f;
@@ -86,6 +101,8 @@ namespace OpenRT.UI.Screens
         private PauseCause cause;
         private bool noOutput;
         private double keysFromMs = double.NegativeInfinity;
+        private bool showLocalOffset;
+        private int localOffsetMs;
 
         /// <summary>Whether the menu stands for a play whose music can no longer be read, which has no Resume.</summary>
         public bool MusicLost => Cause == PauseCause.MusicLost;
@@ -106,6 +123,30 @@ namespace OpenRT.UI.Screens
             {
                 lock (sync) return noOutput;
             }
+        }
+
+        /// <summary>Whether the local beatmap audio offset row is shown (live gameplay on an identified difficulty).</summary>
+        public bool ShowLocalOffset
+        {
+            get
+            {
+                lock (sync) return showLocalOffset && cause != PauseCause.MusicLost;
+            }
+        }
+
+        /// <summary>Current local beatmap audio offset in milliseconds shown on the pause menu.</summary>
+        public int LocalOffsetMs
+        {
+            get
+            {
+                lock (sync) return localOffsetMs;
+            }
+        }
+
+        /// <summary>Updates the displayed local beatmap audio offset (clamped to <c>[-500, +500]</c> ms).</summary>
+        public void SetLocalOffset(int offsetMs)
+        {
+            lock (sync) localOffsetMs = ChartStateStore.ClampAudioOffset(offsetMs);
         }
 
         /// <summary>Whether a key pressed at <paramref name="timestampMs"/> may answer the menu (<see cref="KeyDelayMs"/>).</summary>
@@ -142,7 +183,9 @@ namespace OpenRT.UI.Screens
         /// <summary>Puts the focus on the first button and forgets the pointer, for a menu that opens anew.</summary>
         /// <param name="reason">Why the play is paused.</param>
         /// <param name="nowMs">When the menu opens, on the clock of the key presses.</param>
-        public void Reset(PauseCause reason = PauseCause.Player, double nowMs = 0.0)
+        /// <param name="showLocalOffset">Whether to display the per-difficulty local offset stepper.</param>
+        /// <param name="localOffsetMs">Current local audio offset in milliseconds.</param>
+        public void Reset(PauseCause reason = PauseCause.Player, double nowMs = 0.0, bool showLocalOffset = false, int localOffsetMs = 0)
         {
             lock (sync)
             {
@@ -151,6 +194,8 @@ namespace OpenRT.UI.Screens
                 keysFromMs = reason == PauseCause.Player ? double.NegativeInfinity : nowMs + KeyDelayMs;
                 focus = reason == PauseCause.MusicLost ? 1 : 0;
                 hover = null;
+                this.showLocalOffset = showLocalOffset && reason != PauseCause.MusicLost;
+                this.localOffsetMs = ChartStateStore.ClampAudioOffset(localOffsetMs);
             }
         }
 
@@ -196,15 +241,57 @@ namespace OpenRT.UI.Screens
             return null;
         }
 
-        private static float CardHeight =>
+        /// <summary>The local offset control under <paramref name="canvasPoint"/>, or null when hidden or over none.</summary>
+        public PauseOffsetControl? OffsetControlAt(Vector2 canvasPoint)
+        {
+            if (!ShowLocalOffset) return null;
+            var (dec, val, inc) = OffsetControlRects();
+            if (dec.Contains(canvasPoint)) return PauseOffsetControl.Decrease;
+            if (val.Contains(canvasPoint)) return PauseOffsetControl.Reset;
+            if (inc.Contains(canvasPoint)) return PauseOffsetControl.Increase;
+            return null;
+        }
+
+        /// <summary>Whether <paramref name="canvasPoint"/> lies over the visible local offset row.</summary>
+        public bool IsOverOffsetRow(Vector2 canvasPoint) => ShowLocalOffset && OffsetRowRect.Contains(canvasPoint);
+
+        private static float BaseCardHeight =>
             CardPadding + TitleHeight + TitleGap + ButtonStep * (Buttons.Length - 1) + ButtonHeight + HintGap + HintHeight + CardPadding;
 
-        private static RectangleF Card => new((CanvasWidth - CardWidth) / 2f, (CanvasHeight - CardHeight) / 2f - 20f, CardWidth, CardHeight);
+        private static float CardTop => (CanvasHeight - BaseCardHeight) / 2f - 20f;
+
+        private static RectangleF CardFor(bool withOffset) => new(
+            (CanvasWidth - CardWidth) / 2f,
+            CardTop,
+            CardWidth,
+            BaseCardHeight + (withOffset ? OffsetRowGap + OffsetRowHeight : 0f));
+
+        private static RectangleF Card => CardFor(false);
 
         private static RectangleF ButtonRect(int index)
         {
             var card = Card;
             return new RectangleF(card.X + CardPadding, card.Y + CardPadding + TitleHeight + TitleGap + index * ButtonStep, card.Width - CardPadding * 2f, ButtonHeight);
+        }
+
+        private static RectangleF OffsetRowRect
+        {
+            get
+            {
+                var card = Card;
+                float y = ButtonRect(Buttons.Length - 1).Bottom + OffsetRowGap;
+                return new RectangleF(card.X + CardPadding, y, card.Width - CardPadding * 2f, OffsetRowHeight);
+            }
+        }
+
+        private static (RectangleF Decrease, RectangleF Value, RectangleF Increase) OffsetControlRects()
+        {
+            var row = OffsetRowRect;
+            float ctrlY = row.Y + (row.Height - OffsetControlHeight) / 2f;
+            var inc = new RectangleF(row.Right - OffsetButtonWidth, ctrlY, OffsetButtonWidth, OffsetControlHeight);
+            var val = new RectangleF(inc.X - OffsetControlGap - OffsetValueWidth, ctrlY, OffsetValueWidth, OffsetControlHeight);
+            var dec = new RectangleF(val.X - OffsetControlGap - OffsetButtonWidth, ctrlY, OffsetButtonWidth, OffsetControlHeight);
+            return (dec, val, inc);
         }
 
         /// <summary>Dims the play over the whole window and draws the menu card on it, as <see cref="Paint"/> does.</summary>
@@ -221,13 +308,24 @@ namespace OpenRT.UI.Screens
         public void Paint(UiPainter p, bool ringVisible)
         {
             var c = p.Skin.Colours;
-            var card = Card;
-
             PauseCause shown;
             bool silent;
-            lock (sync) (shown, silent) = (cause, noOutput);
+            bool withOffset;
+            int offsetMs;
+            string focused;
+            Vector2? pointer;
+            lock (sync)
+            {
+                shown = cause;
+                silent = noOutput;
+                withOffset = showLocalOffset && cause != PauseCause.MusicLost;
+                offsetMs = localOffsetMs;
+                focused = Buttons[focus].Action.ToString();
+                pointer = hover;
+            }
             bool lost = shown == PauseCause.MusicLost;
             bool soundStopped = shown == PauseCause.SoundStopped;
+            var card = CardFor(withOffset);
             if (soundStopped) card = new RectangleF(card.X, card.Y - CauseHeight, card.Width, card.Height + CauseHeight);
             p.Panel(card);
 
@@ -257,16 +355,41 @@ namespace OpenRT.UI.Screens
                 targets.AddHover(target);
             }
 
-            string focused;
-            Vector2? pointer;
-            lock (sync)
+            if (withOffset)
             {
-                focused = Buttons[focus].Action.ToString();
-                pointer = hover;
+                var row = OffsetRowRect;
+                float cy = row.Y + row.Height / 2f;
+                p.TextMiddle(Texts.Pause.LocalOffsetLabel(), row.X, cy, 16f, c.Muted, FontFace.Text, FontWeight.Medium);
+
+                var (dec, val, inc) = OffsetControlRects();
+                float depth = p.PanelDepth(true);
+                float radius = p.Skin.Shape.Radius;
+                p.Button(dec, "-");
+                p.Panel(val, raised: true);
+                var valueColor = offsetMs != 0
+                    ? c.AccentOn(p.PanelFace(raised: true).Fill, UiContrastCheck.NormalText)
+                    : c.Text;
+                p.TextMiddle(
+                    ChartStateStore.FormatSignedMilliseconds(offsetMs),
+                    val.X + val.Width / 2f,
+                    val.Y + val.Height / 2f,
+                    16f,
+                    valueColor,
+                    p.Skin.Type.NumberFace,
+                    FontWeight.SemiBold,
+                    TextAlign.Centre,
+                    tabular: true);
+                p.Button(inc, "+");
+
+                targets.AddHover(new FocusTarget(dec, radius, depth));
+                targets.AddHover(new FocusTarget(val, radius, depth));
+                targets.AddHover(new FocusTarget(inc, radius, depth));
             }
+
             targets.Paint(p, focused, ringVisible, pointer);
 
-            float hintsY = ButtonRect(Buttons.Length - 1).Bottom + HintGap + HintHeight / 2f;
+            float lastContentBottom = withOffset ? OffsetRowRect.Bottom : ButtonRect(Buttons.Length - 1).Bottom;
+            float hintsY = lastContentBottom + HintGap + HintHeight / 2f;
             var hints = lost ? LostHints : Hints;
             float total = -HintSpacing;
             foreach (var (key, label) in hints) total += p.KeyHintWidth(key, label()) + HintSpacing;

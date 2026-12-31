@@ -109,7 +109,10 @@ namespace OpenRT.Input
             if (e.Key is Key.Left or Key.Right)
             {
                 int direction = e.Key == Key.Left ? -1 : 1;
-                if (Host.MoveSongSelectTopControl(direction, e.Modifiers) || Host.MoveSongSelectDifficulty(direction) || Host.MoveSongSelectScoreMode(direction)) return true;
+                bool fine = e.Modifiers.HasFlag(ModifierKeys.Alt) || e.Modifiers.HasFlag(ModifierKeys.Shift);
+                int offsetDelta = direction * (fine ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs);
+                if (Host.MoveSongSelectTopControl(direction, e.Modifiers) || Host.MoveSongSelectDifficulty(direction)
+                    || Host.AdjustFocusedSongSelectOffset(offsetDelta) || Host.MoveSongSelectScoreMode(direction)) return true;
             }
 
             if (!Host.IsSongSelectRulesetMenuOpen && (e.Modifiers & (ModifierKeys.Alt | ModifierKeys.Gui)) == 0)
@@ -249,7 +252,7 @@ namespace OpenRT.Input
         public override bool HandleWheel(float notches, Vector2 point, ModifierKeys modifiers)
         {
             if (!Host.IsSongSelectHeaderPopupOpen && Host.TryStepSongSelectSpeedWheel(notches, point, modifiers)) return true;
-            if (!Host.TryScrollSongSelectScores(notches, point))
+            if (!Host.TryScrollSongSelectOffset(notches, point) && !Host.TryScrollSongSelectScores(notches, point))
                 Host.ScrollSongList(notches);
             return true;
         }

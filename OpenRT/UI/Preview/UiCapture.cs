@@ -514,7 +514,8 @@ namespace OpenRT.UI.Preview
                 ShowPersistentHeader: true,
                 UserPill: SongSelectUserPill.Build(say("Player"), KeymodeKey.Vsrg(4), 14.82),
                 ScoringPopover: popover,
-                EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Vsrg(4)));
+                EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Vsrg(4)),
+                LocalOffsetMs: 0);
         }
 
         public static void DrawRulesetManagerPreview(

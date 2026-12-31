@@ -42,6 +42,9 @@ namespace OpenRT.UI.Screens
         /// <summary>The difficulty buttons under the song's details; Left and Right move over them and Enter or Space chooses one.</summary>
         Difficulties,
 
+        /// <summary>The per-difficulty local offset stepper in the song's details; Left and Right adjust it and Enter or Space resets it.</summary>
+        LocalOffset,
+
         /// <summary>The chosen-speed | All speeds segmented toggle in the "Scores" panel; Left and Right switch scopes.</summary>
         ScoreScope,
 
@@ -104,7 +107,8 @@ namespace OpenRT.UI.Screens
         double? BackdropDim = null,
         LaneLayouts? Layouts = null,
         int PlaybackRatePermille = PlaybackSpeed.DefaultPermille,
-        bool AllSpeedsScores = false);
+        bool AllSpeedsScores = false,
+        int? LocalOffsetMs = null);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in
@@ -161,6 +165,7 @@ namespace OpenRT.UI.Screens
         private int tabCount;
         private int activeTab;
         private bool hasRulesetSwitcher;
+        private bool hasLocalOffset;
         // Whether the menu rail is drawn, the entry it highlights, and the entry the keyboard focus is on.
         private bool hasRail;
         private RailDestination railActive;
@@ -408,8 +413,8 @@ namespace OpenRT.UI.Screens
 
         private List<SongSelectFocus> BuildFocusOrderLocked()
         {
-            // Tabs, Ruleset, ScoreScope, ScoreMode, and Scores join Tab order only when visible so single-mode/empty-DB states keep exact Tab counts.
-            var order = new List<SongSelectFocus>(11);
+            // Tabs, Ruleset, LocalOffset, ScoreScope, ScoreMode, and Scores join Tab order only when visible so single-mode/empty-DB states keep exact Tab counts.
+            var order = new List<SongSelectFocus>(12);
             if (hasRail) order.Add(SongSelectFocus.Rail);
             if (tabCount > 1) order.Add(SongSelectFocus.Tabs);
             if (hasRulesetSwitcher) order.Add(SongSelectFocus.Ruleset);
@@ -418,6 +423,7 @@ namespace OpenRT.UI.Screens
             // With the rail, Settings is one of its entries.
             if (!hasRail) order.Add(SongSelectFocus.Settings);
             if (pillCount > 0) order.Add(SongSelectFocus.Difficulties);
+            if (hasLocalOffset) order.Add(SongSelectFocus.LocalOffset);
             if (HasScoreScopeLocked()) order.Add(SongSelectFocus.ScoreScope);
             if (HasScoreModeLocked()) order.Add(SongSelectFocus.ScoreMode);
             if (HasScoresLocked()) order.Add(SongSelectFocus.Scores);
@@ -718,6 +724,8 @@ namespace OpenRT.UI.Screens
                 focusStop = SongSelectFocus.List;
             if (focusStop == SongSelectFocus.Ruleset && !hasRulesetSwitcher)
                 focusStop = SongSelectFocus.List;
+            if (focusStop == SongSelectFocus.LocalOffset && !hasLocalOffset)
+                focusStop = SongSelectFocus.List;
             if (focusStop == SongSelectFocus.Scores && !HasScoresLocked())
                 focusStop = HasScoreModeLocked() ? SongSelectFocus.ScoreMode : (HasScoreScopeLocked() ? SongSelectFocus.ScoreScope : SongSelectFocus.List);
             if (focusStop == SongSelectFocus.ScoreMode && !HasScoreModeLocked())
@@ -1004,6 +1012,31 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>Synchronizes whether the per-difficulty local offset tile is interactive in Tab order.</summary>
+        public void SyncLocalOffset(bool available)
+        {
+            lock (sync)
+            {
+                hasLocalOffset = available;
+                DemoteInvalidScoreFocusLocked();
+            }
+        }
+
+        /// <summary>Whether <paramref name="canvasPoint"/> lies over the Song Select local offset tile or its buttons.</summary>
+        public bool IsOverLocalOffset(Vector2 canvasPoint)
+        {
+            foreach (var hit in drawn.Hits)
+            {
+                if (hit.Action is SongSelectHit.OffsetAreaAction or SongSelectHit.OffsetDecreaseAction
+                        or SongSelectHit.OffsetResetAction or SongSelectHit.OffsetIncreaseAction
+                    && hit.Rect.Contains(canvasPoint))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>Whether <paramref name="canvasPoint"/> lies over the "Your best" scores panel or its controls.</summary>
         public bool IsOverScores(Vector2 canvasPoint)
         {
@@ -1198,8 +1231,8 @@ namespace OpenRT.UI.Screens
         public (SongSelectHit Hit, ChartListItem? Item)? HitAt(Vector2 canvasPoint)
         {
             var frame = drawn;
-            // Specific controls win over their enclosing list, scores viewport, or speed chip container regardless of insertion order.
-            foreach (var hit in frame.Hits.Where(h => h.Action is not (SongSelectHit.ListAction or SongSelectHit.ScoresAreaAction or SongSelectHit.SpeedChipAreaAction)).Reverse())
+            // Specific controls win over their enclosing list, scores viewport, speed chip, or offset tile rectangles regardless of insertion order.
+            foreach (var hit in frame.Hits.Where(h => h.Action is not (SongSelectHit.ListAction or SongSelectHit.ScoresAreaAction or SongSelectHit.SpeedChipAreaAction or SongSelectHit.OffsetAreaAction)).Reverse())
             {
                 if (!hit.Rect.Contains(canvasPoint)) continue;
                 ChartListItem? item = null;
@@ -1215,6 +1248,8 @@ namespace OpenRT.UI.Screens
             }
             if (frame.Hits.FirstOrDefault(h => h.Action == SongSelectHit.SpeedChipAreaAction && h.Rect.Contains(canvasPoint)) is { Action: not null } speedArea)
                 return (speedArea, null);
+            if (frame.Hits.FirstOrDefault(h => h.Action == SongSelectHit.OffsetAreaAction && h.Rect.Contains(canvasPoint)) is { Action: not null } offsetArea)
+                return (offsetArea, null);
             if (frame.Hits.FirstOrDefault(h => h.Action == SongSelectHit.ScoresAreaAction && h.Rect.Contains(canvasPoint)) is { Action: not null } scoresArea)
                 return (scoresArea, null);
             return frame.Hits.FirstOrDefault(h => h.Action == SongSelectHit.ListAction && h.Rect.Contains(canvasPoint)) is { Action: not null } list
@@ -1314,6 +1349,7 @@ namespace OpenRT.UI.Screens
                     }
                 }
                 hasRulesetSwitcher = input.ScoringPopover != null || !string.IsNullOrWhiteSpace(input.ActiveRulesetLabel);
+                hasLocalOffset = hasLibrary && input.LocalOffsetMs.HasValue;
                 SyncScoresLocked(
                     scores.Count,
                     input.ScoreState,
@@ -1342,7 +1378,8 @@ namespace OpenRT.UI.Screens
                     RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip, BackdropDim: input.BackdropDim,
                     ModeMenuLayouts: modeMenuOpen && modeMenuLayouts,
                     PlaybackRatePermille: input.PlaybackRatePermille, SpeedChipHovered: speedChipHovered,
-                    AllSpeedsScores: allSpeedsScores);
+                    AllSpeedsScores: allSpeedsScores,
+                    LocalOffsetMs: hasLibrary ? input.LocalOffsetMs : null);
             }
 
             if (SynchronousArt) Art.Drain();
@@ -1420,6 +1457,7 @@ namespace OpenRT.UI.Screens
                     SongSelectFocus.Settings => FocusTargets.Settings,
                     SongSelectFocus.Search => FocusTargets.Search,
                     SongSelectFocus.Difficulties => FocusTargets.Pill(pillFocus),
+                    SongSelectFocus.LocalOffset => FocusTargets.LocalOffset,
                     SongSelectFocus.ScoreScope => allSpeedsScores ? FocusTargets.ScoreScopeAll : FocusTargets.ScoreScopeSpeed,
                     SongSelectFocus.ScoreMode => isR7Scores ? FocusTargets.ScoreModeR7 : FocusTargets.ScoreModePlayed,
                     SongSelectFocus.Scores => FocusTargets.Scores,

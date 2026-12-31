@@ -219,6 +219,7 @@ namespace OpenRT
         private double? playFirstObjectMs;
         private int gameplayOffsetHudValueMs;
         private double gameplayOffsetHudUntilWallMs = double.NegativeInfinity;
+        private ModifierKeys currentInputModifiers;
         private ReplayPlayer? activeReplayPlayer;
         private string? activeReplayPath;
         private string activeReplayPrimaryActionLabel = PlayResult.PlayAction;
@@ -6049,7 +6050,7 @@ namespace OpenRT
                 }
             }
             playHolds.Reset();
-            pauseMenu.Reset(cause, NowMs());
+            pauseMenu.Reset(cause, NowMs(), showLocalOffset: CanAdjustCurrentChartOffset, localOffsetMs: playLocalAudioOffsetMs);
             // Before the menu is drawn for the first time, so that no frame promises a sound that is not there.
             pauseMenu.ShowOutput(audioManager.HasOutput);
             // Pausing is a keyboard action, so the menu opens with its focus marked; a left-button press hides the mark as elsewhere.
@@ -6284,6 +6285,7 @@ namespace OpenRT
             {
                 if (HoldBack(mouseEventBuffer, i, heldBackPointer)) break;
                 var me = mouseEventBuffer[i];
+                currentInputModifiers = me.Modifiers;
                 if (me.Kind == MouseEventKind.Move)
                 {
                     inputStack.PointerMove(me.Position, me.TimestampMs);
@@ -6303,8 +6305,10 @@ namespace OpenRT
             {
                 if (HoldBack(scrollEventBuffer, i, heldBackScrolls)) break;
                 var se = scrollEventBuffer[i];
+                currentInputModifiers = se.Modifiers;
                 inputStack.Wheel(se.WheelDelta, se.Position, se.Modifiers, se.TimestampMs);
             }
+            currentInputModifiers = ModifierKeys.None;
             FinishInput(frameStampMs);
         }
 
@@ -6327,6 +6331,8 @@ namespace OpenRT
             }
 
             public ScreenState CurrentScreen => game.currentScreen;
+
+            public ModifierKeys CurrentModifiers => game.currentInputModifiers;
 
             public Vector2 ToCanvas(Vector2 windowPoint, float canvasWidth, float canvasHeight) => game.ToCanvas(windowPoint, canvasWidth, canvasHeight);
 
@@ -6458,6 +6464,8 @@ namespace OpenRT
                         if (game.songSelectScreen.FocusedPillItem() is not { } item) return false;
                         game.ChooseDifficulty(item);
                         return true;
+                    case SongSelectFocus.LocalOffset:
+                        return game.ResetSelectedSongSelectOffset();
                     case SongSelectFocus.ScoreScope:
                         return game.songSelectScreen.ToggleScoreSpeedScope();
                     case SongSelectFocus.ScoreMode:
@@ -6487,6 +6495,21 @@ namespace OpenRT
             public bool MoveSongSelectTopControl(int direction) => game.MoveSongSelectTopControl(direction);
 
             public bool MoveSongSelectTopControl(int direction, ModifierKeys modifiers) => game.MoveSongSelectTopControl(direction, modifiers);
+
+            public bool AdjustFocusedSongSelectOffset(int deltaMs) =>
+                game.songSelectScreen.FocusedStop == SongSelectFocus.LocalOffset && game.AdjustSelectedSongSelectOffset(deltaMs);
+
+            public bool TryScrollSongSelectOffset(float notches, Vector2 windowPoint)
+            {
+                if (notches == 0f) return false;
+                var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                if (!game.songSelectScreen.IsOverLocalOffset(canvas)) return false;
+                bool fine = game.currentInputModifiers.HasFlag(ModifierKeys.Shift) || game.currentInputModifiers.HasFlag(ModifierKeys.Alt);
+                int step = fine ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs;
+                int count = Math.Max(1, (int)MathF.Round(MathF.Abs(notches)));
+                game.AdjustSelectedSongSelectOffset((notches > 0f ? 1 : -1) * step * count);
+                return true;
+            }
 
             public void PressSongSelect(Vector2 windowPoint, double timestampMs) =>
                 PressSongSelect(windowPoint, timestampMs, ModifierKeys.None);
@@ -6723,6 +6746,10 @@ namespace OpenRT
             public PauseMenu PauseMenu => game.pauseMenu;
 
             public void ResumePlay() => game.ResumePlay();
+
+            public void AdjustPauseBeatmapOffset(int deltaMs) => game.AdjustPauseBeatmapOffset(deltaMs);
+
+            public void ResetPauseBeatmapOffset() => game.ResetPauseBeatmapOffset();
         }
 
         private void Update()
@@ -8341,6 +8368,17 @@ namespace OpenRT
                 case SongSelectHit.ModsAction:
                     OpenMods();
                     break;
+                case SongSelectHit.OffsetDecreaseAction:
+                    AdjustSelectedSongSelectOffset(-(IsFineOffsetModifierHeld() ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs));
+                    break;
+                case SongSelectHit.OffsetIncreaseAction:
+                    AdjustSelectedSongSelectOffset(IsFineOffsetModifierHeld() ? ChartStateStore.FineStepMs : ChartStateStore.CoarseStepMs);
+                    break;
+                case SongSelectHit.OffsetResetAction:
+                    ResetSelectedSongSelectOffset();
+                    break;
+                case SongSelectHit.OffsetAreaAction:
+                    break;
                 case SongSelectHit.LikeSongAction:
                     ToggleHeaderLike();
                     break;
@@ -9482,7 +9520,8 @@ namespace OpenRT
                 ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry(),
                 BackdropDim: skinManager.SongSelectDim.Value, Layouts: tabSnap.Layouts,
-                PlaybackRatePermille: playbackRatePermille, AllSpeedsScores: allSpeeds);
+                PlaybackRatePermille: playbackRatePermille, AllSpeedsScores: allSpeeds,
+                LocalOffsetMs: diff is { HasNoIdentity: false } ? GetLocalBeatmapOffsetMs(diff) : null);
         }
 
         // The name of the order the list is in, as the search box shows it.
@@ -10734,6 +10773,42 @@ namespace OpenRT
         {
             if (!CanAdjustGameplayBeatmapOffsetNow()) return false;
             ApplyLocalBeatmapOffsetChange(playLocalAudioOffsetMs + deltaMs, showGameplayHud: true);
+            return true;
+        }
+
+        internal void AdjustPauseBeatmapOffset(int deltaMs)
+        {
+            if (!paused || !pauseMenu.ShowLocalOffset || !CanAdjustCurrentChartOffset) return;
+            ApplyLocalBeatmapOffsetChange(playLocalAudioOffsetMs + deltaMs, showGameplayHud: false);
+            pauseMenu.SetLocalOffset(playLocalAudioOffsetMs);
+        }
+
+        internal void ResetPauseBeatmapOffset()
+        {
+            if (!paused || !pauseMenu.ShowLocalOffset || !CanAdjustCurrentChartOffset) return;
+            ApplyLocalBeatmapOffsetChange(0, showGameplayHud: false);
+            pauseMenu.SetLocalOffset(0);
+        }
+
+        private BeatmapDifficulty? SelectedSongSelectDifficulty() =>
+            highlighted?.Difficulty ?? chartList.SelectedDifficulty ?? currentDifficulty;
+
+        private bool IsFineOffsetModifierHeld() =>
+            currentInputModifiers.HasFlag(ModifierKeys.Alt) || currentInputModifiers.HasFlag(ModifierKeys.Shift);
+
+        internal bool AdjustSelectedSongSelectOffset(int deltaMs)
+        {
+            var diff = SelectedSongSelectDifficulty();
+            if (diff == null || diff.HasNoIdentity) return false;
+            SetLocalBeatmapOffsetMs(diff, GetLocalBeatmapOffsetMs(diff) + deltaMs);
+            return true;
+        }
+
+        internal bool ResetSelectedSongSelectOffset()
+        {
+            var diff = SelectedSongSelectDifficulty();
+            if (diff == null || diff.HasNoIdentity) return false;
+            SetLocalBeatmapOffsetMs(diff, 0);
             return true;
         }
 
