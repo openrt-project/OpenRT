@@ -35,7 +35,16 @@ namespace OpenRT.Storage
         // Before versions were dates they were numbers, of which this is the last.
         private const int LastNumberedVersion = 8;
 
-        public static DatabaseSchema Current { get; } = new(OpenRtDatabase.CurrentSchemaVersion, TablesSql, Array.Empty<UpgradeStep>());
+        public static DatabaseSchema Current { get; } = new(OpenRtDatabase.CurrentSchemaVersion, TablesSql, [
+            new UpgradeStep(2026123101, """
+                ALTER TABLE charts ADD COLUMN roll_count INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE charts DROP COLUMN earlier_chart_hash;
+                ALTER TABLE charts ADD COLUMN first_ticks INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE charts ADD COLUMN rating_hash TEXT NOT NULL DEFAULT '';
+                ALTER TABLE plays ADD COLUMN first_ticks INTEGER;
+                ALTER TABLE plays ADD COLUMN rating_hash TEXT NOT NULL DEFAULT '';
+                """)
+        ]);
 
         /// <summary>What a database with <paramref name="version"/> in its header is to this schema.</summary>
         public StoredDatabase Judge(int version)

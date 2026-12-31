@@ -68,7 +68,7 @@ namespace OpenRT.Tests.Storage
             return tables;
         }
 
-        private static JToken Read(OpenRtDatabase database)
+        private static JToken Read(OpenRtDatabase database, int version)
         {
             var songs = new LibraryStore(database).LoadEntries();
             var states = new MusicStore(database).LoadSongs();
@@ -87,15 +87,19 @@ namespace OpenRT.Tests.Storage
                     likedAt = states[song.Value.SetKey].LikedAtUtc?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
                     listens = states[song.Value.SetKey].ListenCount
                 }),
-                charts = songs.Values.SelectMany(song => song.Difficulties).Select(chart => new
+                charts = songs.Values.SelectMany(song => song.Difficulties).Select(chart =>
                 {
-                    name = chart.Name,
-                    stars = chart.StarRating,
-                    notes = chart.NoteCount,
-                    rolls = chart.RollCount,
-                    mode = (int)chart.Mode,
-                    lanes = chart.KeyCount,
-                    twoHalves = chart.TwoHalves
+                    var item = new JObject
+                    {
+                        ["name"] = chart.Name,
+                        ["stars"] = chart.StarRating,
+                        ["notes"] = chart.NoteCount
+                    };
+                    if (version >= 2026123102) item["rolls"] = chart.RollCount;
+                    item["mode"] = (int)chart.Mode;
+                    item["lanes"] = chart.KeyCount;
+                    item["twoHalves"] = chart.TwoHalves;
+                    return item;
                 }),
                 ratings = ratings.Select(chart => new { chart = chart.Key, rating = chart.Value.RatingAt(1.0)?.Rr, stars = chart.Value.RatingAt(1.0)?.Sr }),
                 plays = plays.LoadFileStamps().Keys.Select(path => plays.GetByReplayPath(path)!).OrderBy(play => play.PlayedAtUtc, StringComparer.Ordinal)
@@ -136,7 +140,7 @@ namespace OpenRT.Tests.Storage
                 // The dates stay texts, as they are in the database.
                 var expected = JsonConvert.DeserializeObject<JToken>(File.ReadAllText(Path.Combine(example, "expected.json")),
                     new JsonSerializerSettings { DateParseHandling = DateParseHandling.None })!;
-                Assert.That(Read(database).ToString(), Is.EqualTo(expected.ToString()), version);
+                Assert.That(Read(database, NumberOf(version)).ToString(), Is.EqualTo(expected.ToString()), version);
             }
         }
 

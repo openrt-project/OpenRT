@@ -63,15 +63,13 @@ CREATE TABLE charts (
     hold_count INTEGER NOT NULL DEFAULT 0,
     catch_count INTEGER NOT NULL DEFAULT 0,
     mine_count INTEGER NOT NULL DEFAULT 0,
-    roll_count INTEGER NOT NULL DEFAULT 0,
     typing_section_count INTEGER NOT NULL DEFAULT 0,
     length_ticks INTEGER NOT NULL DEFAULT 0,
     mode INTEGER NOT NULL DEFAULT 0,
     key_count INTEGER NOT NULL DEFAULT 41,
     scratch_mask INTEGER NOT NULL DEFAULT 0,
-    two_halves INTEGER NOT NULL DEFAULT 0,
-    first_ticks INTEGER NOT NULL DEFAULT 0,
-    rating_hash TEXT NOT NULL DEFAULT ''
+    earlier_chart_hash TEXT NOT NULL DEFAULT '',
+    two_halves INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_charts_hash ON charts(chart_hash);
 CREATE INDEX idx_charts_map_set ON charts(map_set_id);
@@ -155,9 +153,7 @@ CREATE TABLE plays (
     scratch_mask INTEGER NOT NULL DEFAULT 0,
     r7_version INTEGER NOT NULL DEFAULT 0,
     rhythm_judge_level INTEGER,
-    halves INTEGER NOT NULL DEFAULT 0,
-    first_ticks INTEGER,
-    rating_hash TEXT NOT NULL DEFAULT ''
+    halves INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_plays_chart_score ON plays(chart_hash, score DESC);
 CREATE INDEX idx_plays_chart_ruleset_keys_score ON plays(chart_hash, ruleset, key_count, score DESC);
@@ -197,8 +193,8 @@ CREATE TABLE music_state (
 
 INSERT INTO map_sets (id, set_key, source_path, source_kind, is_archive, file_length, write_ticks, song_name, artist_name, mapper, bpm, audio_file)
 VALUES (1, 'song-one', '/songs/one.ortm', 0, 1, 1234, 5678, 'First Song', 'Made-up Artist', 'Made-up Mapper', 174.5, 'audio.ogg');
-INSERT INTO charts (map_set_id, chart_hash, sort_order, name, overall_difficulty, star_rating, note_count, roll_count, mode, key_count, two_halves)
-VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 0, 'Hard', 8.0, 4.25, 640, 0, 0, 41, 0), (1, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 1, '4K Double', 8.5, 5.5, 1200, 7, 1, 8, 1);
+INSERT INTO charts (map_set_id, chart_hash, sort_order, name, overall_difficulty, star_rating, note_count, mode, key_count, two_halves)
+VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 0, 'Hard', 8.0, 4.25, 640, 0, 41, 0), (1, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 1, '4K Double', 8.5, 5.5, 1200, 1, 8, 1);
 INSERT INTO chart_ratings (rating_key, chart_hash, rate, model_fingerprint, official_version, rr, rr_status, sr, updated_utc)
 VALUES ('/songs/one.ortm|hard', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1.0, 'made-up', 'made-up', 12.5, 0, 4.25, '2026-12-20T10:00:00Z');
 INSERT INTO plays (replay_path, replay_sha256, chart_hash, played_at_utc, ruleset, score, accuracy, accuracy_e5, max_combo, grade,
