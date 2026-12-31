@@ -361,7 +361,7 @@ namespace OpenRT.Gameplay.Scoring
             }
         }
 
-        /// <summary>Hold release windows for ruleset 0; when null, <see cref="Windows"/> applies.</summary>
+        /// <summary>Hold release windows for ruleset 0; when null, <see cref="Windows"/> applies (scaled 1.5x under <see cref="OfficialRtMode"/>).</summary>
         public TickJudgeWindows? ReleaseWindows
         {
             get => releaseWindows;
@@ -413,7 +413,7 @@ namespace OpenRT.Gameplay.Scoring
             set => officialRtMode = value;
         }
 
-        private TickJudgeWindows OfficialReleaseWindows => OfficialRtRules.ScaleReleaseWindows(windows);
+        private TickJudgeWindows OfficialReleaseWindows => releaseWindows ?? OfficialRtRules.ScaleReleaseWindows(windows);
 
         /// <summary>
         /// Under Rhythm Judge or Official RT, the chart ticks by which the release clock runs behind the press clock: a release

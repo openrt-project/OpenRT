@@ -149,7 +149,9 @@ namespace OpenRT.Gameplay.Replay
             }
             else
             {
-                releaseWindows = windows;
+                releaseWindows = OfficialRtRules.IsOfficialRtWindows(windows)
+                    ? OfficialRtRules.ScaleReleaseWindows(windows)
+                    : windows;
             }
 
             Int128 r10 = (Int128)ratePermille * 10;

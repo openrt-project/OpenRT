@@ -5571,10 +5571,14 @@ namespace OpenRT
                 BeatmapSet replaySet = activeStoryboardHasAny && !set.HasStoryboard
                     ? new BeatmapSet { Meta = set.Meta, TimingPoints = set.TimingPoints, HasStoryboard = true }
                     : set;
+                TickJudgeWindows pressWindows = scoreProcessor.TickWindows;
+                TickJudgeWindows? officialReleaseWindows = scoreProcessor.ActiveOfficialRtMode
+                    ? OfficialRtRules.ScaleReleaseWindows(pressWindows)
+                    : null;
                 replayRecorder.Start(
                     replaySet,
                     diff,
-                    scoreProcessor.TickWindows,
+                    pressWindows,
                     modManager.GetPlaybackRate(),
                     playAudioOffsetMs,
                     skinManager.VisualOffset.Value,
@@ -5586,7 +5590,8 @@ namespace OpenRT
                     storyboardVisualsEnabled: skinManager.StoryboardVisuals.Value,
                     isAutoplay: false,
                     playedAtUtc: DateTimeOffset.UtcNow,
-                    rhythmJudgeLevel: rhythmJudgeLevel);
+                    rhythmJudgeLevel: rhythmJudgeLevel,
+                    releaseWindows: officialReleaseWindows);
             }
         }
 

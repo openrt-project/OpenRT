@@ -139,10 +139,14 @@ namespace OpenRT.Gameplay
             {
                 // Rhythm Judge has no overall difficulty, so an OD override is not part of its replay.
                 bool isRhythmJudge = scoreProcessor.RhythmJudgeLevel != null;
+                TickJudgeWindows pressWindows = scoreProcessor.TickWindows;
+                TickJudgeWindows? officialReleaseWindows = scoreProcessor.ActiveOfficialRtMode
+                    ? OfficialRtRules.ScaleReleaseWindows(pressWindows)
+                    : null;
                 replayRecorder.Start(
                     config.Set,
                     config.Difficulty,
-                    scoreProcessor.TickWindows,
+                    pressWindows,
                     config.PlaybackRate,
                     config.AudioOffsetMs,
                     config.VisualOffsetMs,
@@ -153,7 +157,9 @@ namespace OpenRT.Gameplay
                     storyboardVisualsEnabled: config.StoryboardVisualsEnabled,
                     isAutoplay: false,
                     playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
-                    rhythmJudgeLevel: scoreProcessor.RhythmJudgeLevel);
+                    rhythmJudgeLevel: scoreProcessor.RhythmJudgeLevel,
+                    releaseWindows: officialReleaseWindows,
+                    playerName: config.PlayerName);
             }
             else
             {

@@ -205,7 +205,9 @@ namespace OpenRT.Gameplay.Recording
             }
             else
             {
-                resolvedRelease = releaseWindows ?? windows;
+                resolvedRelease = releaseWindows ?? (OfficialRtRules.IsOfficialRtWindows(windows)
+                    ? OfficialRtRules.ScaleReleaseWindows(windows)
+                    : windows);
                 resolvedRelease.Validate();
                 if (resolvedRelease.Miss > OrtrPackage.MaxTimeMagnitudeTicks)
                     throw new ArgumentOutOfRangeException(nameof(releaseWindows), resolvedRelease.Miss,
