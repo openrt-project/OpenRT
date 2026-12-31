@@ -137,7 +137,14 @@ namespace OpenRT.Tests.Storage
         {
             using var none = TextStore.Use(TextStore.ReadGame(Path.Combine(root, "no-texts"), _ => { }));
 
-            string[] said = { Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseUnreadable(), Texts.Messages.DatabaseNewer() };
+            string[] said =
+            {
+                Texts.Messages.StartFailedTitle(),
+                Texts.Messages.DatabaseUnreadable(),
+                Texts.Messages.DatabaseNewer(),
+                Texts.Messages.ScoresStartAgainTitle(),
+                Texts.Messages.ScoresStartAgain(root),
+            };
 
             Assert.That(said, Has.All.Not.StartsWith(TextSet.OpenMark.ToString()));
         }
