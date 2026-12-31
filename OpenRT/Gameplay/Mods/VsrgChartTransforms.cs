@@ -272,6 +272,7 @@ namespace OpenRT.Gameplay.Mods
                     ? source.BackgroundSounds
                     : source.BackgroundSounds.Concat(endsWithoutRelease).OrderBy(s => s.TimeTicks).ToList(),
                 BackgroundFilePath = source.BackgroundFilePath,
+                Song = source.Song,
                 EntryName = source.EntryName,
                 BackgroundEntryName = source.BackgroundEntryName,
                 ChartHash = source.ChartHash,

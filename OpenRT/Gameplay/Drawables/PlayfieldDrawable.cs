@@ -907,7 +907,7 @@ namespace OpenRT.Gameplay.Drawables
 
             if (difficulty.ParentSet != null)
             {
-                ScoreHUD.SongTitle = $"{difficulty.ParentSet.Meta.ArtistName} - {difficulty.ParentSet.Meta.SongName}";
+                ScoreHUD.SongTitle = $"{difficulty.ParentSet.ArtistOf(difficulty)} - {difficulty.ParentSet.TitleOf(difficulty)}";
                 ScoreHUD.DifficultyName = difficulty.Name;
             }
         }

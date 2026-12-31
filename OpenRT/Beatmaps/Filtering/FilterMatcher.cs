@@ -39,13 +39,13 @@ namespace OpenRT.Beatmaps.Filtering
 
             foreach (var criterion in criteria.Text)
             {
-                if (!MatchesText(criterion, set.Meta, difficulty.Name))
+                if (!MatchesText(criterion, set.Meta, set.TitleOf(difficulty), set.ArtistOf(difficulty), difficulty.Name))
                     return false;
             }
 
             foreach (var term in criteria.SearchTerms)
             {
-                if (!MatchesAnyField(term, set.Meta, difficulty.Name) && !NamesItsHalves(term, difficulty.Keymode))
+                if (!MatchesAnyField(term, set.Meta, set.TitleOf(difficulty), set.ArtistOf(difficulty), difficulty.Name) && !NamesItsHalves(term, difficulty.Keymode))
                     return false;
             }
 
@@ -73,15 +73,17 @@ namespace OpenRT.Beatmaps.Filtering
                     return false;
             }
 
+            string title = summary.Song?.Title ?? meta.SongName;
+            string artist = summary.Song?.Artist ?? meta.ArtistName;
             foreach (var criterion in criteria.Text)
             {
-                if (!MatchesText(criterion, meta, summary.Name))
+                if (!MatchesText(criterion, meta, title, artist, summary.Name))
                     return false;
             }
 
             foreach (var term in criteria.SearchTerms)
             {
-                if (!MatchesAnyField(term, meta, summary.Name)
+                if (!MatchesAnyField(term, meta, title, artist, summary.Name)
                     && !NamesItsHalves(term, KeymodeKey.Own(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves)))
                     return false;
             }
@@ -116,7 +118,7 @@ namespace OpenRT.Beatmaps.Filtering
         {
             NumericField.Rating => context.RatingFor(difficulty) is double rating ? ShownRating.Hundredths(rating) : null,
             NumericField.Stars => context.StarsFor(difficulty) is double stars ? ShownRating.Hundredths(stars) : null,
-            NumericField.Bpm => set.Meta.Bpm,
+            NumericField.Bpm => set.BpmOf(difficulty),
             NumericField.Length => difficulty.Length.TotalMilliseconds,
             NumericField.OverallDifficulty => difficulty.OverallDifficulty,
             NumericField.Notes => difficulty.NoteCount,
@@ -130,7 +132,7 @@ namespace OpenRT.Beatmaps.Filtering
         private static double? SummaryNumericValue(NumericField field, BeatmapMeta meta, DifficultySummary summary) => field switch
         {
             NumericField.Stars => ShownRating.Hundredths(summary.StarRating),
-            NumericField.Bpm => meta.Bpm,
+            NumericField.Bpm => summary.Song?.Bpm ?? meta.Bpm,
             NumericField.Length => summary.Length.TotalMilliseconds,
             NumericField.OverallDifficulty => summary.OverallDifficulty,
             NumericField.Notes => summary.NoteCount,
@@ -141,14 +143,14 @@ namespace OpenRT.Beatmaps.Filtering
             _ => null
         };
 
-        private static bool MatchesText(TextCriterion criterion, BeatmapMeta meta, string difficultyName)
+        private static bool MatchesText(TextCriterion criterion, BeatmapMeta meta, string title, string artist, string difficultyName)
         {
             var filter = criterion.Filter;
 
             switch (criterion.Field)
             {
-                case TextField.Artist: return filter.Matches(meta.ArtistName);
-                case TextField.Title: return filter.Matches(meta.SongName);
+                case TextField.Artist: return filter.Matches(artist);
+                case TextField.Title: return filter.Matches(title);
                 case TextField.Mapper: return filter.Matches(meta.Mapper);
                 case TextField.Difficulty: return filter.Matches(difficultyName);
                 case TextField.Language: return filter.Matches(meta.Language);
@@ -190,11 +192,11 @@ namespace OpenRT.Beatmaps.Filtering
             return tags.Split(separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
 
-        private static bool MatchesAnyField(OptionalTextFilter term, BeatmapMeta meta, string difficultyName) =>
+        private static bool MatchesAnyField(OptionalTextFilter term, BeatmapMeta meta, string title, string artist, string difficultyName) =>
             term.Matches(difficultyName)
             || term.Matches(meta.Mapper)
-            || term.Matches(meta.ArtistName)
-            || term.Matches(meta.SongName)
+            || term.Matches(artist)
+            || term.Matches(title)
             || term.Matches(meta.Tags);
     }
 }

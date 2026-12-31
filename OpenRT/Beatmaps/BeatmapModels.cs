@@ -242,6 +242,10 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public string? BackgroundFilePath { get; set; }
 
+        /// <summary>What the difficulty has of its own song, or null when it is like its set (<see cref="DifficultySong"/>).</summary>
+        [JsonIgnore]
+        public DifficultySong? Song { get; set; }
+
         /// <summary>The difficulty's file inside its set's archive (archive sets only).</summary>
         [JsonIgnore]
         public string? EntryName { get; set; }
@@ -635,7 +639,57 @@ namespace OpenRT.Beatmaps
         public string? AudioEntryName { get; set; }
         public string? BackgroundEntryName { get; set; }
 
-        /// <summary>The set's timing points, sorted, shared by every difficulty.</summary>
+        /// <summary>The set's timing points, sorted, shared by every difficulty without its own.</summary>
         public List<TimingPoint> TimingPoints { get; set; } = new();
+
+        // Just past the start, since a preview time of 0 stands for no place named.
+        private const double FromTheStartMs = 0.001;
+
+        /// <summary>
+        /// The music file <paramref name="difficulty"/> plays, on disk, or null when there is none. A difficulty that names a
+        /// song of its own never falls back to the set's.
+        /// </summary>
+        public string? AudioFileOf(BeatmapDifficulty difficulty) =>
+            difficulty.Song is { AudioName: not null } own ? own.AudioPath : AudioFilePath;
+
+        /// <summary>The sound file song select plays for the difficulty in place of its song, or null.</summary>
+        public static string? ClipOf(BeatmapDifficulty difficulty) => difficulty.Song?.ClipPath;
+
+        /// <summary>Where song select starts what it plays for the difficulty, in milliseconds; 0 when no place is named.</summary>
+        public double PreviewMsOf(BeatmapDifficulty? difficulty)
+        {
+            var song = difficulty?.Song;
+            if (song?.ClipPath != null) return FromTheStartMs;
+            return (song is { Id.Length: > 0 } ? song.PreviewTime : Meta.PreviewTime).TotalMilliseconds;
+        }
+
+        public string TitleOf(BeatmapDifficulty? difficulty) => difficulty?.Song?.Title ?? Meta.SongName;
+
+        public string ArtistOf(BeatmapDifficulty? difficulty) => difficulty?.Song?.Artist ?? Meta.ArtistName;
+
+        public double BpmOf(BeatmapDifficulty? difficulty) => difficulty?.Song?.Bpm ?? Meta.Bpm;
+
+        /// <summary>
+        /// Names the song of <paramref name="difficulty"/> in likes, listens and the music queue: the set key for the set's
+        /// own song, which is what sets of one song have always been named by.
+        /// </summary>
+        public string SongKeyOf(BeatmapDifficulty? difficulty) => SongKey(SetKey, SongIdOf(difficulty));
+
+        /// <summary>The key of the song <paramref name="songId"/> names (<see cref="DifficultySong.Id"/>).</summary>
+        public static string SongKey(string setKey, string songId) =>
+            songId.Length == 0 ? setKey : $"{setKey}\u001f{songId}";
+
+        /// <summary>The <see cref="DifficultySong.Id"/> of the song of <paramref name="difficulty"/>.</summary>
+        public static string SongIdOf(BeatmapDifficulty? difficulty) => difficulty?.Song?.Id ?? "";
+
+        /// <summary>Whether two difficulties of this set are played to one song.</summary>
+        public static bool SameSong(BeatmapDifficulty? one, BeatmapDifficulty? other) =>
+            string.Equals(SongIdOf(one), SongIdOf(other), StringComparison.Ordinal);
+
+        /// <summary>
+        /// Whether song select plays the same for two difficulties of this set, so that moving between them leaves it playing.
+        /// </summary>
+        public static bool SamePreview(BeatmapDifficulty? one, BeatmapDifficulty? other) =>
+            SameSong(one, other) && string.Equals(one?.Song?.ClipPath, other?.Song?.ClipPath, StringComparison.Ordinal);
     }
 }

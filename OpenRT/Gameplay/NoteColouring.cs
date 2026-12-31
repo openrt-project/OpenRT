@@ -133,8 +133,8 @@ namespace OpenRT.Gameplay
                     .Select(p => new SnapTimingPoint(p.Time, p.Bpm, p.TimeSignature is { Length: > 1 } ts ? ts[1] : 4))
                     .ToList();
             }
-            var meta = difficulty.ParentSet?.Meta;
-            return meta == null ? Array.Empty<SnapTimingPoint>() : new[] { new SnapTimingPoint(meta.Offset, meta.Bpm, 4) };
+            var set = difficulty.ParentSet;
+            return set == null ? Array.Empty<SnapTimingPoint>() : new[] { new SnapTimingPoint(set.Meta.Offset, set.BpmOf(difficulty), 4) };
         }
 
         private static Colour4? SnapColour(TimeSpan time, SnapNeighbourIndex neighbours, IReadOnlyList<SnapTimingPoint> points, NoteColouringOptions options) =>

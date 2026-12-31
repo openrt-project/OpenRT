@@ -100,7 +100,8 @@ namespace OpenRT.Storage
                 source_file_sha256,
                 reading_version,
                 source_chart,
-                bms_md5
+                bms_md5,
+                song
             FROM charts
             ORDER BY map_set_id, sort_order, id;
             """;
@@ -136,14 +137,14 @@ namespace OpenRT.Storage
                 custom_keys_enabled, number_row_enabled, spacebar_enabled,
                 note_count, tap_count, hold_count, catch_count, mine_count, roll_count, typing_section_count, length_ticks,
                 mode, key_count, scratch_mask, two_halves, first_ticks, rating_hash,
-                source_file_sha256, reading_version, source_chart, bms_md5
+                source_file_sha256, reading_version, source_chart, bms_md5, song
             ) VALUES (
                 $map_set_id, $chart_hash, $sort_order, $diff_id, $entry_name, $name, $overall_difficulty,
                 $star_rating, $star_rating_nc, $star_rating_ht, $bg_file, $background_entry_name,
                 $custom_keys_enabled, $number_row_enabled, $spacebar_enabled,
                 $note_count, $tap_count, $hold_count, $catch_count, $mine_count, $roll_count, $typing_section_count, $length_ticks,
                 $mode, $key_count, $scratch_mask, $two_halves, $first_ticks, $rating_hash,
-                $source_file_sha256, $reading_version, $source_chart, $bms_md5
+                $source_file_sha256, $reading_version, $source_chart, $bms_md5, $song
             );
             """;
 
@@ -515,7 +516,8 @@ namespace OpenRT.Storage
                 SourceFileSha256 = reader.GetString(28),
                 ReadingVersion = reader.GetString(29),
                 SourceChart = reader.GetString(30),
-                BmsMd5 = reader.GetString(31)
+                BmsMd5 = reader.GetString(31),
+                Song = reader.IsDBNull(32) ? null : DeserializeSong(reader.GetString(32))
             };
         }
 
@@ -639,7 +641,7 @@ namespace OpenRT.Storage
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
             SqliteParameter TwoHalves, SqliteParameter FirstTicks, SqliteParameter RatingHash,
             SqliteParameter SourceFileSha256, SqliteParameter ReadingVersion, SqliteParameter SourceChart,
-            SqliteParameter BmsMd5);
+            SqliteParameter BmsMd5, SqliteParameter Song);
 
         private static SqliteCommand CreateInsertChartCommand(SqliteConnection connection, SqliteTransaction transaction, out ChartParameters p)
         {
@@ -679,7 +681,8 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$source_file_sha256", SqliteType.Text),
                 cmd.Parameters.Add("$reading_version", SqliteType.Text),
                 cmd.Parameters.Add("$source_chart", SqliteType.Text),
-                cmd.Parameters.Add("$bms_md5", SqliteType.Text));
+                cmd.Parameters.Add("$bms_md5", SqliteType.Text),
+                cmd.Parameters.Add("$song", SqliteType.Text));
             return cmd;
         }
 
@@ -718,6 +721,21 @@ namespace OpenRT.Storage
             p.ReadingVersion.Value = diff.ReadingVersion ?? "";
             p.SourceChart.Value = diff.SourceChart ?? "";
             p.BmsMd5.Value = diff.BmsMd5 ?? "";
+            p.Song.Value = diff.Song == null ? DBNull.Value : Newtonsoft.Json.JsonConvert.SerializeObject(diff.Song);
+        }
+
+        // Null for nearly every chart, so a library of songs that are each one song stores nothing here.
+        private static DifficultySong? DeserializeSong(string json)
+        {
+            try
+            {
+                return Newtonsoft.Json.JsonConvert.DeserializeObject<DifficultySong>(json);
+            }
+            catch (Newtonsoft.Json.JsonException ex)
+            {
+                Console.WriteLine($"[WARN] ERR_LIBRARY_STORE_JSON_INVALID: song: {ex.Message}");
+                return null;
+            }
         }
 
         private static string SerializeBackgroundFiles(List<string>? files) =>

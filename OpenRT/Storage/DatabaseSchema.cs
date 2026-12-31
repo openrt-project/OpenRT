@@ -186,6 +186,9 @@ namespace OpenRT.Storage
                 """),
             new UpgradeStep(2026123105, """
                 ALTER TABLE map_sets ADD COLUMN stored_files BLOB;
+                """),
+            new UpgradeStep(2026123106, """
+                ALTER TABLE charts ADD COLUMN song TEXT;
                 """)
         ]);
 
@@ -295,7 +298,8 @@ namespace OpenRT.Storage
                 source_file_sha256 TEXT NOT NULL DEFAULT '',
                 reading_version TEXT NOT NULL DEFAULT '',
                 source_chart TEXT NOT NULL DEFAULT '',
-                bms_md5 TEXT NOT NULL DEFAULT ''
+                bms_md5 TEXT NOT NULL DEFAULT '',
+                song TEXT
             );
             CREATE INDEX idx_charts_hash ON charts(chart_hash);
             CREATE INDEX idx_charts_map_set ON charts(map_set_id);

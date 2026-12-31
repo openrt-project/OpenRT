@@ -131,7 +131,7 @@ namespace OpenRT.Beatmaps.Filtering
             switch (mode)
             {
                 case SortMode.Bpm:
-                    return filtered.Set.Meta.Bpm;
+                    return MaxOf(filtered, filtered.Set.BpmOf);
 
                 case SortMode.Length:
                     return MaxOf(filtered, d => d.Length.TotalMilliseconds);

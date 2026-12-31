@@ -4,6 +4,8 @@ using System.Formats.Cbor;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using Newtonsoft.Json;
 using OpenRT.Formats;
 using OpenRT.Library;
@@ -470,6 +472,47 @@ namespace OpenRT.Beatmaps
         {
             if (set.SourceKind == ExternalFolderSourceKind || set.ArchivePath == null) return;
             lock (set.MediaLock) ExtractMediaLocked(set, set.ArchivePath, mediaRoot);
+        }
+
+        /// <summary>
+        /// Unpacks the song of a difficulty that has its own (<see cref="DifficultySong"/>) and points the difficulty at it.
+        /// Only the song asked for is unpacked, since a set can hold dozens. A file that is missing or damaged leaves this
+        /// difficulty alone without music.
+        /// </summary>
+        public static void ExtractSong(BeatmapSet set, BeatmapDifficulty? difficulty, string mediaRoot)
+        {
+            if (difficulty?.Song is not { AudioName: { } name } song || set?.ArchivePath is not { } archivePath
+                || set.SourceKind == ExternalFolderSourceKind)
+                return;
+
+            lock (set.MediaLock)
+            {
+                // As with the set's song, one whose archive has gone keeps what was unpacked.
+                if (ChartLibrary.ResolveArchiveFile(archivePath) is not { } archive) return;
+
+                // The name on disk holds the archive's size and write time, so a replaced archive never writes over a file a
+                // track has open, and two entries of one file name stay two files.
+                byte[] identity = SHA256.HashData(Encoding.UTF8.GetBytes($"{name}|{archive.Length}|{archive.LastWriteTimeUtc.Ticks}"));
+                string folder = Path.Combine(mediaRoot, SafeFolderName(set.SetKey));
+                string target = Path.Combine(folder, $"song-{Convert.ToHexStringLower(identity, 0, 6)}{Path.GetExtension(name)}");
+                try
+                {
+                    if (!File.Exists(target))
+                    {
+                        Directory.CreateDirectory(folder);
+                        using var files = SongFiles.OpenArchive(archivePath);
+                        if (IsOrtmArchive(archivePath))
+                            OrtmPackage.TryExtractAsset(files, name, target);
+                        else if (FindEntry(files, name) is { } entry)
+                            SongFiles.Extract(entry, target, PackageArchive.MaxUnpackedBytes);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+                {
+                    Console.WriteLine($"[WARN] ERR_RTM_SONG_UNREADABLE: failed to unpack {name} of {archivePath}: {ex.Message}");
+                }
+                song.AudioPath = File.Exists(target) ? target : null;
+            }
         }
 
         /// <summary>
