@@ -82,6 +82,8 @@ namespace OpenRT.Tests.Library
             TimeSpan progressedPause = TimeSpan.Zero;
             var startPause = GC.GetTotalPauseDuration();
             (int Found, int Done) seen = default;
+            (int Found, int Done) gapFrom = default;
+            (int Found, int Done) gapTo = default;
             BeatmapDifficulty? chosen = null;
             int ticks = 0;
 
@@ -105,7 +107,12 @@ namespace OpenRT.Tests.Library
                             if (reading != null)
                             {
                                 double gap = Math.Max(0.0, (elapsedMs - progressedMs) - (paused - progressedPause).TotalMilliseconds);
-                                longestGap = Math.Max(longestGap, gap);
+                                if (gap > longestGap)
+                                {
+                                    longestGap = gap;
+                                    gapFrom = seen;
+                                    gapTo = (progress.Found, progress.Done);
+                                }
                             }
                             progressedMs = elapsedMs;
                             progressedPause = paused;
@@ -134,7 +141,7 @@ namespace OpenRT.Tests.Library
             var sets = Get<List<BeatmapSet>>("loadedBeatmaps");
             TestContext.Out.WriteLine(
                 $"first song {firstSongMs:F0} ms, all {Songs * ChartsPerSong} charts {total:F0} ms (gc {gcMs:F0} ms), longest tick {longestTick:F1} ms, "
-                + $"longest frame model {longestFrame:F1} ms, longest progress gap {longestGap:F0} ms");
+                + $"longest frame model {longestFrame:F1} ms, longest progress gap {longestGap:F0} ms ({gapFrom.Done}/{gapFrom.Found} -> {gapTo.Done}/{gapTo.Found})");
 
             Assert.That(sets, Has.Count.EqualTo(Songs));
             Assert.That(Get<ChartList>("chartList").Items, Has.Count.EqualTo(Songs * ChartsPerSong));

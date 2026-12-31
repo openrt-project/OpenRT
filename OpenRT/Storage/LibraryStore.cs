@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -360,14 +361,48 @@ namespace OpenRT.Storage
             IReadOnlyDictionary<string, StoredSongState>? states = null,
             IReadOnlyDictionary<string, long>? writeTicks = null)
         {
+            var work = BuildApplyChangesWork(upserts, removedPaths, states, writeTicks);
+            if (work != null) ExecuteWrite(work);
+        }
+
+        /// <summary>
+        /// Enqueues <see cref="ApplyChanges"/> on <see cref="WriteQueue"/> without blocking the caller, or executes it
+        /// synchronously when no write queue is attached.
+        /// </summary>
+        internal Task EnqueueApplyChanges(
+            IReadOnlyDictionary<string, ChartIndexEntry> upserts,
+            IReadOnlyCollection<string> removedPaths,
+            IReadOnlyDictionary<string, StoredSongState>? states = null,
+            IReadOnlyDictionary<string, long>? writeTicks = null)
+        {
+            var work = BuildApplyChangesWork(upserts, removedPaths, states, writeTicks);
+            if (work == null) return Task.CompletedTask;
+            if (WriteQueue != null) return WriteQueue.EnqueueAsync(work);
+            Database.ExecuteWriteTransaction(work);
+            return Task.CompletedTask;
+        }
+
+        private Action<SqliteConnection, SqliteTransaction>? BuildApplyChangesWork(
+            IReadOnlyDictionary<string, ChartIndexEntry> upserts,
+            IReadOnlyCollection<string> removedPaths,
+            IReadOnlyDictionary<string, StoredSongState>? states,
+            IReadOnlyDictionary<string, long>? writeTicks)
+        {
             ArgumentNullException.ThrowIfNull(upserts);
             ArgumentNullException.ThrowIfNull(removedPaths);
             if (!Database.IsWritable || (upserts.Count == 0 && removedPaths.Count == 0
                 && (states == null || states.Count == 0)
                 && (writeTicks == null || writeTicks.Count == 0)))
-                return;
+                return null;
 
-            ExecuteWrite((connection, transaction) =>
+            HashSet<string>? unresolvedReaders = null;
+            foreach (var (sourcePath, entry) in upserts)
+            {
+                if (!entry.ReaderKey.HasValue && entry.ReaderSpec != null)
+                    (unresolvedReaders ??= new HashSet<string>(StringComparer.Ordinal)).Add(sourcePath);
+            }
+
+            return (connection, transaction) =>
             {
                 if (states != null && states.Count > 0)
                 {
@@ -424,10 +459,12 @@ namespace OpenRT.Storage
 
                 foreach (var (sourcePath, entry) in upserts)
                 {
-                    var preserved = ReadPreservedIfUnchanged(existingSetCmd, existingSetPath, sourcePath, entry);
+                    var preserved = ReadPreservedIfUnchanged(existingSetCmd, existingSetPath, sourcePath, entry, out bool existed);
 
                     long? readerKey = entry.ReaderKey;
-                    if (!readerKey.HasValue && entry.ReaderSpec is { } spec)
+                    bool needsReaderResolve = !readerKey.HasValue
+                        || (unresolvedReaders != null && unresolvedReaders.Contains(sourcePath));
+                    if (needsReaderResolve && entry.ReaderSpec is { } spec)
                     {
                         if (!resolvedReaders.TryGetValue(spec, out long resolved))
                         {
@@ -438,8 +475,11 @@ namespace OpenRT.Storage
                         entry.ReaderKey = resolved;
                     }
 
-                    deletePath.Value = sourcePath;
-                    deleteCmd.ExecuteNonQuery();
+                    if (existed)
+                    {
+                        deletePath.Value = sourcePath;
+                        deleteCmd.ExecuteNonQuery();
+                    }
 
                     BindSet(
                         setParams,
@@ -463,7 +503,7 @@ namespace OpenRT.Storage
                         insertChartCmd.ExecuteNonQuery();
                     }
                 }
-            });
+            };
         }
 
         /// <summary>Reads conversion state for every archive row in <c>map_sets</c>, keyed by <c>source_path</c>.</summary>
@@ -587,11 +627,18 @@ namespace OpenRT.Storage
             SqliteCommand existingSetCmd,
             SqliteParameter existingSetPath,
             string sourcePath,
-            ChartIndexEntry entry)
+            ChartIndexEntry entry,
+            out bool existed)
         {
             existingSetPath.Value = sourcePath;
             using var reader = existingSetCmd.ExecuteReader();
-            if (!reader.Read() || reader.GetInt64(0) != entry.Length || reader.GetInt64(1) != entry.WriteTicks)
+            if (!reader.Read())
+            {
+                existed = false;
+                return default;
+            }
+            existed = true;
+            if (reader.GetInt64(0) != entry.Length || reader.GetInt64(1) != entry.WriteTicks)
                 return default;
 
             return new PreservedConversion(
