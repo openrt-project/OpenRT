@@ -89,6 +89,19 @@ namespace OpenRT.Gameplay
         };
 
         /// <summary>
+        /// The words an indicator or popup shows for <paramref name="result"/>, omitting Marvelous and naming OK under
+        /// Official Rhythm Typer rules.
+        /// </summary>
+        public static string Text(HitResult result, bool officialRt) => officialRt
+            ? result switch
+            {
+                HitResult.Marvelous => "",
+                HitResult.Bad => Texts.Play.OfficialOkPopup(),
+                _ => Text(result)
+            }
+            : Text(result);
+
+        /// <summary>
         /// Real milliseconds between a judgment at <paramref name="spawnChartMs"/> and the chart clock at
         /// <paramref name="nowChartMs"/>. Chart time runs <paramref name="playbackRate"/> times faster than real time; a rate
         /// that is not positive counts as 1.

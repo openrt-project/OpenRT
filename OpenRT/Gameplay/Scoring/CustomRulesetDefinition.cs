@@ -188,7 +188,8 @@ namespace OpenRT.Gameplay.Scoring
         RhythmJudgeTyping,
         RhythmTyper,
         Etterna,
-        OsuMania
+        OsuMania,
+        OfficialRhythmTyper
     }
 
     /// <summary>The id of a ruleset of the game and the values its name holds; the screens find its words by these.</summary>

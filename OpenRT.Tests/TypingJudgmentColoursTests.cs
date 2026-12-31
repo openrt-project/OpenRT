@@ -333,6 +333,16 @@ namespace OpenRT.Tests
                 Accuracy = 98.0,
                 Grade = "S"
             };
+            var legacySixTierOfficialTyping = new PlayRecord
+            {
+                Mode = GameMode.Typing,
+                Ruleset = (int)OrtrReplay.RulesetOpenRt,
+                JudgeLevel = null,
+                OverallDifficulty = 5.0,
+                Marvelous = 10,
+                Accuracy = 98.0,
+                Grade = "S"
+            };
             var rhythmJudgeTyping = new PlayRecord
             {
                 Mode = GameMode.Typing,
@@ -351,13 +361,18 @@ namespace OpenRT.Tests
             };
 
             var officialRes = Game.BuildPastPlayResult(officialTyping, preferR7: false, canExport: false, now);
+            var legacyOfficialRes = Game.BuildPastPlayResult(legacySixTierOfficialTyping, preferR7: false, canExport: false, now);
             var rjRes = Game.BuildPastPlayResult(rhythmJudgeTyping, preferR7: false, canExport: false, now);
             var maniaRes = Game.BuildPastPlayResult(maniaPlay, preferR7: false, canExport: false, now);
 
             Assert.Multiple(() =>
             {
                 Assert.That(officialRes.UseOfficialJudgmentColours, Is.True);
-                Assert.That(officialRes.MarvelousWindowMs, Is.GreaterThan(0.0));
+                Assert.That(officialRes.IsOfficialRt, Is.True);
+                Assert.That(officialRes.MarvelousWindowMs, Is.EqualTo(0.0));
+                Assert.That(legacyOfficialRes.UseOfficialJudgmentColours, Is.True);
+                Assert.That(legacyOfficialRes.IsOfficialRt, Is.False);
+                Assert.That(legacyOfficialRes.MarvelousWindowMs, Is.GreaterThan(0.0));
                 Assert.That(rjRes.UseOfficialJudgmentColours, Is.False);
                 Assert.That(rjRes.MarvelousWindowMs, Is.GreaterThan(0.0));
                 Assert.That(maniaRes.UseOfficialJudgmentColours, Is.False);

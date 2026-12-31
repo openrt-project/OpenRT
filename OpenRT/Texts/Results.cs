@@ -57,12 +57,70 @@ namespace OpenRT
             public static partial string OwnRulesTabDetail(string rules);
 
             /// <summary>
-            /// Where: results screen, bottom, a box between two arrows that step through sets of rules
-            /// Means: which ruleset the numbers on screen are worked out with
+            /// Where: results screen, bottom, button that opens the ruleset preview picker while showing the play's own rules
+            /// Means: names the rules the play was judged by; clicking opens the picker to preview other rulesets
             /// Room: about 44 letters with the name, cut off with dots, one line
             /// </summary>
-            /// <param name="ruleset">a ruleset's name, such as Etterna Judge (J4) or common-show-recorded-result</param>
-            public static partial string ShownRuleset(string ruleset);
+            /// <param name="ruleset">a ruleset's name, such as Official RT (OD 8) or common-show-recorded-result</param>
+            public static partial string PlayedRulesetTrigger(string ruleset);
+
+            /// <summary>
+            /// Where: results screen, bottom, accent-tinted button that opens the ruleset preview picker while previewing another ruleset
+            /// Means: names the ruleset currently previewed; clicking opens the picker to choose another
+            /// Room: about 44 letters with the name, cut off with dots, one line
+            /// </summary>
+            /// <param name="ruleset">a ruleset's name, such as Rhythm Judge (R7)</param>
+            public static partial string PreviewingRulesetTrigger(string ruleset);
+
+            /// <summary>
+            /// Where: results screen, heading at the top of the ruleset preview popover
+            /// Means: lets the player recalculate the finished play under another ruleset or OD
+            /// Room: about 24 letters, one line
+            /// </summary>
+            public static partial string PickerHeading();
+
+            /// <summary>
+            /// Where: results screen, ruleset preview popover, section heading for Official RT OD options
+            /// Means: Rhythm Typer's own OD-based scoring rules
+            /// Room: about 20 letters, one line
+            /// </summary>
+            public static partial string PickerOfficialRtSection();
+
+            /// <summary>
+            /// Where: results screen, ruleset preview popover, section heading for Rhythm Judge R1 to R13 options
+            /// Means: OpenRT's own timing levels
+            /// Room: about 20 letters, one line
+            /// </summary>
+            public static partial string PickerRhythmJudgeSection();
+
+            /// <summary>
+            /// Where: results screen, ruleset preview popover, section heading for Etterna J4 to J9 options
+            /// Means: Etterna timing levels
+            /// Room: about 20 letters, one line
+            /// </summary>
+            public static partial string PickerEtternaSection();
+
+            /// <summary>
+            /// Where: results screen, ruleset preview popover, section heading for osu!mania OD options
+            /// Means: osu!mania OD timing rules
+            /// Room: about 20 letters, one line
+            /// </summary>
+            public static partial string PickerOsuManiaSection();
+
+            /// <summary>
+            /// Where: results screen, ruleset preview popover, section heading for installed custom rulesets
+            /// Means: rulesets created or added by the player
+            /// Room: about 20 letters, one line
+            /// </summary>
+            public static partial string PickerCustomSection();
+
+            /// <summary>
+            /// Where: results screen, ruleset preview popover, chip for using the chart's own OD
+            /// Means: previews the play at the chart's own overall difficulty
+            /// Room: about 20 letters, one line
+            /// </summary>
+            /// <param name="od">the chart's OD, such as 8.0</param>
+            public static partial string PickerChartOd(string od);
 
             /// <summary>
             /// Where: results screen, a coloured strip across the top

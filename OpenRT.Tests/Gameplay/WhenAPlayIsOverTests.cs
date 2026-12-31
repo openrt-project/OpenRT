@@ -85,12 +85,13 @@ namespace OpenRT.Tests.Gameplay
 
         // ---------------------------------------------------------------- not over
 
-        [Test]
-        public void AHoldThatCanStillBeLetGoInTimeKeepsThePlayOpen()
+        [TestCase(Osu)]
+        [TestCase(RhythmTyper)]
+        public void AHoldThatCanStillBeLetGoInTimeKeepsThePlayOpen(string rules)
         {
-            var (game, set) = NewGame(Osu);
+            var (game, set) = NewGame(rules);
             game.Play(set, without: 1);
-            // Later than the window of a press, and still Bad for a release.
+            // Later than the window of a press, and still within the release window.
             game.MoveTo(EndOf(set) + 170);
 
             Assert.That(KeptAfterLeaving(game), Is.Zero);
@@ -120,7 +121,7 @@ namespace OpenRT.Tests.Gameplay
             var (game, set) = NewGame(rules);
             game.Play(set, without: 1);
             // The rules that judge a release leave it open past the end; under the others a hold let go here breaks.
-            game.MoveTo(EndOf(set) + (rules is Osu or RhythmJudge ? 170 : -250));
+            game.MoveTo(EndOf(set) + (rules is Osu or RhythmJudge or RhythmTyper ? 170 : -250));
 
             Assert.That(KeptAfterClosing(game), Is.Zero);
         }
@@ -167,7 +168,6 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [TestCase(Etterna)]
-        [TestCase(RhythmTyper)]
         public void AKeyStillDownWhenThePlayIsLeftCountsAsLetGoThere(string rules)
         {
             (long, long, int, int) Kept(bool letGo)
@@ -202,7 +202,6 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [TestCase(Etterna)]
-        [TestCase(RhythmTyper)]
         public void AHoldHeldPastItsEndEndsThePlayWhereReleasesAreNotTimed(string rules)
         {
             var (game, set) = NewGame(rules);

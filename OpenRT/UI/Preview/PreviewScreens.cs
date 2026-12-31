@@ -981,7 +981,12 @@ namespace OpenRT.UI.Preview
             float pad = 12f;
             ScoringPopoverTab tab = ScoringPopoverView.SanitizeTab(pop.ActiveTab, pop.IsRhythmTyperMode);
 
-            float bodyH = tab == ScoringPopoverTab.OsuMania ? 136f : 106f;
+            float bodyH = tab switch
+            {
+                ScoringPopoverTab.OfficialRt => 168f,
+                ScoringPopoverTab.OsuMania => 136f,
+                _ => 106f
+            };
             float popH = Math.Min(MaxScoringPopoverHeight, pad + 22f + 8f + 34f + 10f + bodyH + 10f + 34f + pad);
             float popX = Math.Clamp(anchor.Right - popW, margin, Math.Max(margin, width - margin - popW));
             float popY = Math.Min(anchor.Bottom + 8f, Math.Max(PersistentHeaderHeight + 4f, height - margin - 52f - popH));
@@ -1002,7 +1007,11 @@ namespace OpenRT.UI.Preview
 
             // Segmented tab bar, one tab per family of built-in rules.
             var segTabs = pop.IsRhythmTyperMode
-                ? new[] { (ScoringPopoverTab.RhythmJudge, Texts.Sidebar.ShowRhythmJudgeRules()) }
+                ? new[]
+                {
+                    (ScoringPopoverTab.RhythmJudge, Texts.Sidebar.ShowRhythmJudgeRules()),
+                    (ScoringPopoverTab.OfficialRt, Texts.Sidebar.ShowOfficialRtRules())
+                }
                 : new[]
                 {
                     (ScoringPopoverTab.RhythmJudge, Texts.Sidebar.ShowRhythmJudgeRules()),
@@ -1026,7 +1035,8 @@ namespace OpenRT.UI.Preview
 
             float footerH = 34f;
             float footerY = popRect.Bottom - pad - footerH;
-            if (tab == ScoringPopoverTab.OsuMania) DrawScoringOsuBody(p, renderer, pop, x, y, innerW, hits);
+            if (tab == ScoringPopoverTab.OfficialRt) DrawScoringOfficialRtBody(p, renderer, pop, x, y, innerW, hits);
+            else if (tab == ScoringPopoverTab.OsuMania) DrawScoringOsuBody(p, renderer, pop, x, y, innerW, hits);
             else DrawScoringLevelBody(p, renderer, pop, tab == ScoringPopoverTab.RhythmJudge, x, y, innerW, hits);
 
             p.Divider(x, footerY - 5f, innerW);
@@ -1064,7 +1074,7 @@ namespace OpenRT.UI.Preview
             string desc = !isRhythmJudge ? Texts.Common.EtternaScoringSummary()
                 : pop.RhythmJudgeUnused ? ScoringPopoverView.RhythmJudgeUnusedText
                 : Texts.Sidebar.RhythmJudgeLevelsRange();
-            p.Text(desc, x, y, 14f, c.Muted);
+            p.Text(p.Fit(desc, w, 14f, FontFace.Text, FontWeight.Regular), x, y, 14f, c.Muted);
             y += 22f;
 
             // Thirteen Rhythm Judge chips fit the row by their numbers alone, as the OD chips do.
@@ -1123,6 +1133,71 @@ namespace OpenRT.UI.Preview
             double effOd = ScoringPopoverView.EffectiveOd(pop.UseChartOd, pop.ChartOd, pop.OverrideOd);
             p.Text(ScoringPopoverView.FormatOsuMania300Caption(effOd), x, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);
             p.Text(ScoringPopoverView.FormatOsuManiaLnReleaseCaption(effOd), x + w, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
+        }
+
+        private static void DrawScoringOfficialRtBody(
+            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, float x, float y, float w, List<SongSelectHit> hits)
+        {
+            var c = p.Skin.Colours;
+            bool useChartOd = pop.UseChartOd;
+            double baseOd = useChartOd
+                ? OfficialRtRules.ClampOd(pop.ChartOd)
+                : OfficialRtRules.ClampOd(pop.OfficialOverrideOd ?? pop.OverrideOd ?? pop.ChartOd);
+
+            var autoRect = new RectangleF(x, y, w, 30f);
+            p.Fill(autoRect, useChartOd ? UiPainter.Over(c.AccentWash(c.Surface, 0.14f, c.Text), c.Surface) : c.Raised, 8f);
+            p.Outline(autoRect, 8f, 1f, useChartOd ? c.Accent : c.Edge);
+            p.TextMiddle(Texts.Sidebar.ChooseChartOd(), autoRect.X + 10f, autoRect.Y + 15f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            p.TextMiddle(Texts.Common.OdValue(OfficialRtRules.ClampOd(pop.ChartOd).ToString("0.0", Invariant)), autoRect.Right - 10f, autoRect.Y + 15f, 14f, useChartOd ? c.Text : c.Muted, FontFace.Mono, FontWeight.Bold, TextAlign.Right);
+            hits.Add(new SongSelectHit(SongSelectHit.ScoringOfficialAutoOdAction, -1, autoRect));
+            y += 36f;
+
+            float gap = 4f;
+            float chipW = (w - gap * 10f) / 11f;
+            for (int od = 0; od <= 10; od++)
+            {
+                bool active = !useChartOd && Math.Abs(baseOd - od) < 0.05;
+                var rect = new RectangleF(x + od * (chipW + gap), y, chipW, 28f);
+                p.Fill(rect, active ? c.Accent : c.Raised, 6f);
+                p.Outline(rect, 6f, 1f, active ? c.Accent : c.Edge);
+                p.TextMiddle(od.ToString(Invariant), rect.X + chipW / 2f, rect.Y + 14f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                hits.Add(new SongSelectHit(SongSelectHit.ScoringOfficialOdAction, od, rect));
+            }
+            y += 34f;
+
+            // Speed scales OD toggle row (on by default, showing live effective OD when speed != 1.00x).
+            var toggleRect = new RectangleF(x, y, w, 28f);
+            p.Fill(toggleRect, c.Raised, 7f);
+            p.Outline(toggleRect, 7f, 1f, c.Edge);
+            var boxRect = new RectangleF(toggleRect.X + 8f, toggleRect.Y + 6f, 16f, 16f);
+            DrawSwitchBox(p, boxRect, pop.SpeedScalesOd);
+            p.TextMiddle(Texts.Sidebar.SpeedScalesOd(), boxRect.Right + 8f, toggleRect.Y + 14f, 14f, c.Text, FontFace.Text, FontWeight.Medium);
+
+            double speed = double.IsFinite(pop.PlaybackSpeed) && pop.PlaybackSpeed > 0.0 ? pop.PlaybackSpeed : 1.0;
+            if (pop.SpeedScalesOd && Math.Abs(speed - 1.0) > 0.005)
+            {
+                double scaledOd = OfficialRtRules.EffectiveOd(baseOd, speed, speedScalesOd: true);
+                string speedLabel = $"{speed.ToString("0.00", Invariant)}x";
+                string preview = Texts.Sidebar.SpeedScaledOdPreview(speedLabel, scaledOd.ToString("0.0", Invariant));
+                p.TextMiddle(preview, toggleRect.Right - 10f, toggleRect.Y + 14f, 14f, c.AccentOn(c.Raised, UiContrastCheck.NormalText), FontFace.Mono, FontWeight.SemiBold, TextAlign.Right);
+            }
+            hits.Add(new SongSelectHit(SongSelectHit.ScoringOfficialSpeedScalesOdAction, -1, toggleRect));
+            y += 34f;
+
+            var officialBar = OfficialRtRules.Preset(baseOd, speed, pop.SpeedScalesOd);
+            var bands = TimingWindowBarRenderer.BuildBands(officialBar);
+            double axisMs = TimingWindowBarRenderer.ComputeProportionalAxisMs(bands);
+            TimingWindowBarRenderer.DrawBar(renderer, new RectangleF(x, y, w, 16f), bands, axisMs, alpha: 1f, scale: 1f, drawCenterLine: true);
+            y += 22f;
+
+            var (perfectMs, _, _) = OfficialRtRules.RealTimeWindowsMs(baseOd, speed, pop.SpeedScalesOd);
+            double releasePerfectMs = perfectMs * OfficialRtRules.ReleaseWindowScale;
+            p.Text(
+                Texts.Sidebar.JudgementWindow(Texts.Common.SecondTier(), perfectMs.ToString("0.0", Invariant)),
+                x, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);
+            p.Text(
+                Texts.Sidebar.OfficialHoldReleaseWindow(releasePerfectMs.ToString("0.0", Invariant)),
+                x + w, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
         }
 
         private static void DrawScoresSection(
@@ -1604,9 +1679,10 @@ namespace OpenRT.UI.Preview
             ArgumentNullException.ThrowIfNull(skin);
             ArgumentNullException.ThrowIfNull(result);
 
-            bool showingOfficial = result.UseOfficialJudgmentColours
-                && result.TemporaryRescore == null
-                && !(result.IsR7Selected && result.AlternateR7 != null);
+            bool showingOfficial = result.TemporaryRescore != null
+                ? result.TemporaryRescore.RulesetId.StartsWith("builtin:official-rt", StringComparison.Ordinal)
+                : ((result.UseOfficialJudgmentColours || result.IsOfficialRt)
+                    && !(result.IsR7Selected && result.AlternateR7 != null));
             if (!showingOfficial)
                 return skin.Judgements;
 
@@ -1659,16 +1735,18 @@ namespace OpenRT.UI.Preview
             float pad = Math.Max(22f, skin.Shape.Gap * 1.5f);
             var rescore = result.TemporaryRescore;
             var r7 = rescore == null && result.IsR7Selected ? result.AlternateR7 : null;
-            var errors = rescore?.HitErrors ?? result.HitErrors;
-            double mean = rescore != null
-                ? (double.IsFinite(rescore.MeanErrorMs) ? rescore.MeanErrorMs : 0.0)
-                : (double.IsFinite(result.MeanError) ? result.MeanError : 0.0);
-            double unstableRate = rescore != null
-                ? (double.IsFinite(rescore.UnstableRate) && rescore.UnstableRate >= 0.0 ? rescore.UnstableRate : 0.0)
-                : (double.IsFinite(result.UnstableRate) && result.UnstableRate >= 0.0 ? result.UnstableRate : 0.0);
-            bool hasRescoreSwitcher = result.AvailableRulesetNames is { Count: > 1 };
+            bool hasOriginalTiming = result.HitErrors.Count > 0 || result.StoredMeanErrorMs.HasValue || result.StoredUnstableRate.HasValue;
+            var errors = result.HitErrors.Count > 0 ? result.HitErrors : (rescore?.HitErrors ?? result.HitErrors);
+            double mean = hasOriginalTiming
+                ? (double.IsFinite(result.MeanError) ? result.MeanError : 0.0)
+                : (rescore != null && double.IsFinite(rescore.MeanErrorMs) ? rescore.MeanErrorMs : 0.0);
+            double unstableRate = hasOriginalTiming
+                ? (double.IsFinite(result.UnstableRate) && result.UnstableRate >= 0.0 ? result.UnstableRate : 0.0)
+                : (rescore != null && double.IsFinite(rescore.UnstableRate) && rescore.UnstableRate >= 0.0 ? rescore.UnstableRate : 0.0);
+            bool hasRescoreSwitcher = result.AvailableRulesetNames is { Count: > 1 } || result.RulesetPicker != null;
             var buttons = new List<(string Action, RectangleF Rect)>();
             var headerButtons = new List<(string Action, RectangleF Rect)>();
+            RectangleF? pickerAnchor = null;
 
             p.FillScreen(c.Background);
             p.Backdrop(chart.BackgroundPath);
@@ -1725,16 +1803,9 @@ namespace OpenRT.UI.Preview
 
                     if (rescore != null)
                     {
-                        var (banner, bannerRadius) = DrawResultsStrip(p, r, c.AccentWash(c.Raised, 0.16f, c.Text), c.Accent);
+                        var (banner, _) = DrawResultsStrip(p, r, c.AccentWash(c.Raised, 0.16f, c.Text), c.Accent);
                         float bcy = banner.Y + banner.Height / 2f;
-                        float resetW = p.Measure(Texts.Results.RestoreOwnRules(), 14f, FontFace.Text, FontWeight.SemiBold) + 28f;
-                        var resetRect = new RectangleF(banner.Right - resetW - 8f, banner.Y + 4f, resetW, banner.Height - 8f);
-                        p.Fill(resetRect, c.Surface, Math.Max(0f, bannerRadius - 2f));
-                        p.Outline(resetRect, Math.Max(0f, bannerRadius - 2f), 1f, c.Edge);
-                        p.TextMiddle(Texts.Results.RestoreOwnRules(), resetRect.X + resetRect.Width / 2f, bcy, 14f, c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-                        headerButtons.Add((PlayResult.RescoreResetAction, resetRect));
-                        float textMaxW = Math.Max(120f, resetRect.X - banner.X - 28f);
-                        p.TextMiddle(p.Fit(rescore.BannerText, textMaxW, 15f, FontFace.Text, FontWeight.SemiBold), banner.X + 16f, bcy, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                        p.TextMiddle(p.Fit(rescore.BannerText, banner.Width - 32f, 15f, FontFace.Text, FontWeight.SemiBold), banner.X + 16f, bcy, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
                     }
                     // While another ruleset is shown, its strip has the place, and the button to save again stays below.
                     else if (result.SaveNoticeText is { } saveNotice)
@@ -1798,16 +1869,34 @@ namespace OpenRT.UI.Preview
                     var rows = new List<(string Name, int Count, Colour4 Colour)>();
                     if (rescore != null && rescore.Judgements.Count > 0)
                     {
-                        // A built-in ruleset's six tiers are the standard judgments, so they take the menu's colours.
-                        Colour4[] standard = { j.Marvelous, j.Perfect, j.Great, j.Good, j.Bad, j.Miss };
-                        for (int idx = 0; idx < rescore.Judgements.Count; idx++)
+                        bool officialRescore = rescore.RulesetId.StartsWith("builtin:official-rt", StringComparison.Ordinal)
+                            && rescore.Judgements.Count == 4;
+                        if (officialRescore)
                         {
-                            var tier = rescore.Judgements[idx];
-                            var tierColour = rescore.BuiltIn && idx < standard.Length
-                                ? standard[idx]
-                                : HexColour.TryParse(tier.ColorHex, out var parsed) ? parsed : c.Accent;
-                            rows.Add((tier.Name, tier.Count, tierColour));
+                            Colour4[] official = { j.Perfect, j.Good, j.Bad, j.Miss };
+                            for (int idx = 0; idx < official.Length; idx++)
+                                rows.Add((rescore.Judgements[idx].Name, rescore.Judgements[idx].Count, official[idx]));
                         }
+                        else
+                        {
+                            // A built-in ruleset's six tiers are the standard judgments, so they take the menu's colours.
+                            Colour4[] standard = { j.Marvelous, j.Perfect, j.Great, j.Good, j.Bad, j.Miss };
+                            for (int idx = 0; idx < rescore.Judgements.Count; idx++)
+                            {
+                                var tier = rescore.Judgements[idx];
+                                var tierColour = rescore.BuiltIn && idx < standard.Length
+                                    ? standard[idx]
+                                    : HexColour.TryParse(tier.ColorHex, out var parsed) ? parsed : c.Accent;
+                                rows.Add((tier.Name, tier.Count, tierColour));
+                            }
+                        }
+                    }
+                    else if (result.IsOfficialRt && r7 == null)
+                    {
+                        rows.Add((Texts.Common.SecondTier(), result.Perfect, j.Perfect));
+                        rows.Add((Texts.Common.FourthTier(), result.Good, j.Good));
+                        rows.Add((Texts.Common.OfficialOkTier(), result.Bad, j.Bad));
+                        rows.Add((Texts.Common.SixthTier(), result.Miss, j.Miss));
                     }
                     else
                     {
@@ -1902,32 +1991,61 @@ namespace OpenRT.UI.Preview
                     if (hasRescoreSwitcher)
                     {
                         float availW = done.X - x - 20f;
-                        if (availW >= 220f)
+                        if (availW >= 180f)
                         {
-                            string rulesetLabel = rescore?.RulesetName ?? result.ActiveRulesetName ?? result.AvailableRulesetNames![0];
-                            string text = Texts.Results.ShownRuleset(rulesetLabel);
-                            float stepW = 38f;
-                            float pillW = Math.Clamp(p.Measure(text, 15f, FontFace.Text, FontWeight.SemiBold) + stepW * 2f + 40f, 220f, Math.Min(460f, availW));
-                            var pill = new RectangleF(done.X - 18f - pillW, r.Y, pillW, h);
+                            string rulesetLabel = rescore?.RulesetName
+                                ?? result.ActiveRulesetName
+                                ?? (result.AvailableRulesetNames is { Count: > 0 } ? result.AvailableRulesetNames[0] : Texts.Common.ShowRecordedResult());
+                            string text = rescore != null
+                                ? Texts.Results.PreviewingRulesetTrigger(rulesetLabel)
+                                : Texts.Results.PlayedRulesetTrigger(rulesetLabel);
                             float pillRadius = Math.Min(10f, skin.Shape.Radius);
-                            float bcy = pill.Y + pill.Height / 2f;
-                            p.Fill(pill, c.Raised, pillRadius);
+                            float bcy = r.Y + h / 2f;
+
+                            float rightEdge = done.X - 18f;
+                            RectangleF? resetRect = null;
+                            if (rescore != null)
+                            {
+                                string resetText = Texts.Results.RestoreOwnRules();
+                                float resetW = Math.Max(78f, p.Measure(resetText, 15f, FontFace.Text, FontWeight.SemiBold) + 28f);
+                                if (availW - resetW - 8f >= 180f)
+                                {
+                                    var rr = new RectangleF(rightEdge - resetW, r.Y, resetW, h);
+                                    p.Fill(rr, c.Raised, pillRadius);
+                                    p.Outline(rr, pillRadius, 1f, c.Edge);
+                                    p.TextMiddle(resetText, rr.X + rr.Width / 2f, bcy, 15f, c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                                    resetRect = rr;
+                                    rightEdge = rr.X - 8f;
+                                    availW -= resetW + 8f;
+                                }
+                            }
+
+                            float chevronReserve = 28f;
+                            float maxPillW = Math.Max(0f, Math.Min(420f, availW));
+                            float pillW = Math.Clamp(
+                                p.Measure(text, 15f, FontFace.Text, FontWeight.SemiBold) + 32f + chevronReserve,
+                                Math.Min(180f, maxPillW),
+                                maxPillW);
+                            var pill = new RectangleF(rightEdge - pillW, r.Y, pillW, h);
+                            pickerAnchor = pill;
+
+                            Colour4 pillFill = rescore != null
+                                ? UiPainter.Over(c.AccentWash(c.Raised, 0.16f, c.Text), c.Raised)
+                                : c.Raised;
+                            Colour4 pillText = rescore != null
+                                ? c.AccentOn(pillFill, UiContrastCheck.NormalText)
+                                : c.Text;
+                            p.Fill(pill, pillFill, pillRadius);
                             p.Outline(pill, pillRadius, 1f, rescore != null ? c.Accent : c.Edge);
 
-                            var prevRect = new RectangleF(pill.X + 4f, pill.Y + 4f, stepW, pill.Height - 8f);
-                            var nextRect = new RectangleF(pill.Right - 4f - stepW, pill.Y + 4f, stepW, pill.Height - 8f);
-                            float segRadius = Math.Max(0f, pillRadius - 2f);
-                            p.Fill(prevRect, c.Surface, segRadius);
-                            p.Fill(nextRect, c.Surface, segRadius);
-                            p.TextMiddle("<", prevRect.X + prevRect.Width / 2f, bcy, 16f, c.Text, FontFace.Text, FontWeight.Bold, TextAlign.Centre);
-                            p.TextMiddle(">", nextRect.X + nextRect.Width / 2f, bcy, 16f, c.Text, FontFace.Text, FontWeight.Bold, TextAlign.Centre);
-
-                            float labelMaxW = Math.Max(80f, nextRect.X - prevRect.Right - 16f);
+                            float labelMaxW = Math.Max(80f, pill.Width - 28f - chevronReserve);
                             string fitted = p.Fit(text, labelMaxW, 15f, FontFace.Text, FontWeight.SemiBold);
-                            p.TextMiddle(fitted, pill.X + pill.Width / 2f, bcy, 15f, rescore != null ? c.AccentOn(c.Raised, UiContrastCheck.NormalText) : c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                            p.TextMiddle(fitted, pill.X + 14f, bcy, 15f, pillText, FontFace.Text, FontWeight.SemiBold);
+                            DrawSmallChevron(p, pill.Right - 16f, bcy, up: result.RulesetPicker?.IsOpen != true, pillText);
 
-                            buttons.Add((PlayResult.RescorePreviousAction, prevRect));
-                            buttons.Add((PlayResult.RescoreNextAction, nextRect));
+                            buttons.Add((PlayResult.RescoreTogglePickerAction, pill));
+                            if (resetRect is { } rrRect)
+                                buttons.Add((PlayResult.RescoreResetAction, rrRect));
                         }
                     }
                     p.Button(done, PlayResult.ActionText(PlayResult.DoneAction));
@@ -1943,7 +2061,190 @@ namespace OpenRT.UI.Preview
                 if (doneIndex >= 0) buttons.InsertRange(doneIndex, headerButtons);
                 else buttons.AddRange(headerButtons);
             }
+            if (result.RulesetPicker is { IsOpen: true } picker && pickerAnchor is { } anchor)
+                DrawResultsRulesetPicker(p, anchor, picker, width, height, buttons);
             return buttons;
+        }
+
+        private static void DrawResultsRulesetPicker(
+            UiPainter p, RectangleF anchor, ResultsRulesetPickerView picker, float width, float height, List<(string Action, RectangleF Rect)> buttons)
+        {
+            var c = p.Skin.Colours;
+            float margin = p.Skin.Shape.Margin;
+            float pad = 12f;
+            float popW = 460f;
+            int customCount = Math.Min(picker.CustomRulesets.Count, 5);
+            float customH = customCount > 0 ? 24f + customCount * 32f + 4f : 0f;
+            float bodyH = picker.IsRhythmTyperMode
+                ? 32f + 38f + 24f + 38f + customH
+                : 24f + 38f + 24f + 38f + 32f + 38f + customH;
+            float popH = pad + 32f + bodyH + pad;
+            float popX = Math.Clamp(anchor.Right - popW, margin, Math.Max(margin, width - margin - popW));
+            float popY = Math.Max(margin, anchor.Y - 8f - popH);
+            var popRect = new RectangleF(popX, popY, popW, popH);
+
+            p.Shadow(popRect, 14f, 18f, 0.24f, 6f);
+            p.Fill(popRect, c.Surface, 14f);
+            p.Outline(popRect, 14f, 1f, c.Edge);
+            buttons.Add((PlayResult.RescorePickerAreaAction, popRect));
+
+            float x = popRect.X + pad;
+            float innerW = popRect.Width - pad * 2f;
+            float y = popRect.Y + pad;
+
+            p.TextMiddle(Texts.Results.PickerHeading(), x, y + 12f, 15f, c.Text, FontFace.Text, FontWeight.Bold);
+            string closeText = Texts.Common.CloseView();
+            float closeW = Math.Max(64f, p.Measure(closeText, 14f, FontFace.Text, FontWeight.Medium) + 20f);
+            var closeRect = new RectangleF(x + innerW - closeW, y, closeW, 24f);
+            p.Fill(closeRect, c.Raised, 6f);
+            p.Outline(closeRect, 6f, 1f, c.Edge);
+            p.TextMiddle(closeText, closeRect.X + closeW / 2f, closeRect.Y + 12f, 14f, c.Text, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+            buttons.Add((PlayResult.RescorePickerCloseAction, closeRect));
+            y += 32f;
+
+            string chartOdText = OfficialRtRules.ClampOd(picker.ChartOd).ToString("0.0", Invariant);
+            if (picker.IsRhythmTyperMode)
+            {
+                // Official RT section (Chart OD + OD 0..10)
+                y = DrawPickerOdSection(
+                    p, x, y, innerW,
+                    Texts.Results.PickerOfficialRtSection(),
+                    chartOdText,
+                    PlayResult.RescoreOfficialChartOdAction,
+                    PlayResult.RescoreOfficialOdPrefix,
+                    "official:chart",
+                    "official:",
+                    picker.ActiveSelectionKey,
+                    buttons);
+
+                // Rhythm Judge section (R1..R13)
+                y = DrawPickerRhythmJudgeSection(p, x, y, innerW, picker.ActiveSelectionKey, buttons);
+            }
+            else
+            {
+                // Rhythm Judge section (R1..R13)
+                y = DrawPickerRhythmJudgeSection(p, x, y, innerW, picker.ActiveSelectionKey, buttons);
+
+                // Etterna section (J4..J9)
+                p.Text(Texts.Results.PickerEtternaSection(), x, y, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+                y += 22f;
+                float etGap = 6f;
+                float etW = (innerW - etGap * 5f) / 6f;
+                for (int j = JudgeLevels.Min; j <= JudgeLevels.Max; j++)
+                {
+                    int idx = j - JudgeLevels.Min;
+                    bool active = string.Equals(picker.ActiveSelectionKey, $"etterna:{j}", StringComparison.Ordinal);
+                    var rect = new RectangleF(x + idx * (etW + etGap), y, etW, 28f);
+                    p.Fill(rect, active ? c.Accent : c.Raised, 6f);
+                    p.Outline(rect, 6f, 1f, active ? c.Accent : c.Edge);
+                    p.TextMiddle(Texts.Common.JudgeLevel(j), rect.X + etW / 2f, rect.Y + 14f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                    buttons.Add(($"{PlayResult.RescoreEtternaPrefix}{j}", rect));
+                }
+                y += 38f;
+
+                // osu!mania section (Chart OD + OD 0..10)
+                y = DrawPickerOdSection(
+                    p, x, y, innerW,
+                    Texts.Results.PickerOsuManiaSection(),
+                    chartOdText,
+                    PlayResult.RescoreOsuChartOdAction,
+                    PlayResult.RescoreOsuOdPrefix,
+                    "osu:chart",
+                    "osu:",
+                    picker.ActiveSelectionKey,
+                    buttons);
+            }
+
+            if (customCount > 0)
+            {
+                p.Text(Texts.Results.PickerCustomSection(), x, y, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+                y += 22f;
+                for (int i = 0; i < customCount; i++)
+                {
+                    var item = picker.CustomRulesets[i];
+                    bool active = string.Equals(picker.ActiveSelectionKey, $"custom:{item.Id}", StringComparison.OrdinalIgnoreCase);
+                    var rowRect = new RectangleF(x, y, innerW, 28f);
+                    p.Fill(rowRect, active ? c.Accent : c.Raised, 7f);
+                    p.Outline(rowRect, 7f, 1f, active ? c.Accent : c.Edge);
+                    string fitted = p.Fit(item.Name, innerW - 20f, 14f, FontFace.Text, FontWeight.Medium);
+                    p.TextMiddle(fitted, rowRect.X + 10f, rowRect.Y + 14f, 14f, active ? c.OnAccent : c.Text, FontFace.Text, FontWeight.Medium);
+                    buttons.Add(($"{PlayResult.RescoreCustomPrefix}{item.Id}", rowRect));
+                    y += 32f;
+                }
+            }
+        }
+
+        private static float DrawPickerOdSection(
+            UiPainter p, float x, float y, float w,
+            string heading, string chartOdText,
+            string chartAction, string odActionPrefix,
+            string chartSelectionKey, string odSelectionPrefix,
+            string? activeSelectionKey,
+            List<(string Action, RectangleF Rect)> buttons)
+        {
+            var c = p.Skin.Colours;
+            p.TextMiddle(heading, x, y + 13f, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+
+            string chartLabel = Texts.Results.PickerChartOd(chartOdText);
+            bool chartActive = string.Equals(activeSelectionKey, chartSelectionKey, StringComparison.Ordinal);
+            float chartW = Math.Max(110f, p.Measure(chartLabel, 14f, FontFace.Text, FontWeight.SemiBold) + 20f);
+            var chartRect = new RectangleF(x + w - chartW, y, chartW, 26f);
+            p.Fill(chartRect, chartActive ? c.Accent : c.Raised, 6f);
+            p.Outline(chartRect, 6f, 1f, chartActive ? c.Accent : c.Edge);
+            p.TextMiddle(chartLabel, chartRect.X + chartW / 2f, chartRect.Y + 13f, 14f, chartActive ? c.OnAccent : c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            buttons.Add((chartAction, chartRect));
+            y += 32f;
+
+            float gap = 4f;
+            float chipW = (w - gap * 10f) / 11f;
+            for (int od = 0; od <= 10; od++)
+            {
+                bool active = string.Equals(activeSelectionKey, $"{odSelectionPrefix}{od}", StringComparison.Ordinal);
+                var rect = new RectangleF(x + od * (chipW + gap), y, chipW, 28f);
+                p.Fill(rect, active ? c.Accent : c.Raised, 6f);
+                p.Outline(rect, 6f, 1f, active ? c.Accent : c.Edge);
+                p.TextMiddle(od.ToString(Invariant), rect.X + chipW / 2f, rect.Y + 14f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                buttons.Add(($"{odActionPrefix}{od}", rect));
+            }
+            return y + 38f;
+        }
+
+        private static float DrawPickerRhythmJudgeSection(
+            UiPainter p, float x, float y, float w, string? activeSelectionKey,
+            List<(string Action, RectangleF Rect)> buttons)
+        {
+            var c = p.Skin.Colours;
+            p.Text(Texts.Results.PickerRhythmJudgeSection(), x, y, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+            y += 22f;
+
+            int count = RhythmJudgeRules.MaxLevel;
+            float gap = 4f;
+            float chipW = (w - gap * (count - 1)) / count;
+            for (int i = 0; i < count; i++)
+            {
+                int level = RhythmJudgeRules.MinLevel + i;
+                bool active = string.Equals(activeSelectionKey, $"rj:{level}", StringComparison.Ordinal);
+                var rect = new RectangleF(x + i * (chipW + gap), y, chipW, 28f);
+                p.Fill(rect, active ? c.Accent : c.Raised, 6f);
+                p.Outline(rect, 6f, 1f, active ? c.Accent : c.Edge);
+                p.TextMiddle(level.ToString(Invariant), rect.X + chipW / 2f, rect.Y + 14f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                buttons.Add(($"{PlayResult.RescoreRhythmJudgePrefix}{level}", rect));
+            }
+            return y + 38f;
+        }
+
+        internal static List<(string Label, bool Primary)> BuildResultsLeftActions(PlayResult result)
+        {
+            var actions = new List<(string Label, bool Primary)>();
+            if (!string.Equals(result.PrimaryActionLabel, PlayResult.DoneAction, StringComparison.Ordinal))
+                actions.Add((result.PrimaryActionLabel, true));
+            if (result.CanSaveAgain)
+                actions.Add((PlayResult.SaveAgainAction, false));
+            if (result.CanWatchReplay)
+                actions.Add((PlayResult.WatchReplayAction, false));
+            if (result.CanExportReplay)
+                actions.Add((PlayResult.ExportReplayAction, false));
+            return actions;
         }
 
         // The strip across the results under their title: its place and the radius of its corners.

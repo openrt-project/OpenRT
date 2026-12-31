@@ -46,6 +46,7 @@ namespace OpenRT.Gameplay.Scoring
         // A play judged by Rhythm Judge keeps whole points instead, and stays a Rhythm Judge play until the next Reset.
         private long rhythmJudgePoints;
         private bool rhythmJudgeScored;
+        private bool officialRtScored;
 
         public long Score { get; private set; }
         public int Combo { get; private set; }
@@ -59,9 +60,11 @@ namespace OpenRT.Gameplay.Scoring
             {
                 // Read once: another thread can load a chart, which starts the count again.
                 long judged = judgedCount;
-                return rhythmJudgeScored && judged > 0
-                    ? rhythmJudgePoints / judged
-                    : TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judged);
+                if (rhythmJudgeScored && judged > 0)
+                    return rhythmJudgePoints / judged;
+                if (officialRtScored)
+                    return OfficialRtRules.ComputeAccuracyE5(CountPerfect, CountGood, CountBad, CountMiss);
+                return TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judged);
             }
         }
 
@@ -126,6 +129,16 @@ namespace OpenRT.Gameplay.Scoring
             ? new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, RatePermille))
             : null;
 
+        /// <summary>Whether Official Rhythm Typer 4-tier OD rules judge plays when neither Rhythm Judge nor a judge level is active.</summary>
+        public bool OfficialRtMode { get; set; }
+
+        /// <summary>Whether playback speed scales hit windows under Official RT rules (true by default, matching Rhythm Typer).</summary>
+        public bool SpeedScalesOd { get; set; } = true;
+
+        /// <summary>Whether the active play or replay is judged under Official Rhythm Typer rules.</summary>
+        public bool ActiveOfficialRtMode => HasReplayOverride
+            ? (replayRhythmJudgeLevel == null && OfficialRtRules.IsOfficialRtWindows(replayWindowsOverride!.Value))
+            : (OfficialRtMode && RhythmJudgeLevel == null && JudgeLevel == null);
         /// <summary>Whether non-mutating replay window and playback-rate overrides are active.</summary>
         public bool HasReplayOverride => replayWindowsOverride.HasValue;
 
@@ -211,9 +224,10 @@ namespace OpenRT.Gameplay.Scoring
 
         private double RangeAtOd(double easy, double mid, double hard) => CalculateDifficultyRange(OverallDifficulty, easy, mid, hard, MaxOverallDifficulty);
 
-        // The windows that are exact in ticks: a replay's, or a Rhythm Judge level's table at the playback rate.
+        // The windows that are exact in ticks: a replay's, a Rhythm Judge level's, or Official RT's OD windows.
         private TickJudgeWindows? ExactWindows => replayWindowsOverride
-            ?? (rhythmJudgeLevel is int level ? RhythmJudgeRules.PressWindows(level, RatePermille) : null);
+            ?? (rhythmJudgeLevel is int level ? RhythmJudgeRules.PressWindows(level, RatePermille)
+                : ActiveOfficialRtMode ? OfficialRtRules.PressWindows(OverallDifficulty, RatePermille, SpeedScalesOd) : null);
 
         // The windows below are in chart time: real milliseconds times the playback rate, or the exact tick windows
         // converted to milliseconds.
@@ -275,6 +289,10 @@ namespace OpenRT.Gameplay.Scoring
             long? points = null,
             GameMode mode = GameMode.Typing)
         {
+            bool officialRt = ActiveOfficialRtMode;
+            if (officialRt)
+                result = OfficialRtRules.NormalizeResult(result);
+
             var evt = new JudgmentEvent
             {
                 Result = result,
@@ -287,6 +305,7 @@ namespace OpenRT.Gameplay.Scoring
             };
             Judgments.Add(evt);
 
+            long comboBefore = Combo;
             switch (result)
             {
                 case HitResult.Marvelous:
@@ -297,7 +316,9 @@ namespace OpenRT.Gameplay.Scoring
                 case HitResult.Perfect:
                     CountPerfect++;
                     Combo++;
-                    Score = checked(Score + TickJudge.ScoreDelta(HitResult.Perfect, Combo));
+                    Score = checked(Score + (officialRt
+                        ? OfficialRtRules.ScoreDelta(HitResult.Perfect, comboBefore)
+                        : TickJudge.ScoreDelta(HitResult.Perfect, Combo)));
                     break;
                 case HitResult.Great:
                     CountGreat++;
@@ -307,12 +328,16 @@ namespace OpenRT.Gameplay.Scoring
                 case HitResult.Good:
                     CountGood++;
                     Combo++;
-                    Score = checked(Score + TickJudge.ScoreDelta(HitResult.Good, Combo));
+                    Score = checked(Score + (officialRt
+                        ? OfficialRtRules.ScoreDelta(HitResult.Good, comboBefore)
+                        : TickJudge.ScoreDelta(HitResult.Good, Combo)));
                     break;
                 case HitResult.Bad:
                     CountBad++;
                     Combo++;
-                    Score = checked(Score + TickJudge.ScoreDelta(HitResult.Bad, Combo));
+                    Score = checked(Score + (officialRt
+                        ? OfficialRtRules.ScoreDelta(HitResult.Bad, comboBefore)
+                        : TickJudge.ScoreDelta(HitResult.Bad, Combo)));
                     break;
                 case HitResult.Miss:
                     CountMiss++;
@@ -335,6 +360,10 @@ namespace OpenRT.Gameplay.Scoring
                         RatePermille,
                         isRelease,
                         evt.IsTyping);
+                }
+                else if (officialRt)
+                {
+                    officialRtScored = true;
                 }
                 else if (result == HitResult.Miss)
                 {
@@ -370,7 +399,7 @@ namespace OpenRT.Gameplay.Scoring
         public void BreakCombo() => Combo = 0;
 
         private void RecalculateAccuracy() =>
-            Accuracy = rhythmJudgeScored ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
+            Accuracy = (rhythmJudgeScored || officialRtScored) ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
 
         /// <summary>
         /// Count-only tier accuracy fallback in percent for ruleset 1 imports (100 for zero judgments): marvelous and perfect
@@ -395,6 +424,7 @@ namespace OpenRT.Gameplay.Scoring
             judgedCount = 0L;
             rhythmJudgePoints = 0L;
             rhythmJudgeScored = false;
+            officialRtScored = false;
             Accuracy = 100.0;
             CountMarvelous = 0;
             CountPerfect = 0;

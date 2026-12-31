@@ -555,8 +555,12 @@ namespace OpenRT.Tests.Gameplay
             player.Key(Veldrid.Key.Left);
             player.Key(Veldrid.Key.Right);
             Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(2));
-            // The typing mode has one tab.
+            // Typing mode has two tabs: Down switches to Official RT, Up returns to Rhythm Judge.
             player.Key(Veldrid.Key.Down);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.True);
+            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.ChartOwnRules())));
+            player.Key(Veldrid.Key.Up);
+            Assert.That(skins.ShowOfficialRatings.Value, Is.False);
             Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(2));
             player.Key(Veldrid.Key.Escape);
             Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.RhythmJudgeLevel(2))));

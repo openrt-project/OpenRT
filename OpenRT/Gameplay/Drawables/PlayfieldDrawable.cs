@@ -290,7 +290,9 @@ namespace OpenRT.Gameplay.Drawables
             }
 
             // "Show marvelous" off hides the best judgment's word, and "Hide perfect judgments" hides the two best.
-            bool hidden = JudgmentIndicator.IsHiddenBySettings(evt.Result, skinManager.ShowMarvelousJudgments.Value, skinManager.HidePerfectJudgments.Value);
+            bool officialRt = scoreProcessor.ActiveOfficialRtMode;
+            bool hidden = (officialRt && evt.Result == HitResult.Marvelous)
+                || JudgmentIndicator.IsHiddenBySettings(evt.Result, skinManager.ShowMarvelousJudgments.Value, skinManager.HidePerfectJudgments.Value);
 
             if (skinManager.JudgmentPosition.Value == JudgmentPosition.TopOfPlayfield)
             {
@@ -630,6 +632,7 @@ namespace OpenRT.Gameplay.Drawables
                 Typing.HandleFreeTypingClosed)
             {
                 RhythmJudge = scoreProcessor.RhythmJudgeTickRules,
+                OfficialRtMode = scoreProcessor.ActiveOfficialRtMode,
                 ReleaseOffsetTicks = ReleaseOffsetTicks
             };
 
@@ -638,6 +641,7 @@ namespace OpenRT.Gameplay.Drawables
             tickJudge.Windows = scoreProcessor.TickWindows;
             tickJudge.RatePermille = EffectiveRatePermille;
             tickJudge.RhythmJudge = scoreProcessor.RhythmJudgeTickRules;
+            tickJudge.OfficialRtMode = scoreProcessor.ActiveOfficialRtMode;
             tickJudge.ReleaseOffsetTicks = ReleaseOffsetTicks;
             if (currentDifficulty == null) return;
 
@@ -730,7 +734,7 @@ namespace OpenRT.Gameplay.Drawables
                     note.ReleasedWithMiss = true;
                     note.ReleaseTimeMs = timeMs;
                     RecordStoryboardNoteJudgment(judgment.JudgedAtTicks, note, isHit: false, HitResult.Miss);
-                    scoreProcessor.ApplyJudgment(HitResult.Miss, offsetMs, timeMs, note.Key, note, judgment.ErrorTicks);
+                    scoreProcessor.ApplyJudgment(HitResult.Miss, offsetMs, timeMs, note.Key, note, judgment.ErrorTicks, isRelease: true);
                     break;
                 case TickJudgeJudgmentKind.SuspendedHoldMiss:
                     RecordStoryboardNoteJudgment(judgment.JudgedAtTicks, note, isHit: false, HitResult.Miss);
@@ -1128,7 +1132,10 @@ namespace OpenRT.Gameplay.Drawables
                 float popupY = popup.Position.Y - 20f * popupSizeFactor - popupProgress * 35f;
                 float popupAlpha = 1.0f - popupProgress * popupProgress;
 
-                var glyph = renderer.FontAtlas.GetOrCreateText(JudgmentIndicator.Text(popup.Result), JudgmentIndicator.PopupFontSize(popupSize), true);
+                var glyph = renderer.FontAtlas.GetOrCreateText(
+                    JudgmentIndicator.Text(popup.Result, scoreProcessor.ActiveOfficialRtMode),
+                    JudgmentIndicator.PopupFontSize(popupSize),
+                    true);
                 Vector2 textSize = new(glyph.Width, glyph.Height);
                 Quad textQuad = Quad.FromRectangle(popup.Position.X - textSize.X * 0.5f, popupY, textSize.X, textSize.Y);
                 renderer.DrawTexturedQuad(glyph.Texture, textQuad, JudgmentColour(skin, popup.Result).MultiplyAlpha(popupAlpha * Alpha));
@@ -1331,7 +1338,10 @@ namespace OpenRT.Gameplay.Drawables
                 float popupProgress = (float)(elapsed / 700.0);
                 float popupY = popup.Position.Y - 20f * popupSizeFactor - popupProgress * 35f;
                 float popupAlpha = 1.0f - popupProgress * popupProgress;
-                var glyph = renderer.FontAtlas.GetOrCreateText(JudgmentIndicator.Text(popup.Result), JudgmentIndicator.PopupFontSize(popupSize), true);
+                var glyph = renderer.FontAtlas.GetOrCreateText(
+                    JudgmentIndicator.Text(popup.Result, scoreProcessor.ActiveOfficialRtMode),
+                    JudgmentIndicator.PopupFontSize(popupSize),
+                    true);
                 Quad textQuad = Quad.FromRectangle(popup.Position.X - glyph.Width * 0.5f, popupY, glyph.Width, glyph.Height);
                 renderer.DrawTexturedQuad(glyph.Texture, textQuad, JudgmentColour(skin, popup.Result).MultiplyAlpha(popupAlpha * Alpha));
             }
@@ -1344,7 +1354,8 @@ namespace OpenRT.Gameplay.Drawables
         internal static bool UseOfficialJudgmentColours(ScoreProcessor scoreProcessor, SkinManager skinManager, bool hasRulesetOverride = false) =>
             scoreProcessor.HasReplayOverride
                 ? scoreProcessor.ActiveRhythmJudgeLevel == null && !hasRulesetOverride
-                : scoreProcessor.ActiveRhythmJudgeLevel == null && scoreProcessor.JudgeLevel == null && skinManager.ShowOfficialRatings.Value;
+                : scoreProcessor.ActiveOfficialRtMode
+                    || (scoreProcessor.ActiveRhythmJudgeLevel == null && scoreProcessor.JudgeLevel == null && skinManager.ShowOfficialRatings.Value);
 
         /// <summary>Whether this playfield currently resolves default judgment colours from the official Rhythm Typer palette.</summary>
         public bool UsesOfficialJudgmentColours => UseOfficialJudgmentColours(scoreProcessor, skinManager, URBar.HasActiveRuleset);
@@ -1400,7 +1411,7 @@ namespace OpenRT.Gameplay.Drawables
             float opacity = JudgmentIndicator.Alpha(elapsed) * Alpha;
             if (opacity <= 0f) return false;
 
-            string text = JudgmentIndicator.Text(shown.Result);
+            string text = JudgmentIndicator.Text(shown.Result, scoreProcessor.ActiveOfficialRtMode);
             if (text.Length == 0) return false;
 
             var (centre, canvasScale) = TopJudgmentPlacement(renderer.ViewportWidth, renderer.ViewportHeight);

@@ -184,6 +184,7 @@ namespace OpenRT
         private int cachedHeaderAvatarGen = -1;
         private int searchGeneration;
         private readonly ResultsLiveRescoreSession resultsRescoreSession = new();
+        private bool resultsRulesetPickerOpen;
         private Task<AvatarImportOutcome>? avatarImport;
         private AvatarStore avatarStore = null!;
         private static readonly string[] AvatarImagePatterns = { "*.png", "*.jpg", "*.jpeg", "*.webp" };
@@ -5521,6 +5522,8 @@ namespace OpenRT
             scoreProcessor.MaxOverallDifficulty = playOdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
             scoreProcessor.JudgeLevel = null;
             scoreProcessor.RhythmJudgeLevel = rhythmJudgeLevel;
+            scoreProcessor.OfficialRtMode = official && rhythmJudgeLevel == null;
+            scoreProcessor.SpeedScalesOd = skinManager.OfficialRtSpeedScalesOd.Value;
             scoreProcessor.SpeedMultiplier = modManager.GetPlaybackRate();
             // Without a ruleset the bar draws the windows the play is judged with.
             playfield.URBar.SetActiveRuleset(null);
@@ -6051,19 +6054,37 @@ namespace OpenRT
 
             public void ScrollSongList(float notches)
             {
+                if (game.rulesetMenuOpen)
+                {
+                    game.CloseSongSelectRulesetMenu();
+                    return;
+                }
                 // A wheel notch moves the list two rows; the selection stays where it is.
                 game.songSelectScreen.Scroll(-notches * 2f, game.chartList.Items.Count);
             }
 
             public bool TryScrollSongSelectScores(float notches, Vector2 windowPoint)
             {
+                if (game.rulesetMenuOpen)
+                {
+                    game.CloseSongSelectRulesetMenu();
+                    return true;
+                }
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
                 if (!game.songSelectScreen.IsOverScores(canvas)) return false;
                 game.songSelectScreen.ScrollScores(notches);
                 return true;
             }
 
-            public void ReturnToSongSelect() => game.LeavePlay();
+            public void ReturnToSongSelect()
+            {
+                if (game.resultsRulesetPickerOpen)
+                {
+                    game.SetResultsRulesetPickerOpen(false);
+                    return;
+                }
+                game.LeavePlay();
+            }
 
             public void RetryPlay() => game.RequestRetry();
 
@@ -6071,7 +6092,14 @@ namespace OpenRT
 
             public void MoveResultsFocus(int direction)
             {
-                if (game.resultsButtons is { } buttons) game.resultsControls.MoveFocus(buttons.Select(b => b.Action).ToList(), direction);
+                if (game.resultsButtons is { } buttons)
+                {
+                    var focusable = buttons
+                        .Where(b => b.Action != PlayResult.RescorePickerAreaAction)
+                        .Select(b => b.Action)
+                        .ToList();
+                    game.resultsControls.MoveFocus(focusable, direction);
+                }
             }
 
             public void ActivateResultsFocus() => game.PerformResultsAction(game.resultsControls.FocusedAction);
@@ -6450,6 +6478,7 @@ namespace OpenRT
                 ulong vsrgPlayedRules = finishedVsrg.ActiveRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous;
                 int? vsrgPlayedRhythmJudgeLevel = finishedVsrg.ActiveConfig?.RhythmJudgeLevel;
                 double? vsrgPlayedOd = vsrgOdOverride == null ? finishedVsrg.ActiveConfig?.EffectiveOverallDifficulty : null;
+                resultsRulesetPickerOpen = false;
                 playResult = finishedVsrg.BuildPlayResult(
                     vsrgModsLabel,
                     vsrgPlayedText,
@@ -6469,7 +6498,8 @@ namespace OpenRT
                 {
                     ActiveRulesetWords = vsrgActiveRuleset,
                     AvailableRulesetNames = vsrgAvailableRulesets,
-                    RatingTextWords = vsrgJudged == null ? new TextBuilt<string>(() => RatingWords.Unrated()) : ShownRating.PendingText
+                    RatingTextWords = vsrgJudged == null ? new TextBuilt<string>(() => RatingWords.Unrated()) : ShownRating.PendingText,
+                    RulesetPicker = resultsRescoreSession.BuildPickerView(false)
                 };
                 resultsChart = null;
                 resultsButtons = null;
@@ -6535,6 +6565,7 @@ namespace OpenRT
             // Asked while a watched replay's override still stands.
             int? playedRhythmJudgeLevel = scoreProcessor.ActiveRhythmJudgeLevel;
             bool rhythmJudgePlay = playedRhythmJudgeLevel != null;
+            bool officialRtPlay = scoreProcessor.ActiveOfficialRtMode;
             double windowBadMs = Math.Round(scoreProcessor.WindowBad / rate);
             double windowMarvelousMs = scoreProcessor.WindowMarvelous / rate;
             double windowPerfectMs = scoreProcessor.WindowPerfect / rate;
@@ -6592,9 +6623,11 @@ namespace OpenRT
             string grade = rhythmJudgePlay
                 ? RhythmJudgeRules.GradeOf(accuracy, (long)scoreProcessor.CountGreat + scoreProcessor.CountGood + scoreProcessor.CountBad + scoreProcessor.CountMiss)
                 : PlayResult.GradeOf(accuracy, scoreProcessor.CountMiss);
+            resultsRulesetPickerOpen = false;
             var result = new PlayResult(
                 grade, scoreProcessor.Score, accuracy, scoreProcessor.MaxCombo,
-                scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss,
+                officialRtPlay ? null : scoreProcessor.CountMarvelous,
+                scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss,
                 new TextBuilt<string>(() => RatingWords.Heading(official)), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
                 modsLabel, playedText, HasReplay: wasWatchingReplay,
                 // An OD chosen for an official play is named by its chip, so it is not named twice.
@@ -6612,7 +6645,9 @@ namespace OpenRT
                 ActiveRulesetWords: typingActiveRuleset,
                 AvailableRulesetNames: typingAvailableRulesets,
                 UseOfficialJudgmentColours: official,
-                MarvelousWindowMs: windowMarvelousMs);
+                MarvelousWindowMs: windowMarvelousMs,
+                IsOfficialRt: officialRtPlay,
+                RulesetPicker: resultsRescoreSession.BuildPickerView(false));
             playResult = result;
             resultsChart = null;
             resultsButtons = null;
@@ -6725,13 +6760,21 @@ namespace OpenRT
             var buttons = resultsButtons;
             if (buttons == null) return;
             var canvas = ToCanvas(position, ResultsCanvasWidth, ResultsCanvasHeight);
-            foreach (var (action, rect) in buttons)
+            // Check in reverse order so the open ruleset picker popover (painted last) intercepts clicks above underlying buttons.
+            for (int i = buttons.Count - 1; i >= 0; i--)
             {
+                var (action, rect) = buttons[i];
                 if (!rect.Contains(canvas)) continue;
+                if (action == PlayResult.RescorePickerAreaAction)
+                    return;
+                if (resultsRulesetPickerOpen && !PlayResult.IsRescorePickerAction(action) && action != PlayResult.RescoreTogglePickerAction)
+                    SetResultsRulesetPickerOpen(false);
                 resultsControls.SetFocus(action);
                 PerformResultsAction(action);
                 return;
             }
+            if (resultsRulesetPickerOpen)
+                SetResultsRulesetPickerOpen(false);
         }
 
         private void PerformResultsAction(string action)
@@ -6760,6 +6803,20 @@ namespace OpenRT
                 case PlayResult.RescoreNextAction:
                     CycleResultsRuleset(1);
                     break;
+                case PlayResult.RescoreTogglePickerAction:
+                    SetResultsRulesetPickerOpen(!resultsRulesetPickerOpen);
+                    break;
+                case PlayResult.RescorePickerAreaAction:
+                    break;
+                case PlayResult.RescorePickerCloseAction:
+                    SetResultsRulesetPickerOpen(false);
+                    break;
+                case PlayResult.RescoreOfficialChartOdAction:
+                    SelectResultsOfficialRt(overrideOd: null);
+                    break;
+                case PlayResult.RescoreOsuChartOdAction:
+                    SelectResultsOsuMania(overrideOd: null);
+                    break;
                 case PlayResult.RescoreResetAction:
                     ResetResultsRuleset();
                     break;
@@ -6772,7 +6829,135 @@ namespace OpenRT
                 case PlayResult.DoneAction:
                     LeavePlay();
                     break;
+                default:
+                    HandleResultsPickerSelection(action);
+                    break;
             }
+        }
+
+        private void HandleResultsPickerSelection(string action)
+        {
+            if (action.StartsWith(PlayResult.RescoreOfficialOdPrefix, StringComparison.Ordinal)
+                && int.TryParse(action.AsSpan(PlayResult.RescoreOfficialOdPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int officialOd))
+            {
+                SelectResultsOfficialRt(Math.Clamp(officialOd, 0, 10));
+                return;
+            }
+            if (action.StartsWith(PlayResult.RescoreRhythmJudgePrefix, StringComparison.Ordinal)
+                && int.TryParse(action.AsSpan(PlayResult.RescoreRhythmJudgePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int rjLevel))
+            {
+                SelectResultsRhythmJudge(rjLevel);
+                return;
+            }
+            if (action.StartsWith(PlayResult.RescoreEtternaPrefix, StringComparison.Ordinal)
+                && int.TryParse(action.AsSpan(PlayResult.RescoreEtternaPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int judgeLevel))
+            {
+                SelectResultsEtterna(judgeLevel);
+                return;
+            }
+            if (action.StartsWith(PlayResult.RescoreOsuOdPrefix, StringComparison.Ordinal)
+                && int.TryParse(action.AsSpan(PlayResult.RescoreOsuOdPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int osuOd))
+            {
+                SelectResultsOsuMania(Math.Clamp(osuOd, 0, 10));
+                return;
+            }
+            if (action.StartsWith(PlayResult.RescoreCustomPrefix, StringComparison.Ordinal))
+            {
+                SelectResultsCustomRuleset(action[PlayResult.RescoreCustomPrefix.Length..]);
+            }
+        }
+
+        private void SetResultsRulesetPickerOpen(bool open)
+        {
+            if (!resultsRescoreSession.IsAvailable) open = false;
+            resultsRulesetPickerOpen = open;
+            int gen = Volatile.Read(ref resultsGeneration);
+            TryUpdatePlayResult(gen, cur => cur with
+            {
+                RulesetPicker = resultsRescoreSession.BuildPickerView(open)
+            });
+        }
+
+        private void SelectResultsOfficialRt(double? overrideOd)
+        {
+            try
+            {
+                if (!resultsRescoreSession.TrySelectOfficialRt(overrideOd, skinManager.OfficialRtSpeedScalesOd.Value, out var preview, out _))
+                    return;
+                ApplyResultsPreview(preview);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_RESULTS_RESCORE_FAILED: {ex.Message}");
+            }
+        }
+
+        private void SelectResultsRhythmJudge(int level)
+        {
+            try
+            {
+                if (!resultsRescoreSession.TrySelectRhythmJudge(level, out var preview, out _))
+                    return;
+                ApplyResultsPreview(preview);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_RESULTS_RESCORE_FAILED: {ex.Message}");
+            }
+        }
+
+        private void SelectResultsEtterna(int judgeLevel)
+        {
+            try
+            {
+                if (!resultsRescoreSession.TrySelectEtterna(judgeLevel, out var preview, out _))
+                    return;
+                ApplyResultsPreview(preview);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_RESULTS_RESCORE_FAILED: {ex.Message}");
+            }
+        }
+
+        private void SelectResultsOsuMania(double? overrideOd)
+        {
+            try
+            {
+                if (!resultsRescoreSession.TrySelectOsuMania(overrideOd, out var preview, out _))
+                    return;
+                ApplyResultsPreview(preview);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_RESULTS_RESCORE_FAILED: {ex.Message}");
+            }
+        }
+
+        private void SelectResultsCustomRuleset(string rulesetId)
+        {
+            try
+            {
+                if (!resultsRescoreSession.TrySelectById(rulesetId, out var preview, out _))
+                    return;
+                ApplyResultsPreview(preview);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_RESULTS_RESCORE_FAILED: {ex.Message}");
+            }
+        }
+
+        private void ApplyResultsPreview(PlayResultRescoreView? preview)
+        {
+            resultsRulesetPickerOpen = false;
+            int gen = Volatile.Read(ref resultsGeneration);
+            TryUpdatePlayResult(gen, cur => cur with
+            {
+                TemporaryRescore = preview,
+                ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords,
+                RulesetPicker = resultsRescoreSession.BuildPickerView(false)
+            });
         }
 
         private (TextBuilt<string>? Active, IReadOnlyList<string>? AvailableNames) ConfigureResultsRescore(
@@ -6843,7 +7028,8 @@ namespace OpenRT
                 TryUpdatePlayResult(gen, cur => cur with
                 {
                     TemporaryRescore = preview,
-                    ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords
+                    ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords,
+                    RulesetPicker = resultsRescoreSession.BuildPickerView(resultsRulesetPickerOpen)
                 });
                 return true;
             }
@@ -6856,13 +7042,15 @@ namespace OpenRT
 
         private void ResetResultsRuleset()
         {
+            resultsRulesetPickerOpen = false;
             if (!resultsRescoreSession.TryReset(out _))
                 return;
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur with
             {
                 TemporaryRescore = null,
-                ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords
+                ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords,
+                RulesetPicker = resultsRescoreSession.BuildPickerView(false)
             });
         }
 
@@ -6874,8 +7062,18 @@ namespace OpenRT
             TryUpdatePlayResult(gen, cur => cur.AlternateR7 == null
                 ? cur
                 : (hadRescore
-                    ? cur with { IsR7Selected = r7, TemporaryRescore = null, ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords }
-                    : cur with { IsR7Selected = r7 }));
+                    ? cur with
+                    {
+                        IsR7Selected = r7,
+                        TemporaryRescore = null,
+                        ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords,
+                        RulesetPicker = resultsRescoreSession.BuildPickerView(resultsRulesetPickerOpen)
+                    }
+                    : cur with
+                    {
+                        IsR7Selected = r7,
+                        RulesetPicker = resultsRescoreSession.BuildPickerView(resultsRulesetPickerOpen)
+                    }));
         }
 
         private bool MoveResultsScoreMode(int direction)
@@ -7295,6 +7493,15 @@ namespace OpenRT
                     break;
                 case SongSelectHit.ScoringOsuOdAction:
                     SelectScoringOsuOd(hit.Index);
+                    break;
+                case SongSelectHit.ScoringOfficialAutoOdAction:
+                    SelectScoringOfficialAutoOd();
+                    break;
+                case SongSelectHit.ScoringOfficialOdAction:
+                    SelectScoringOfficialOd(hit.Index);
+                    break;
+                case SongSelectHit.ScoringOfficialSpeedScalesOdAction:
+                    ToggleScoringOfficialSpeedScalesOd();
                     break;
                 case SongSelectHit.ScoringManageAllAction:
                     CloseSongSelectRulesetMenu();
@@ -7731,18 +7938,28 @@ namespace OpenRT
                         ? Texts.Sidebar.RulesRhythmJudge(Texts.Common.RhythmJudgeLevel(laneLevel))
                         : Texts.Sidebar.RulesEtterna(Texts.Common.JudgeLevel(JudgeLevels.Clamp(rules.JudgeLevel)));
 
-            bool useChartOd = rules.OverallDifficulty == null;
-            double effOd = ScoringPopoverView.EffectiveOd(useChartOd, chartOd, rules.OverallDifficulty);
+            bool useChartOd = isRhythmTyper
+                ? !modManager.IsModActive(OdOverrideMod.Id)
+                : rules.OverallDifficulty == null;
+            double? officialOverrideOd = isRhythmTyper && !useChartOd ? modManager.OdValue : null;
+            double effOd = isRhythmTyper
+                ? OfficialRtRules.ClampOd(officialOverrideOd ?? chartOd)
+                : ScoringPopoverView.EffectiveOd(useChartOd, chartOd, rules.OverallDifficulty);
+            ScoringPopoverTab activeTab = ScoringPopoverView.SanitizeTab(scoringPopoverTab, isRhythmTyper);
+            double playbackRate = modManager.GetPlaybackRate();
             CustomRulesetDefinition? barDef = ScoringPopoverView.ResolveBarDefinition(
                 isRhythmTyper,
                 isTimedOd,
                 effOd,
                 rhythmJudgeLevel,
-                activeEntry?.Definition);
+                activeEntry?.Definition,
+                isOfficialRt: isRhythmTyper && activeTab == ScoringPopoverTab.OfficialRt,
+                playbackSpeed: playbackRate,
+                speedScalesOd: skinManager.OfficialRtSpeedScalesOd.Value);
             var (leftCap, rightCap) = BuildScoringBarCaptions(barDef);
             var popover = new ScoringPopoverView(
                 IsOpen: rulesetMenuOpen,
-                ActiveTab: ScoringPopoverView.SanitizeTab(scoringPopoverTab, isRhythmTyper),
+                ActiveTab: activeTab,
                 IsRhythmTyperMode: isRhythmTyper,
                 ActiveModeLabel: TextNames.Mode(keymode),
                 TotalInstalledCount: rulesetLibrary.ListAll().Count,
@@ -7750,12 +7967,17 @@ namespace OpenRT
                 ActiveEtternaLevel: etternaLvl,
                 UseChartOd: useChartOd,
                 ChartOd: chartOd,
-                OverrideOd: rules.OverallDifficulty,
+                OverrideOd: isRhythmTyper
+                    ? (officialOverrideOd is double oo ? (int)Math.Round(oo) : null)
+                    : rules.OverallDifficulty,
                 BarLeftCaption: leftCap,
                 BarRightCaption: rightCap,
                 ActiveRulesetForBar: barDef,
                 ActiveRhythmJudgeLevel: rhythmJudgeLevel,
-                RhythmJudgeUnused: officialTyping);
+                RhythmJudgeUnused: officialTyping,
+                SpeedScalesOd: skinManager.OfficialRtSpeedScalesOd.Value,
+                PlaybackSpeed: playbackRate,
+                OfficialOverrideOd: officialOverrideOd);
 
             var choices = new string[entries.Count];
             for (int i = 0; i < entries.Count; i++) choices[i] = OpenRT.UI.ShippedNames.NameOf(entries[i].Definition);
@@ -7777,7 +7999,9 @@ namespace OpenRT
             {
                 GameMode mode = ActiveSettingsMode();
                 string activeId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
-                scoringPopoverTab = mode == GameMode.Vsrg ? ScoringTabOf(activeId) : ScoringPopoverTab.RhythmJudge;
+                scoringPopoverTab = mode == GameMode.Vsrg
+                    ? ScoringTabOf(activeId)
+                    : (skinManager.ShowOfficialRatings.Value ? ScoringPopoverTab.OfficialRt : ScoringPopoverTab.RhythmJudge);
                 rulesetMenuHighlight = 0;
             }
             else
@@ -7823,13 +8047,18 @@ namespace OpenRT
                     StepScoringTab(key == Key.Down ? 1 : -1);
                     return true;
                 default:
-                    return key == Key.Space;
+                    return key is Key.Space or Key.Tab;
             }
         }
 
         private void StepScoringTab(int direction)
         {
-            if (ActiveSettingsMode() == GameMode.Typing) return;
+            if (ActiveSettingsMode() == GameMode.Typing)
+            {
+                var nextTyping = direction > 0 ? ScoringPopoverTab.OfficialRt : ScoringPopoverTab.RhythmJudge;
+                if (nextTyping != scoringPopoverTab) SelectScoringPopoverTab(nextTyping);
+                return;
+            }
             var next = (ScoringPopoverTab)Math.Clamp((int)scoringPopoverTab + direction, (int)ScoringPopoverTab.RhythmJudge, (int)ScoringPopoverTab.OsuMania);
             if (next != scoringPopoverTab) SelectScoringPopoverTab(next);
         }
@@ -7843,6 +8072,12 @@ namespace OpenRT
                 case ScoringPopoverTab.RhythmJudge:
                     int level = mode == GameMode.Typing ? skinManager.RhythmJudgeLevel.Value : rules.RhythmJudgeLevel ?? RhythmJudgeRules.DefaultLevel;
                     SelectScoringRhythmJudgeLevel(level + direction - RhythmJudgeRules.MinLevel);
+                    break;
+                case ScoringPopoverTab.OfficialRt:
+                    int currentOfficial = modManager.IsModActive(OdOverrideMod.Id) ? (int)Math.Round(modManager.OdValue) : -1;
+                    int nextOfficial = Math.Clamp(currentOfficial + direction, -1, 10);
+                    if (nextOfficial < 0) SelectScoringOfficialAutoOd();
+                    else SelectScoringOfficialOd(nextOfficial);
                     break;
                 case ScoringPopoverTab.Etterna:
                     SelectScoringEtternaLevel(rules.JudgeLevel + direction - JudgeLevels.Min);
@@ -7861,6 +8096,14 @@ namespace OpenRT
             GameMode mode = ActiveSettingsMode();
             bool isRt = mode == GameMode.Typing;
             scoringPopoverTab = ScoringPopoverView.SanitizeTab(tab, isRt);
+            if (isRt)
+            {
+                bool wantOfficial = scoringPopoverTab == ScoringPopoverTab.OfficialRt;
+                skinManager.ShowOfficialRatings.Value = wantOfficial;
+                modManager.OfficialMode = wantOfficial;
+                RefreshSongSelectRulesetSnapshot();
+                return;
+            }
             // What a tab chooses when nothing of it has been left behind.
             string? first = scoringPopoverTab switch
             {
@@ -7881,11 +8124,42 @@ namespace OpenRT
             GameMode mode = ActiveSettingsMode();
             if (mode == GameMode.Typing)
             {
+                skinManager.ShowOfficialRatings.Value = false;
+                modManager.OfficialMode = false;
+                scoringPopoverTab = ScoringPopoverTab.RhythmJudge;
                 skinManager.RhythmJudgeLevel.Value = level;
                 ApplySelectedRulesetId(mode, RulesetLibrary.IdTypingRhythmJudge);
                 return;
             }
             ApplySelectedRulesetId(mode, VsrgRulesetChoice.IdOfRhythmJudge(level));
+        }
+
+        private void SelectScoringOfficialAutoOd()
+        {
+            if (ActiveSettingsMode() != GameMode.Typing) return;
+            skinManager.ShowOfficialRatings.Value = true;
+            modManager.OfficialMode = true;
+            scoringPopoverTab = ScoringPopoverTab.OfficialRt;
+            modManager.SetOdEnabled(false);
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        private void SelectScoringOfficialOd(int od)
+        {
+            if (ActiveSettingsMode() != GameMode.Typing) return;
+            skinManager.ShowOfficialRatings.Value = true;
+            modManager.OfficialMode = true;
+            scoringPopoverTab = ScoringPopoverTab.OfficialRt;
+            modManager.SetOd(Math.Clamp(od, 0, 10));
+            modManager.SetOdEnabled(true);
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        private void ToggleScoringOfficialSpeedScalesOd()
+        {
+            if (ActiveSettingsMode() != GameMode.Typing) return;
+            skinManager.OfficialRtSpeedScalesOd.Value = !skinManager.OfficialRtSpeedScalesOd.Value;
+            RefreshSongSelectRulesetSnapshot();
         }
 
         private void SelectScoringEtternaLevel(int levelIndex)
@@ -8125,6 +8399,7 @@ namespace OpenRT
             bool hasPath = !string.IsNullOrWhiteSpace(record.ReplayPath);
             int gen = Interlocked.Increment(ref resultsGeneration);
             resultsRescoreSession.Clear();
+            resultsRulesetPickerOpen = false;
             playResult = BuildPastPlayResult(record, isR7Scores, hasPath, DateTimeOffset.UtcNow, ActiveRecordedPlayerName(), avatarStore, skinManager.PlayerAvatar.Value);
             resultsChart = null;
             resultsButtons = null;
@@ -8203,6 +8478,10 @@ namespace OpenRT
                         ResolvePlayedRulesetId(readResult.Replay, evalDiff, eval.Record.JudgeLevel),
                         ResolvePlayedRulesetLabel(readResult.Replay, evalDiff, eval.Record.JudgeLevel))
                     : (null, null);
+                bool hydratedOfficialRt = !record.HasOnlyR7
+                    && readResult.Replay.Ruleset == OrtrReplay.RulesetOpenRt
+                    && wt is { Length: 6 }
+                    && OfficialRtRules.IsOfficialRtWindows(new TickJudgeWindows(wt[0], wt[1], wt[2], wt[3], wt[4], wt[5]));
                 TryUpdatePlayResult(generation, cur => cur with
                 {
                     HitErrors = eval.HitErrorsMs,
@@ -8216,7 +8495,12 @@ namespace OpenRT
                     CanWatchReplay = IsTypingPlayable(readResult.Replay.Ruleset, readResult.Replay.RulesVersion),
                     TimingStatusWords = eval.Rejudged ? null : new TextBuilt<string>(Texts.Results.ErrorGraphMissing),
                     ActiveRulesetWords = hydratedActiveRuleset ?? cur.ActiveRulesetWords,
-                    AvailableRulesetNames = hydratedAvailableRulesets ?? cur.AvailableRulesetNames
+                    AvailableRulesetNames = hydratedAvailableRulesets ?? cur.AvailableRulesetNames,
+                    IsOfficialRt = wt is { Length: 6 } ? hydratedOfficialRt : cur.IsOfficialRt,
+                    Marvelous = wt is { Length: 6 }
+                        ? (hydratedOfficialRt ? null : (record.HasOnlyR7 ? cur.Marvelous : eval.Record.Marvelous))
+                        : cur.Marvelous,
+                    RulesetPicker = resultsRescoreSession.BuildPickerView(resultsRulesetPickerOpen)
                 });
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
@@ -8630,6 +8914,11 @@ namespace OpenRT
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)
                 : new TextBuilt<string>(() => RatingWords.Unrated());
 
+            bool isOfficialRtRecord = !onlyR7
+                && record.Ruleset == (int)OrtrReplay.RulesetOpenRt
+                && record.JudgeLevel == null
+                && record.Marvelous == 0
+                && record.Great == 0;
             double timingRangeMs, marvelousMs, perfectMs, greatMs, goodMs;
             if (IsRhythmJudgePlay(record))
             {
@@ -8659,6 +8948,7 @@ namespace OpenRT
                     OverallDifficulty = safeOd,
                     MaxOverallDifficulty = record.OdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty,
                     JudgeLevel = null,
+                    OfficialRtMode = isOfficialRtRecord,
                     SpeedMultiplier = rate
                 };
                 timingRangeMs = Math.Round(sp.WindowBad / rate);
@@ -8671,7 +8961,9 @@ namespace OpenRT
             double playedAcc = SanitizeAccuracy(record.Accuracy);
             TextBuilt<string> playedText = PlayedWhen(record.PlayedAtUtc, nowUtc);
             string grade = string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade;
-            int? marvelous = record.Ruleset == (int)OrtrReplay.RulesetOpenRt ? record.Marvelous : (record.Marvelous > 0 ? record.Marvelous : null);
+            int? marvelous = isOfficialRtRecord
+                ? null
+                : record.Ruleset == (int)OrtrReplay.RulesetOpenRt ? record.Marvelous : (record.Marvelous > 0 ? record.Marvelous : null);
             var alternateR7 = BuildAlternateR7(record);
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, avatarStore, selectedAvatarFile);
 
@@ -8704,7 +8996,8 @@ namespace OpenRT
                 AvatarPath: identity.AvatarPath,
                 AvatarWriteTicks: identity.AvatarWriteTicks,
                 UseOfficialJudgmentColours: official,
-                MarvelousWindowMs: marvelousMs);
+                MarvelousWindowMs: marvelousMs,
+                IsOfficialRt: !onlyR7 && isOfficialRtRecord);
         }
 
         // The words in use when the header's mod labels and rules button were last looked at (update thread).
@@ -9600,7 +9893,8 @@ namespace OpenRT
                 skinManager.ShowMarvelousJudgments.Value, skinManager.HidePerfectJudgments.Value, playfield.LatestNoteJudgmentAtOrBefore(renderMs),
                 skinManager.ShowCapsLockIndicator.Value, capsLockOn,
                 styleOf, sbState?.TypingSections, sbRenderer?.Assets,
-                officialJudgmentColours: playfield.UsesOfficialJudgmentColours);
+                officialJudgmentColours: playfield.UsesOfficialJudgmentColours,
+                officialRt: scoreProcessor.ActiveOfficialRtMode);
             typingBoxes.DrawFree(renderer, ThemeOfChart, skinManager.CurrentSkin.Value.Colors, keyboardTop, freeTyping);
             if (manageViewport) renderer.ResetViewport();
         }
@@ -9820,6 +10114,8 @@ namespace OpenRT
             ShowTheBoundWindowMode();
             settings.Bind("display.frameLimit", s.FrameLimit);
             settings.Bind("ratings.official", s.ShowOfficialRatings);
+            settings.Bind("ratings.officialSpeedScalesOd", s.OfficialRtSpeedScalesOd);
+            s.OfficialRtSpeedScalesOd.ValueChanged += _ => RefreshSongSelectRulesetSnapshot();
             shownRatings.Official = s.ShowOfficialRatings.Value;
             modManager.OfficialMode = s.ShowOfficialRatings.Value;
             s.ShowOfficialRatings.ValueChanged += e =>
@@ -9828,6 +10124,7 @@ namespace OpenRT
                 // Raises the mods' change, which hands the OD override (or none, in Rhythm Rating mode) to the shown ratings.
                 modManager.OfficialMode = e.NewValue;
                 RatingDisplayChanged();
+                RefreshSongSelectRulesetSnapshot();
             };
             settings.Bind("debug.checks", s.ShowDebugChecks);
             settings.Bind("ui.mode", s.InterfaceMode);

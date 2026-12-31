@@ -1250,10 +1250,19 @@ namespace OpenRT.UI.Screens
                 pillCount = hits.Count(h => h.Action == SongSelectHit.PillAction);
                 activePill = selectedPill;
                 focusedScore = HasScoresLocked() ? selectedScoreIndex : -1;
-                // A list that is being dragged or glides is not being pointed at, nor is what an open list of modes covers.
+                // A list that is being dragged or glides is not being pointed at, nor is what an open list of modes or popover covers.
                 pointer = drag.Phase is DragPhase.Dragging or DragPhase.Gliding ? null : hover;
                 if (modeMenuOpen && pointer is { } covering && hits.Any(h => h.Action == SongSelectHit.ModeMenuAreaAction && h.Rect.Contains(covering)))
                     pointer = null;
+                if (pointer is { } overPopover && hits.Any(h => h.Action == SongSelectHit.ScoringPopoverAreaAction && h.Rect.Contains(overPopover)))
+                {
+                    bool overPopoverControl = hits.Any(h =>
+                        SongSelectHit.IsScoringPopoverAction(h.Action)
+                        && h.Action != SongSelectHit.ScoringPopoverAreaAction
+                        && h.Rect.Contains(overPopover));
+                    if (!overPopoverControl)
+                        pointer = null;
+                }
                 if (BesidePanel && pointer is { } beside && !PointsBesidePanel(beside, hits)) pointer = null;
                 focusKey = focusStop switch
                 {

@@ -16,7 +16,9 @@ namespace OpenRT.UI
         {
             if (definition.Shipped is not { } shipped) return definition.Name;
             // An OD is a number inside its own sentence; the other levels have a short name of their own.
-            string level = shipped.Kind == ShippedRulesetKind.OsuMania ? shipped.Level : LevelOf(definition, shipped.Level);
+            string level = shipped.Kind is ShippedRulesetKind.OsuMania or ShippedRulesetKind.OfficialRhythmTyper
+                ? shipped.Level
+                : LevelOf(definition, shipped.Level);
             return shipped.Kind switch
             {
                 ShippedRulesetKind.RhythmJudgeLanes => Texts.Rulesets.NameRhythmJudgeLanes(level),
@@ -24,6 +26,7 @@ namespace OpenRT.UI
                 ShippedRulesetKind.RhythmTyper => shipped.Level == JudgeLevels.LabelOf(JudgeLevels.Standard)
                     ? Texts.Rulesets.NameTypingStandard()
                     : Texts.Rulesets.NameTypingJudged(level),
+                ShippedRulesetKind.OfficialRhythmTyper => Texts.Rulesets.NameOfficialRt(shipped.Level),
                 ShippedRulesetKind.Etterna => Texts.Rulesets.NameEtterna(level),
                 _ => shipped.Scale is { } scale
                     ? Texts.Rulesets.NameOsumaniaScaled(shipped.Level, scale)
@@ -35,6 +38,7 @@ namespace OpenRT.UI
         {
             ShippedRulesetKind.RhythmJudgeLanes or ShippedRulesetKind.RhythmJudgeTyping => Texts.Rulesets.RhythmJudgeDescription(),
             ShippedRulesetKind.RhythmTyper => Texts.Rulesets.TypingDescription(),
+            ShippedRulesetKind.OfficialRhythmTyper => Texts.Rulesets.OfficialRtDescription(),
             ShippedRulesetKind.Etterna => Texts.Common.EtternaScoringSummary(),
             ShippedRulesetKind.OsuMania => Texts.Rulesets.OsumaniaDescription(),
             _ => definition.Description
@@ -44,7 +48,7 @@ namespace OpenRT.UI
         public static string BadgeOf(CustomRulesetDefinition definition) => definition.Shipped?.Kind switch
         {
             ShippedRulesetKind.RhythmJudgeLanes or ShippedRulesetKind.RhythmJudgeTyping => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeRhythmJudge()),
-            ShippedRulesetKind.RhythmTyper => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeTyping()),
+            ShippedRulesetKind.RhythmTyper or ShippedRulesetKind.OfficialRhythmTyper => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeTyping()),
             ShippedRulesetKind.Etterna => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeEtterna()),
             ShippedRulesetKind.OsuMania => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeOsumania()),
             _ => definition.DerivedAbbreviation() ?? Texts.Rulesets.BadgeFallback()
@@ -68,6 +72,7 @@ namespace OpenRT.UI
             "Great" => Texts.Common.ThirdTier(),
             "Good" => Texts.Common.FourthTier(),
             "Bad" => Texts.Common.FifthTier(),
+            "OK" => Texts.Common.OfficialOkTier(),
             "Miss" => Texts.Common.SixthTier(),
             _ => name
         };

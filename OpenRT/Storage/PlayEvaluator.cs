@@ -817,6 +817,7 @@ namespace OpenRT.Storage
             var judge = new TickJudge(notes, typingSections, windows, ratePermille, onJudgment: onJudgment)
             {
                 RhythmJudge = rhythmJudge,
+                OfficialRtMode = rhythmJudge == null && OfficialRtRules.IsOfficialRtWindows(windows),
                 ReleaseOffsetTicks = checked(releaseOffsetTotal - pressOffset)
             };
 

@@ -448,7 +448,7 @@ namespace OpenRT
             public static partial string EtternaScoringSummary();
 
             /// <summary>
-            /// Where: left half of the two-part switch on the results panel of Song Select and on the results screen; also inside results-shown-ruleset
+            /// Where: left half of the two-part switch on the results panel of Song Select and on the results screen; also inside results-played-ruleset-trigger
             /// Means: stands for the rules a play was recorded under, when they have no name of their own
             /// Room: about 10 letters, one line
             /// </summary>
@@ -511,6 +511,13 @@ namespace OpenRT
             /// Room: about 12 letters, one line
             /// </summary>
             public static partial string SixthTier();
+
+            /// <summary>
+            /// Where: results screen, ruleset previews, and timing breakdowns under Official RT rules
+            /// Means: the third hittable timing grade in Official Rhythm Typer, below Good and above Miss
+            /// Room: about 10 letters, one line
+            /// </summary>
+            public static partial string OfficialOkTier();
 
             // ---------------------------------------------------------------- letter grades of a result
 

@@ -118,6 +118,8 @@ namespace OpenRT.Gameplay
                 playfield.ReplayHiddenOverride = null;
                 playfield.ScoreHUD.ReplayBadgeText = null;
                 scoreProcessor.RhythmJudgeLevel = config.TypingRulesetId == OrtrReplay.RulesetRhythmJudgeTyping ? config.RhythmJudgeLevel : null;
+                scoreProcessor.OfficialRtMode = config.OfficialMode && scoreProcessor.RhythmJudgeLevel == null;
+                scoreProcessor.SpeedScalesOd = config.OfficialSpeedScalesOd;
                 scoreProcessor.OverallDifficulty = config.OdOverride ?? config.Difficulty.OverallDifficulty;
                 scoreProcessor.MaxOverallDifficulty = config.OdOverride != null ? Mods.OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
                 scoreProcessor.JudgeLevel = config.OfficialMode || scoreProcessor.RhythmJudgeLevel != null ? null : config.JudgeLevel;

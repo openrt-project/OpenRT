@@ -30,6 +30,11 @@ play-fifth-tier-popup = BAD
 # Room: about 12 letters large, 10 small, one line
 play-sixth-tier-popup = MISS
 
+# Where: during a song under Official Rhythm Typer rules, large over the playfield, and small beside a single note
+# Means: timing grade 3 of 4, barely in time. The same grade as common-official-ok-tier, written in capitals
+# Room: about 12 letters large, 10 small, one line
+play-official-ok-popup = OK
+
 # Where: during a song with falling notes, in the middle of the lanes where the timing grades appear
 # Means: the player pressed on a mine, a note that must not be pressed
 # Room: about 12 letters, one line
@@ -72,6 +77,12 @@ play-fifth-tier-count = Bad: { $count }
 # Room: about 6 letters before the number
 # $count: such as 1
 play-sixth-tier-count = Miss: { $count }
+
+# Where: during a song under Official Rhythm Typer rules, bottom left, third of four counts on one small line
+# Means: how many notes got common-official-ok-tier so far
+# Room: about 6 letters before the number
+# $count: such as 2
+play-official-ok-count = OK: { $count }
 
 # Where: during a song, bottom left, large, above the six counts
 # Means: how many notes were hit in a row without a break

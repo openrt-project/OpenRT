@@ -12,6 +12,20 @@ using OpenRT.Timing;
 
 namespace OpenRT.UI.Preview
 {
+    /// <summary>One installed custom ruleset item offered in the Results ruleset picker popover.</summary>
+    public sealed record ResultsCustomRulesetItem(string Id, string Name);
+
+    /// <summary>
+    /// State for the direct clickable Results screen ruleset preview popover (Official RT OD conversion,
+    /// Rhythm Judge R1–R13, Etterna J4–J9, osu!mania OD 0–10, and installed custom rulesets).
+    /// </summary>
+    public sealed record ResultsRulesetPickerView(
+        bool IsOpen,
+        bool IsRhythmTyperMode,
+        double ChartOd,
+        string? ActiveSelectionKey,
+        IReadOnlyList<ResultsCustomRulesetItem> CustomRulesets);
+
     /// <summary>One judgement tier row for a temporary custom-ruleset rescore preview.</summary>
     public sealed record PlayResultJudgementRow(TextBuilt<string> NameWords, int Count, string ColorHex)
     {
@@ -131,7 +145,9 @@ namespace OpenRT.UI.Preview
         PlaySaveNotice SaveNotice = PlaySaveNotice.None,
         FinishedPlay? Unsaved = null,
         bool UseOfficialJudgmentColours = false,
-        double MarvelousWindowMs = 0.0)
+        double MarvelousWindowMs = 0.0,
+        bool IsOfficialRt = false,
+        ResultsRulesetPickerView? RulesetPicker = null)
     {
         // A play result holds how to ask for its lines, never the words, so that it follows the words in use.
         public string RatingLabel => RatingLabelWords.Value;
@@ -157,7 +173,27 @@ namespace OpenRT.UI.Preview
         public const string RescorePreviousAction = "RescorePrevious";
         public const string RescoreNextAction = "RescoreNext";
         public const string RescoreResetAction = "Reset ruleset";
+        public const string RescoreTogglePickerAction = "RescoreTogglePicker";
+        public const string RescorePickerAreaAction = "RescorePickerArea";
+        public const string RescorePickerCloseAction = "RescorePickerClose";
+        public const string RescoreOfficialChartOdAction = "RescoreOfficialChartOd";
+        public const string RescoreOfficialOdPrefix = "RescoreOfficialOd:";
+        public const string RescoreRhythmJudgePrefix = "RescoreRhythmJudge:";
+        public const string RescoreEtternaPrefix = "RescoreEtterna:";
+        public const string RescoreOsuChartOdAction = "RescoreOsuChartOd";
+        public const string RescoreOsuOdPrefix = "RescoreOsuOd:";
+        public const string RescoreCustomPrefix = "RescoreCustom:";
         public const string DoneAction = "Done";
+
+        /// <summary>Whether <paramref name="action"/> belongs to the anchored Results ruleset picker popover.</summary>
+        public static bool IsRescorePickerAction(string action) =>
+            action is RescorePickerAreaAction or RescorePickerCloseAction
+                or RescoreOfficialChartOdAction or RescoreOsuChartOdAction
+            || action.StartsWith(RescoreOfficialOdPrefix, StringComparison.Ordinal)
+            || action.StartsWith(RescoreRhythmJudgePrefix, StringComparison.Ordinal)
+            || action.StartsWith(RescoreEtternaPrefix, StringComparison.Ordinal)
+            || action.StartsWith(RescoreOsuOdPrefix, StringComparison.Ordinal)
+            || action.StartsWith(RescoreCustomPrefix, StringComparison.Ordinal);
 
         /// <summary>The words on the button of <paramref name="action"/>.</summary>
         public static string ActionText(string action) => action switch
@@ -265,6 +301,7 @@ namespace OpenRT.UI.Preview
         private int playedIndex = -1;
         private TextBuilt<string>? playedLabel;
         private int activeIndex = -1;
+        private string? activeSelectionKey;
         private PlayResultRescoreView? currentPreview;
 
         public bool IsAvailable
@@ -293,6 +330,27 @@ namespace OpenRT.UI.Preview
         public PlayResultRescoreView? CurrentPreview
         {
             get { lock (sync) return currentPreview; }
+        }
+
+        /// <summary>Builds the picker view snapshot for the Results screen popover, or null when unavailable.</summary>
+        public ResultsRulesetPickerView? BuildPickerView(bool isOpen)
+        {
+            lock (sync)
+            {
+                if (!IsAvailableLocked()) return null;
+                bool isTyping = difficulty?.Mode == GameMode.Typing || (difficulty == null && replay != null && !replay.IsVsrgRuleset);
+                double chartOd = difficulty != null && double.IsFinite(difficulty.OverallDifficulty)
+                    ? OfficialRtRules.ClampOd(difficulty.OverallDifficulty)
+                    : 5.0;
+                var custom = new List<ResultsCustomRulesetItem>();
+                for (int i = 0; i < rulesets.Count; i++)
+                {
+                    var r = rulesets[i];
+                    if (!r.IsBuiltIn)
+                        custom.Add(new ResultsCustomRulesetItem(r.Id, ShippedNames.NameOf(r.Definition)));
+                }
+                return new ResultsRulesetPickerView(isOpen, isTyping, chartOd, activeSelectionKey, custom);
+            }
         }
 
         /// <summary>
@@ -336,6 +394,7 @@ namespace OpenRT.UI.Preview
                 }
                 playedLabel = playedRulesetLabel;
                 activeIndex = playedIndex;
+                activeSelectionKey = null;
             }
         }
 
@@ -378,6 +437,7 @@ namespace OpenRT.UI.Preview
                 if (nextIdx == playedIndex || nextIdx < 0)
                 {
                     activeIndex = playedIndex;
+                    activeSelectionKey = null;
                     currentPreview = null;
                     preview = null;
                     activeName = ActiveRulesetLocked()?.Value;
@@ -400,6 +460,7 @@ namespace OpenRT.UI.Preview
                     return false;
                 }
                 activeIndex = nextIdx;
+                activeSelectionKey = $"custom:{targetEntry!.Id}";
                 currentPreview = computed;
                 resolvedName = computed.RulesetName;
             }
@@ -407,6 +468,182 @@ namespace OpenRT.UI.Preview
             preview = computed;
             activeName = resolvedName;
             return true;
+        }
+
+        /// <summary>Previews the replay directly under Official RT at the chart's OD or an explicit <paramref name="overrideOd"/>.</summary>
+        public bool TrySelectOfficialRt(double? overrideOd, bool speedScalesOd, out PlayResultRescoreView? preview, out string? activeName)
+        {
+            OrtrReplay? localReplay;
+            BeatmapDifficulty? localDifficulty;
+            double targetOd;
+            string selectionKey;
+            lock (sync)
+            {
+                if (!IsAvailableLocked() || replay!.IsVsrgRuleset || difficulty is not { IsLoaded: true })
+                {
+                    preview = currentPreview;
+                    activeName = ActiveRulesetLocked()?.Value;
+                    return false;
+                }
+                localReplay = replay;
+                localDifficulty = difficulty;
+                targetOd = OfficialRtRules.ClampOd(overrideOd ?? localDifficulty.OverallDifficulty);
+                selectionKey = overrideOd.HasValue
+                    ? $"official:{(int)Math.Round(targetOd)}"
+                    : "official:chart";
+            }
+
+            PlayResultRescoreView computed = RescoreAtOfficialRt(localReplay!, localDifficulty!, targetOd, speedScalesOd);
+            return CommitDirectPreview(localReplay!, selectionKey, computed, out preview, out activeName);
+        }
+
+        /// <summary>Previews the replay directly at Rhythm Judge <paramref name="level"/> (R1..R13).</summary>
+        public bool TrySelectRhythmJudge(int level, out PlayResultRescoreView? preview, out string? activeName)
+        {
+            int clamped = Math.Clamp(level, RhythmJudgeRules.MinLevel, RhythmJudgeRules.MaxLevel);
+            OrtrReplay? localReplay;
+            BeatmapDifficulty? localDifficulty;
+            lock (sync)
+            {
+                if (!IsAvailableLocked() || difficulty is not { IsLoaded: true })
+                {
+                    preview = currentPreview;
+                    activeName = ActiveRulesetLocked()?.Value;
+                    return false;
+                }
+                localReplay = replay;
+                localDifficulty = difficulty;
+            }
+
+            GameMode mode = localReplay!.IsVsrgRuleset ? GameMode.Vsrg : GameMode.Typing;
+            var def = CustomRulesetPresets.RhythmJudge(clamped, mode);
+            string id = mode == GameMode.Vsrg ? VsrgRulesetChoice.IdOfRhythmJudge(clamped) : RulesetLibrary.IdTypingRhythmJudge;
+            var entry = new RulesetEntry(id, IsBuiltIn: true, FilePath: null, def.CalculateFunctionalHash(), def);
+            PlayResultRescoreView computed = RescoreAtRhythmJudge(localReplay, localDifficulty, entry, clamped);
+            return CommitDirectPreview(localReplay, $"rj:{clamped}", computed, out preview, out activeName);
+        }
+
+        /// <summary>Previews a Mania replay directly at Etterna Judge <paramref name="judgeLevel"/> (J4..J9).</summary>
+        public bool TrySelectEtterna(int judgeLevel, out PlayResultRescoreView? preview, out string? activeName)
+        {
+            int clamped = JudgeLevels.Clamp(judgeLevel);
+            OrtrReplay? localReplay;
+            IReadOnlyList<VsrgNoteEntry>? localNotes;
+            BeatmapDifficulty? localDifficulty;
+            lock (sync)
+            {
+                if (!IsAvailableLocked())
+                {
+                    preview = currentPreview;
+                    activeName = ActiveRulesetLocked()?.Value;
+                    return false;
+                }
+                localReplay = replay;
+                localNotes = notes;
+                localDifficulty = difficulty;
+            }
+
+            var def = localReplay!.IsVsrgRuleset ? CustomRulesetPresets.VsrgContinuous(clamped) : CustomRulesetPresets.TypingStandard(clamped);
+            var entry = new RulesetEntry(VsrgRulesetChoice.IdOfJudge(clamped), IsBuiltIn: true, FilePath: null, def.CalculateFunctionalHash(), def);
+            PlayResultRescoreView computed = RescoreToView(localReplay, localNotes!, entry, localDifficulty);
+            return CommitDirectPreview(localReplay, $"etterna:{clamped}", computed, out preview, out activeName);
+        }
+
+        /// <summary>Previews a Mania replay directly under osu!mania at the chart's OD or an explicit <paramref name="overrideOd"/>.</summary>
+        public bool TrySelectOsuMania(double? overrideOd, out PlayResultRescoreView? preview, out string? activeName)
+        {
+            OrtrReplay? localReplay;
+            IReadOnlyList<VsrgNoteEntry>? localNotes;
+            BeatmapDifficulty? localDifficulty;
+            double targetOd;
+            string selectionKey;
+            lock (sync)
+            {
+                if (!IsAvailableLocked() || !replay!.IsVsrgRuleset)
+                {
+                    preview = currentPreview;
+                    activeName = ActiveRulesetLocked()?.Value;
+                    return false;
+                }
+                localReplay = replay;
+                localNotes = notes;
+                localDifficulty = difficulty;
+                double rawOd = overrideOd ?? localDifficulty?.OverallDifficulty ?? 8.0;
+                targetOd = double.IsFinite(rawOd) ? Math.Clamp(rawOd, 0.0, 10.0) : 8.0;
+                selectionKey = overrideOd.HasValue
+                    ? $"osu:{(int)Math.Round(targetOd)}"
+                    : "osu:chart";
+            }
+
+            var def = CustomRulesetPresets.VsrgTimedOd(targetOd);
+            var entry = new RulesetEntry($"builtin:vsrg-timed-od{(int)Math.Round(targetOd)}", IsBuiltIn: true, FilePath: null, def.CalculateFunctionalHash(), def);
+            PlayResultRescoreView computed = RescoreToView(localReplay!, localNotes!, entry, localDifficulty);
+            return CommitDirectPreview(localReplay!, selectionKey, computed, out preview, out activeName);
+        }
+
+        /// <summary>Previews the replay directly under an installed custom ruleset matching <paramref name="rulesetId"/>.</summary>
+        public bool TrySelectById(string rulesetId, out PlayResultRescoreView? preview, out string? activeName)
+        {
+            OrtrReplay? localReplay;
+            IReadOnlyList<VsrgNoteEntry>? localNotes;
+            BeatmapDifficulty? localDifficulty;
+            RulesetEntry? target = null;
+            int idx = -1;
+            lock (sync)
+            {
+                if (!IsAvailableLocked() || string.IsNullOrWhiteSpace(rulesetId))
+                {
+                    preview = currentPreview;
+                    activeName = ActiveRulesetLocked()?.Value;
+                    return false;
+                }
+                for (int i = 0; i < rulesets.Count; i++)
+                {
+                    if (string.Equals(rulesets[i].Id, rulesetId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        target = rulesets[i];
+                        idx = i;
+                        break;
+                    }
+                }
+                if (target == null)
+                {
+                    preview = currentPreview;
+                    activeName = ActiveRulesetLocked()?.Value;
+                    return false;
+                }
+                localReplay = replay;
+                localNotes = notes;
+                localDifficulty = difficulty;
+            }
+
+            PlayResultRescoreView computed = RescoreToView(localReplay!, localNotes!, target!, localDifficulty);
+            return CommitDirectPreview(localReplay!, $"custom:{target!.Id}", computed, out preview, out activeName, idx);
+        }
+
+        private bool CommitDirectPreview(
+            OrtrReplay expectedReplay,
+            string selectionKey,
+            PlayResultRescoreView computed,
+            out PlayResultRescoreView? preview,
+            out string? activeName,
+            int nextIndex = -1)
+        {
+            lock (sync)
+            {
+                if (!ReferenceEquals(replay, expectedReplay))
+                {
+                    preview = currentPreview;
+                    activeName = ActiveRulesetLocked()?.Value;
+                    return false;
+                }
+                activeIndex = nextIndex;
+                activeSelectionKey = selectionKey;
+                currentPreview = computed;
+                preview = computed;
+                activeName = computed.RulesetName;
+                return true;
+            }
         }
 
         /// <summary>Reverts any active temporary rescore preview back to the original played result.</summary>
@@ -420,6 +657,7 @@ namespace OpenRT.UI.Preview
                     return false;
                 }
                 activeIndex = playedIndex;
+                activeSelectionKey = null;
                 currentPreview = null;
                 activeName = ActiveRulesetLocked()?.Value;
                 return true;
@@ -458,6 +696,7 @@ namespace OpenRT.UI.Preview
             playedIndex = -1;
             playedLabel = null;
             activeIndex = -1;
+            activeSelectionKey = null;
             currentPreview = null;
         }
 
@@ -546,7 +785,7 @@ namespace OpenRT.UI.Preview
             for (int i = 0; i < summary.CustomEvents.Count; i++)
             {
                 var ev = summary.CustomEvents[i];
-                if (ev.IsMineHit || ev.IsGhostTap || !ev.HasTiming) continue;
+                if (ev.IsMineHit || ev.IsGhostTap || ev.IsRelease || !ev.HasTiming) continue;
                 if (ev.TierIndex == missIndex && def.Judgements[missIndex].BreaksCombo) continue;
                 hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
             }
@@ -640,6 +879,104 @@ namespace OpenRT.UI.Preview
                 goodMs,
                 entry.IsBuiltIn,
                 marvelousMs);
+        }
+
+        /// <summary>Re-judges a RhythmTyper replay under Official RT 1:1 rules at <paramref name="overallDifficulty"/>.</summary>
+        public static PlayResultRescoreView RescoreAtOfficialRt(
+            OrtrReplay replay,
+            BeatmapDifficulty difficulty,
+            double overallDifficulty,
+            bool speedScalesOd = true)
+        {
+            ArgumentNullException.ThrowIfNull(replay);
+            ArgumentNullException.ThrowIfNull(difficulty);
+            if (!difficulty.IsLoaded || !R7Evaluator.CanJudge(replay, difficulty))
+                throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged under Official RT.");
+
+            int ratePermille = replay.RatePermille > 0 && replay.RatePermille <= int.MaxValue
+                ? (int)replay.RatePermille
+                : InputTiming.RatePermilleScale;
+            double rate = ratePermille / (double)InputTiming.RatePermilleScale;
+            if (!double.IsFinite(rate) || rate <= 0.0) rate = 1.0;
+
+            double clampedOd = OfficialRtRules.ClampOd(overallDifficulty);
+            var pressWindows = OfficialRtRules.PressWindows(clampedOd, ratePermille, speedScalesOd);
+            long pressOffset = InputTiming.PressOffsetTicks((int)replay.AudioOffsetMs, ratePermille);
+            var keyEvents = PlayEvaluator.BuildKeyEvents(replay, pressOffset);
+            var typingEvents = PlayEvaluator.BuildTypingEvents(replay);
+            var notes = PlayEvaluator.ConvertNotes(difficulty);
+            var sections = PlayEvaluator.ConvertTypingSections(difficulty);
+
+            var hitErrors = new List<double>();
+            var summary = TickJudge.Rejudge(
+                notes,
+                sections,
+                pressWindows,
+                ratePermille,
+                (int)replay.AudioOffsetMs,
+                (int)replay.ReleaseOffsetMs,
+                keyEvents,
+                typingEvents,
+                rhythmJudge: null,
+                onJudgment: judgment =>
+                {
+                    if (judgment.Kind == TickJudgeJudgmentKind.NoteHit
+                        && judgment.Result != HitResult.Miss
+                        && judgment.Result != HitResult.None)
+                    {
+                        hitErrors.Add(InputTiming.TicksToMilliseconds(judgment.ErrorTicks) / rate);
+                    }
+                });
+
+            double mean = 0.0;
+            double ur = 0.0;
+            if (hitErrors.Count > 0)
+            {
+                double sum = 0.0;
+                for (int i = 0; i < hitErrors.Count; i++) sum += hitErrors[i];
+                mean = sum / hitErrors.Count;
+                double variance = 0.0;
+                for (int i = 0; i < hitErrors.Count; i++)
+                {
+                    double d = hitErrors[i] - mean;
+                    variance += d * d;
+                }
+                ur = Math.Sqrt(variance / hitErrors.Count) * 10.0;
+            }
+
+            var preset = OfficialRtRules.Preset(clampedOd, rate, speedScalesOd);
+            var (perfectMs, goodMs, okMs) = OfficialRtRules.RealTimeWindowsMs(clampedOd, rate, speedScalesOd);
+            var rows = new PlayResultJudgementRow[]
+            {
+                new(new TextBuilt<string>(() => Texts.Common.SecondTier()), (int)Math.Min(int.MaxValue, summary.Perfect), Skinning.DefaultColours.OfficialPerfect),
+                new(new TextBuilt<string>(() => Texts.Common.FourthTier()), (int)Math.Min(int.MaxValue, summary.Good), Skinning.DefaultColours.OfficialGood),
+                new(new TextBuilt<string>(() => Texts.Common.OfficialOkTier()), (int)Math.Min(int.MaxValue, summary.Bad), Skinning.DefaultColours.OfficialBad),
+                new(new TextBuilt<string>(() => Texts.Common.SixthTier()), (int)Math.Min(int.MaxValue, summary.Miss), Skinning.DefaultColours.OfficialMiss)
+            };
+
+            double accuracy = summary.AccuracyE5 / 100_000.0;
+            int misses = (int)Math.Min(int.MaxValue, summary.Miss);
+            string grade = PlayResult.GradeOf(accuracy, misses);
+            string id = $"builtin:official-rt-od{clampedOd.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}";
+
+            return new PlayResultRescoreView(
+                id,
+                new TextBuilt<string>(() => ShippedNames.NameOf(preset)),
+                grade,
+                summary.Score,
+                accuracy,
+                2,
+                (int)Math.Min(int.MaxValue, summary.MaxCombo),
+                LampWords: null,
+                rows,
+                hitErrors,
+                mean,
+                ur,
+                Math.Max(1.0, Math.Round(okMs)),
+                perfectMs,
+                perfectMs,
+                goodMs,
+                BuiltIn: false);
         }
     }
 }

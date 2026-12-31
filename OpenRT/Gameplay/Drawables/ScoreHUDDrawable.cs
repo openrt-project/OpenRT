@@ -40,6 +40,7 @@ namespace OpenRT.Gameplay.Drawables
         private double shownAccuracy = double.NaN;
         private int shownCombo = -1;
         private JudgmentCounts shownCounts = new(-1, -1, -1, -1, -1, -1);
+        private bool shownOfficialRt;
 
         // Where the lanes leave too little room beside them, the header goes on two lines, the numbers are smaller and the
         // judgment counts take several lines.
@@ -59,7 +60,7 @@ namespace OpenRT.Gameplay.Drawables
             new(CountsSize, false), new(CountsSize, false), new(CountsSize, false)
         };
         // What the six parts were last built from.
-        private (JudgmentCounts Counts, TextSet? Words) partsFrom;
+        private (JudgmentCounts Counts, TextSet? Words, bool OfficialRt) partsFrom;
         // What the header was last fitted from, and what came of it.
         private (string Title, string Difficulty, string? Badge, float Room) headerFrom;
         private Header header;
@@ -137,8 +138,11 @@ namespace OpenRT.Gameplay.Drawables
             NumberText.Prepare(glyphs, ComboSize, true, words.Combo(1));
             NumberText.Prepare(glyphs, SmallComboSize, true, words.Combo(1));
             NumberText.Prepare(glyphs, CountsSize, false, words.Of(0, 0, 0, 0, 0, 0));
+            NumberText.Prepare(glyphs, CountsSize, false, words.OfOfficial(0, 0, 0, 0));
             for (int tier = 0; tier < 6; tier++)
                 NumberText.Prepare(glyphs, CountsSize, false, words.Item(tier, 0));
+            for (int tier = 0; tier < 4; tier++)
+                NumberText.Prepare(glyphs, CountsSize, false, words.OfficialItem(tier, 0));
         }
 
         /// <summary>The accent the HUD draws with now.</summary>
@@ -244,39 +248,53 @@ namespace OpenRT.Gameplay.Drawables
             }
             accuracyText.Draw(renderer, renderer.ViewportWidth - accuracyText.Width - RightEdge, 90, skin.Colors.Accent);
 
-            // 3. Judgment Counters (Marv, Perf, Great, Good, Bad, Miss), at the bottom left
+            // 3. Judgment Counters (6 tiers normally; 4 Official RT tiers without Marvelous) at the bottom left
             float hudBottomY = renderer.ViewportHeight - 45;
+            bool officialRt = vsrg is null && scoreProcessor.ActiveOfficialRtMode;
             var counts = vsrg is not null
                 ? new JudgmentCounts(vsrg.Marvelous, vsrg.Perfect, vsrg.Great, vsrg.Good, vsrg.Bad, vsrg.Miss)
                 : new JudgmentCounts(scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat,
                     scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss);
-            if (counts != shownCounts || !ReferenceEquals(countWords, TextStore.Current))
+            if (counts != shownCounts || officialRt != shownOfficialRt || !ReferenceEquals(countWords, TextStore.Current))
             {
                 shownCounts = counts;
+                shownOfficialRt = officialRt;
                 countWords = TextStore.Current;
-                countsText.Set(atlas, countLine.Of(counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss));
+                countsText.Set(atlas, officialRt
+                    ? countLine.OfOfficial(counts.Perfect, counts.Good, counts.Bad, counts.Miss)
+                    : countLine.Of(counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss));
             }
 
             var countColour = new Colour4(0.75f, 0.75f, 0.85f, 0.8f);
             float countRoom = Room(BottomLeftEdge);
             int countLines = 1;
+            int itemCount = officialRt ? 4 : countItems.Length;
             if (countsText.Width <= countRoom)
             {
                 countsText.Draw(renderer, BottomLeftEdge, hudBottomY, countColour);
             }
             else
             {
-                if (partsFrom != (counts, countWords))
+                if (partsFrom != (counts, countWords, officialRt))
                 {
-                    partsFrom = (counts, countWords);
-                    ReadOnlySpan<int> tiers = stackalloc int[]
+                    partsFrom = (counts, countWords, officialRt);
+                    if (officialRt)
                     {
-                        counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss
-                    };
-                    for (int i = 0; i < countItems.Length; i++)
-                        countItems[i].Set(atlas, countLine.Item(i, tiers[i]));
+                        ReadOnlySpan<int> tiers = stackalloc int[] { counts.Perfect, counts.Good, counts.Bad, counts.Miss };
+                        for (int i = 0; i < 4; i++)
+                            countItems[i].Set(atlas, countLine.OfficialItem(i, tiers[i]));
+                    }
+                    else
+                    {
+                        ReadOnlySpan<int> tiers = stackalloc int[]
+                        {
+                            counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss
+                        };
+                        for (int i = 0; i < countItems.Length; i++)
+                            countItems[i].Set(atlas, countLine.Item(i, tiers[i]));
+                    }
                 }
-                countLines = DrawCountsOverLines(renderer, hudBottomY, countRoom, countColour);
+                countLines = DrawCountsOverLines(renderer, hudBottomY, countRoom, countColour, itemCount);
             }
 
             // 4. Combo, above the counts
@@ -304,17 +322,17 @@ namespace OpenRT.Gameplay.Drawables
         private float Room(float edge) =>
             SideRoom is float side ? MathF.Max(NarrowestRoom, side - edge - ClearOfLanes) : float.PositiveInfinity;
 
-        // The six counts in lines of as many as all fit, the last line where the single line would be. Returns the lines.
-        private int DrawCountsOverLines(VeldridRenderer renderer, float bottom, float room, Colour4 colour)
+        // The active counts in lines of as many as all fit, the last line where the single line would be. Returns the lines.
+        private int DrawCountsOverLines(VeldridRenderer renderer, float bottom, float room, Colour4 colour, int itemCount)
         {
-            int perLine = 3;
-            while (perLine > 1 && !LinesFit(perLine, room))
+            int perLine = Math.Min(3, itemCount);
+            while (perLine > 1 && !LinesFit(perLine, room, itemCount))
                 perLine--;
 
-            int lines = (countItems.Length + perLine - 1) / perLine;
+            int lines = (itemCount + perLine - 1) / perLine;
             float y = bottom - (lines - 1) * CountLineHeight;
             float x = BottomLeftEdge;
-            for (int i = 0; i < countItems.Length; i++)
+            for (int i = 0; i < itemCount; i++)
             {
                 if (i > 0 && i % perLine == 0)
                 {
@@ -327,10 +345,10 @@ namespace OpenRT.Gameplay.Drawables
             return lines;
         }
 
-        private bool LinesFit(int perLine, float room)
+        private bool LinesFit(int perLine, float room, int itemCount)
         {
             float used = 0f;
-            for (int i = 0; i < countItems.Length; i++)
+            for (int i = 0; i < itemCount; i++)
             {
                 used = i % perLine == 0 ? countItems[i].Width : used + CountGap + countItems[i].Width;
                 if (used > room) return false;
