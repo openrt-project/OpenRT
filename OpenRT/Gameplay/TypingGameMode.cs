@@ -173,9 +173,11 @@ namespace OpenRT.Gameplay
         public void UpdateSessionAudioOffset(int audioOffsetMs, int releaseOffsetMs, int visualOffsetMs = 0)
         {
             if (activeReplayPlayer != null || IsAutoplay) return;
-            double rate = sessionRatePermille / (double)InputTiming.RatePermilleScale;
-            pressOffsetTicks = InputTiming.PressOffsetTicks(audioOffsetMs, sessionRatePermille);
-            releaseOffsetTotalTicks = InputTiming.ReleaseOffsetTotalTicks(audioOffsetMs, releaseOffsetMs, sessionRatePermille);
+            int ratePermille = scoreProcessor.RatePermille > 0 ? scoreProcessor.RatePermille : sessionRatePermille;
+            sessionRatePermille = ratePermille;
+            double rate = ratePermille / (double)InputTiming.RatePermilleScale;
+            pressOffsetTicks = InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
+            releaseOffsetTotalTicks = InputTiming.ReleaseOffsetTotalTicks(audioOffsetMs, releaseOffsetMs, ratePermille);
             playfield.JudgementOffsetMs = InputTiming.JudgementOffset(audioOffsetMs, rate);
             playfield.ReleaseOffsetMs = releaseOffsetMs * rate;
             playfield.RenderOffsetMs = InputTiming.RenderOffset(audioOffsetMs, visualOffsetMs, rate);

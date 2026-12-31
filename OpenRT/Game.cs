@@ -10767,7 +10767,7 @@ namespace OpenRT
         internal bool CanAdjustCurrentChartOffset =>
             !IsWatchingReplay && !viewingSyntheticChart && HasAdjustableChartIdentity(currentDifficulty);
 
-        internal bool CanMutateActivePlayOffsetNow()
+        internal bool CanMutateActivePlayOffsetNow(int? proposedTotalOffsetMs = null)
         {
             if (!CanAdjustCurrentChartOffset || playFirstObjectMs is not double firstMs)
                 return false;
@@ -10781,9 +10781,17 @@ namespace OpenRT
             if (hasJudgments)
                 return false;
             double rate = activeReplayPlayer?.PlaybackRate ?? masterClock.Rate;
-            double judgedMs = masterClock.CurrentTime - InputTiming.JudgementOffset(playAudioOffsetMs, rate);
             double cutoffMs = firstMs - Math.Max(scoreProcessor.WindowMiss, 250.0) - 250.0;
-            return judgedMs < cutoffMs;
+            double judgedMs = masterClock.CurrentTime - InputTiming.JudgementOffset(playAudioOffsetMs, rate);
+            if (judgedMs >= cutoffMs)
+                return false;
+            if (proposedTotalOffsetMs is int proposedOffset)
+            {
+                double proposedJudgedMs = masterClock.CurrentTime - InputTiming.JudgementOffset(proposedOffset, rate);
+                if (proposedJudgedMs >= cutoffMs)
+                    return false;
+            }
+            return true;
         }
 
         internal bool CanAdjustGameplayBeatmapOffsetNow() =>
@@ -10838,16 +10846,17 @@ namespace OpenRT
         {
             if (!CanAdjustCurrentChartOffset) return 0;
             int clamped = SetLocalBeatmapOffsetMs(currentDifficulty, newLocalOffsetMs);
-            if (!CanMutateActivePlayOffsetNow())
+            int proposedTotalOffsetMs = playGlobalAudioOffsetMs + clamped;
+            if (!CanMutateActivePlayOffsetNow(proposedTotalOffsetMs))
                 return clamped;
 
             playLocalAudioOffsetMs = clamped;
-            playAudioOffsetMs = playGlobalAudioOffsetMs + playLocalAudioOffsetMs;
-            ApplyPlayOffsets();
+            playAudioOffsetMs = proposedTotalOffsetMs;
             if (activeGameMode is VsrgGameMode vsrg)
                 vsrg.UpdateSessionAudioOffset(playAudioOffsetMs, skinManager.VisualOffset.Value);
             else if (activeGameMode is TypingGameMode typing)
                 typing.UpdateSessionAudioOffset(playAudioOffsetMs, playReleaseOffsetMs, skinManager.VisualOffset.Value);
+            ApplyPlayOffsets();
             if (replayRecorder.IsRecording)
                 replayRecorder.UpdateAudioOffset(playAudioOffsetMs);
             var activeDiff = activeGameMode is VsrgGameMode vsrgMode ? vsrgMode.ActiveDifficulty ?? currentDifficulty : currentDifficulty;
