@@ -155,6 +155,7 @@ namespace OpenRT.Configuration
             if (plan.MusicVolume is double music) audio.MusicVolume.Value = music;
             if (plan.HitsoundVolume is double hitsounds) audio.HitsoundVolume.Value = hitsounds;
             if (plan.ButtonVolume is double buttons) audio.ButtonVolume.Value = buttons;
+            if (plan.PreservePitch is bool preservePitch) audio.PreservePitch.Value = preservePitch;
 
             if (plan.CustomLayouts.Count > 0)
             {
@@ -503,6 +504,9 @@ namespace OpenRT.Configuration
                         break;
                     case "mods.customOD":
                         ReadCustomOd(path, token);
+                        break;
+                    case "mods.preservePitch":
+                        if (Bool(path, token, out bool preservePitch)) { plan.PreservePitch = preservePitch; Applied(path); }
                         break;
 
                     case "timing.audioOffset":

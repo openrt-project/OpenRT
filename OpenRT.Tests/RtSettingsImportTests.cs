@@ -1067,7 +1067,7 @@ namespace OpenRT.Tests
             "visual.noteFadeInDuration", "visual.noteFadeDuration", "visual.typingFadeDuration", "visual.shapeType",
             "visual.appearingKeysOpacity", "visual.particlesEnabled", "visual.keyPressGlowIntensity", "visual.hitGlowIntensity",
             "visual.keyPressAnimation", "visual.hidePerfectJudgments",
-            "game.initialDelay", "game.retryDelay", "mods.customOD",
+            "game.initialDelay", "game.retryDelay", "mods.customOD", "mods.preservePitch",
             "ui.themeAccent", "ui.showCapsLockIndicator", "ui.urBarScale",
             "keybinds.freeTyping", "background.backgroundImageOpacity", "background.color",
         };
@@ -1119,6 +1119,7 @@ namespace OpenRT.Tests
             Assert.That(skins.CurrentSkin.Value.Keyboard.UrBarScale, Is.EqualTo(1.5f));
             Assert.That(mods.IsModActive(OdOverrideMod.Id), Is.False, "the game no longer saves its custom OD switch");
             Assert.That(mods.SetOd(7.0), Is.EqualTo(7.0));
+            Assert.That(audio.PreservePitch.Value, Is.False);
             Assert.That(skins.Accent.Source.Value, Is.EqualTo(OpenRT.UI.Kit.AccentSource.Custom));
             Assert.That(skins.Accent.Own.Value, Is.EqualTo("#22AA66"));
             Assert.That(Entry(report, "layouts.customLayouts.custom_made").Detail.Note, Is.EqualTo(ImportNote.NumberrowDropped));
@@ -1148,6 +1149,31 @@ namespace OpenRT.Tests
             Assert.That(older.ReleaseOffsetMs, Is.EqualTo(80));
             Assert.That(newer.ReleaseOffsetMs, Is.Null);
             Assert.That(Entry(newer.Report, "timing.releaseOffset").Outcome, Is.EqualTo(ImportOutcome.Invalid));
+        }
+
+        [Test]
+        public void PreservePitchIsImportedFromCurrentAndLegacyPlaces()
+        {
+            // Legacy game.preservePitch is applied when mods.preservePitch is absent.
+            var legacy = Parse(("game.preservePitch", false));
+            Assert.That(legacy.PreservePitch, Is.False);
+            Assert.That(Entry(legacy.Report, "game.preservePitch").Outcome, Is.EqualTo(ImportOutcome.Applied));
+            Apply(legacy);
+            Assert.That(audio.PreservePitch.Value, Is.False);
+
+            // Current mods.preservePitch wins when both are present.
+            var both = Parse(("game.preservePitch", false), ("mods.preservePitch", true));
+            Assert.That(both.PreservePitch, Is.True);
+            Assert.That(Entry(both.Report, "mods.preservePitch").Outcome, Is.EqualTo(ImportOutcome.Applied));
+            Assert.That(Entry(both.Report, "game.preservePitch").Outcome, Is.EqualTo(ImportOutcome.Ignored));
+            Assert.That(Entry(both.Report, "game.preservePitch").Detail.Note, Is.EqualTo(ImportNote.NewerUsed));
+            Apply(both);
+            Assert.That(audio.PreservePitch.Value, Is.True);
+
+            // Non-boolean value is rejected as invalid and leaves the setting untouched.
+            var invalid = Parse(("game.preservePitch", null), ("mods.preservePitch", "yes"));
+            Assert.That(invalid.PreservePitch, Is.Null);
+            Assert.That(Entry(invalid.Report, "mods.preservePitch").Outcome, Is.EqualTo(ImportOutcome.Invalid));
         }
 
         [Test]

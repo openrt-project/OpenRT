@@ -74,14 +74,14 @@ settings-section-note-colours = Note coloring
     .description = Colors that show each note's beat.
 
 # Where: Settings (side panel and full page): the section list at the left and the title over the rows
-# Means: the section with the volume sliders
+# Means: the section with volume sliders and playback pitch
 # Room: name about 13 letters, one line, cut off beyond; description about 110 letters, one line (full page only)
 # .description
 # Where: Settings full page, the line under the title settings-section-sound
 # Means: says what the section is for
 # Room: about 110 letters, one line
 settings-section-sound = Audio
-    .description = Volume of each sound group.
+    .description = Volume levels and pitch at different speeds.
 
 # Where: Settings (side panel and full page): the section list at the left and the title over the rows
 # Means: the section about timing corrections, waiting times and how strictly hits are judged
@@ -1367,6 +1367,21 @@ settings-hit-sound-volume = Hitsounds
 settings-menu-click-volume = Buttons
     .description = Volume of menu clicks.
     .search = ui, interface, sfx, mute
+
+# Where: Settings, section settings-section-sound, one setting row
+# Means: keeps song pitch steady when playback speed changes; off lets pitch rise and fall with speed. The game also uses this entry as the name of the setting in the report of settings-section-bring-over (first column). .search holds words that find this setting in the search box.
+# Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
+# .description
+# Where: Settings, under the name settings-keep-pitch
+# Means: says what the setting does when on and when off
+# Room: about 65 letters a line, 3 lines at most
+# .search
+# Where: not shown; typed into the search box of Settings
+# Means: words that find settings-keep-pitch, single words separated by commas
+# Room: 6 words at most
+settings-keep-pitch = Keep pitch
+    .description = Keep the song's pitch steady at different speeds. Turn off so pitch rises and falls with speed.
+    .search = nightcore, daycore, speed, rate, tone
 
 ## Timing and judging
 
@@ -2667,11 +2682,6 @@ settings-imported-mirror-upside-down = Mirror top to bottom
 # Means: the speed factor the player picked for songs
 # Room: about 36 letters, one line, fixed-width type, cut off beyond
 settings-imported-chosen-song-speed = Custom rate
-
-# Where: Report of settings-section-bring-over, first column of a line
-# Means: the sound keeps its pitch when the speed changes
-# Room: about 36 letters, one line, fixed-width type, cut off beyond
-settings-imported-tone-unchanged = Keep pitch
 
 # Where: Report of settings-section-bring-over, first column of a line
 # Means: here it is settings-forced-difficulty-value

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenRT.Beatmaps;
 using OpenRT.Gameplay;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Storage;
 
 namespace OpenRT.Audio
@@ -74,6 +75,9 @@ namespace OpenRT.Audio
         public Random? Random { get; init; }
 
         public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
+
+        /// <summary>Whether music keeps its pitch when played at another speed; defaults to keeping pitch when null.</summary>
+        public Func<bool>? PreservePitch { get; init; }
     }
 
     /// <summary>
@@ -163,6 +167,8 @@ namespace OpenRT.Audio
         public MusicSong? CurrentSong => CurrentKey is { } key ? Library?.Find(key) : null;
 
         public double Speed { get; private set; } = 1.0;
+
+        private bool ShouldPreservePitch => environment.PreservePitch?.Invoke() ?? PlaybackSpeed.DefaultPreservePitch;
 
         public MusicSource Source { get; private set; } = MusicSource.All;
 
@@ -410,7 +416,7 @@ namespace OpenRT.Audio
             listenedThisSession = true;
             this.track = track;
             deckKey = key;
-            track.SetRate(Speed, preservePitch: true);
+            track.SetRate(Speed, ShouldPreservePitch);
             deck.Continue(track, paused, nowMs);
             Deck = paused ? MusicDeck.Paused : MusicDeck.Playing;
             CountPlaythrough();
@@ -609,9 +615,12 @@ namespace OpenRT.Audio
             double next = Nearest(speed);
             if (next == Speed) return;
             Speed = next;
-            track?.SetRate(Speed, preservePitch: true);
+            track?.SetRate(Speed, ShouldPreservePitch);
             Touch(save: true);
         }
+
+        /// <summary>Applies the current pitch setting to the playing track, if any.</summary>
+        public void RefreshPitch() => track?.SetRate(Speed, ShouldPreservePitch);
 
         /// <summary>The speed one step up (1) or down (-1); <paramref name="wrap"/> goes round at the ends.</summary>
         public void StepSpeed(int direction, bool wrap = false)
@@ -732,7 +741,7 @@ namespace OpenRT.Audio
 
             track = opened;
             brokenInARow = 0;
-            track.SetRate(Speed, preservePitch: true);
+            track.SetRate(Speed, ShouldPreservePitch);
             deck.Begin(track, 0.0, nowMs, loadStartMs);
             if (loadPaused) deck.Pause(track);
             Deck = loadPaused ? MusicDeck.Paused : MusicDeck.Playing;

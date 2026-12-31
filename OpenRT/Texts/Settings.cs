@@ -116,7 +116,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings (side panel and full page): the section list at the left and the title over the rows
-            /// Means: the section with the volume sliders
+            /// Means: the section with volume sliders and playback pitch
             /// Room: name about 13 letters, one line, cut off beyond; description about 110 letters, one line (full page only)
             /// </summary>
             public static partial string SectionSound();
@@ -2052,6 +2052,29 @@ namespace OpenRT
             [TextPart(nameof(MenuClickVolume), "search")]
             public static partial string MenuClickVolumeSearch();
 
+            /// <summary>
+            /// Where: Settings, section settings-section-sound, one setting row
+            /// Means: keeps song pitch steady when playback speed changes; off lets pitch rise and fall with speed. The game also uses this entry as the name of the setting in the report of settings-section-bring-over (first column). .search holds words that find this setting in the search box.
+            /// Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string KeepPitch();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-keep-pitch
+            /// Means: says what the setting does when on and when off
+            /// Room: about 65 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(KeepPitch), "description")]
+            public static partial string KeepPitchDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-keep-pitch, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(KeepPitch), "search")]
+            public static partial string KeepPitchSearch();
+
             // ---------------------------------------------------------------- timing and judging
 
             /// <summary>
@@ -3915,13 +3938,6 @@ namespace OpenRT
             /// Room: about 36 letters, one line, fixed-width type, cut off beyond
             /// </summary>
             public static partial string ImportedChosenSongSpeed();
-
-            /// <summary>
-            /// Where: Report of settings-section-bring-over, first column of a line
-            /// Means: the sound keeps its pitch when the speed changes
-            /// Room: about 36 letters, one line, fixed-width type, cut off beyond
-            /// </summary>
-            public static partial string ImportedToneUnchanged();
 
             /// <summary>
             /// Where: Report of settings-section-bring-over, first column of a line

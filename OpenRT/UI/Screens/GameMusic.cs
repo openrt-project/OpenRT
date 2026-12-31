@@ -50,8 +50,10 @@ namespace OpenRT
                 DateAddedOf = dateAdded.Get,
                 HasOutput = () => audioManager.HasOutput,
                 TakingOver = MakeWayForMusicPlayer,
-                NotSaved = message => notificationOverlay.Post(Texts.Common.MusicScreen(), message, ToastType.Warning)
+                NotSaved = message => notificationOverlay.Post(Texts.Common.MusicScreen(), message, ToastType.Warning),
+                PreservePitch = () => audioManager.PreservePitch.Value
             });
+            SubscribePitchChanges();
             musicPlayer.Restore();
 
             musicScreen = new MusicScreen(new MusicScreenEnvironment

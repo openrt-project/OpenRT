@@ -8,6 +8,7 @@ using ManagedBass.Fx;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Framework.Bindables;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Library;
 
 namespace OpenRT.Audio
@@ -74,6 +75,9 @@ namespace OpenRT.Audio
         /// <summary>The length in milliseconds; 0 for a file without sound.</summary>
         public double Length { get; }
         public double Rate { get; private set; } = 1.0;
+
+        /// <summary>Whether this track currently keeps its pitch when <see cref="Rate"/> differs from 1.0.</summary>
+        public bool PreservePitch { get; private set; } = PlaybackSpeed.DefaultPreservePitch;
 
         /// <summary>
         /// The position in the song in milliseconds, which is chart time. The tempo stream reports and seeks in
@@ -249,6 +253,7 @@ namespace OpenRT.Audio
         public void SetRate(double rate, bool preservePitch = true)
         {
             Rate = Math.Clamp(rate, 0.25, 4.0);
+            PreservePitch = preservePitch;
             if (playbackStream != 0) Call(() => ApplyRate(preservePitch));
         }
 
@@ -324,6 +329,9 @@ namespace OpenRT.Audio
         public BindableDouble MusicVolume { get; } = new(100.0, 0.0, 100.0);
         public BindableDouble HitsoundVolume { get; } = new(100.0, 0.0, 100.0);
         public BindableDouble ButtonVolume { get; } = new(100.0, 0.0, 100.0);
+
+        /// <summary>Whether audio keeps its pitch when playback speed differs from 1.00x (defaults to keep pitch).</summary>
+        public BindableBool PreservePitch { get; } = new(PlaybackSpeed.DefaultPreservePitch);
 
         /// <summary>
         /// Silences every sound while true without touching the volume sliders, so unmuting brings back the levels the player

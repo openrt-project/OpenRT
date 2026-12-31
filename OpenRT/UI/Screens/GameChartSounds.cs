@@ -52,6 +52,7 @@ namespace OpenRT
             // Song select plays a chart's preview clip in place of its sounds, so it loads none of them.
             if (!NoteSounds.PlaysNoteSounds(diff) || (!forPlay && BeatmapSet.ClipOf(diff) != null)) return null;
             // A watched replay is played with its own speed and mods, not with the ones selected now.
+            // Pitch is not stored in replays and always follows the viewer's setting.
             var replay = activeReplayPlayer;
             bool noLongNotes = replay == null
                 ? modManager.IsModActive(VsrgModIds.NoLongNotes)
@@ -59,7 +60,7 @@ namespace OpenRT
             // Key sounds are rebuilt for the chosen playback speed only when gameplay starts; Song Select keeps
             // the preview mix at normal speed and scales playback rate on the track itself.
             double rate = forPlay ? (replay?.PlaybackRate ?? PlaybackRate) : PlaybackSpeed.DefaultRate;
-            bool preservePitch = replay?.PreservesPitch ?? PreservePitch;
+            bool preservePitch = PreservePitch;
             bool notesInMusic = forPlay && (replay != null || modManager.IsModActive("autoplay"));
             return ChartSoundRequest.Of(set, diff, noLongNotes, rate, preservePitch, notesInMusic);
         }
@@ -129,7 +130,7 @@ namespace OpenRT
             currentTrackSongKey = currentTrack != null ? set.SongKeyOf(currentDifficulty) : null;
             // The output can have gone while the sounds were loading.
             musicOwed = currentTrack == null && !audioManager.HasOutput;
-            currentTrack?.SetRate(rate, activeReplayPlayer?.PreservesPitch ?? PreservePitch);
+            currentTrack?.SetRate(rate, PreservePitch);
             StartLeadIn(songClock = NewSongClock(currentTrack, rate), awaitedStart);
             // The player opened the pause menu while waiting, and closes it to begin.
             if (paused) leadIn!.Pause();
@@ -140,6 +141,23 @@ namespace OpenRT
         {
             awaitingSounds = false;
             chartSoundLoader?.StopAll();
+        }
+
+        // Rebuilds key sounds when the pitch setting changes on a chart with note sounds.
+        private void RefreshChartSoundsForPitch()
+        {
+            if (chartSoundLoader == null || currentBeatmapSet is not { } set || currentDifficulty is not { } diff)
+                return;
+            if (currentScreen == ScreenState.SongSelect && !SelectionPending)
+            {
+                chartSoundLoader.Want(SoundRequest(set, diff, forPlay: false));
+                chartSoundLoader.Update();
+            }
+            else if (currentScreen == ScreenState.Gameplay)
+            {
+                chartSoundLoader.Want(SoundRequest(set, diff, forPlay: true));
+                chartSoundLoader.Update();
+            }
         }
 
         // Whether a newer selection than the chart applied is still to come.
