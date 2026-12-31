@@ -1343,6 +1343,99 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void CancellingDownloadsRemovesNothingForAMapThatAnotherWindowHad([Values] bool all)
+        {
+            world.Server.Hold = (5_000, new TaskCompletionSource().Task);
+            FakeMap Map(long number) => DownloadWorld.RhythmTyper(number, mapsetId: "set" + number);
+            string folder = Path.Combine(world.Staging, "4");
+            string record = Path.Combine(folder, DownloadStore.JobFileName);
+            world.Add(Map(4));
+            world.Until(() => world.Service.Downloads.Items[0].ReceivedBytes > 5_000, "bytes of the first window's map");
+            using var second = world.Open();
+            second.Downloads.Add(world.Listed(Map(4)));
+            HangGuard.Until(() =>
+            {
+                second.Update(world.Library, playing: false);
+                return second.Downloads.Items.Any(i => i.State is DownloadState.Failed { Reason: DownloadFailure.UsedByAnotherWindow });
+            }, "the second window to give the map up");
+            world.Service.Dispose();
+            string keptRecord = File.ReadAllText(record);
+            string partFile = Directory.GetFiles(folder, "*.part", SearchOption.AllDirectories).Single();
+            byte[] keptPart = File.ReadAllBytes(partFile);
+
+            // Claim the lock with a download of this window's own so that cancellation actually deletes on disk.
+            string ownFolder = Path.Combine(world.Staging, "3");
+            string ownRecord = Path.Combine(ownFolder, DownloadStore.JobFileName);
+            second.Downloads.Add(world.Listed(Map(3)));
+            second.Downloads.Pause(3);
+            HangGuard.Until(() => File.Exists(ownRecord), "the second window to claim the lock and save its own download");
+
+            if (all) second.Downloads.CancelAll();
+            else
+            {
+                second.Downloads.Cancel(4);
+                second.Downloads.Cancel(3);
+            }
+            Assert.That(second.Downloads.Items, Is.Empty);
+            second.Dispose();
+
+            Assert.That(Directory.Exists(ownFolder), Is.False, "the folder is free, and the second window's own download went");
+            Assert.That(File.ReadAllText(record), Is.EqualTo(keptRecord));
+            Assert.That(File.ReadAllBytes(partFile), Is.EqualTo(keptPart));
+        }
+
+        [Test]
+        public void CancellingWhileAnotherWindowRefusesTheLockLeavesItsFilesAlone()
+        {
+            world.Server.Hold = (5_000, new TaskCompletionSource().Task);
+            FakeMap Map(long number) => DownloadWorld.RhythmTyper(number, mapsetId: "set" + number);
+            string folder = Path.Combine(world.Staging, "4");
+            string record = Path.Combine(folder, DownloadStore.JobFileName);
+            world.Add(Map(4));
+            world.Until(() => world.Service.Downloads.Items[0].ReceivedBytes > 5_000, "bytes of the first window's map");
+            using var second = world.Open();
+            // Let the second window finish reading its startup leftovers before counting lock attempts for map 4.
+            second.Downloads.Add(world.Listed(Map(1)));
+            HangGuard.Until(() =>
+            {
+                second.Update(world.Library, playing: false);
+                return second.Downloads.Items.Any(i => i.State is DownloadState.Failed { Reason: DownloadFailure.UsedByAnotherWindow });
+            }, "the second window to start");
+
+            using var preparing = new ManualResetEventSlim();
+            using var cancelled = new ManualResetEventSlim();
+            int lockAttempts = 0;
+            world.Disk.Accessing = path =>
+            {
+                if (!path.EndsWith(".lock", StringComparison.Ordinal)) return;
+                // First attempt is Add's Save; second is RunAsync's Prepare while job.Run is active.
+                if (Interlocked.Increment(ref lockAttempts) == 2)
+                {
+                    preparing.Set();
+                    cancelled.Wait();
+                }
+            };
+            try
+            {
+                second.Downloads.Add(world.Listed(Map(4)));
+                HangGuard.Wait(preparing, "the second window's download to try the lock");
+                second.Downloads.Cancel(4);
+                cancelled.Set();
+                second.Dispose();
+            }
+            finally
+            {
+                cancelled.Set();
+                world.Disk.Accessing = null;
+            }
+
+            world.Service.Dispose();
+            Assert.That(lockAttempts, Is.EqualTo(2), "cancelling during AnotherWindowException must not post a folder delete");
+            Assert.That(File.Exists(record), Is.True);
+            Assert.That(Directory.GetFiles(folder, "*.part", SearchOption.AllDirectories), Is.Not.Empty);
+        }
+
+        [Test]
         public void AWindowThatGetsTheLockLateDoesNotTakeANewerDownloadBack()
         {
             world.Add(DownloadWorld.RhythmTyper(1, mapsetId: "set1"));

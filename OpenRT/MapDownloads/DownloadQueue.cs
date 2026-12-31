@@ -202,7 +202,8 @@ namespace OpenRT.MapDownloads
                     retiring.Add(job);
                     Stop(job);
                 }
-                else worker.Post(() => store.Delete(number));
+                else if (job.Record.Failure != DownloadFailure.UsedByAnotherWindow && !job.IsOver)
+                    worker.Post(() => store.Delete(number));
                 Changed();
                 Pump();
             }
@@ -450,6 +451,8 @@ namespace OpenRT.MapDownloads
 
         private async Task RunAsync(Job job, long signIns, CancellationToken cancel)
         {
+            // Remembered across a cancel race without marking a paused download as failed.
+            bool foreign = false;
             try
             {
                 var outcome = AlreadyThere(job.Record) ?? await BringAsync(job, cancel).ConfigureAwait(false);
@@ -484,6 +487,7 @@ namespace OpenRT.MapDownloads
             }
             catch (AnotherWindowException ex)
             {
+                foreign = true;
                 await FailAsync(job, cancel, DownloadFailure.UsedByAnotherWindow, ex.Message).ConfigureAwait(false);
             }
             catch (IOException ex)
@@ -508,7 +512,9 @@ namespace OpenRT.MapDownloads
                     job.Wake = null;
                     job.Cancel = null;
                     long number = job.Record.Number;
-                    if (retiring.Remove(job) && Find(number) == null) worker.Post(() => store.Delete(number));
+                    if (retiring.Remove(job) && Find(number) == null
+                        && !foreign && job.Record.Failure != DownloadFailure.UsedByAnotherWindow && !job.IsOver)
+                        worker.Post(() => store.Delete(number));
                     Pump();
                 }
             }
