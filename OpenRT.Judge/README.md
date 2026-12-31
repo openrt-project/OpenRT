@@ -28,8 +28,7 @@ of the package that can be read, so a broken chart moves the later ones up; it m
 
 A result line holds `id`, `program` (raised when this output changes), `chart` (the chart's identity), `chartMatches` (whether
 the replay names it, `null` when it names none), `ruleset`, `rulesVersion`, `level`, then `own` (the play judged by its own
-rule) and `r7` (judged at R7, with the `version` of that evaluation; `null` for a converted replay of a chart with typing
-sections). Both hold:
+rule) and `r7` (judged at R7, with the `version` of that evaluation). Both hold:
 
 - `results`, in the order made, each `[note, on, judgment, ticks, worth, at]`. `note` is the place in the chart of the note, or of
   the typing section when `on` is `"section"`. `on` is `"press"`, `"release"`, `"end"` (the end of a
