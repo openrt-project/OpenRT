@@ -168,6 +168,11 @@ namespace OpenRT.Library
         /// <summary>Called with the path of a song after each attempt to read it.</summary>
         internal Action<string>? ReadDone { get; init; }
 
+        private bool HasHooks => Reading != null || ReadDone != null;
+
+        /// <summary>Whether batch saves during a scan can overlap with reading on the database write queue.</summary>
+        internal bool CanSaveInBackground => store.WriteQueue != null && !HasHooks;
+
         /// <summary>Per-root timeout for the startup root presence check; defaults to 250 ms.</summary>
         internal TimeSpan RootProbeTimeout { get; init; } = DefaultRootProbeTimeout;
 
@@ -599,7 +604,7 @@ namespace OpenRT.Library
                     return new Taken(listed?.Set, now.Written, There: true, NewState: state, Keep: listed, UpdatedWriteTicks: updatedWriteTicks);
                 }
 
-                lock (hookLock) Reading?.Invoke(path);
+                if (Reading != null) lock (hookLock) Reading(path);
                 bool free = CanOpen(source, path);
                 var set = ReadSong(source, path, out bool outOfMemory);
                 // A file can be let go between the read and the check, so only a second failure is the song's own. A song
@@ -975,7 +980,7 @@ namespace OpenRT.Library
             try
             {
                 var set = source.Read(path);
-                lock (hookLock) ReadDone?.Invoke(path);
+                if (ReadDone != null) lock (hookLock) ReadDone(path);
                 return set;
             }
             catch (OutOfMemoryException ex)
@@ -1065,31 +1070,79 @@ namespace OpenRT.Library
             try
             {
                 // Not while a hook runs, so that a test sees the database between two writes.
-                lock (hookLock) store.ApplyChanges(changes.Upserts, changes.Removed, changes.States, changes.WriteTicks);
-                foreach (var (path, entry) in changes.Upserts)
+                if (HasHooks)
+                    lock (hookLock) store.ApplyChanges(changes.Upserts, changes.Removed, changes.States, changes.WriteTicks);
+                else
+                    store.ApplyChanges(changes.Upserts, changes.Removed, changes.States, changes.WriteTicks);
+                ApplyResolvedReaderKeys(changes);
+            }
+            catch (Exception ex) when (IsHandledSaveFailure(ex))
+            {
+                HandleSaveFailure(ex);
+            }
+            changes.Clear();
+        }
+
+        // Queues a detached batch onto the database write queue so reading and progress reporting never wait on disk I/O.
+        // Callers finish every returned task through FinishSave before the scan ends.
+        internal Task StartSave(Changes batch)
+        {
+            try
+            {
+                return store.EnqueueApplyChanges(batch.Upserts, batch.Removed, batch.States, batch.WriteTicks);
+            }
+            catch (Exception ex) when (IsHandledSaveFailure(ex))
+            {
+                HandleSaveFailure(ex);
+                batch.Clear();
+                return Task.CompletedTask;
+            }
+        }
+
+        internal void FinishSave(Task writeTask, Changes batch)
+        {
+            try
+            {
+                writeTask.GetAwaiter().GetResult();
+                ApplyResolvedReaderKeys(batch);
+            }
+            catch (Exception ex) when (IsHandledSaveFailure(ex))
+            {
+                HandleSaveFailure(ex);
+            }
+            finally
+            {
+                batch.Clear();
+            }
+        }
+
+        private void ApplyResolvedReaderKeys(Changes changes)
+        {
+            foreach (var (path, entry) in changes.Upserts)
+            {
+                if (entry.ReaderKey is long resolvedKey
+                    && kept.TryGetValue(path, out var existing)
+                    && existing.ReaderKey != resolvedKey
+                    && (entry.IsFolder ? existing.Stamp == entry.Stamp : existing.Length == entry.Length && existing.WriteTicks == entry.WriteTicks))
                 {
-                    if (entry.ReaderKey is long resolvedKey
-                        && kept.TryGetValue(path, out var existing)
-                        && existing.ReaderKey != resolvedKey
-                        && (entry.IsFolder ? existing.Stamp == entry.Stamp : existing.Length == entry.Length && existing.WriteTicks == entry.WriteTicks))
-                    {
-                        kept[path] = existing with { ReaderKey = resolvedKey };
-                    }
+                    kept[path] = existing with { ReaderKey = resolvedKey };
                 }
             }
-            catch (ObjectDisposedException ex)
+        }
+
+        // Pure filter (no side effects and no "or" pattern around locks/finally; docs/testing.md).
+        private static bool IsHandledSaveFailure(Exception ex) =>
+            ex is ObjectDisposedException || ex is SqliteException || ex is IOException || ex is UnauthorizedAccessException;
+
+        private void HandleSaveFailure(Exception ex)
+        {
+            if (ex is ObjectDisposedException)
             {
                 Console.WriteLine($"[WARN] ERR_LIBRARY_SAVE_FAILED: the database is closed: {ex.Message}");
                 stop.Cancel();
+                return;
             }
-            catch (Exception ex) when (ex is SqliteException || ex is IOException || ex is UnauthorizedAccessException)
-            {
-                Console.WriteLine($"[WARN] ERR_LIBRARY_SAVE_FAILED: {store.Database.DatabasePath}: {ex.Message}");
-            }
-            changes.Upserts.Clear();
-            changes.Removed.Clear();
-            changes.States.Clear();
-            changes.WriteTicks.Clear();
+            Console.WriteLine($"[WARN] ERR_LIBRARY_SAVE_FAILED: {store.Database.DatabasePath}: {ex.Message}");
         }
 
         /// <summary>
@@ -1112,6 +1165,14 @@ namespace OpenRT.Library
             public List<string> Removed { get; } = new();
             public Dictionary<string, StoredSongState> States { get; } = new(StringComparer.Ordinal);
             public Dictionary<string, long> WriteTicks { get; } = new(StringComparer.Ordinal);
+
+            public void Clear()
+            {
+                Upserts.Clear();
+                Removed.Clear();
+                States.Clear();
+                WriteTicks.Clear();
+            }
         }
     }
 }

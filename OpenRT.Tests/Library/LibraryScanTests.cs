@@ -248,5 +248,146 @@ namespace OpenRT.Tests.Library
             Assert.That(steady.MinutesLeft(5_000), Is.Null, "less than a minute");
             Assert.That(uneven.MinutesLeft(30_000), Is.Null, "the pace fell");
         }
+
+        [Test]
+        public void SlowDatabaseWritesDoNotHoldUpScanProgress()
+        {
+            const int songs = SongLibrary.BatchSize * 2 + 25;
+            using var database = OpenRtDatabase.Open(folder.Root);
+            using var writes = new DatabaseWriteQueue(database);
+            using var library = new SongLibrary(folder.Root, new LibraryStore(database, writes))
+            {
+                Sources = () => new SongSource[] { new InventedSource(songs, charts: 2) }
+            };
+
+            using var writerHeld = new ManualResetEventSlim();
+            using var releaseWriter = new ManualResetEventSlim();
+            using var allReported = new ManualResetEventSlim();
+            var blocker = writes.EnqueueAsync((_, _) =>
+            {
+                writerHeld.Set();
+                releaseWriter.Wait(HangGuard.Limit);
+            });
+            HangGuard.Wait(writerHeld, "the database writer to hold the queue");
+
+            var load = Task.Run(() => library.Load(progress: now =>
+            {
+                if (!now.Searching && now.Found == songs && now.Done == songs) allReported.Set();
+            }));
+
+            try
+            {
+                HangGuard.Wait(allReported, "progress to reach every song while database writes are stalled");
+            }
+            finally
+            {
+                releaseWriter.Set();
+            }
+
+            HangGuard.Wait("the blocked write and library scan to finish", blocker, load);
+            Assert.That(load.Result, Has.Count.EqualTo(songs));
+            Assert.That(folder.Query<long>("SELECT COUNT(*) FROM map_sets WHERE state = 0"), Is.EqualTo(songs));
+        }
+
+        [Test]
+        public void AStoppedScanWithWriteQueueFlushesEveryAcceptedSong()
+        {
+            const int songs = SongLibrary.BatchSize * 3;
+            using var stop = new CancellationTokenSource();
+            using var writerHeld = new ManualResetEventSlim();
+            using var releaseWriter = new ManualResetEventSlim();
+            using var stopped = new ManualResetEventSlim();
+            var source = new InventedSource(songs, charts: 1)
+            {
+                Reading = number =>
+                {
+                    if (number >= SongLibrary.BatchSize + 40)
+                    {
+                        stop.Cancel();
+                        stopped.Set();
+                    }
+                }
+            };
+
+            using var database = OpenRtDatabase.Open(folder.Root);
+            using var writes = new DatabaseWriteQueue(database);
+            var blocker = writes.EnqueueAsync((_, _) =>
+            {
+                writerHeld.Set();
+                releaseWriter.Wait(HangGuard.Limit);
+            });
+            HangGuard.Wait(writerHeld, "the database writer to hold the queue");
+
+            using var library = new SongLibrary(folder.Root, new LibraryStore(database, writes))
+            {
+                Sources = () => new SongSource[] { source }
+            };
+
+            var load = Task.Run(() => library.Load(cancel: stop.Token));
+            try
+            {
+                HangGuard.Wait(stopped, "the scan to cancel while a batch is queued");
+            }
+            finally
+            {
+                releaseWriter.Set();
+            }
+
+            HangGuard.Wait("the stopped scan and queued writes to finish", blocker, load);
+            var partial = load.Result;
+            long kept = folder.Query<long>("SELECT COUNT(*) FROM map_sets WHERE state = 0");
+
+            Assert.That(library.LastScanWhole, Is.False);
+            Assert.That(partial.Count, Is.InRange(SongLibrary.BatchSize, songs - 1));
+            Assert.That(kept, Is.EqualTo(partial.Count), "every accepted batch and partial batch is committed on stop");
+        }
+
+        [Test]
+        public void QueuedBatchReplaysReaderRegistrationAfterCombinedTransactionRollback()
+        {
+            using var database = OpenRtDatabase.Open(folder.Root);
+            using var writes = new DatabaseWriteQueue(database);
+            var store = new LibraryStore(database, writes);
+
+            using var writerHeld = new ManualResetEventSlim();
+            using var releaseWriter = new ManualResetEventSlim();
+            var blocker = writes.EnqueueAsync((_, _) =>
+            {
+                writerHeld.Set();
+                releaseWriter.Wait(HangGuard.Limit);
+            });
+            HangGuard.Wait(writerHeld, "the database writer to hold the queue");
+
+            string path = Path.Combine(folder.External, "replay-song");
+            var set = new BeatmapSet
+            {
+                Meta = new BeatmapMeta { SongName = "Replay Song", ArtistName = "Nobody", Bpm = 120 },
+                SetKey = "replay-song",
+                FolderPath = path
+            };
+            set.Difficulties.Add(new BeatmapDifficulty
+            {
+                ParentSet = set,
+                Name = "Normal",
+                Mode = GameMode.Vsrg,
+                KeyCount = 4,
+                OverallDifficulty = 7.0,
+                NoteCount = 10
+            });
+            var entry = ChartIndexEntry.FromFolder(set);
+            entry.WriteTicks = 12345L;
+            entry.Stamp = 1L;
+            entry.ReaderSpec = ChartReading.ReaderFor(ChartReading.FormatOsu);
+            var upserts = new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal) { [path] = entry };
+
+            Task saveTask = store.EnqueueApplyChanges(upserts, Array.Empty<string>());
+            Task failingSibling = writes.EnqueueAsync((_, _) => throw new InvalidOperationException("forced batch rollback"));
+            releaseWriter.Set();
+
+            HangGuard.Wait("the blocker and replayed batch write", blocker, saveTask);
+            Assert.That(() => failingSibling.GetAwaiter().GetResult(), Throws.InvalidOperationException);
+            Assert.That(entry.ReaderKey, Is.Not.Null);
+            Assert.That(folder.Query<long>("SELECT COUNT(*) FROM map_sets WHERE source_path = '" + path.Replace("'", "''") + "'"), Is.EqualTo(1));
+        }
     }
 }

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
+using System.Threading.Tasks;
 using OpenRT.Beatmaps;
 
 namespace OpenRT.Library
@@ -69,7 +70,8 @@ namespace OpenRT.Library
         private readonly HashSet<string> pendingDeltaKeys = new(StringComparer.Ordinal);
         private readonly List<Listed> pass2Queue = new();
         private readonly HashSet<string> found = new(StringComparer.Ordinal);
-        private readonly SongLibrary.Changes changes = new();
+        private SongLibrary.Changes changes = new();
+        private readonly Queue<(Task Write, SongLibrary.Changes Batch)> pendingSaves = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private long nextReportMs;
         private long nextPortionMs = FirstPortionMs;
@@ -152,6 +154,7 @@ namespace OpenRT.Library
                 if (!stop.IsCancellationRequested)
                 {
                     PruneMissingAfterPass1();
+                    Report(always: true);
                     Publish(force: true);
                     library.Pass1Completed?.Invoke();
                 }
@@ -160,20 +163,27 @@ namespace OpenRT.Library
                 {
                     library.Pass2Starting?.Invoke();
                     RunPass2(readers);
-                    if (!stop.IsCancellationRequested) Publish(force: true);
+                    if (!stop.IsCancellationRequested)
+                    {
+                        Report(always: true);
+                        Publish(force: true);
+                    }
                 }
+
+                // Marking, saving and sorting cost time and memory that grow with the library, so they wait for a play that
+                // began as the last songs were read. A stopped scan does not wait.
+                library.WaitForTurn(stop);
+                // Report the completed read count before the final database flush so progress does not stall behind disk I/O.
+                Report(always: true);
+                FlushPendingSaves(rethrow: true);
             }
             catch
             {
                 library.ReadBeforeAFault = byKey.Values.Select(winner => new ReadCopy(winner.Set, winner.Written, winner.Path)).ToList();
+                FlushPendingSaves(rethrow: false);
                 throw;
             }
 
-            // Marking, saving and sorting cost time and memory that grow with the library, so they wait for a play that
-            // began as the last songs were read. A stopped scan does not wait.
-            library.WaitForTurn(stop);
-            // Report the completed read count before the final database flush so progress does not stall behind disk I/O.
-            Report(always: true);
             finished = !stop.IsCancellationRequested;
             if (!stop.IsCancellationRequested)
             {
@@ -450,8 +460,10 @@ namespace OpenRT.Library
                     if (read.TryTake(out var song, ReportEveryMs, stop)) Accept(song);
                     DrainFastHits(fastHits);
                     TellOfFolders();
+                    DrainCompletedSaves();
                     Report(always: false);
                     Publish(force: false);
+                    Report(always: false);
                     if (stop.IsCancellationRequested) break;
                 }
             }
@@ -462,12 +474,18 @@ namespace OpenRT.Library
             DrainFastHits(fastHits);
             while (read.TryTake(out var rest)) Accept(rest);
             DrainFastHits(fastHits);
+            TellOfFolders();
+            DrainCompletedSaves();
         }
 
         private void DrainFastHits(ConcurrentQueue<FastHit>? fastHits)
         {
             if (fastHits == null) return;
-            while (fastHits.TryDequeue(out var hit)) AcceptFastHit(hit);
+            while (fastHits.TryDequeue(out var hit))
+            {
+                AcceptFastHit(hit);
+                Report(always: false);
+            }
         }
 
         private void AcceptFastHit(FastHit hit)
@@ -557,13 +575,56 @@ namespace OpenRT.Library
                 if (taken.Upsert is { } upsert) changes.Upserts[song.Path] = upsert;
                 if (taken.NewState is { } state) changes.States[song.Path] = state;
                 if (taken.UpdatedWriteTicks is { } writeTicks) changes.WriteTicks[song.Path] = writeTicks;
-                if (changes.Upserts.Count + changes.WriteTicks.Count >= SongLibrary.BatchSize) library.Save(changes);
+                if (changes.Upserts.Count + changes.WriteTicks.Count >= SongLibrary.BatchSize) SaveBatch();
             }
 
             if (taken.Set is { Difficulties.Count: > 0 } set)
                 PutPath(song.Path, song.SourceIndex, set, taken.Written, markDelta: true);
             else
                 RemovePath(song.Path, markDelta: true);
+        }
+
+        private void SaveBatch()
+        {
+            if (!library.CanSaveInBackground)
+            {
+                library.Save(changes);
+                return;
+            }
+            var batch = changes;
+            changes = new SongLibrary.Changes();
+            pendingSaves.Enqueue((library.StartSave(batch), batch));
+            DrainCompletedSaves();
+        }
+
+        private void DrainCompletedSaves()
+        {
+            while (pendingSaves.Count > 0 && pendingSaves.Peek().Write.IsCompleted)
+            {
+                var (write, batch) = pendingSaves.Dequeue();
+                library.FinishSave(write, batch);
+            }
+        }
+
+        private void FlushPendingSaves(bool rethrow)
+        {
+            ExceptionDispatchInfo? firstFailure = null;
+            while (pendingSaves.Count > 0)
+            {
+                var (write, batch) = pendingSaves.Dequeue();
+                try
+                {
+                    library.FinishSave(write, batch);
+                }
+                catch (Exception ex)
+                {
+                    if (rethrow)
+                        firstFailure ??= ExceptionDispatchInfo.Capture(ex);
+                    else
+                        Console.WriteLine($"[WARN] ERR_LIBRARY_SAVE_FAILED: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
+            firstFailure?.Throw();
         }
 
         private void PruneMissingAfterPass1()
