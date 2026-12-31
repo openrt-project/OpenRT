@@ -298,9 +298,10 @@ namespace OpenRT
             IReadOnlyList<string>? Choices,
             bool MenuOpen,
             int Highlight,
-            ScoringPopoverView? Popover = null)
+            ScoringPopoverView? Popover = null,
+            bool UsesOverallDifficulty = false)
         {
-            public static readonly SongSelectRulesetSnapshot Hidden = new(null, null, false, -1, null);
+            public static readonly SongSelectRulesetSnapshot Hidden = new(null, null, false, -1, null, false);
         }
         private sealed record ModeRatingCache(KeymodeKey Keymode, double? Rating);
         private IReadOnlyList<RulesetEntry> songSelectRulesetEntries = Array.Empty<RulesetEntry>();
@@ -8745,6 +8746,12 @@ namespace OpenRT
                 : shownRatings.OdOverride)
             ?? difficulty.OverallDifficulty;
 
+        // Whether the active play ruleset for a mode and keymode uses OD to compute hit windows.
+        private bool ActiveRulesetUsesOd(GameMode mode, KeymodeKey keymode) =>
+            mode == GameMode.Typing
+                ? skinManager.ShowOfficialRatings.Value
+                : VsrgRulesetChoice.Parse(ActiveRulesetIdFor(GameMode.Vsrg, keymode)).IsTimedOd;
+
         // The ruleset the header's snapshot was last made for.
         private string? shownRulesetId;
 
@@ -8761,7 +8768,10 @@ namespace OpenRT
             if (rulesetLibrary == null)
             {
                 songSelectRulesetEntries = Array.Empty<RulesetEntry>();
-                songSelectRulesetSnapshot = SongSelectRulesetSnapshot.Hidden;
+                songSelectRulesetSnapshot = SongSelectRulesetSnapshot.Hidden with
+                {
+                    UsesOverallDifficulty = ActiveRulesetUsesOd(ActiveSettingsMode(), ActiveSettingsKeymode())
+                };
                 songSelectScreen?.SyncTopControls(keymodeTabs.VisibleLabels.Count, keymodeTabs.ActiveIndex, false);
                 return;
             }
@@ -8849,7 +8859,8 @@ namespace OpenRT
                 choices,
                 rulesetMenuOpen,
                 rulesetMenuHighlight,
-                popover);
+                popover,
+                ActiveRulesetUsesOd(mode, keymode));
             songSelectScreen?.SyncTopControls(keymodeTabs.VisibleLabels.Count, keymodeTabs.ActiveIndex, true);
             SyncActiveUrBarRulesets();
         }
@@ -9543,7 +9554,8 @@ namespace OpenRT
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry(),
                 BackdropDim: skinManager.SongSelectDim.Value, Layouts: tabSnap.Layouts,
                 PlaybackRatePermille: playbackRatePermille, AllSpeedsScores: allSpeeds,
-                LocalOffsetMs: HasAdjustableChartIdentity(diff) ? GetLocalBeatmapOffsetMs(diff) : null);
+                LocalOffsetMs: HasAdjustableChartIdentity(diff) ? GetLocalBeatmapOffsetMs(diff) : null,
+                ShowOverallDifficulty: rulesetSnap.UsesOverallDifficulty);
         }
 
         // The name of the order the list is in, as the search box shows it.
@@ -11320,6 +11332,7 @@ namespace OpenRT
                 RatingDisplayChanged();
                 RefreshSongSelectRulesetSnapshot();
             };
+            RefreshSongSelectRulesetSnapshot();
             settings.Bind("debug.checks", s.ShowDebugChecks);
             settings.Bind("ui.mode", s.InterfaceMode);
             settings.Bind("ui.skin", s.UiSkin);

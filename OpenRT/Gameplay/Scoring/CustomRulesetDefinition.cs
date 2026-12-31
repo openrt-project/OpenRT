@@ -245,6 +245,14 @@ namespace OpenRT.Gameplay.Scoring
             init => shipped = value;
         }
 
+        /// <summary>
+        /// Whether this ruleset computes its timing windows from overall difficulty (OD): true for Official Rhythm Typer
+        /// and osu!mania presets, false for Rhythm Judge, Etterna, and fixed-window custom rulesets.
+        /// </summary>
+        [JsonIgnore]
+        public bool UsesOverallDifficulty =>
+            Shipped?.Kind is ShippedRulesetKind.OsuMania or ShippedRulesetKind.OfficialRhythmTyper;
+
         /// <summary>The stored name. A screen shows a preset of the game under words of its own.</summary>
         public string Name
         {

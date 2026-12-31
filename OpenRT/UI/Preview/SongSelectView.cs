@@ -104,6 +104,20 @@ namespace OpenRT.UI.Preview
                 ? (tab is ScoringPopoverTab.RhythmJudge or ScoringPopoverTab.OfficialRt ? tab : ScoringPopoverTab.RhythmJudge)
                 : (tab == ScoringPopoverTab.OfficialRt ? ScoringPopoverTab.RhythmJudge : tab);
 
+        /// <summary>
+        /// Whether the scoring state described by <paramref name="popover"/> uses overall difficulty (OD) to compute
+        /// hit windows: true for Official Rhythm Typer and osu!mania, false for Rhythm Judge, Etterna, fixed-window
+        /// custom rulesets, and when no popover state is supplied.
+        /// </summary>
+        public static bool UsesOverallDifficulty(ScoringPopoverView? popover)
+        {
+            if (popover == null) return false;
+            if (popover.ActiveRulesetForBar is { Shipped: null } customDef)
+                return customDef.UsesOverallDifficulty;
+            return SanitizeTab(popover.ActiveTab, popover.IsRhythmTyperMode)
+                is ScoringPopoverTab.OsuMania or ScoringPopoverTab.OfficialRt;
+        }
+
         public static double EffectiveOd(bool useChartOd, double chartOd, int? overrideOd)
         {
             double raw = useChartOd || overrideOd == null ? chartOd : overrideOd.Value;
@@ -323,7 +337,16 @@ namespace OpenRT.UI.Preview
         int PlaybackRatePermille = PlaybackSpeed.DefaultPermille,
         bool SpeedChipHovered = false,
         bool AllSpeedsScores = false,
-        int? LocalOffsetMs = null);
+        int? LocalOffsetMs = null,
+        bool? ShowOverallDifficulty = null)
+    {
+        /// <summary>
+        /// Whether the Song Select stats bar renders the OD tile: uses <see cref="ShowOverallDifficulty"/> when set,
+        /// otherwise derives OD usage from <see cref="ScoringPopover"/>.
+        /// </summary>
+        public bool EffectiveShowOverallDifficulty =>
+            ShowOverallDifficulty ?? ScoringPopoverView.UsesOverallDifficulty(ScoringPopover);
+    }
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
