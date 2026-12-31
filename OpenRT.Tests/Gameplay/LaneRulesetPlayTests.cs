@@ -23,6 +23,7 @@ using OpenRT.Tests.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
+using Veldrid;
 
 namespace OpenRT.Tests.Gameplay
 {
@@ -989,7 +990,7 @@ namespace OpenRT.Tests.Gameplay
             songSelect.SetFocus(SongSelectFocus.Ruleset);
             for (int i = 0; i < 12; i++)
             {
-                Call("MoveSongSelectTopControl", 1);
+                Call("MoveSongSelectTopControl", 1, ModifierKeys.None);
                 Assert.That(ActiveId(mode, chart.Keymode), Does.StartWith("builtin:"));
             }
 
@@ -1142,7 +1143,7 @@ namespace OpenRT.Tests.Gameplay
             Call("RefreshSongSelectRulesetSnapshot");
             songSelect.SetFocus(SongSelectFocus.Ruleset);
 
-            Call("MoveSongSelectTopControl", direction);
+            Call("MoveSongSelectTopControl", direction, ModifierKeys.None);
 
             Assert.That(Settings.ActiveRulesetId.Value, Is.EqualTo(next));
         }
