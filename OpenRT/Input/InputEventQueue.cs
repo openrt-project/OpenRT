@@ -53,13 +53,17 @@ namespace OpenRT.Input
 
         public double TimestampMs { get; }
 
-        public TimestampedMouseEvent(MouseButton button, bool down, Vector2 position, double timestampMs)
+        /// <summary>The modifier keys held when the button changed; <see cref="ModifierKeys.None"/> for moves.</summary>
+        public ModifierKeys Modifiers { get; }
+
+        public TimestampedMouseEvent(MouseButton button, bool down, Vector2 position, double timestampMs, ModifierKeys modifiers = ModifierKeys.None)
         {
             Kind = MouseEventKind.Button;
             Button = button;
             Down = down;
             Position = position;
             TimestampMs = timestampMs;
+            Modifiers = modifiers;
         }
 
         private TimestampedMouseEvent(Vector2 position, double timestampMs)
@@ -69,6 +73,7 @@ namespace OpenRT.Input
             Down = false;
             Position = position;
             TimestampMs = timestampMs;
+            Modifiers = ModifierKeys.None;
         }
 
         /// <summary>The pointer moved to <paramref name="position"/>.</summary>
@@ -119,9 +124,9 @@ namespace OpenRT.Input
             keyEvents.Enqueue(new TimestampedKeyEvent(key, down, modifiers, timestampMs, repeat));
         }
 
-        public void EnqueueMouse(MouseButton button, bool down, Vector2 position, double timestampMs)
+        public void EnqueueMouse(MouseButton button, bool down, Vector2 position, double timestampMs, ModifierKeys modifiers = ModifierKeys.None)
         {
-            mouseEvents.Enqueue(new TimestampedMouseEvent(button, down, position, timestampMs));
+            mouseEvents.Enqueue(new TimestampedMouseEvent(button, down, position, timestampMs, modifiers));
         }
 
         /// <summary>

@@ -166,7 +166,10 @@ namespace OpenRT
                 return canvas.Y >= 0f && canvas.Y < PreviewScreens.PersistentHeaderHeight && canvas.X >= MenuRail.Width && canvas.X < SongSelectScreen.CanvasWidth;
             }
 
-            public bool PressSongSelectHeader(Vector2 windowPoint, double timestampMs)
+            public bool PressSongSelectHeader(Vector2 windowPoint, double timestampMs) =>
+                PressSongSelectHeader(windowPoint, timestampMs, ModifierKeys.None);
+
+            public bool PressSongSelectHeader(Vector2 windowPoint, double timestampMs, ModifierKeys modifiers)
             {
                 if (!IsForSongSelectHeader(windowPoint)) return false;
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
@@ -175,7 +178,7 @@ namespace OpenRT
                         || SongSelectHit.IsScoringPopoverAction(hit.Hit.Action));
                 if (onList || canvas.Y < PreviewScreens.PersistentHeaderHeight)
                 {
-                    PressSongSelect(windowPoint, timestampMs);
+                    PressSongSelect(windowPoint, timestampMs, modifiers);
                     return true;
                 }
                 // A press beside an open list only closes it.

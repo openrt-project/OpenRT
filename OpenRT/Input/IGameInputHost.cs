@@ -72,6 +72,12 @@ namespace OpenRT.Input
         /// <summary>Whether the song search holds text.</summary>
         bool HasSearchQuery { get; }
 
+        /// <summary>
+        /// Whether an earlier text-producing key press in the same window pump (<paramref name="timestampMs"/>) will
+        /// still deliver a search character after the key press currently being routed.
+        /// </summary>
+        bool HasPendingSearchText(double timestampMs) => false;
+
         void TypeSearch(char character);
 
         /// <summary>Deletes the last character of the search, or all of it when <paramref name="wholeQuery"/>.</summary>
@@ -111,6 +117,9 @@ namespace OpenRT.Input
         /// </summary>
         void PressSongSelect(Vector2 windowPoint, double timestampMs);
 
+        /// <summary>The left button went down on Song Select with <paramref name="modifiers"/> held.</summary>
+        void PressSongSelect(Vector2 windowPoint, double timestampMs, ModifierKeys modifiers) => PressSongSelect(windowPoint, timestampMs);
+
         /// <summary>The pointer moved: it hovers the control under it, and drags the list while a press on the list is held.</summary>
         void MoveSongSelectPointer(Vector2 windowPoint, double timestampMs);
 
@@ -122,6 +131,18 @@ namespace OpenRT.Input
 
         /// <summary>Scrolls the local scores panel when <paramref name="windowPoint"/> lies over it; false when outside.</summary>
         bool TryScrollSongSelectScores(float notches, Vector2 windowPoint) => false;
+
+        /// <summary>
+        /// Steps playback speed when <paramref name="windowPoint"/> lies over the Song Select speed control chip, consuming
+        /// the wheel event so neither the song list nor the scores panel scrolls; false when outside the chip.
+        /// </summary>
+        bool TryStepSongSelectSpeedWheel(float notches, Vector2 windowPoint, ModifierKeys modifiers) => false;
+
+        /// <summary>Steps Song Select playback speed by <paramref name="deltaSteps"/> steps of 0.05x within 0.50x..2.00x.</summary>
+        void StepSongSelectSpeed(int deltaSteps) { }
+
+        /// <summary>Resets Song Select playback speed to normal 1.00x.</summary>
+        void ResetSongSelectSpeed() { }
 
         /// <summary>Switches Played | R7 on song select when the score mode toggle has focus; false otherwise.</summary>
         bool MoveSongSelectScoreMode(int direction) => false;
@@ -174,8 +195,14 @@ namespace OpenRT.Input
         /// </summary>
         bool PressSongSelectHeader(Vector2 windowPoint, double timestampMs) => false;
 
-        /// <summary>Moves across top-bar keymode tabs or cycles the quick ruleset switcher when focused with Left (-1) or Right (1); false otherwise.</summary>
+        /// <summary>A press on Song Select's header with <paramref name="modifiers"/> held, from over the settings panel.</summary>
+        bool PressSongSelectHeader(Vector2 windowPoint, double timestampMs, ModifierKeys modifiers) => PressSongSelectHeader(windowPoint, timestampMs);
+
+        /// <summary>Moves across top-bar keymode tabs, adjusts focused speed, or cycles the quick ruleset switcher with Left (-1) or Right (1); false otherwise.</summary>
         bool MoveSongSelectTopControl(int direction) => false;
+
+        /// <summary>Moves across top-bar controls with <paramref name="modifiers"/> held; defaults to <see cref="MoveSongSelectTopControl(int)"/>.</summary>
+        bool MoveSongSelectTopControl(int direction, ModifierKeys modifiers) => MoveSongSelectTopControl(direction);
 
         /// <summary>Opens or closes the profile page.</summary>
         void ToggleProfile() { }

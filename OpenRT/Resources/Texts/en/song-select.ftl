@@ -105,6 +105,12 @@ song-select-game-rating-short = RR { $rating }
 # Room: about 18 letters
 song-select-original-rating = Stars
 
+# Where: Song Select, small line under the scaled length or tempo inside its box while a speed other than normal is chosen
+# Means: shows the chart's original length or tempo at normal speed beside the speed-adjusted figure
+# Room: about 14 letters, one line
+# $value: a length such as 2:23, or a tempo such as 192
+song-select-base-value = Base { $value }
+
 ## Rows of the list
 
 # Where: Song Select, second line of the large row in the song list, in the looks that draw large rows

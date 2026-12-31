@@ -62,6 +62,13 @@ namespace OpenRT.Input
         }
 
         /// <summary>
+        /// Whether an earlier text-producing key press from the same window pump (<paramref name="stampMs"/>) has not
+        /// been taken by a binding and will still deliver text after the current key event.
+        /// </summary>
+        public bool HasPriorPendingText(double stampMs) =>
+            pumpStampMs == stampMs && pumpPresses - 1 > (stampMs == dropStampMs ? dropped + toDrop : 0);
+
+        /// <summary>
         /// Whether the character stamped <paramref name="stampMs"/> that is about to be routed is one a binding took; the guard counts it
         /// off. <paramref name="repeat"/> marks a character of a held key's auto-repeat.
         /// </summary>

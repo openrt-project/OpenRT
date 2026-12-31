@@ -63,6 +63,12 @@ namespace OpenRT.Input
         public virtual bool HandlePointerDown(Vector2 point, double timestampMs) => false;
 
         /// <summary>
+        /// The left button went down at <paramref name="point"/> with <paramref name="modifiers"/> held. Defaults to
+        /// <see cref="HandlePointerDown(Vector2, double)"/> for layers that do not depend on modifier keys.
+        /// </summary>
+        public virtual bool HandlePointerDown(Vector2 point, double timestampMs, ModifierKeys modifiers) => HandlePointerDown(point, timestampMs);
+
+        /// <summary>
         /// The pointer moved to <paramref name="point"/>; sent for each movement the window reported, in order with the
         /// button events, so a layer sees a drag as the press, the moves and the release. Only layers the stack reaches
         /// receive it, as with a press.
@@ -79,6 +85,12 @@ namespace OpenRT.Input
 
         /// <summary>The wheel turned by <paramref name="notches"/> (positive is up) with the pointer at <paramref name="point"/>.</summary>
         public virtual bool HandleWheel(float notches, Vector2 point) => false;
+
+        /// <summary>
+        /// The wheel turned by <paramref name="notches"/> with <paramref name="modifiers"/> held. Defaults to
+        /// <see cref="HandleWheel(float, Vector2)"/> for layers that do not depend on modifier keys.
+        /// </summary>
+        public virtual bool HandleWheel(float notches, Vector2 point, ModifierKeys modifiers) => HandleWheel(notches, point);
 
         /// <summary>
         /// A wheel turn as the stack's root sees it, before any layer: with the modifier keys held and the time the window

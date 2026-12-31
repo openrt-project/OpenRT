@@ -394,6 +394,27 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void SteppingSpeedOnSongSelectDoesNotRebuildKeySoundsUntilGameplayStarts()
+        {
+            Select(bms);
+            WaitFor(() => Track != null && Sounds.Bank != null, "the preview's mix");
+            KeySoundBank previewBank = Sounds.Bank!;
+            int mixVersion = Sounds.MusicVersion;
+
+            game.SetPlaybackRatePermille(1250);
+            Tick();
+
+            Assert.That(Sounds.Bank, Is.SameAs(previewBank), "key sounds are not rebuilt on Song Select speed changes");
+            Assert.That(Sounds.MusicVersion, Is.EqualTo(mixVersion));
+            Assert.That(Track!.Rate, Is.EqualTo(1.25).Within(0.001));
+
+            Start();
+            Assert.That(Waiting, Is.True, "gameplay start rebuilds key sounds for the chosen speed");
+            WaitFor(() => !Waiting, "the sounds at 1.25x");
+            Assert.That(Sounds.Bank!.Rate, Is.EqualTo(1.25).Within(0.001));
+        }
+
+        [Test]
         public void AnotherDifficultyTakesTheMusicOverWhereItIs()
         {
             BeatmapSet two = BmsTestSong.Write(Path.Combine(library.Root, "two"), secondChart: true);

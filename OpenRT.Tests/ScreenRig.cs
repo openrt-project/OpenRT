@@ -242,13 +242,15 @@ namespace OpenRT.Tests
             time += 100.0;
         }
 
-        public void Press(Key key, ModifierKeys modifiers = ModifierKeys.None, char? text = null)
+        public void Press(Key key, ModifierKeys modifiers = ModifierKeys.None, char? text = null, bool repeat = false, double? atMs = null)
         {
+            double stamp = atMs ?? time;
             var queue = Get<InputEventQueue>("inputQueue");
-            queue.EnqueueKey(key, true, modifiers, time);
-            if (text is { } character) queue.EnqueueText(character, time);
-            queue.EnqueueKey(key, false, modifiers, time);
-            Process();
+            queue.EnqueueKey(key, true, modifiers, stamp, repeat);
+            if (text is { } character) queue.EnqueueText(character, stamp, repeat);
+            queue.EnqueueKey(key, false, modifiers, stamp);
+            Call("ProcessQueuedInput", stamp);
+            time = Math.Max(time, stamp) + 100.0;
         }
 
         /// <summary>Types lower-case letters, digits and spaces: each key with the character it produces.</summary>
@@ -269,32 +271,32 @@ namespace OpenRT.Tests
             Process();
         }
 
-        public void Down(Vector2 point)
+        public void Down(Vector2 point, ModifierKeys modifiers = ModifierKeys.None)
         {
             var queue = Get<InputEventQueue>("inputQueue");
             queue.EnqueueMove(point, time);
-            queue.EnqueueMouse(MouseButton.Left, true, point, time);
+            queue.EnqueueMouse(MouseButton.Left, true, point, time, modifiers);
             Process();
         }
 
-        public void Click(Vector2 point)
+        public void Click(Vector2 point, ModifierKeys modifiers = ModifierKeys.None)
         {
-            Down(point);
-            Get<InputEventQueue>("inputQueue").EnqueueMouse(MouseButton.Left, false, point, time);
+            Down(point, modifiers);
+            Get<InputEventQueue>("inputQueue").EnqueueMouse(MouseButton.Left, false, point, time, modifiers);
             Process();
         }
 
-        public void Click(RectangleF rect)
+        public void Click(RectangleF rect, ModifierKeys modifiers = ModifierKeys.None)
         {
             Assert.That(rect.Width, Is.GreaterThan(0f), "the control is drawn");
-            Click(Centre(rect));
+            Click(Centre(rect), modifiers);
         }
 
         public static Vector2 Centre(RectangleF rect) => new(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f);
 
-        public void Wheel(float notches, Vector2 point)
+        public void Wheel(float notches, Vector2 point, ModifierKeys modifiers = ModifierKeys.None)
         {
-            Get<InputEventQueue>("inputQueue").EnqueueScroll(notches, point, time);
+            Get<InputEventQueue>("inputQueue").EnqueueScroll(notches, point, time, modifiers);
             Process();
         }
 

@@ -219,6 +219,15 @@ namespace OpenRT.Tests
             public void MoveSongSelectPointer(Vector2 windowPoint, double timestampMs) => Calls.Add($"MoveSongSelectPointer:{timestampMs}");
             public void ReleaseSongSelect(Vector2 windowPoint, double timestampMs) => Calls.Add($"ReleaseSongSelect:{timestampMs}");
             public void ScrollSongList(float notches) => Calls.Add($"ScrollSongList:{notches}");
+            public Vector2 SpeedChipPoint { get; set; } = new(1480f, 32f);
+            public bool TryStepSongSelectSpeedWheel(float notches, Vector2 windowPoint, ModifierKeys modifiers)
+            {
+                if (windowPoint != SpeedChipPoint) return false;
+                Calls.Add($"SpeedWheel:{notches}:{modifiers}");
+                return true;
+            }
+            public void StepSongSelectSpeed(int deltaSteps) => Calls.Add($"StepSpeed:{deltaSteps}");
+            public void ResetSongSelectSpeed() => Calls.Add("ResetSpeed");
             public void ReturnToSongSelect() => Calls.Add("ReturnToSongSelect");
             public void RetryPlay() => Calls.Add("RetryPlay");
             public void ClickResults(Vector2 windowPoint) => Calls.Add("ClickResults");
@@ -251,6 +260,8 @@ namespace OpenRT.Tests
             public BoundKeyTextGuard TextGuard { get; } = new();
 
             public void DropTextOfKey(in TimestampedKeyEvent e) => TextGuard.Taken(e.Key, e.Modifiers, e.TimestampMs);
+
+            public bool HasPendingSearchText(double timestampMs) => TextGuard.HasPriorPendingText(timestampMs);
 
             // The hold meters are the real ones; a test advances time with Tick, as the game's update does.
             public HoldToAct Holds { get; } = new();
@@ -4028,6 +4039,238 @@ namespace OpenRT.Tests
 
             Assert.That(fullStack.KeyDown(new TimestampedKeyEvent(Key.Escape, true, ModifierKeys.None, 50.0)), Is.True);
             Assert.That(manager.IsOpen, Is.False);
+        }
+
+        [Test]
+        public void SongSelectSpeedShortcutsStepWithPlainShiftCtrlKeypadAndDropTypedCharacters()
+        {
+            void Strike(Key key, ModifierKeys modifiers, char? text, double stampMs, bool repeat = false)
+            {
+                host.TextGuard.KeyPressed(key, modifiers, stampMs, repeat);
+                Assert.That(stack.KeyDown(new TimestampedKeyEvent(key, true, modifiers, stampMs, repeat)), Is.True);
+                if (text is char ch && !host.TextGuard.TakesCharacter(stampMs, repeat))
+                    stack.Text(ch);
+            }
+
+            Strike(Key.Minus, ModifierKeys.None, '-', 1000.0);
+            Strike(Key.Plus, ModifierKeys.None, '=', 1200.0);
+            Strike(Key.KeypadSubtract, ModifierKeys.None, '-', 1400.0);
+            Strike(Key.KeypadAdd, ModifierKeys.None, '+', 1600.0);
+            Strike(Key.Minus, ModifierKeys.Shift, '_', 1800.0);
+            Strike(Key.Plus, ModifierKeys.Shift, '+', 2000.0);
+            Strike(Key.Plus, ModifierKeys.None, '=', 2030.0, repeat: true);
+            Strike(Key.Number0, ModifierKeys.Control, null, 2200.0);
+            Strike(Key.Keypad0, ModifierKeys.Control, null, 2400.0);
+
+            Assert.That(host.Search, Is.Empty, "speed shortcut characters never leak into the search query");
+            Assert.That(host.Calls, Is.EqualTo(new[]
+            {
+                "StepSpeed:-1", "StepSpeed:1", "StepSpeed:-1", "StepSpeed:1",
+                "StepSpeed:-2", "StepSpeed:2", "StepSpeed:1",
+                "ResetSpeed", "ResetSpeed"
+            }));
+        }
+
+        [Test]
+        public void SongSelectMinusAndEqualsChordWithinFiftyMillisecondsResetsSpeed()
+        {
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 1000.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 1040.0)), Is.True);
+            // Outside the 50 ms chord window, both keys step normally.
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 1200.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 1260.0)), Is.True);
+
+            Assert.That(host.Calls, Is.EqualTo(new[]
+            {
+                "StepSpeed:-1", "ResetSpeed", "StepSpeed:-1", "StepSpeed:1"
+            }));
+        }
+
+        [Test]
+        public void SongSelectSearchSafetyKeepsPlainMinusAndEqualsAsSearchTextWhileCtrlStillStepsSpeed()
+        {
+            // Type "stars>=5" with non-empty search: plain '=' and '-' stay search text.
+            stack.Text('s');
+            stack.Text('t');
+            stack.Text('a');
+            stack.Text('r');
+            stack.Text('s');
+            stack.Text('>');
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 1000.0)), Is.False);
+            stack.Text('=');
+            stack.Text('5');
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 1200.0)), Is.False);
+            stack.Text('-');
+            stack.Text('1');
+
+            Assert.That(host.Search, Is.EqualTo("stars>=5-1"));
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed"), Is.Empty);
+
+            // Ctrl+- / Ctrl+= / Ctrl+Shift+= / Ctrl+0 still control speed while search is non-empty.
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.Control, 1400.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.Control | ModifierKeys.Shift, 1600.0)), Is.True);
+            Assert.That(stack.KeyDown(new TimestampedKeyEvent(Key.Number0, true, ModifierKeys.Control, 1800.0)), Is.True);
+
+            Assert.That(host.Search, Is.EqualTo("stars>=5-1"), "Ctrl speed shortcuts never alter search text");
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed").ToArray(), Is.EqualTo(new[]
+            {
+                "StepSpeed:-1", "StepSpeed:2", "ResetSpeed"
+            }));
+        }
+
+        [Test]
+        public void SongSelectLayoutShiftedTextCharactersStepSpeedOnlyWhenSearchIsEmpty()
+        {
+            Assert.That(stack.Text('-'), Is.True);
+            Assert.That(stack.Text('_'), Is.True);
+            Assert.That(stack.Text('='), Is.True);
+            Assert.That(stack.Text('+'), Is.True);
+            Assert.That(host.Search, Is.Empty);
+            Assert.That(host.Calls, Is.EqualTo(new[]
+            {
+                "StepSpeed:-1", "StepSpeed:-2", "StepSpeed:1", "StepSpeed:1"
+            }));
+        }
+
+        [Test]
+        public void SongSelectSpeedWheelConsumesEventWithoutScrollingList()
+        {
+            Assert.That(stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None), Is.True);
+            Assert.That(stack.Wheel(-1f, host.SpeedChipPoint, ModifierKeys.Shift), Is.True);
+            Assert.That(stack.Wheel(1f, new Vector2(1200f, 500f), ModifierKeys.None), Is.True);
+
+            Assert.That(host.Calls, Is.EqualTo(new[]
+            {
+                "SpeedWheel:1:None", "SpeedWheel:-1:Shift", "ScrollSongList:1"
+            }));
+        }
+
+        [TestCase("mods")]
+        [TestCase("settings")]
+        [TestCase("sidebar")]
+        [TestCase("skin-editor")]
+        [TestCase("rulesets")]
+        [TestCase("pause")]
+        public void SpeedShortcutsAreNotInterceptedWhileModalsOrOverlaysAreOpen(string overlay)
+        {
+            var lib = new RulesetLibrary(dir);
+            var compare = new RulesetCompareScreen(lib, () => { });
+            var rulesetEd = new RulesetEditorScreen(new RulesetEditorEnvironment(lib, skins.ColourPickerMode, toasts), () => { });
+            var manager = new RulesetManagerScreen(new RulesetManagerEnvironment(
+                lib, () => GameMode.Vsrg, _ => RulesetLibrary.IdVsrgContinuousJ4, (_, _) => { }, () => false, (_, _) => { }), () => { });
+            var fullStack = GameInputLayout.Create(host, settings, sidebar, modSelect, visibility, toasts, () => new Vector2(1920f, 1080f),
+                manager, compare, rulesetEd);
+
+            switch (overlay)
+            {
+                case "mods":
+                    modSelect.Open();
+                    break;
+                case "settings":
+                    host.SettingsOpen = true;
+                    break;
+                case "sidebar":
+                    host.SettingsSidebarOpen = true;
+                    break;
+                case "skin-editor":
+                    host.SettingsOpen = true;
+                    host.SkinEditorOpen = true;
+                    break;
+                case "rulesets":
+                    manager.Open(RulesetModeFilter.All);
+                    break;
+                case "pause":
+                    host.CurrentScreen = ScreenState.Gameplay;
+                    host.IsPaused = true;
+                    break;
+            }
+
+            fullStack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.None, 1000.0));
+            fullStack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.None, 1200.0));
+            fullStack.KeyDown(new TimestampedKeyEvent(Key.Minus, true, ModifierKeys.Control, 1400.0));
+            fullStack.KeyDown(new TimestampedKeyEvent(Key.Plus, true, ModifierKeys.Control, 1600.0));
+            fullStack.KeyDown(new TimestampedKeyEvent(Key.Number0, true, ModifierKeys.Control, 1800.0));
+            fullStack.Text('-');
+            fullStack.Text('=');
+
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed"), Is.Empty);
+        }
+
+        [Test]
+        public void SongSelectSpeedWheelIsBlockedByPausedGameplaySidebarSubPopupsAndScoringPopover()
+        {
+            // Open ScoringPopover on Song Select blocks speed wheel.
+            host.IsSongSelectRulesetMenuOpen = true;
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls.Where(c => c.StartsWith("SpeedWheel:")), Is.Empty);
+            host.IsSongSelectRulesetMenuOpen = false;
+            host.Calls.Clear();
+
+            // Sidebar open over paused Gameplay blocks speed wheel.
+            SetScreen(ScreenState.Gameplay);
+            host.IsPaused = true;
+            OpenSidebar();
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls.Where(c => c.StartsWith("SpeedWheel:")), Is.Empty);
+            host.CloseSettingsSidebar();
+            host.IsPaused = false;
+            SetScreen(ScreenState.SongSelect);
+            host.Calls.Clear();
+
+            // Open sidebar dropdown on Song Select blocks speed wheel.
+            OpenSidebar();
+            Press(Key.Enter);
+            Assert.That(sidebar.HasOpenDropdown, Is.True);
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls.Where(c => c.StartsWith("SpeedWheel:")), Is.Empty);
+            Press(Key.Escape);
+            Assert.That(sidebar.HasOpenDropdown, Is.False);
+
+            // Open sidebar colour picker on Song Select blocks speed wheel.
+            sidebar.SelectSection(Texts.Settings.SectionMenuLook());
+            sidebar.OpenColourPicker(BackgroundRow);
+            Assert.That(sidebar.HasColourPicker, Is.True);
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls.Where(c => c.StartsWith("SpeedWheel:")), Is.Empty);
+            sidebar.CloseColourPicker();
+
+            // Plain sidebar over Song Select with no popup open still lets speed wheel through.
+            stack.Wheel(1f, host.SpeedChipPoint, ModifierKeys.None);
+            Assert.That(host.Calls, Does.Contain("SpeedWheel:1:None"));
+        }
+
+        [Test]
+        public void SongSelectSamePumpRolloverTypingKeepsSearchCharactersAndDoesNotStepSpeed()
+        {
+            void Pump(double stampMs, (Key Key, char Text)[] strokes)
+            {
+                foreach (var (key, _) in strokes)
+                {
+                    host.TextGuard.KeyPressed(key, ModifierKeys.None, stampMs);
+                    stack.KeyDown(new TimestampedKeyEvent(key, true, ModifierKeys.None, stampMs));
+                }
+                foreach (var (_, ch) in strokes)
+                {
+                    if (!host.TextGuard.TakesCharacter(stampMs))
+                        stack.Text(ch);
+                }
+            }
+
+            Pump(1000.0, new[] { (Key.K, 'k'), (Key.Minus, '-') });
+            Assert.That(host.Search, Is.EqualTo("k-"));
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed"), Is.Empty);
+
+            host.ClearSearch();
+            Pump(1200.0, new[] { (Key.A, 'a'), (Key.Plus, '=') });
+            Assert.That(host.Search, Is.EqualTo("a="));
+            Assert.That(host.Calls.Where(c => c.StartsWith("StepSpeed") || c == "ResetSpeed"), Is.Empty);
+
+            // A same-pump '-' + '=' chord with no prior text still resets speed and drops both characters.
+            host.ClearSearch();
+            host.Calls.Clear();
+            Pump(1400.0, new[] { (Key.Minus, '-'), (Key.Plus, '=') });
+            Assert.That(host.Search, Is.Empty);
+            Assert.That(host.Calls, Is.EqualTo(new[] { "StepSpeed:-1", "ResetSpeed" }));
         }
     }
 }

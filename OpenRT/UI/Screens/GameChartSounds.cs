@@ -56,7 +56,9 @@ namespace OpenRT
             bool noLongNotes = replay == null
                 ? modManager.IsModActive(VsrgModIds.NoLongNotes)
                 : VsrgChartTransforms.TryParseFromMods(replay.Replay.Mods, out var recorded) && recorded.NoLongNotes;
-            double rate = replay?.PlaybackRate ?? PlaybackRate;
+            // Key sounds are rebuilt for the chosen playback speed only when gameplay starts; Song Select keeps
+            // the preview mix at normal speed and scales playback rate on the track itself.
+            double rate = forPlay ? (replay?.PlaybackRate ?? PlaybackRate) : PlaybackSpeed.DefaultRate;
             bool preservePitch = replay?.PreservesPitch ?? PreservePitch;
             bool notesInMusic = forPlay && (replay != null || modManager.IsModActive("autoplay"));
             return ChartSoundRequest.Of(set, diff, noLongNotes, rate, preservePitch, notesInMusic);
