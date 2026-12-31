@@ -61,7 +61,7 @@ namespace OpenRT.Tests.Gameplay
             HangGuard.Until(() =>
             {
                 panel = (ITuple)game.Rig.Call("ResolveSongSelectScores", LibraryState.Loaded, chart)!;
-                return (ScoreListState)panel[1]! != ScoreListState.Loading;
+                return (ScoreListState)panel[1]! != ScoreListState.Loading && !(bool)panel[6]!;
             }, "Song Select scores to settle");
             return (string?)panel[2];
         }

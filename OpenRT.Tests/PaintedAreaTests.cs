@@ -175,8 +175,11 @@ namespace OpenRT.Tests
             rig!.Set("currentBeatmapSet", set);
             rig.Set("currentDifficulty", set.Difficulties[0]);
             rig.Set("wallpaperPath", set.Difficulties[0].BackgroundFilePath);
-            HangGuard.Until(() => ((SongSelectInput)rig.Call("SongSelectInputNow")!).ScoreState != ScoreListState.Loading,
-                "Song Select scores to settle");
+            HangGuard.Until(() =>
+            {
+                var input = (SongSelectInput)rig.Call("SongSelectInputNow")!;
+                return input.ScoreState != ScoreListState.Loading && !input.ScoresStale;
+            }, "Song Select scores to settle");
         }
 
         [Test]
