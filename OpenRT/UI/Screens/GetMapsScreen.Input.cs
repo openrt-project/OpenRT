@@ -650,7 +650,7 @@ namespace OpenRT.UI.Screens
         {
             // The other buttons can find nothing to do, and ask where they do it.
             MenuClick.AskIf(button is GetMapsButton.Retry or GetMapsButton.OpenFolder or GetMapsButton.ShowOwned
-                or GetMapsButton.PlayOwn or GetMapsButton.LookFurther or GetMapsButton.ClearFinished or GetMapsButton.OpenReleases
+                or GetMapsButton.PlayOwn or GetMapsButton.LookFurther or GetMapsButton.OpenReleases
                 or GetMapsButton.KeepDownloads or GetMapsButton.ShowFinished);
             switch (button)
             {
@@ -692,7 +692,7 @@ namespace OpenRT.UI.Screens
                     if (focus == GetMapsFocus.Queue && !IsLine(focusedMap)) FocusFinishedLine();
                     break;
                 case GetMapsButton.ClearFinished:
-                    DismissFinished();
+                    if (MenuClick.AskIf(finished > 0)) DismissFinished();
                     break;
                 case GetMapsButton.ChooseAll:
                     int before = chosen.Count;

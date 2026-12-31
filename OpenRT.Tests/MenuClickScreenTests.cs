@@ -347,8 +347,10 @@ namespace OpenRT.Tests
             public override bool IsOpen => screen.IsOpen;
             public override bool IsModal => true;
             public override bool IsClosable => true;
+            public override bool Contains(System.Numerics.Vector2 point) => true;
             public override void Close() => screen.Close();
             public override bool HandleKeyDown(in TimestampedKeyEvent e) => screen.HandleKey(e.Key, e.Modifiers);
+            public override bool HandlePointerDown(System.Numerics.Vector2 point, double timestampMs) { screen.PointerDown(point); return true; }
             public override bool HandleText(char character) { screen.HandleText(character); return true; }
         }
 
@@ -445,6 +447,44 @@ namespace OpenRT.Tests
             {
                 release.TrySetResult();
             }
+        }
+
+        [Test]
+        public void ClearFinishedGivesNoClickWhenNoFinishedDownloads()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var maps = new GetMapsWorld();
+            var map1 = DownloadWorld.RhythmTyper(1, mapsetId: "set-1", noteAt: 1000);
+            maps.OpenWith(map1);
+            maps.World.Service.Downloads.Add(maps.World.Listed(map1));
+            maps.Until(() => maps.Model.Summary.Finished == 1, "download to finish");
+
+            int clicks = 0;
+            var stack = new InputStack(new EmptyLayer(), menuClick: () => clicks++);
+            stack.Push(new GetMapsOnlyLayer(maps.Screen));
+            maps.Focus(GetMapsFocus.SideTabs);
+            stack.KeyDown(new TimestampedKeyEvent(Key.Right, true, ModifierKeys.None, 0.0, false));
+            stack.KeyDown(new TimestampedKeyEvent(Key.Enter, true, ModifierKeys.None, 0.0, false));
+            maps.Step();
+
+            var theme = PreviewTheme.For(canvas.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            var chart = UiCapture.BuildVsrgSampleCharts()[0];
+            canvas.Renderer.Begin(canvas.Target.Framebuffer, new RgbaFloat(0f, 0f, 0f, 1f));
+            maps.Screen.Draw(canvas.Renderer, theme, canvas.Images, chart);
+            canvas.Renderer.End(present: false);
+            var clear = ScreenRig.Centre(maps.Screen.Hits.First(h => h.Kind == GetMapsHitKind.Button && h.Index == (int)GetMapsButton.ClearFinished).Rect);
+
+            int ClickAt(System.Numerics.Vector2 point)
+            {
+                int before = clicks;
+                stack.PointerDown(point, 0.0);
+                maps.Step();
+                return clicks - before;
+            }
+
+            Assert.That(ClickAt(clear), Is.EqualTo(1), "clearing a finished download");
+            Assert.That(maps.Model.Summary.Finished, Is.Zero);
+            Assert.That(ClickAt(clear), Is.Zero, "Clear finished with no finished downloads");
         }
 
         [Test]
