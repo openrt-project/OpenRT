@@ -351,7 +351,7 @@ namespace OpenRT.Tests.Library
             var source = new LateSource();
             var reports = new List<LibraryProgress>();
             var scan = new LibraryScan(library, new SongSource[] { source }, new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal),
-                reports.Add, null, CancellationToken.None);
+                new Dictionary<string, long>(StringComparer.Ordinal), reports.Add, null, CancellationToken.None);
             var searched = typeof(LibraryScan).GetField("searched", BindingFlags.NonPublic | BindingFlags.Instance)!;
             source.SearchEnded = () => (bool)searched.GetValue(scan)!;
 

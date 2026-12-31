@@ -310,7 +310,12 @@ namespace OpenRT.Tests.Library
             string ortm = WriteOrtm(folder.External, "two.ortm", "Two", onlineId: "id-two");
             string osz = WriteOsz(folder.External, "three.osz", "Three", mapsetId: "id-three");
 
-            var initial = folder.Load(out var firstRead, "build-1");
+            static ChartReaderSpec OsuRev(string format, int osuRevision) =>
+                format == ChartReading.FormatOsu
+                    ? new ChartReaderSpec(format, ChartReading.Version, osuRevision)
+                    : ChartReading.ReaderFor(format);
+
+            var initial = folder.Load(out var firstRead, f => OsuRev(f, 0));
             Assert.That(firstRead, Has.Count.EqualTo(3));
 
             using (var database = OpenRtDatabase.Open(folder.Root))
@@ -323,25 +328,25 @@ namespace OpenRT.Tests.Library
             // Modify only the .rtm archive.
             WriteRtm(folder.External, "one.rtm", "One Updated", mapsetId: "id-one", firstNote: 2000);
             File.SetLastWriteTimeUtc(rtm, File.GetLastWriteTimeUtc(rtm).AddMinutes(1));
-            var afterModify = folder.Load(out var modifyRead, "build-1");
+            var afterModify = folder.Load(out var modifyRead, f => OsuRev(f, 0));
             Assert.That(modifyRead, Is.EqualTo(new[] { rtm }));
             Assert.That(Titles(afterModify), Is.EqualTo(new[] { "One Updated", "Three", "Two" }));
 
-            // New build re-reads only external .osz, matching chartFolders behavior.
-            folder.Load(out var buildRead, "build-2");
+            // Advancing only the osu reader re-reads only external .osz, matching chartFolders behavior.
+            folder.Load(out var buildRead, f => OsuRev(f, 1));
             Assert.That(buildRead, Is.EqualTo(new[] { osz }));
 
             // Remove one archive: marked missing, likes preserved; returning it restores unread.
             string stash = Path.Combine(folder.Root, "two.ortm.away");
             File.Move(ortm, stash);
-            var afterRemove = folder.Load(out var removeRead, "build-2");
+            var afterRemove = folder.Load(out var removeRead, f => OsuRev(f, 1));
             Assert.That(removeRead, Is.Empty);
             Assert.That(Titles(afterRemove), Is.EqualTo(new[] { "One Updated", "Three" }));
             Assert.That(folder.Query<long>("SELECT COUNT(*) FROM map_sets WHERE state = 1"), Is.EqualTo(1));
             Assert.That(folder.Query<long>("SELECT COUNT(*) FROM song_state WHERE liked_at_utc IS NOT NULL"), Is.EqualTo(3));
 
             File.Move(stash, ortm);
-            var afterReturn = folder.Load(out var returnRead, "build-2");
+            var afterReturn = folder.Load(out var returnRead, f => OsuRev(f, 1));
             Assert.That(returnRead, Is.Empty);
             Assert.That(Titles(afterReturn), Is.EqualTo(new[] { "One Updated", "Three", "Two" }));
             Assert.That(folder.Query<long>("SELECT COUNT(*) FROM map_sets WHERE state != 0"), Is.Zero);
@@ -375,18 +380,18 @@ namespace OpenRT.Tests.Library
 
             using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
-                var sets = folder.Load(out _, "build-1");
+                var sets = folder.Load(out _);
                 Assert.That(Titles(sets), Is.EqualTo(new[] { "Good" }));
             }
 
             // Held archive loads on next scan; broken archive is remembered as unreadable and skipped.
-            var recovered = folder.Load(out var read, "build-1");
+            var recovered = folder.Load(out var read);
             Assert.That(Titles(recovered), Is.EqualTo(new[] { "Good", "Held" }));
             Assert.That(read, Is.EqualTo(new[] { held }));
 
             // Removing the broken archive cleans up its unreadable row.
             File.Delete(broken);
-            folder.Load(out _, "build-1");
+            folder.Load(out _);
             Assert.That(folder.Query<long>("SELECT COUNT(*) FROM map_sets WHERE state = 2"), Is.Zero);
             Assert.That(File.Exists(good), Is.True);
         }

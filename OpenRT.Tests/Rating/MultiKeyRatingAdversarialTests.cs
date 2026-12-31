@@ -429,7 +429,7 @@ namespace OpenRT.Tests.Rating
                 ParentSet = typingSet
             };
             typingSet.Difficulties.Add(typingDiff);
-            string typingKey = RatingCache.KeyOf(typingDiff);
+            string typingKey = RatingKey.FromDifficulty(typingDiff).ToHex();
 
             var expectedTyping = new ChartRatings
             {
@@ -473,8 +473,8 @@ namespace OpenRT.Tests.Rating
                     modelFp,
                     officialVer);
 
-                var scope4k = new RatingScope(GameMode.Vsrg, 4, Calc.CalcId, Calc.CalcVersion);
-                var scope8k = new RatingScope(GameMode.Vsrg, 8, Calc.CalcId, Calc.CalcVersion);
+                var scope4k = RatingScope.For(KeymodeKey.Vsrg(4));
+                var scope8k = RatingScope.For(KeymodeKey.Vsrg(8));
                 var syntheticVsrg = new ChartRatings
                 {
                     Length = 512L,
@@ -486,10 +486,11 @@ namespace OpenRT.Tests.Rating
                         new RateRating { Rate = 1.5, Rr = 21.0, RrStatus = RatingStatus.Rated, Sr = 21.0 }
                     }
                 };
+                RatingKey sharedRk = RatingKey.FromString(sharedKey);
                 store.SaveChanges(scope4k, new Dictionary<string, ChartRatings>(StringComparer.Ordinal) { [sharedKey] = syntheticVsrg }, Array.Empty<string>());
                 store.SaveChanges(scope8k, new Dictionary<string, ChartRatings>(StringComparer.Ordinal) { [sharedKey] = syntheticVsrg }, Array.Empty<string>());
-                Assert.That(store.LoadValid(scope4k, RatingCache.Rates), Contains.Key(sharedKey));
-                Assert.That(store.LoadValid(scope8k, RatingCache.Rates), Contains.Key(sharedKey));
+                Assert.That(store.LoadValid(scope4k, RatingCache.Rates), Contains.Key(sharedRk));
+                Assert.That(store.LoadValid(scope8k, RatingCache.Rates), Contains.Key(sharedRk));
 
                 using (var cache = new RatingCache(store, modelPath: modelPath, workers: 1, persist: true))
                 {
@@ -502,8 +503,8 @@ namespace OpenRT.Tests.Rating
 
                 using (var conn = db.CreateConnection())
                 {
-                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 0 AND calc_id = 'typing';"), Is.EqualTo(RatingCache.Rates.Count * 2L));
-                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND calc_id = 'vsrg-multikey' AND key_count = 8;"), Is.EqualTo(RatingCache.Rates.Count * 2L));
+                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings cr JOIN rating_calculators rc ON rc.calc_key = cr.calc_key WHERE rc.calc_id = 'rhythm-typer';"), Is.EqualTo(2L));
+                    Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings cr JOIN rating_calculators rc ON rc.calc_key = cr.calc_key WHERE rc.calc_id IN ('mania-8k', 'mania-7k1');"), Is.EqualTo(2L));
                 }
             }
 
@@ -511,16 +512,18 @@ namespace OpenRT.Tests.Rating
             int typingRaterCalls = 0;
             using var reopened = OpenRtDatabase.Open(tempRoot);
             var reopenedStore = new RatingStore(reopened);
-            Dictionary<string, ChartRatings> loadedTyping = reopenedStore.LoadValid(modelFp, officialVer, RatingCache.Rates);
-            Assert.That(loadedTyping.Keys, Is.EquivalentTo(new[] { typingKey, "shared-partition.ortm|shared-0.json" }));
-            foreach (string key in new[] { typingKey, "shared-partition.ortm|shared-0.json" })
+            Dictionary<RatingKey, ChartRatings> loadedTyping = reopenedStore.LoadValid(modelFp, officialVer, RatingCache.Rates);
+            RatingKey typingRk = RatingKey.FromString(typingKey);
+            RatingKey sharedTypingRk = RatingKey.FromString("shared-partition.ortm|shared-0.json");
+            Assert.That(loadedTyping.Keys, Is.EquivalentTo(new[] { typingRk, sharedTypingRk }));
+            foreach (RatingKey key in new[] { typingRk, sharedTypingRk })
             {
                 foreach (RateRating expectedRate in expectedTyping.At)
                 {
                     RateRating? actualRate = loadedTyping[key].RatingAt(expectedRate.Rate);
                     Assert.That(actualRate, Is.Not.Null);
-                    Assert.That(actualRate!.Rr, Is.EqualTo(expectedRate.Rr));
-                    Assert.That(actualRate.Sr, Is.EqualTo(expectedRate.Sr));
+                    Assert.That(actualRate!.Rr, Is.EqualTo(expectedRate.Rr).Within(0.001));
+                    Assert.That(actualRate.Sr, Is.EqualTo(expectedRate.Sr).Within(0.001));
                     Assert.That(actualRate.RrStatus, Is.EqualTo(expectedRate.RrStatus));
                 }
             }
@@ -540,8 +543,8 @@ namespace OpenRT.Tests.Rating
             WaitUntilCacheIdle(reopenedCache);
 
             Assert.That(typingRaterCalls, Is.EqualTo(0));
-            Assert.That(reopenedCache.RatingAt(typingDiff, 1.0)!.Rr, Is.EqualTo(16.50));
-            Assert.That(reopenedCache.RatingAt(vsrgDiff7k1, 1.0)!.Rr, Is.EqualTo(Calc.Calculate(vsrgDiff7k1, 1.0).Overall).Within(1e-9));
+            Assert.That(reopenedCache.RatingAt(typingDiff, 1.0)!.Rr, Is.EqualTo(16.50).Within(0.001));
+            Assert.That(reopenedCache.RatingAt(vsrgDiff7k1, 1.0)!.Rr, Is.EqualTo(Calc.Calculate(vsrgDiff7k1, 1.0).Overall).Within(0.001));
         }
 
         [Test]

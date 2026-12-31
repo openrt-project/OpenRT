@@ -76,12 +76,9 @@ namespace OpenRT.Tests.Storage
             var states = new MusicStore(database).LoadSongs();
             var plays = new PlayStore(database);
             var ratingStore = new RatingStore(database);
-            var ratingScope = version < 2026123105
-                ? new RatingScope(GameMode.Typing, FormatKeys.KeyCount, RatingStore.TypingCalcId, "")
-                : RatingScope.Typing;
-            var ratings = ratingStore.LoadValid(ratingScope, new[] { 1.0 }, "made-up", "made-up");
-            if (version < 2026123105)
-                Assert.That(ratingStore.LoadValid("made-up", "made-up", new[] { 1.0 }), Is.Empty);
+            var ratings = ratingStore.LoadValid("made-up", "made-up", new[] { 1.0 });
+            if (version < 2026123108)
+                Assert.That(ratings, Is.Empty, "upgrading from per-rate chart_ratings clears cached ratings to recompute as packed blobs");
             var music = new MusicStore(database).LoadQueue();
             return JToken.FromObject(new
             {
@@ -109,7 +106,7 @@ namespace OpenRT.Tests.Storage
                     item["twoHalves"] = chart.TwoHalves;
                     return item;
                 }),
-                ratings = ratings.Select(chart => new { chart = chart.Key, rating = chart.Value.RatingAt(1.0)?.Rr, stars = chart.Value.RatingAt(1.0)?.Sr }),
+                ratings = ratings.Select(chart => new { chart = chart.Key.ToHex(), rating = chart.Value.RatingAt(1.0)?.Rr, stars = chart.Value.RatingAt(1.0)?.Sr }),
                 plays = plays.LoadFileStamps().Keys.Select(path => plays.GetByReplayPath(path)!).OrderBy(play => play.PlayedAtUtc, StringComparer.Ordinal)
                     .Select(play => new
                     {
@@ -146,9 +143,12 @@ namespace OpenRT.Tests.Storage
                 using var database = OpenRtDatabase.Open(folder);
 
                 // The dates stay texts, as they are in the database.
+                int number = NumberOf(version);
                 var expected = JsonConvert.DeserializeObject<JToken>(File.ReadAllText(Path.Combine(example, "expected.json")),
                     new JsonSerializerSettings { DateParseHandling = DateParseHandling.None })!;
-                Assert.That(Read(database, NumberOf(version)).ToString(), Is.EqualTo(expected.ToString()), version);
+                if (number < 2026123108 && expected is JObject obj)
+                    obj["ratings"] = new JArray();
+                Assert.That(Read(database, number).ToString(), Is.EqualTo(expected.ToString()), version);
             }
         }
 
@@ -161,6 +161,48 @@ namespace OpenRT.Tests.Storage
             using var made = OpenRtDatabase.Open(Path.Combine(root, "new"));
 
             Assert.That(TablesOf(stored), Is.EqualTo(TablesOf(made)));
+        }
+
+        [Test]
+        public void UpgradeFrom2026123107PreservesStoredFilesAndDifficultySong()
+        {
+            string previous = Examples().Single(example => NumberOf(Path.GetFileName(example)) == 2026123107);
+            string folder = Restore(previous);
+            byte[] storedFilesBlob = { 0x01, 0x02, 0x03, 0x04 };
+            const string songJson = "{\"AudioName\":\"alt.ogg\",\"Title\":\"Alt Song\"}";
+            using (var seed = new SqliteConnection($"Data Source={OpenRtDatabase.PathIn(folder)};Pooling=False"))
+            {
+                seed.Open();
+                using var cmd = seed.CreateCommand();
+                cmd.CommandText = """
+                    UPDATE map_sets SET stored_files = $stored WHERE id = 1;
+                    UPDATE charts SET song = $song WHERE map_set_id = 1 AND sort_order = 0;
+                    """;
+                cmd.Parameters.AddWithValue("$stored", storedFilesBlob);
+                cmd.Parameters.AddWithValue("$song", songJson);
+                cmd.ExecuteNonQuery();
+            }
+
+            using var upgraded = OpenRtDatabase.Open(folder);
+            using var conn = upgraded.CreateConnection();
+            using var checkSet = conn.CreateCommand();
+            checkSet.CommandText = "SELECT stored_files, stamp, reader_key FROM map_sets WHERE id = 1;";
+            using (var r = checkSet.ExecuteReader())
+            {
+                Assert.That(r.Read(), Is.True);
+                Assert.That(r.GetFieldValue<byte[]>(0), Is.EqualTo(storedFilesBlob));
+                Assert.That(r.GetInt64(1), Is.Zero);
+                Assert.That(r.IsDBNull(2), Is.True);
+            }
+
+            using var checkChart = conn.CreateCommand();
+            checkChart.CommandText = "SELECT hex(chart_hash), song FROM charts WHERE map_set_id = 1 AND sort_order = 0;";
+            using (var r = checkChart.ExecuteReader())
+            {
+                Assert.That(r.Read(), Is.True);
+                Assert.That(r.GetString(0).ToLowerInvariant(), Is.EqualTo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+                Assert.That(r.GetString(1), Is.EqualTo(songJson));
+            }
         }
     }
 }

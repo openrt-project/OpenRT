@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -12,10 +13,11 @@ namespace OpenRT.Library
 {
     /// <summary>
     /// What a listed song is like now. An archive is told apart from an earlier one by its length and write time, a song
-    /// folder by its stamp. <paramref name="Written"/> decides which of two copies of a song is shown, and
-    /// <paramref name="IsFolder"/> tells a song folder from an archive file.
+    /// folder by its 64-bit stamp. <paramref name="Written"/> decides which of two copies of a song is shown,
+    /// <paramref name="IsFolder"/> tells a song folder from an archive file, and <paramref name="Format"/> names its
+    /// <c>chart_readers</c> format.
     /// </summary>
-    internal readonly record struct FoundSong(long Length, long WriteTicks, string Stamp, DateTime Written, bool IsFolder);
+    internal readonly record struct FoundSong(long Length, long WriteTicks, long Stamp, DateTime Written, bool IsFolder, string? Format = null);
 
     /// <summary>
     /// One place songs come from. It only lists its songs and reads one of them; the library remembers them and decides
@@ -70,19 +72,40 @@ namespace OpenRT.Library
         public abstract IEnumerable<string> ChartFiles(string path);
 
         /// <summary>
-        /// A digest of the names, sizes and write times of everything directly in <paramref name="folder"/>, where a link
-        /// counts as what it points to, and the newest write time of the folder and its files.
+        /// A deterministic 64-bit fingerprint of the names, sizes and write times of everything directly in
+        /// <paramref name="folder"/>, where a link counts as what it points to, and the newest write time of the folder
+        /// and its files. When <paramref name="registry"/> is provided, also determines the highest-priority reader format.
         /// </summary>
-        protected static (string Stamp, DateTime Written) Examine(string folder, string salt)
+        protected static (long Stamp, DateTime Written, string? Format) Examine(
+            string folder,
+            string salt,
+            ChartImporterRegistry? registry = null)
         {
             var directory = new DirectoryInfo(folder);
             DateTime written = WrittenAt(directory);
             var described = new StringBuilder(salt).Append('\n');
+            IReadOnlyList<IChartImporter>? importers = registry?.Importers;
+            int bestImporter = importers?.Count ?? 0;
+
             foreach (var entry in directory.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 // Windows lists a folder with the time its parent last noted, which lags behind a file added inside it.
                 if (entry is DirectoryInfo) entry.Refresh();
-                if (entry is FileInfo && WrittenAt(entry) is var changed && changed > written) written = changed;
+                if (entry is FileInfo)
+                {
+                    if (WrittenAt(entry) is var changed && changed > written) written = changed;
+                    if (importers != null && bestImporter > 0)
+                    {
+                        for (int i = 0; i < bestImporter; i++)
+                        {
+                            if (importers[i].Reads(entry.Name))
+                            {
+                                bestImporter = i;
+                                break;
+                            }
+                        }
+                    }
+                }
 
                 FileSystemInfo target = TargetOf(entry);
                 described.Append(entry.Name).Append('\0');
@@ -90,7 +113,14 @@ namespace OpenRT.Library
                     described.Append(file.Length.ToString(CultureInfo.InvariantCulture)).Append('\0');
                 described.Append(WrittenAt(target).Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
             }
-            return (Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(described.ToString()))), written);
+
+            Span<byte> hash = stackalloc byte[32];
+            SHA256.HashData(Encoding.UTF8.GetBytes(described.ToString()), hash);
+            long stamp = BinaryPrimitives.ReadInt64LittleEndian(hash);
+            string? format = importers != null && bestImporter < importers.Count
+                ? ChartReading.FormatForImporterId(importers[bestImporter].FormatId)
+                : null;
+            return (stamp, written, format);
         }
 
         /// <summary>
@@ -114,7 +144,11 @@ namespace OpenRT.Library
         {
             if (ChartLibrary.ResolveArchiveFile(path) is not { } file) return null;
             var written = WrittenAt(file);
-            return new FoundSong(file.Length, written.Ticks, "", written, IsFolder: false);
+            string? format = RtmParser.IsOrtmArchive(path) ? ChartReading.FormatOrtm
+                : RtmParser.IsOszArchive(path) ? ChartReading.FormatOsu
+                : string.Equals(Path.GetExtension(path), RtmParser.ArchiveExtension, StringComparison.OrdinalIgnoreCase) ? ChartReading.FormatRtm
+                : null;
+            return new FoundSong(file.Length, written.Ticks, 0L, written, IsFolder: false, Format: format);
         }
 
         // A link that leads in a circle stands for itself: it must not keep the song beside it out of the library.
@@ -160,8 +194,8 @@ namespace OpenRT.Library
         public override FoundSong? Look(string path)
         {
             if (!Directory.Exists(path)) return null;
-            var (stamp, _) = Examine(path, "extracted");
-            return new FoundSong(0, 0, stamp, WrittenAt(new DirectoryInfo(path)), IsFolder: true);
+            var (stamp, _, _) = Examine(path, "extracted");
+            return new FoundSong(0, 0, stamp, WrittenAt(new DirectoryInfo(path)), IsFolder: true, Format: ChartReading.FormatRtm);
         }
 
         public override BeatmapSet? Read(string path) => RtmParser.LoadFromDirectory(path);
@@ -195,8 +229,8 @@ namespace OpenRT.Library
             if (Directory.Exists(path))
             {
                 // A song without an online id is named by its place under the added folder, so another folder reads it again.
-                var (stamp, written) = Examine(path, Root);
-                return new FoundSong(0, 0, stamp, written, IsFolder: true);
+                var (stamp, written, format) = Examine(path, Root, registry);
+                return new FoundSong(0, 0, stamp, written, IsFolder: true, Format: format);
             }
             return ChartLibrary.IsChartArchive(path) ? LookArchive(path) : null;
         }

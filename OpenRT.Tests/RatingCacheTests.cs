@@ -653,6 +653,90 @@ namespace OpenRT.Tests
             Assert.That(ratings.At, Is.Empty);
         }
 
+        [Test]
+        public void TryGetInvalidatesFastPathWhenMetaOffsetChangesOnEmptyTimingPointsAndHandlesNullTimingPoint()
+        {
+            var set = SetOf("offset-check", 1);
+            set.Meta = new BeatmapMeta
+            {
+                Bpm = 140.0,
+                Offset = TimeSpan.FromMilliseconds(100),
+                TimingPoints = new List<TimingPoint>()
+            };
+            var diff = set.Difficulties[0];
+
+            using var cache = new RatingCache(CachePath, workers: 1, persist: false, rater: RatingsFor);
+            cache.RateNow(diff);
+            Assert.That(cache.TryGet(diff, out _), Is.True);
+
+            // Mutating Meta.Offset on an empty-TimingPoints set must invalidate the fast-path lookup.
+            set.Meta.Offset = TimeSpan.FromMilliseconds(250);
+            Assert.That(cache.TryGet(diff, out _), Is.False);
+
+            // Restoring the original offset matches the cached entry again.
+            set.Meta.Offset = TimeSpan.FromMilliseconds(100);
+            Assert.That(cache.TryGet(diff, out _), Is.True);
+
+            // A null TimingPoint entry in Meta.TimingPoints must not throw during fast-path fingerprinting.
+            var nullTpSet = SetOf("null-tp", 1);
+            nullTpSet.Meta = new BeatmapMeta
+            {
+                Bpm = 150.0,
+                TimingPoints = new List<TimingPoint>
+                {
+                    null!,
+                    new TimingPoint { Time = TimeSpan.Zero, Bpm = 150.0, TimeSignature = new[] { 4, 4 } }
+                }
+            };
+            var nullTpDiff = nullTpSet.Difficulties[0];
+            Assert.DoesNotThrow(() => cache.RateNow(nullTpDiff));
+            Assert.That(cache.TryGet(nullTpDiff, out _), Is.True);
+        }
+
+        [Test]
+        public void JsonCacheReloadsFailedSentinelWithoutReratingUntilArchiveChanges()
+        {
+            string archive = Path.Combine(folder, "broken-json.rtm");
+            File.WriteAllText(archive, "bad-v1");
+            var set = SetOf("broken-json", 1, archive);
+            int seedCalls = 0;
+
+            using (var seed = new RatingCache(CachePath, workers: 1, persist: true, rater: _ =>
+            {
+                Interlocked.Increment(ref seedCalls);
+                throw new InvalidOperationException("synthetic failure");
+            }))
+            {
+                seed.Start(new[] { set });
+                WaitUntilIdle(seed);
+                Assert.That(seedCalls, Is.EqualTo(1));
+            }
+
+            int reloadCalls = 0;
+            using (var reloaded = new RatingCache(CachePath, workers: 1, persist: true, rater: d =>
+            {
+                Interlocked.Increment(ref reloadCalls);
+                return RatingsFor(d);
+            }))
+            {
+                reloaded.Start(new[] { set });
+                WaitUntilIdle(reloaded);
+                Assert.That(reloadCalls, Is.EqualTo(0));
+                Assert.That(reloaded.TryGet(set.Difficulties[0], out var failed), Is.True);
+                Assert.That(failed.Failed, Is.True);
+
+                DateTime prior = File.GetLastWriteTimeUtc(archive);
+                File.WriteAllText(archive, "repaired-v2-payload");
+                File.SetLastWriteTimeUtc(archive, prior.AddMinutes(1));
+
+                reloaded.Start(new[] { set });
+                WaitUntilIdle(reloaded);
+                Assert.That(reloadCalls, Is.EqualTo(1));
+                Assert.That(reloaded.TryGet(set.Difficulties[0], out var recovered), Is.True);
+                Assert.That(recovered.Failed, Is.False);
+            }
+        }
+
         private static BeatmapDifficulty StreamChart()
         {
             var notes = new List<HitNote>();

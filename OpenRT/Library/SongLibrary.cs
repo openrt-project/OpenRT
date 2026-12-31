@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Library.OsuLazer;
 using OpenRT.Storage;
 
@@ -47,10 +48,10 @@ namespace OpenRT.Library
         private readonly record struct SearchedPlace(SongSource Source, int NotSearched);
 
         /// <summary>
-        /// A song as a scan took it: what it was like, the set made of it, when it was written, and the number of its source in
-        /// that scan.
+        /// A song as a scan took it: what it was like, the set made of it, when it was written, its reader format, and the number
+        /// of its source in that scan.
         /// </summary>
-        internal readonly record struct Kept(long Length, long WriteTicks, string Stamp, bool IsFolder, BeatmapSet Set, DateTime Written, int Source = -1);
+        internal readonly record struct Kept(long Length, long WriteTicks, long Stamp, bool IsFolder, BeatmapSet Set, DateTime Written, string? Format = null, int Source = -1);
 
         public SongLibrary(string dataRoot, LibraryStore store)
         {
@@ -61,10 +62,12 @@ namespace OpenRT.Library
         }
 
         /// <summary>
-        /// Names the build that reads songs. A song folder, an <c>.osz</c> archive and a song that could not be read are read
-        /// again by another build, because what a build makes of the same files can differ.
+        /// Resolves the active <see cref="ChartReaderSpec"/> for a canonical format name; defaults to
+        /// <see cref="ChartReading.ReaderFor"/>.
         /// </summary>
-        internal string ReadBy { get; init; } = typeof(SongLibrary).Module.ModuleVersionId.ToString("N");
+        internal Func<string, ChartReaderSpec>? ReaderSpecs { get; init; }
+
+        private ChartReaderSpec SpecFor(string format) => (ReaderSpecs ?? ChartReading.ReaderFor)(format);
 
         /// <summary>
         /// How many songs are read at once. Four read song folders of hundreds of files several times as fast as one, and a
@@ -164,6 +167,7 @@ namespace OpenRT.Library
                 }
                 ReadBeforeAFault = Array.Empty<LibraryScan.ReadCopy>();
                 var known = store.LoadEntries();
+                var currentReaderKeys = LoadCurrentReaderKeys();
                 // The songs of a folder whose entry in library.json cannot be read are missing from the list.
                 bool settingsRead = true;
                 void Unread() => settingsRead = false;
@@ -172,13 +176,14 @@ namespace OpenRT.Library
                 places = null;
                 List<SongSource> sources = before != null ? AsBefore(before) : [.. Sources?.Invoke() ?? DataSources(Unread)];
                 bool foldersRead = before != null ? !foldersUnread : settingsRead;
-                var osu = OsuLazer?.Source(known, ReadBy, Unread, () => CancellationTokenSource.CreateLinkedTokenSource(turn.Token, either.Token));
+                long? osuReaderKey = currentReaderKeys.TryGetValue(ChartReading.FormatOsu, out long rk) ? rk : null;
+                var osu = OsuLazer?.Source(known, osuReaderKey, Unread, () => CancellationTokenSource.CreateLinkedTokenSource(turn.Token, either.Token));
                 if (osu != null) sources.Add(osu);
                 foldersUnread = !foldersRead || !settingsRead;
 
                 // Only osu!'s database says that a song of osu! has gone, and a scan of osu!lazer alone says it of no other song.
                 bool CanBeGone(ChartIndexEntry song) => song.SourceKind == LazerSongFiles.SourceKind ? osu?.WasRead == true : before == null;
-                var scan = new LibraryScan(this, sources, known, progress, portion, either.Token, CanBeGone);
+                var scan = new LibraryScan(this, sources, known, currentReaderKeys, progress, portion, either.Token, CanBeGone);
                 var sets = scan.Run();
                 bool osuRead = osu?.WasRead == true;
                 HiddenSongs = osuRead ? new HashSet<string>() : known.Values
@@ -198,10 +203,23 @@ namespace OpenRT.Library
             var songs = before.Select(_ => new Dictionary<string, FoundSong>(StringComparer.Ordinal)).ToList();
             foreach (var (path, song) in kept)
             {
-                if (song.Source >= 0) songs[song.Source][path] = new FoundSong(song.Length, song.WriteTicks, song.Stamp, song.Written, song.IsFolder);
+                if (song.Source >= 0) songs[song.Source][path] = new FoundSong(song.Length, song.WriteTicks, song.Stamp, song.Written, song.IsFolder, song.Format);
             }
             return before.Select((place, i) => place is var (source, notSearched) ? new KeptSource(source, songs[i], notSearched) : null)
                 .OfType<SongSource>().ToList();
+        }
+
+        private Dictionary<string, long> LoadCurrentReaderKeys()
+        {
+            var registered = store.LoadReaderKeys();
+            var active = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var spec in ChartReading.AllReaders)
+            {
+                var current = SpecFor(spec.Format);
+                if (registered.TryGetValue(current, out long key))
+                    active[spec.Format] = key;
+            }
+            return active;
         }
 
         /// <summary>The order of the library: by title, then artist; the set key settles what is equal in both.</summary>
@@ -273,15 +291,19 @@ namespace OpenRT.Library
             }
         }
 
-        // One song: from the database while its files are what they were, else read and put among the changes. "There" is
-        // false when the song is gone since it was listed. Safe to call from several threads.
-        internal Taken Take(SongSource source, string path, IReadOnlyDictionary<string, ChartIndexEntry> known)
+        // One song: from the database while its files and format reader are what they were, else read and put among the
+        // changes. "There" is false when the song is gone since it was listed. Safe to call from several threads.
+        internal Taken Take(
+            SongSource source,
+            string path,
+            IReadOnlyDictionary<string, ChartIndexEntry> known,
+            IReadOnlyDictionary<string, long> currentReaderKeys)
         {
             try
             {
                 if (source.Look(path) is not { } now) return default;
 
-                if (known.TryGetValue(path, out var entry) && IsCurrent(entry, path, now))
+                if (known.TryGetValue(path, out var entry) && IsCurrent(entry, now, currentReaderKeys))
                 {
                     StoredSongState? state = entry.State == StoredSongState.Missing ? StoredSongState.Here : null;
                     Kept? listed = entry.State == StoredSongState.Unreadable ? null : KeptOf(path, now, () => entry.ToSet(path));
@@ -325,10 +347,16 @@ namespace OpenRT.Library
                     // The newest write of a folder is worked out on every scan and only recorded here.
                     upsert.WriteTicks = now.IsFolder ? now.Written.Ticks : now.WriteTicks;
                     upsert.Stamp = now.Stamp;
-                    upsert.ReadBy = ReadBy;
+                    if (now.Format != null)
+                    {
+                        ChartReaderSpec spec = SpecFor(now.Format);
+                        upsert.ReaderSpec = spec;
+                        if (currentReaderKeys.TryGetValue(now.Format, out long existingKey))
+                            upsert.ReaderKey = existingKey;
+                    }
                 }
                 // Also when nothing is remembered: the song is listed, so a scan that takes this place as it was has to know it.
-                Kept? keep = readable ? new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, set!, now.Written) : null;
+                Kept? keep = readable ? new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, set!, now.Written, now.Format) : null;
                 return new Taken(readable ? set : null, now.Written, There: true, Upsert: upsert, Held: !readable && !recorded, Keep: keep);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException
@@ -343,8 +371,9 @@ namespace OpenRT.Library
             kept.TryGetValue(path, out var old)
             && old.IsFolder == now.IsFolder
             && old.Length == now.Length && old.WriteTicks == now.WriteTicks && old.Stamp == now.Stamp
+            && old.Format == now.Format
                 ? old with { Written = now.Written }
-                : new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, make(), now.Written);
+                : new Kept(now.Length, now.WriteTicks, now.Stamp, now.IsFolder, make(), now.Written, now.Format);
 
         internal void Keep(string path, Kept song) => kept[path] = song;
 
@@ -424,21 +453,18 @@ namespace OpenRT.Library
             }
         }
 
-        private bool IsCurrent(ChartIndexEntry entry, string path, FoundSong now)
+        private static bool IsCurrent(
+            ChartIndexEntry entry,
+            FoundSong now,
+            IReadOnlyDictionary<string, long> currentReaderKeys)
         {
             if (entry.IsFolder != now.IsFolder) return false;
             if (!entry.IsFolder && (entry.Length != now.Length || entry.WriteTicks != now.WriteTicks)) return false;
-            if (!string.Equals(entry.Stamp, now.Stamp, StringComparison.Ordinal)) return false;
-            // An .osz archive is converted as it is read, as a folder's charts are; the game's own archives are not, unless
-            // a newer reading version changed how .rtm files are read.
-            if (!entry.IsFolder && entry.State != StoredSongState.Unreadable
-                && string.Equals(Path.GetExtension(path), RtmParser.ArchiveExtension, StringComparison.OrdinalIgnoreCase)
-                && entry.Difficulties.Any(d => !string.Equals(d.ReadingVersion, Formats.ChartReading.Version, StringComparison.Ordinal)))
-            {
-                return false;
-            }
-            bool readAgainByAnotherBuild = entry.IsFolder || entry.State == StoredSongState.Unreadable || RtmParser.IsOszArchive(path);
-            return !readAgainByAnotherBuild || string.Equals(entry.ReadBy, ReadBy, StringComparison.Ordinal);
+            if (entry.Stamp != now.Stamp) return false;
+            if (now.Format == null) return false;
+            return entry.ReaderKey is long storedKey
+                && currentReaderKeys.TryGetValue(now.Format, out long currentKey)
+                && storedKey == currentKey;
         }
 
         // An unchanged archive read again keeps the identities already known of its charts, which its summaries alone may

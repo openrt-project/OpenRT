@@ -86,7 +86,7 @@ namespace OpenRT.Tests.Library
             Assert.That(StartTheGame(out var songs), Is.EqualTo(folder.External));
             Assert.That(songs, Is.EqualTo(new[] { "b-liked" }));
             // The song of the folder is the only one of Mania; the other one's rating may be made anew at any start.
-            string maniaRatings = $"chart_ratings WHERE mode = {(int)GameMode.Vsrg}";
+            string maniaRatings = "chart_ratings cr JOIN rating_calculators rc ON rc.calc_key = cr.calc_key WHERE rc.calc_id LIKE 'mania-%'";
             long ratings = Count(maniaRatings);
             Assert.That(ratings, Is.Positive);
             // Of the same title and artist: a like follows a renamed song to such a one.

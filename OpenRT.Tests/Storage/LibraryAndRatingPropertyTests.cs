@@ -336,7 +336,7 @@ namespace OpenRT.Tests.Storage
                         using var ro = OpenRtDatabase.Open(dir, writable: false);
                         var loaded = new RatingStore(ro).LoadValid(FingerprintOf(defaultModelPath), OfficialFormulas.CacheVersion, RatingCache.Rates);
                         var finalInfo = new FileInfo(archive);
-                        string key = RatingCache.KeyOf(set.Difficulties[0]);
+                        RatingKey key = RatingKey.FromDifficulty(set.Difficulties[0]);
                         if (!loaded.TryGetValue(key, out var r) || r.Length != finalInfo.Length || r.WriteTicks != finalInfo.LastWriteTimeUtc.Ticks || r.Failed != !c.StartFailed)
                             return new PropertyFailure("StaleInFlightStampPersisted",
                                 $"Transition Failed={c.StartFailed}->{!c.StartFailed} lost: DB holds (len={r?.Length},ticks={r?.WriteTicks},failed={r?.Failed}), expected (len={finalInfo.Length},ticks={finalInfo.LastWriteTimeUtc.Ticks},failed={!c.StartFailed}).");
@@ -397,7 +397,7 @@ namespace OpenRT.Tests.Storage
                 return BuildChartRatings(len, ticks, fail, ver);
             }
             int activeMask = (1 << c.SetCount) - 1;
-            var memSnapshot = new Dictionary<string, ChartRatings>(StringComparer.Ordinal);
+            var memSnapshot = new Dictionary<RatingKey, ChartRatings>();
 
             try
             {
@@ -478,7 +478,7 @@ namespace OpenRT.Tests.Storage
                     {
                         foreach (var d in s.Difficulties)
                         {
-                            string k = RatingCache.KeyOf(d);
+                            RatingKey k = RatingKey.FromDifficulty(d);
                             if (cache.TryGet(d, out var r)) memSnapshot[k] = r;
                         }
                     }
@@ -501,7 +501,7 @@ namespace OpenRT.Tests.Storage
                 {
                     if (!reloaded.TryGetValue(k, out var dbVal))
                         return new PropertyFailure("DbMissingKey", $"Key '{k}' present in memory but missing in DB.");
-                    string? diff = DiffChartRatings(k, mem, dbVal);
+                    string? diff = DiffChartRatings(k.ToHex(), mem, dbVal);
                     if (diff != null)
                         return new PropertyFailure("DbMemoryMismatch", diff);
                 }
@@ -514,7 +514,7 @@ namespace OpenRT.Tests.Storage
                     bool expectedFailed = shouldFailByArchive[s.ArchivePath!];
                     foreach (var d in s.Difficulties)
                     {
-                        string k = RatingCache.KeyOf(d);
+                        RatingKey k = RatingKey.FromDifficulty(d);
                         if (!reloaded.TryGetValue(k, out var actual))
                             return new PropertyFailure("MissingActiveKey", $"Active key '{k}' missing after drain.");
                         if (actual.Length != expectedLen || actual.WriteTicks != expectedTicks || actual.Failed != expectedFailed)
@@ -608,20 +608,16 @@ namespace OpenRT.Tests.Storage
 
         private sealed record SeededRatingRow(
             string RatingKey,
-            double Rate,
+            int Kind,
             long Length,
             long Ticks,
             string Model,
-            string Official,
-            double? Rr,
-            int RrStatus,
-            double? Sr,
-            int Failed);
+            string Official);
 
         private sealed record RatingStoreChaosCase(SeededRatingRow[] Rows)
         {
             public override string ToString() =>
-                $"Rows({Rows.Length})=[{string.Join("; ", Rows.Select(r => $"({r.RatingKey},r={r.Rate},m={r.Model},o={r.Official},st={r.RrStatus},f={r.Failed},len={r.Length})"))}]";
+                $"Rows({Rows.Length})=[{string.Join("; ", Rows.Select(r => $"({r.RatingKey},kind={r.Kind},m={r.Model},o={r.Official},len={r.Length})"))}]";
         }
 
         [Test, CancelAfter(TimeoutBudgetMs)]
@@ -654,62 +650,18 @@ namespace OpenRT.Tests.Storage
             for (int k = 0; k < keyCount; k++)
             {
                 string key = $"k{k}.rtm|d0";
-                int mode = rng.Next(0, 7);
+                int kind = rng.Next(0, 6);
                 long len = 1000 + k * 100;
                 long ticks = 638_700_000_000_000_000L + k;
-                switch (mode)
-                {
-                    case 0: // Complete valid active
-                        foreach (double r in RatingCache.Rates)
-                            rows.Add(new(key, r, len, ticks, activeModel, activeOfficial, 12.5 + r, (int)RatingStatus.Rated, 4.2, 0));
-                        break;
-                    case 1: // Missing one rate
-                    {
-                        int drop = rng.Next(0, RatingCache.Rates.Count);
-                        for (int i = 0; i < RatingCache.Rates.Count; i++)
-                            if (i != drop)
-                                rows.Add(new(key, RatingCache.Rates[i], len, ticks, activeModel, activeOfficial, 11.0, (int)RatingStatus.Rated, 3.5, 0));
-                        break;
-                    }
-                    case 2: // Extra unknown rate
-                        foreach (double r in RatingCache.Rates)
-                            rows.Add(new(key, r, len, ticks, activeModel, activeOfficial, 11.0, (int)RatingStatus.Rated, 3.5, 0));
-                        rows.Add(new(key, rng.Next(2) == 0 ? 2.0 : 0.5, len, ticks, activeModel, activeOfficial, 9.0, (int)RatingStatus.Rated, 3.0, 0));
-                        break;
-                    case 3: // Other model/official version
-                        foreach (double r in RatingCache.Rates)
-                            rows.Add(new(key, r, len, ticks, rng.Next(2) == 0 ? otherModel : activeModel,
-                                rng.Next(2) == 0 ? otherOfficial : activeOfficial, 10.0, (int)RatingStatus.Rated, 3.1, 0));
-                        break;
-                    case 4: // Mixed version across rates of same key
-                        rows.Add(new(key, RatingCache.Rates[0], len, ticks, activeModel, activeOfficial, 10.0, (int)RatingStatus.Rated, 3.0, 0));
-                        rows.Add(new(key, RatingCache.Rates[1], len, ticks, otherModel, activeOfficial, 10.0, (int)RatingStatus.Rated, 3.0, 0));
-                        rows.Add(new(key, RatingCache.Rates[2], len, ticks, activeModel, otherOfficial, 10.0, (int)RatingStatus.Rated, 3.0, 0));
-                        break;
-                    case 5: // failed=1 alongside stale rated rows
-                        rows.Add(new(key, 0.0, len + 50, ticks + 50, activeModel, activeOfficial, null, (int)RatingStatus.Failed, null, 1));
-                        rows.Add(new(key, RatingCache.Rates[0], len, ticks, activeModel, activeOfficial, 9.5, (int)RatingStatus.Rated, 2.5, 0));
-                        rows.Add(new(key, RatingCache.Rates[1], len, ticks, activeModel, activeOfficial, 10.5, (int)RatingStatus.Rated, 3.5, 0));
-                        break;
-                    case 6: // Invalid rr_status
-                        foreach (double r in RatingCache.Rates)
-                            rows.Add(new(key, r, len, ticks, activeModel, activeOfficial, 11.0, r == 1.0 ? 99 : (int)RatingStatus.Rated, 3.5, 0));
-                        break;
-                }
+                string model = kind == 3 && rng.Next(2) == 0 ? otherModel : activeModel;
+                string official = kind == 3 && model == activeModel ? otherOfficial : activeOfficial;
+                rows.Add(new SeededRatingRow(key, kind, len, ticks, model, official));
             }
             return new RatingStoreChaosCase(rows.ToArray());
         }
+
         private static IEnumerable<RatingStoreChaosCase> ShrinkRatingRowChaosCase(RatingStoreChaosCase c)
         {
-            var keys = c.Rows.Select(r => r.RatingKey).Distinct(StringComparer.Ordinal).ToArray();
-            if (keys.Length > 1)
-            {
-                for (int i = keys.Length - 1; i >= 0; i--)
-                {
-                    string drop = keys[i];
-                    yield return new RatingStoreChaosCase(c.Rows.Where(r => r.RatingKey != drop).ToArray());
-                }
-            }
             if (c.Rows.Length > 1)
             {
                 for (int i = c.Rows.Length - 1; i >= 0; i--)
@@ -724,6 +676,12 @@ namespace OpenRT.Tests.Storage
             string activeModel,
             string activeOfficial)
         {
+            uint mask3 = (1u << 5) | (1u << 10) | (1u << 20);
+            uint mask2 = (1u << 5) | (1u << 10);
+            uint mask4 = mask3 | (1u << 30);
+
+            long activeRrCalcKey = 0;
+            long activeSrCalcKey = 0;
             db.ExecuteWriteTransaction((conn, tx) =>
             {
                 using (var clear = conn.CreateCommand())
@@ -732,90 +690,107 @@ namespace OpenRT.Tests.Storage
                     clear.CommandText = "DELETE FROM chart_ratings;";
                     clear.ExecuteNonQuery();
                 }
+
+                activeRrCalcKey = RatingStore.EnsureCalculator(conn, tx, RatingCatalog.ForTyping(activeModel));
+                activeSrCalcKey = RatingStore.EnsureCalculator(conn, tx, RatingCatalog.ForOfficialStars(activeOfficial));
+
                 using var ins = conn.CreateCommand();
                 ins.Transaction = tx;
                 ins.CommandText = """
-                    INSERT INTO chart_ratings (
-                        rating_key, chart_hash, rate, calc_version, file_length, write_ticks,
-                        model_fingerprint, official_version, rr, rr_status, sr, failed, updated_utc
-                    ) VALUES (
-                        $k, '', $r, $cv, $len, $ticks, $m, $o, $rr, $st, $sr, $f, '2026-01-01T00:00:00Z'
-                    );
+                    INSERT INTO chart_ratings (calc_key, rating_key, main_blob, skill_blob, file_length, write_ticks)
+                    VALUES ($ck, $rk, $mb, NULL, $len, $ticks);
                     """;
-                var pk = ins.Parameters.Add("$k", SqliteType.Text);
-                var pr = ins.Parameters.Add("$r", SqliteType.Real);
-                var pcv = ins.Parameters.Add("$cv", SqliteType.Text);
-                pcv.Value = RhythmRating.Version;
+                var pck = ins.Parameters.Add("$ck", SqliteType.Integer);
+                var prk = ins.Parameters.Add("$rk", SqliteType.Blob);
+                var pmb = ins.Parameters.Add("$mb", SqliteType.Blob);
                 var plen = ins.Parameters.Add("$len", SqliteType.Integer);
                 var pticks = ins.Parameters.Add("$ticks", SqliteType.Integer);
-                var pm = ins.Parameters.Add("$m", SqliteType.Text);
-                var po = ins.Parameters.Add("$o", SqliteType.Text);
-                var prr = ins.Parameters.Add("$rr", SqliteType.Real);
-                var pst = ins.Parameters.Add("$st", SqliteType.Integer);
-                var psr = ins.Parameters.Add("$sr", SqliteType.Real);
-                var pf = ins.Parameters.Add("$f", SqliteType.Integer);
 
                 foreach (var row in c.Rows)
                 {
-                    pk.Value = row.RatingKey;
-                    pr.Value = row.Rate;
+                    long rrKey = RatingStore.EnsureCalculator(conn, tx, RatingCatalog.ForTyping(row.Model));
+                    long srKey = RatingStore.EnsureCalculator(conn, tx, RatingCatalog.ForOfficialStars(row.Official));
+                    byte[] rkBytes = RatingKey.FromString(row.RatingKey).ToBytes();
                     plen.Value = row.Length;
                     pticks.Value = row.Ticks;
-                    pm.Value = row.Model;
-                    po.Value = row.Official;
-                    prr.Value = (object?)row.Rr ?? DBNull.Value;
-                    pst.Value = row.RrStatus;
-                    psr.Value = (object?)row.Sr ?? DBNull.Value;
-                    pf.Value = row.Failed;
-                    ins.ExecuteNonQuery();
+                    prk.Value = rkBytes;
+
+                    switch (row.Kind)
+                    {
+                        case 0: // Complete valid 3-speed active
+                        case 3: // Complete valid other model/official version
+                            pck.Value = rrKey;
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask3, 0u, 0u, new[] { 10_000u, 13_500u, 18_000u }));
+                            ins.ExecuteNonQuery();
+                            pck.Value = srKey;
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask3, 0u, 0u, new[] { 3_000u, 4_200u, 6_000u }));
+                            ins.ExecuteNonQuery();
+                            break;
+                        case 1: // Missing one speed in main_blob
+                            pck.Value = rrKey;
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask2, 0u, 0u, new[] { 10_000u, 13_500u }));
+                            ins.ExecuteNonQuery();
+                            pck.Value = srKey;
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask2, 0u, 0u, new[] { 3_000u, 4_200u }));
+                            ins.ExecuteNonQuery();
+                            break;
+                        case 2: // Superset (4 speeds covering all 3 expected)
+                            pck.Value = rrKey;
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask4, 0u, 0u, new[] { 10_000u, 13_500u, 18_000u, 22_000u }));
+                            ins.ExecuteNonQuery();
+                            pck.Value = srKey;
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask4, 0u, 0u, new[] { 3_000u, 4_200u, 6_000u, 7_500u }));
+                            ins.ExecuteNonQuery();
+                            break;
+                        case 4: // Failed sentinel
+                            pck.Value = rrKey;
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(MainBlobData.FailedSentinel);
+                            ins.ExecuteNonQuery();
+                            break;
+                        case 5: // Corrupt main_blob bytes
+                            pck.Value = rrKey;
+                            pmb.Value = new byte[] { 1, 0x00, 0xFF, 0xFF };
+                            ins.ExecuteNonQuery();
+                            pck.Value = srKey;
+                            pmb.Value = RatingBlobCodec.EncodeMainBlob(new MainBlobData(MainBlobState.Rated, mask3, 0u, 0u, new[] { 3_000u, 4_200u, 6_000u }));
+                            ins.ExecuteNonQuery();
+                            break;
+                    }
                 }
             });
 
-            int otherBefore = CountOtherVersionRows(db, activeModel, activeOfficial);
+            int otherBefore = CountOtherVersionRows(db, activeRrCalcKey, activeSrCalcKey);
             var loaded = store.LoadValid(activeModel, activeOfficial, RatingCache.Rates);
-            int otherAfterLoad = CountOtherVersionRows(db, activeModel, activeOfficial);
+            int otherAfterLoad = CountOtherVersionRows(db, activeRrCalcKey, activeSrCalcKey);
             if (otherAfterLoad != otherBefore)
                 return new PropertyFailure("OtherVersionDeletedOnLoad", $"Other-version rows changed {otherBefore} -> {otherAfterLoad}.");
 
-            var expectedRates = RatingCache.Rates.OrderBy(x => x).ToArray();
-            var matchingGroups = c.Rows
-                .Where(r => r.Model == activeModel && r.Official == activeOfficial)
-                .GroupBy(r => r.RatingKey, StringComparer.Ordinal);
-
             int expectedValidCount = 0;
-            foreach (var grp in matchingGroups)
+            foreach (var row in c.Rows)
             {
-                var ordered = grp.OrderBy(r => r.Rate).ToList();
-                var failedRows = ordered.Where(r => r.Failed != 0).ToList();
-                if (failedRows.Count > 0)
+                RatingKey rk = RatingKey.FromString(row.RatingKey);
+                bool activeMatch = row.Model == activeModel && (row.Kind == 4 || row.Official == activeOfficial);
+                bool shouldLoad = activeMatch && row.Kind is 0 or 2 or 4;
+                if (shouldLoad)
                 {
                     expectedValidCount++;
-                    var lastFailed = failedRows[^1];
-                    if (!loaded.TryGetValue(grp.Key, out var actual) || !actual.Failed ||
-                        actual.Length != lastFailed.Length || actual.WriteTicks != lastFailed.Ticks || actual.At.Count != 0)
-                        return new PropertyFailure("FailedRowMismatch", $"Key '{grp.Key}' failed-sentinel load mismatch.");
-                    continue;
+                    if (!loaded.TryGetValue(rk, out var actual))
+                        return new PropertyFailure("ValidRowMissing", $"Valid key '{row.RatingKey}' (kind={row.Kind}) missing on LoadValid.");
+                    if (row.Kind == 4 && (!actual.Failed || actual.Length != row.Length || actual.WriteTicks != row.Ticks))
+                        return new PropertyFailure("FailedRowMismatch", $"Key '{row.RatingKey}' failed-sentinel mismatch.");
+                    if (row.Kind is 0 or 2 && (actual.Failed || actual.At.Count < RatingCache.Rates.Count))
+                        return new PropertyFailure("RatedRowMismatch", $"Key '{row.RatingKey}' rated row mismatch.");
                 }
-
-                bool allValidStatus = ordered.All(r => r.RrStatus is (int)RatingStatus.Rated or (int)RatingStatus.Unrated or (int)RatingStatus.Failed);
-                bool exactRates = ordered.Count == expectedRates.Length &&
-                    ordered.Zip(expectedRates).All(p => Math.Abs(p.First.Rate - p.Second) <= ChartRatings.RateTolerance);
-                if (allValidStatus && exactRates)
+                else if (loaded.ContainsKey(rk))
                 {
-                    expectedValidCount++;
-                    if (!loaded.TryGetValue(grp.Key, out var actual) || actual.Failed || actual.At.Count != expectedRates.Length)
-                        return new PropertyFailure("ValidRowMissing", $"Valid key '{grp.Key}' missing or malformed on LoadValid.");
-                }
-                else if (loaded.ContainsKey(grp.Key))
-                {
-                    return new PropertyFailure("CorruptRowLoaded", $"Corrupt/partial key '{grp.Key}' should have been rejected.");
+                    return new PropertyFailure("CorruptRowLoaded", $"Invalid/other-version key '{row.RatingKey}' (kind={row.Kind}) should have been rejected.");
                 }
             }
 
             if (loaded.Count != expectedValidCount)
                 return new PropertyFailure("LoadedCountMismatch", $"Loaded {loaded.Count} keys, expected {expectedValidCount}.");
 
-            // Saving an unrelated key must also preserve all other-version rows.
+            // Saving an unrelated key must preserve all other-version rows.
             store.SaveChanges(
                 new Dictionary<string, ChartRatings>(StringComparer.Ordinal)
                 {
@@ -824,20 +799,20 @@ namespace OpenRT.Tests.Storage
                 Array.Empty<string>(),
                 activeModel,
                 activeOfficial);
-            int otherAfterSave = CountOtherVersionRows(db, activeModel, activeOfficial);
+            int otherAfterSave = CountOtherVersionRows(db, activeRrCalcKey, activeSrCalcKey);
             if (otherAfterSave != otherBefore)
                 return new PropertyFailure("OtherVersionDeletedOnSave", $"Other-version rows changed {otherBefore} -> {otherAfterSave} after unrelated save.");
 
             return null;
         }
 
-        private static int CountOtherVersionRows(OpenRtDatabase db, string activeModel, string activeOfficial)
+        private static int CountOtherVersionRows(OpenRtDatabase db, long activeRrCalcKey, long activeSrCalcKey)
         {
             using var conn = db.CreateConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT COUNT(*) FROM chart_ratings WHERE model_fingerprint <> $m OR official_version <> $o;";
-            cmd.Parameters.AddWithValue("$m", activeModel);
-            cmd.Parameters.AddWithValue("$o", activeOfficial);
+            cmd.CommandText = "SELECT COUNT(*) FROM chart_ratings WHERE calc_key NOT IN ($rr, $sr);";
+            cmd.Parameters.AddWithValue("$rr", activeRrCalcKey);
+            cmd.Parameters.AddWithValue("$sr", activeSrCalcKey);
             return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
 
@@ -994,10 +969,12 @@ namespace OpenRT.Tests.Storage
                     EntryName = $"charts/{RandomUnicode(rng, 1)}-{i}.rtm.json",
                     DiffId = $"diff-{run}-{i}",
                     Name = RandomUnicode(rng, 2),
+                    ChartHash = rng.Next(4) == 0 ? "" : RandomHex(rng, 32),
+                    RatingHash = rng.Next(4) == 0 ? "" : RandomHex(rng, 16),
+                    SourceFileSha256 = rng.Next(4) == 0 ? "" : RandomHex(rng, 32),
+                    BmsMd5 = rng.Next(4) == 0 ? "" : RandomHex(rng, 16),
                     OverallDifficulty = RandomExactDouble(rng) * 10.0,
                     StarRating = RandomExactDouble(rng) * 12.0,
-                    StarRatingNC = rng.Next(2) == 0 ? null : RandomExactDouble(rng) * 14.0,
-                    StarRatingHT = rng.Next(2) == 0 ? null : RandomExactDouble(rng) * 9.0,
                     BgFile = rng.Next(2) == 0 ? null : $"{RandomUnicode(rng, 1)}.jpg",
                     BackgroundEntryName = rng.Next(2) == 0 ? null : $"bg/{i}.jpg",
                     CustomKeysEnabled = rng.Next(2) == 0,
@@ -1052,6 +1029,13 @@ namespace OpenRT.Tests.Storage
 
         private static double RandomExactDouble(Random rng) =>
             Math.Round(rng.NextDouble() * 1000.0, 9) + (rng.Next(1, 999) * 1e-12);
+
+        private static string RandomHex(Random rng, int byteLength)
+        {
+            byte[] buf = new byte[byteLength];
+            rng.NextBytes(buf);
+            return Convert.ToHexStringLower(buf);
+        }
 
         private static IEnumerable<LibraryRoundTripCase> ShrinkLibraryRoundTripCase(LibraryRoundTripCase c)
         {
@@ -1159,10 +1143,10 @@ namespace OpenRT.Tests.Storage
             {
                 DifficultySummary ed = exp.Difficulties[i], ad = act.Difficulties[i];
                 if (ed.EntryName != ad.EntryName || ed.DiffId != ad.DiffId || ed.Name != ad.Name ||
+                    ed.ChartHash != ad.ChartHash || ed.RatingHash != ad.RatingHash ||
+                    ed.SourceFileSha256 != ad.SourceFileSha256 || ed.BmsMd5 != ad.BmsMd5 ||
                     BitConverter.DoubleToInt64Bits(ed.OverallDifficulty) != BitConverter.DoubleToInt64Bits(ad.OverallDifficulty) ||
                     BitConverter.DoubleToInt64Bits(ed.StarRating) != BitConverter.DoubleToInt64Bits(ad.StarRating) ||
-                    NullableDoubleBits(ed.StarRatingNC) != NullableDoubleBits(ad.StarRatingNC) ||
-                    NullableDoubleBits(ed.StarRatingHT) != NullableDoubleBits(ad.StarRatingHT) ||
                     ed.BgFile != ad.BgFile || ed.BackgroundEntryName != ad.BackgroundEntryName ||
                     ed.CustomKeysEnabled != ad.CustomKeysEnabled || ed.NumberRowEnabled != ad.NumberRowEnabled ||
                     ed.SpacebarEnabled != ad.SpacebarEnabled || ed.NoteCount != ad.NoteCount ||

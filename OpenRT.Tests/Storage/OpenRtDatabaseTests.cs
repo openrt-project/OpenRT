@@ -40,7 +40,8 @@ namespace OpenRT.Tests.Storage
             Assert.That(ScalarLong(conn, "PRAGMA foreign_keys;"), Is.EqualTo(1));
 
             var tables = ReadStrings(conn, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name;");
-            Assert.That(tables, Is.EquivalentTo(new[] { "chart_notes", "chart_ratings", "charts", "map_sets", "music_queue", "music_state", "plays", "song_state" }));
+            Assert.That(tables, Is.EquivalentTo(new[] { "chart_notes", "chart_ratings", "chart_readers", "charts", "map_sets", "music_queue", "music_state", "plays", "rating_calculators", "song_state" }));
+            Assert.That(ReadColumns(conn, "chart_readers"), Is.EqualTo(new[] { "reader_key", "format", "version", "revision" }));
             Assert.That(ReadColumns(conn, "song_state"), Is.EqualTo(new[] { "song_key", "title", "artist", "liked_at_utc", "listen_count", "last_listened_utc" }));
             Assert.That(ReadColumns(conn, "music_queue"), Is.EqualTo(new[] { "position", "song_key" }));
             Assert.That(ReadColumns(conn, "music_state"), Is.EqualTo(new[] { "id", "current_song_key", "position_ms", "shuffle", "repeat_mode", "speed" }));
@@ -50,20 +51,17 @@ namespace OpenRT.Tests.Storage
             {
                 "idx_map_sets_set_key",
                 "idx_charts_hash",
-                "idx_charts_map_set",
-                "idx_charts_mode_keys",
-                "idx_charts_source_file",
-                "idx_chart_ratings_hash",
                 "idx_plays_chart_score",
                 "idx_plays_chart_ruleset_keys_score",
                 "idx_plays_chart_r7",
                 "idx_plays_chart_r7_acc",
                 "idx_plays_source_file"
             }));
+            Assert.That(indexes, Does.Not.Contain("idx_charts_map_set"));
+            Assert.That(indexes, Does.Not.Contain("idx_charts_mode_keys"));
+            Assert.That(indexes, Does.Not.Contain("idx_charts_source_file"));
 
             Assert.That(ReadIndexColumns(conn, "idx_charts_hash"), Is.EqualTo(new[] { "chart_hash" }));
-            Assert.That(ReadIndexColumns(conn, "idx_charts_mode_keys"), Is.EqualTo(new[] { "mode", "key_count", "scratch_mask" }));
-            Assert.That(ReadIndexColumns(conn, "idx_chart_ratings_hash"), Is.EqualTo(new[] { "chart_hash", "rate" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_score"), Is.EqualTo(new[] { "chart_hash", "score" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_ruleset_keys_score"), Is.EqualTo(new[] { "chart_hash", "ruleset", "key_count", "score" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_r7"), Is.EqualTo(new[] { "chart_hash", "r7_score", "r7_accuracy_e5" }));
@@ -79,35 +77,36 @@ namespace OpenRT.Tests.Storage
             Assert.That(ReadColumns(conn, "map_sets"), Is.EquivalentTo(new[]
             {
                 "id", "set_key", "source_path", "source_kind", "is_archive", "file_length", "write_ticks",
-                "converted_ortm_path", "converted_length", "converted_write_ticks",
+                "converted_ortm_path", "converted_length", "converted_write_ticks", "converted_reader_key",
                 "mapset_id", "song_name", "title_romanized", "artist_name", "artist_romanized",
                 "mapper", "source", "description", "tags", "language", "is_explicit",
                 "bpm", "offset_ticks", "preview_time_ticks", "audio_file", "video_file",
                 "video_start_ticks", "has_custom_hitsounds", "has_storyboard",
                 "audio_entry_name", "background_entry_name", "background_files_json",
                 "timing_points_json", "date_added_ticks",
-                "state", "stamp", "read_by", "audio_is_key_sound", "video_entry_name", "stored_files"
+                "state", "stamp", "reader_key", "audio_is_key_sound", "video_entry_name", "stored_files"
             }));
             Assert.That(ReadColumns(conn, "charts"), Is.EquivalentTo(new[]
             {
-                "id", "map_set_id", "chart_hash", "sort_order", "diff_id", "entry_name", "name",
-                "overall_difficulty", "star_rating", "star_rating_nc", "star_rating_ht",
+                "map_set_id", "sort_order", "chart_hash", "diff_id", "entry_name", "name",
+                "overall_difficulty", "star_rating",
                 "bg_file", "background_entry_name", "custom_keys_enabled",
                 "number_row_enabled", "spacebar_enabled", "note_count", "tap_count",
                 "hold_count", "catch_count", "mine_count", "roll_count", "typing_section_count", "length_ticks",
                 "mode", "key_count", "scratch_mask", "two_halves", "first_ticks", "rating_hash",
-                "source_file_sha256", "reading_version", "source_chart", "bms_md5", "song"
+                "source_file_sha256", "source_chart", "bms_md5", "song"
             }));
             Assert.That(ReadColumns(conn, "chart_notes"), Is.EquivalentTo(new[]
             {
                 "chart_hash", "notes_blob", "scratch_mask", "two_halves"
             }));
+            Assert.That(ReadColumns(conn, "rating_calculators"), Is.EquivalentTo(new[]
+            {
+                "calc_key", "calc_id", "calc_version", "revision", "engine", "scale", "decimals", "slots", "model_sha256"
+            }));
             Assert.That(ReadColumns(conn, "chart_ratings"), Is.EquivalentTo(new[]
             {
-                "rating_key", "chart_hash", "rate", "mode", "key_count", "calc_id", "calc_version",
-                "file_length", "write_ticks", "model_fingerprint", "official_version",
-                "overall_difficulty", "tempo_bpm", "timing_hash", "rr",
-                "rr_status", "sr", "failed", "updated_utc"
+                "calc_key", "rating_key", "main_blob", "skill_blob", "file_length", "write_ticks"
             }));
             Assert.That(ReadColumns(conn, "plays"), Is.EquivalentTo(new[]
             {
@@ -123,7 +122,8 @@ namespace OpenRT.Tests.Storage
                 "r7_marvelous", "r7_perfect", "r7_great", "r7_good", "r7_bad", "r7_miss",
                 "mode", "key_count", "scratch_mask", "r7_version", "rhythm_judge_level", "halves", "first_ticks", "rating_hash",
                 "source_file_sha256", "reading_version", "source_chart", "bms_md5", "profile_id",
-                "chart_rating_version", "play_rating_version", "official_rating_version"
+                "chart_rating_version", "play_rating_version", "official_rating_version",
+                "rating_calc_key", "chart_rating", "chart_skillsets"
             }));
         }
 
@@ -163,9 +163,9 @@ namespace OpenRT.Tests.Storage
             {
                 setAId = InsertMapSet(conn, tx, "set-a", "/tmp/set-a.rtm");
                 setBId = InsertMapSet(conn, tx, "set-b", "/tmp/set-b.rtm");
-                InsertChart(conn, tx, setAId, "hash-a1", "Easy");
-                InsertChart(conn, tx, setAId, "hash-a2", "Hard");
-                InsertChart(conn, tx, setBId, "hash-b1", "Insane");
+                InsertChart(conn, tx, setAId, "hash-a1", "Easy", sortOrder: 0);
+                InsertChart(conn, tx, setAId, "hash-a2", "Hard", sortOrder: 1);
+                InsertChart(conn, tx, setBId, "hash-b1", "Insane", sortOrder: 0);
                 InsertChartRating(conn, tx, "hash-a1", 1.0, 18.0);
                 InsertChartRating(conn, tx, "hash-a2", 1.5, 29.0);
                 InsertPlay(conn, tx, "replays/play-a1.ortr", "hash-a1", 800_000, 94.2);
@@ -303,7 +303,6 @@ namespace OpenRT.Tests.Storage
             db.ExecuteWriteTransaction((conn, tx) =>
             {
                 InsertChartRating(conn, tx, "rtm:/songs/a/hard.rtm", 1.0, 22.0);
-                InsertChartRating(conn, tx, "rtm:/songs/a/hard.rtm", 1.5, 31.0);
                 InsertChartRating(conn, tx, "rtm:/songs/b/hard.rtm", 1.0, 25.0);
                 InsertPlay(conn, tx, "replays/run-1.ortr", "hash-1", 900_000, 96.0);
                 InsertPlay(conn, tx, "replays/run-2.ortr", "hash-1", 920_000, 97.5);
@@ -320,7 +319,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(replayDupEx?.SqliteErrorCode, Is.EqualTo(19));
 
             using var readConn = db.CreateConnection();
-            Assert.That(CountRows(readConn, "chart_ratings"), Is.EqualTo(3));
+            Assert.That(CountRows(readConn, "chart_ratings"), Is.EqualTo(2));
             Assert.That(CountRows(readConn, "plays"), Is.EqualTo(2));
         }
 
@@ -374,31 +373,38 @@ namespace OpenRT.Tests.Storage
             return Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
 
-        private static void InsertChart(SqliteConnection conn, SqliteTransaction tx, long mapSetId, string chartHash, string name)
+        private static void InsertChart(SqliteConnection conn, SqliteTransaction tx, long mapSetId, string chartHash, string name, int sortOrder = 0)
         {
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO charts (map_set_id, chart_hash, name, overall_difficulty)
-                VALUES ($mapSetId, $chartHash, $name, 7.0);
+                INSERT INTO charts (map_set_id, sort_order, chart_hash, name, overall_difficulty)
+                VALUES ($mapSetId, $sortOrder, $chartHash, $name, 7.0);
                 """;
             cmd.Parameters.AddWithValue("$mapSetId", mapSetId);
-            cmd.Parameters.AddWithValue("$chartHash", chartHash);
+            cmd.Parameters.AddWithValue("$sortOrder", sortOrder);
+            cmd.Parameters.Add("$chartHash", SqliteType.Blob).Value = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(chartHash));
             cmd.Parameters.AddWithValue("$name", name);
             cmd.ExecuteNonQuery();
         }
 
         private static void InsertChartRating(SqliteConnection conn, SqliteTransaction tx, string ratingKey, double rate, double rr)
         {
+            long calcKey = RatingStore.EnsureCalculator(conn, tx, OpenRT.Rating.RatingCatalog.ForTyping("fp-v1"));
+            byte[] keyBytes = OpenRT.Rating.RatingKey.FromString(ratingKey).ToBytes();
+            uint q = OpenRT.Rating.RatingBlobCodec.TryQuantizeThousandths(rr, out uint quantized) ? quantized : 0u;
+            int speedIdx = OpenRT.Rating.RatingBlobCodec.TryGetSpeedIndex(rate, out int idx) ? idx : 10;
+            byte[] blob = OpenRT.Rating.RatingBlobCodec.EncodeMainBlob(
+                new OpenRT.Rating.MainBlobData(OpenRT.Rating.MainBlobState.Rated, 1u << speedIdx, 0u, 0u, new[] { q }));
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO chart_ratings (rating_key, rate, model_fingerprint, official_version, rr, rr_status, sr, failed, updated_utc)
-                VALUES ($ratingKey, $rate, 'fp-v1', 'v1', $rr, 1, 4.5, 0, '2026-01-01T00:00:00Z');
+                INSERT INTO chart_ratings (calc_key, rating_key, main_blob, skill_blob, file_length, write_ticks)
+                VALUES ($calcKey, $ratingKey, $mainBlob, NULL, 0, 0);
                 """;
-            cmd.Parameters.AddWithValue("$ratingKey", ratingKey);
-            cmd.Parameters.AddWithValue("$rate", rate);
-            cmd.Parameters.AddWithValue("$rr", rr);
+            cmd.Parameters.AddWithValue("$calcKey", calcKey);
+            cmd.Parameters.Add("$ratingKey", SqliteType.Blob).Value = keyBytes;
+            cmd.Parameters.Add("$mainBlob", SqliteType.Blob).Value = blob;
             cmd.ExecuteNonQuery();
         }
 

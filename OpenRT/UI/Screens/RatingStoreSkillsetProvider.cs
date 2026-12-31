@@ -58,20 +58,16 @@ namespace OpenRT.UI.Screens
 
             double safeRate = double.IsFinite(playbackRate) && playbackRate > 0.0 ? playbackRate : 1.0;
             var calculator = calculators.Resolve(keymode.Mode, keymode.KeyCount);
-            string calcId = calculator?.CalcId ?? MultiKeyRatingCalculator.DefaultCalcId;
-            string calcVersion = calculator?.CalcVersion ?? MultiKeyRatingCalculator.DefaultCalcVersion;
 
             SkillsetRatings? cached;
             try
             {
                 cached = ratingStore.TryLoadSkillsetsByChartHash(
                     chartHash,
-                    keymode.Mode,
-                    keymode.KeyCount,
-                    calcId,
-                    calcVersion,
+                    keymode,
                     safeRate,
-                    ratingHash);
+                    ratingHash,
+                    engineOverride: calculator);
             }
             catch (Exception ex) when (ex is SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {
@@ -97,7 +93,7 @@ namespace OpenRT.UI.Screens
                 EffectiveDurationSeconds: 0.0);
 
             var scaled = VsrgPerformanceCalculator.Calculate(breakdown, accuracyPercent).Skillsets;
-            var order = keymode.HasScratch ? ScratchOrder : NonScratchOrder;
+            var order = keymode.HasScratch || (double.IsFinite(scaled.Scratch) && scaled.Scratch > 0.0) ? ScratchOrder : NonScratchOrder;
             var values = new ProfileSkillsetValue[order.Length];
             for (int i = 0; i < order.Length; i++)
                 values[i] = new ProfileSkillsetValue(ProfileSkillsetLabels.Normalize(order[i].ToString()), scaled[order[i]]);

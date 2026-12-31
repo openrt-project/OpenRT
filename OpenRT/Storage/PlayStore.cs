@@ -31,7 +31,8 @@ namespace OpenRT.Storage
             mode, key_count, scratch_mask,
             r7_version, rhythm_judge_level, halves, first_ticks, rating_hash,
             source_file_sha256, reading_version, source_chart, bms_md5, profile_id,
-            chart_rating_version, play_rating_version, official_rating_version
+            chart_rating_version, play_rating_version, official_rating_version,
+            rating_calc_key, chart_rating, chart_skillsets
             """;
 
         /// <summary>
@@ -165,7 +166,8 @@ namespace OpenRT.Storage
                 mode, key_count, scratch_mask,
                 r7_version, rhythm_judge_level, halves, first_ticks, rating_hash,
                 source_file_sha256, reading_version, source_chart, bms_md5, profile_id,
-                chart_rating_version, play_rating_version, official_rating_version
+                chart_rating_version, play_rating_version, official_rating_version,
+                rating_calc_key, chart_rating, chart_skillsets
             ) VALUES (
                 $replay_path, $replay_sha256, $file_length, $write_ticks,
                 $chart_hash, $online_map_id, $online_chart_id, $chart_name, $player,
@@ -180,7 +182,8 @@ namespace OpenRT.Storage
                 $mode, $key_count, $scratch_mask,
                 $r7_version, $rhythm_judge_level, $halves, $first_ticks, $rating_hash,
                 $source_file_sha256, $reading_version, $source_chart, $bms_md5, $profile_id,
-                $chart_rating_version, $play_rating_version, $official_rating_version
+                $chart_rating_version, $play_rating_version, $official_rating_version,
+                $rating_calc_key, $chart_rating, $chart_skillsets
             )
             ON CONFLICT(replay_path) DO UPDATE SET
                 replay_sha256 = excluded.replay_sha256,
@@ -246,7 +249,10 @@ namespace OpenRT.Storage
                 profile_id = CASE WHEN excluded.profile_id = '' AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.profile_id ELSE excluded.profile_id END,
                 chart_rating_version = CASE WHEN (excluded.r7_version = '' OR (excluded.rhythm_score IS NULL AND excluded.chart_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.chart_rating_version ELSE excluded.chart_rating_version END,
                 play_rating_version = CASE WHEN (excluded.r7_version = '' OR (excluded.rhythm_score IS NULL AND excluded.chart_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.play_rating_version ELSE excluded.play_rating_version END,
-                official_rating_version = CASE WHEN (excluded.r7_version = '' OR (excluded.pp IS NULL AND excluded.official_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.official_rating_version ELSE excluded.official_rating_version END;
+                official_rating_version = CASE WHEN (excluded.r7_version = '' OR (excluded.pp IS NULL AND excluded.official_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.official_rating_version ELSE excluded.official_rating_version END,
+                rating_calc_key = CASE WHEN (excluded.r7_version = '' OR (excluded.rhythm_score IS NULL AND excluded.chart_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rating_calc_key ELSE excluded.rating_calc_key END,
+                chart_rating = CASE WHEN (excluded.r7_version = '' OR (excluded.rhythm_score IS NULL AND excluded.chart_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.chart_rating ELSE excluded.chart_rating END,
+                chart_skillsets = CASE WHEN (excluded.r7_version = '' OR (excluded.rhythm_score IS NULL AND excluded.chart_rating_version = '')) AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.chart_skillsets ELSE excluded.chart_skillsets END;
             """;
 
         public OpenRtDatabase Database { get; }
@@ -306,7 +312,7 @@ namespace OpenRT.Storage
                 using var cmd = CreateUpsertCommand(conn, tx, out var p);
                 for (int i = 0; i < snapshot.Length; i++)
                 {
-                    BindPlay(p, snapshot[i]);
+                    BindPlay(conn, tx, p, snapshot[i]);
                     cmd.ExecuteNonQuery();
                 }
             }, cancellationToken);
@@ -728,7 +734,7 @@ namespace OpenRT.Storage
         private static void UpsertOne(SqliteConnection conn, SqliteTransaction tx, PlayRecord record)
         {
             using var cmd = CreateUpsertCommand(conn, tx, out var p);
-            BindPlay(p, record);
+            BindPlay(conn, tx, p, record);
             cmd.ExecuteNonQuery();
         }
 
@@ -799,7 +805,10 @@ namespace OpenRT.Storage
             ProfileId = r.GetString(62),
             ChartRatingVersion = r.GetString(63),
             PlayRatingVersion = r.GetString(64),
-            OfficialRatingVersion = r.GetString(65)
+            OfficialRatingVersion = r.GetString(65),
+            RatingCalcKey = r.IsDBNull(66) ? null : r.GetInt64(66),
+            ChartRating = r.IsDBNull(67) ? null : r.GetInt32(67),
+            ChartSkillsets = r.IsDBNull(68) ? null : (byte[])r.GetValue(68)
         };
 
         private readonly record struct PlayParameters(
@@ -821,7 +830,8 @@ namespace OpenRT.Storage
             SqliteParameter FirstTicks, SqliteParameter RatingHash,
             SqliteParameter SourceFileSha256, SqliteParameter ReadingVersion, SqliteParameter SourceChart,
             SqliteParameter BmsMd5, SqliteParameter ProfileId,
-            SqliteParameter ChartRatingVersion, SqliteParameter PlayRatingVersion, SqliteParameter OfficialRatingVersion);
+            SqliteParameter ChartRatingVersion, SqliteParameter PlayRatingVersion, SqliteParameter OfficialRatingVersion,
+            SqliteParameter RatingCalcKey, SqliteParameter ChartRating, SqliteParameter ChartSkillsets);
 
         private static SqliteCommand CreateUpsertCommand(SqliteConnection conn, SqliteTransaction tx, out PlayParameters p)
         {
@@ -893,11 +903,14 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$profile_id", SqliteType.Text),
                 cmd.Parameters.Add("$chart_rating_version", SqliteType.Text),
                 cmd.Parameters.Add("$play_rating_version", SqliteType.Text),
-                cmd.Parameters.Add("$official_rating_version", SqliteType.Text));
+                cmd.Parameters.Add("$official_rating_version", SqliteType.Text),
+                cmd.Parameters.Add("$rating_calc_key", SqliteType.Integer),
+                cmd.Parameters.Add("$chart_rating", SqliteType.Integer),
+                cmd.Parameters.Add("$chart_skillsets", SqliteType.Blob));
             return cmd;
         }
 
-        private static void BindPlay(PlayParameters p, PlayRecord r)
+        private static void BindPlay(SqliteConnection conn, SqliteTransaction tx, PlayParameters p, PlayRecord r)
         {
             p.ReplayPath.Value = r.ReplayPath ?? "";
             p.ReplaySha256.Value = r.ReplaySha256 ?? "";
@@ -964,6 +977,12 @@ namespace OpenRT.Storage
             p.ChartRatingVersion.Value = r.ChartRatingVersion ?? "";
             p.PlayRatingVersion.Value = r.PlayRatingVersion ?? "";
             p.OfficialRatingVersion.Value = r.OfficialRatingVersion ?? "";
+            long? calcKey = r.RatingCalcKey;
+            if (calcKey == null && r.RatingCalculator != null)
+                calcKey = RatingStore.EnsureCalculator(conn, tx, r.RatingCalculator);
+            p.RatingCalcKey.Value = (object?)calcKey ?? DBNull.Value;
+            p.ChartRating.Value = (object?)r.ChartRating ?? DBNull.Value;
+            p.ChartSkillsets.Value = (object?)r.ChartSkillsets ?? DBNull.Value;
         }
     }
 }

@@ -106,12 +106,12 @@ namespace OpenRT.Tests.OsuLazer
             var song = Song(Files());
             var entry = ChartIndexEntry.FromFolder(song);
             entry.WriteTicks = song.StoredFiles!.AddedUtc.Ticks;
-            entry.Stamp = "mark";
+            entry.Stamp = 42L;
             var remembered = Reopened(song.Place, entry);
             var restored = remembered.ToSet(song.Place);
 
             Assert.That(remembered.State, Is.EqualTo(StoredSongState.Here));
-            Assert.That(remembered.Stamp, Is.EqualTo("mark"));
+            Assert.That(remembered.Stamp, Is.EqualTo(42L));
             Assert.That(File.Exists(library.Database), Is.False, "osu!'s database is not there, and nothing asks for it");
             Assert.That(TestLibraryFolder.Describe(restored), Is.EqualTo(TestLibraryFolder.Describe(song)));
             Assert.That(restored.StoredFiles!.List(), Is.EqualTo(song.StoredFiles.List()));
@@ -140,7 +140,7 @@ namespace OpenRT.Tests.OsuLazer
             var song = Song(Files());
             var entry = ChartIndexEntry.FromFolder(song);
             entry.WriteTicks = song.StoredFiles!.AddedUtc.Ticks;
-            entry.Stamp = "mark";
+            entry.Stamp = 42L;
             using var database = OpenRtDatabase.Open(data.FullName);
             var store = new LibraryStore(database);
             store.ApplyChanges(new Dictionary<string, ChartIndexEntry> { [song.Place] = entry }, []);
@@ -154,7 +154,7 @@ namespace OpenRT.Tests.OsuLazer
             var damaged = store.LoadEntries().Values.Single();
 
             Assert.That(damaged.State, Is.EqualTo(StoredSongState.Unreadable));
-            Assert.That(damaged.Stamp, Is.Empty, "or it would count as read");
+            Assert.That(damaged.Stamp, Is.Zero, "or it would count as read");
             Assert.That(damaged.SetKey, Is.EqualTo(song.SetKey), "it is not taken for a song that has gone");
         }
 

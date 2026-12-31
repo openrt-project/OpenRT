@@ -46,6 +46,7 @@ namespace OpenRT.Library
         private readonly SongLibrary library;
         private readonly IReadOnlyList<SongSource> sources;
         private readonly Dictionary<string, ChartIndexEntry> known;
+        private readonly IReadOnlyDictionary<string, long> currentReaderKeys;
         private readonly Action<LibraryProgress>? progress;
         private readonly Action<IReadOnlyList<BeatmapSet>>? portion;
         private readonly CancellationToken stop;
@@ -74,6 +75,7 @@ namespace OpenRT.Library
             SongLibrary library,
             IReadOnlyList<SongSource> sources,
             Dictionary<string, ChartIndexEntry> known,
+            IReadOnlyDictionary<string, long> currentReaderKeys,
             Action<LibraryProgress>? progress,
             Action<IReadOnlyList<BeatmapSet>>? portion,
             CancellationToken stop,
@@ -83,6 +85,7 @@ namespace OpenRT.Library
             this.library = library;
             this.sources = sources;
             this.known = known;
+            this.currentReaderKeys = currentReaderKeys;
             this.progress = progress;
             this.portion = portion;
             this.stop = stop;
@@ -250,7 +253,7 @@ namespace OpenRT.Library
                     Read result;
                     try
                     {
-                        result = new Read(song, library.Take(song.Source, song.Path, known), null);
+                        result = new Read(song, library.Take(song.Source, song.Path, known, currentReaderKeys), null);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {

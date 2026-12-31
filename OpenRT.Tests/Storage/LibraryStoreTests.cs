@@ -11,6 +11,7 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Storage;
+using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Storage
 {
@@ -341,6 +342,170 @@ namespace OpenRT.Tests.Storage
             Assert.That(loaded[archivePath].Meta.TimingPoints[0].Bpm, Is.EqualTo(150.0));
         }
 
+        [Test]
+        public void ChartsBlobHashesRoundTripWithoutRowidAndRejectInvalidHex()
+        {
+            string sourcePath = Path.GetFullPath(Path.Combine(root, "Beatmaps", "blob-hashes.ortm"));
+            const string chartHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            const string ratingHex = "fedcba9876543210fedcba9876543210";
+            const string sourceShaHex = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+            const string bmsMd5Hex = "00112233445566778899aabbccddeeff";
+
+            var entry = new ChartIndexEntry
+            {
+                Length = 512,
+                WriteTicks = 123456,
+                SetKey = "blob-set",
+                ReaderSpec = ChartReading.ReaderFor(ChartReading.FormatBms),
+                Meta = new BeatmapMeta { SongName = "Blob Track", ArtistName = "Synth" },
+                Difficulties =
+                {
+                    new DifficultySummary
+                    {
+                        Name = "Identified",
+                        ChartHash = chartHex.ToUpperInvariant(),
+                        RatingHash = ratingHex,
+                        SourceFileSha256 = sourceShaHex,
+                        BmsMd5 = bmsMd5Hex,
+                        OverallDifficulty = 7.0
+                    },
+                    new DifficultySummary
+                    {
+                        Name = "EmptyHashes",
+                        ChartHash = "",
+                        RatingHash = "",
+                        SourceFileSha256 = "",
+                        BmsMd5 = "",
+                        OverallDifficulty = 5.0
+                    }
+                }
+            };
+
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            store.ApplyChanges(new Dictionary<string, ChartIndexEntry> { [sourcePath] = entry }, Array.Empty<string>());
+
+            var loaded = store.LoadEntries()[sourcePath];
+            Assert.That(loaded.Difficulties, Has.Count.EqualTo(2));
+            Assert.That(loaded.Difficulties[0].ChartHash, Is.EqualTo(chartHex));
+            Assert.That(loaded.Difficulties[0].RatingHash, Is.EqualTo(ratingHex));
+            Assert.That(loaded.Difficulties[0].SourceFileSha256, Is.EqualTo(sourceShaHex));
+            Assert.That(loaded.Difficulties[0].BmsMd5, Is.EqualTo(bmsMd5Hex));
+            Assert.That(loaded.Difficulties[0].ReadingVersion, Is.EqualTo(ChartReading.Version));
+            Assert.That(loaded.Difficulties[1].ChartHash, Is.EqualTo(""));
+            Assert.That(loaded.Difficulties[1].RatingHash, Is.EqualTo(""));
+            Assert.That(loaded.Difficulties[1].SourceFileSha256, Is.EqualTo(""));
+            Assert.That(loaded.Difficulties[1].BmsMd5, Is.EqualTo(""));
+
+            using var conn = db.CreateConnection();
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT typeof(chart_hash), length(chart_hash), typeof(rating_hash), length(rating_hash), typeof(source_file_sha256), length(source_file_sha256), typeof(bms_md5), length(bms_md5) FROM charts ORDER BY sort_order;";
+                using var r = cmd.ExecuteReader();
+                Assert.That(r.Read(), Is.True);
+                Assert.That((r.GetString(0), r.GetInt64(1), r.GetString(2), r.GetInt64(3), r.GetString(4), r.GetInt64(5), r.GetString(6), r.GetInt64(7)),
+                    Is.EqualTo(("blob", 32L, "blob", 16L, "blob", 32L, "blob", 16L)));
+                Assert.That(r.Read(), Is.True);
+                Assert.That((r.GetString(0), r.GetInt64(1), r.GetString(2), r.GetInt64(3), r.GetString(4), r.GetInt64(5), r.GetString(6), r.GetInt64(7)),
+                    Is.EqualTo(("blob", 0L, "blob", 0L, "blob", 0L, "blob", 0L)));
+            }
+
+            // Lookup by BLOB chart_hash uses idx_charts_hash.
+            using (var lookup = conn.CreateCommand())
+            {
+                lookup.CommandText = "SELECT name FROM charts WHERE chart_hash = $h;";
+                lookup.Parameters.Add("$h", SqliteType.Blob).Value = Convert.FromHexString(chartHex);
+                Assert.That(lookup.ExecuteScalar(), Is.EqualTo("Identified"));
+            }
+
+            // WITHOUT ROWID table has no rowid column.
+            Assert.That(() => ScalarLong(conn, "SELECT rowid FROM charts LIMIT 1;"), Throws.TypeOf<SqliteException>());
+
+            // Invalid hex is refused cleanly.
+            var badEntry = new ChartIndexEntry
+            {
+                Length = 1,
+                WriteTicks = 1,
+                SetKey = "bad",
+                Difficulties = { new DifficultySummary { Name = "Bad", ChartHash = "not-valid-hex!" } }
+            };
+            Assert.That(() => store.ApplyChanges(new Dictionary<string, ChartIndexEntry> { [sourcePath + ".bad"] = badEntry }, Array.Empty<string>()),
+                Throws.ArgumentException.With.Message.Contains("ERR_LIBRARY_STORE_INVALID_HEX"));
+        }
+
+        [Test]
+        public void ChartReadersRegistrationIsIdempotentAndWriteFreeWhenPresent()
+        {
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var bms0 = new ChartReaderSpec(ChartReading.FormatBms, ChartReading.Version, 0);
+            var bms1 = new ChartReaderSpec(ChartReading.FormatBms, ChartReading.Version, 1);
+            var osu0 = new ChartReaderSpec(ChartReading.FormatOsu, ChartReading.Version, 0);
+
+            Assert.That(store.TryGetReaderKey(bms0), Is.Null);
+            long kBms0 = store.EnsureChartReader(bms0);
+            long kBms1 = store.EnsureChartReader(bms1);
+            long kOsu0 = store.EnsureChartReader(osu0);
+            Assert.That(new[] { kBms0, kBms1, kOsu0 }, Is.Unique);
+
+            using var watcher = db.CreateConnection();
+            long before = ScalarLong(watcher, "PRAGMA data_version;");
+            Assert.That(store.EnsureChartReader(bms0), Is.EqualTo(kBms0));
+            Assert.That(store.TryGetReaderKey(bms1), Is.EqualTo(kBms1));
+            Assert.That(store.LoadReaderKeys()[osu0], Is.EqualTo(kOsu0));
+            Assert.That(ScalarLong(watcher, "PRAGMA data_version;"), Is.EqualTo(before), "existing reader triggers no write");
+        }
+
+        [Test]
+        public void ProfileSummaryResolvesPlayTitleFromBlobChartHash()
+        {
+            const string chartHex = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
+            string sourcePath = Path.GetFullPath(Path.Combine(root, "Beatmaps", "profile-join.ortm"));
+
+            using var db = OpenRtDatabase.Open(root);
+            var libStore = new LibraryStore(db);
+            libStore.ApplyChanges(new Dictionary<string, ChartIndexEntry>
+            {
+                [sourcePath] = new ChartIndexEntry
+                {
+                    Length = 100,
+                    WriteTicks = 200,
+                    SetKey = "profile-join",
+                    Meta = new BeatmapMeta { SongName = "Binary Title" },
+                    Difficulties = { new DifficultySummary { Name = "Insane", ChartHash = chartHex, OverallDifficulty = 7.0 } }
+                }
+            }, Array.Empty<string>());
+
+            var playStore = new PlayStore(db);
+            playStore.UpsertAsync(new PlayRecord
+            {
+                ReplayPath = "Replays/2026-12/join-test.ortr",
+                ChartHash = chartHex,
+                ChartName = "",
+                PlayedAtUtc = "2026-12-29T00:00:00Z",
+                Ruleset = (int)OrtrReplay.RulesetRhythmJudgeTyping,
+                RulesVersion = "2026-12-31",
+                Score = 950_000,
+                Accuracy = 98.5,
+                AccuracyE5 = 9_850_000,
+                MaxCombo = 200,
+                Grade = "S",
+                R7Score = 950_000,
+                R7Accuracy = 98.5,
+                R7AccuracyE5 = 9_850_000,
+                R7Grade = "S",
+                RhythmScore = 15.0,
+                OverallDifficulty = 7.0,
+                Mode = GameMode.Typing,
+                KeyCount = FormatKeys.KeyCount
+            }).GetAwaiter().GetResult();
+
+            var service = new ProfileSummaryService(playStore);
+            var summary = service.GetModeSummary(KeymodeKey.Typing);
+            Assert.That(summary.TopPlays, Has.Count.EqualTo(1));
+            Assert.That(summary.TopPlays[0].ChartTitle, Is.EqualTo("Binary Title [Insane]"));
+        }
+
         private static ChartIndexEntry BuildRichEntry()
         {
             double exactThird = 1.0 / 3.0;
@@ -404,10 +569,12 @@ namespace OpenRT.Tests.Storage
                         EntryName = "charts/01-zenith.rtm.json",
                         DiffId = "diff-zenith-01",
                         Name = "Zenith",
+                        ChartHash = new string('a', 64),
+                        RatingHash = new string('b', 32),
+                        SourceFileSha256 = new string('c', 64),
+                        BmsMd5 = new string('d', 32),
                         OverallDifficulty = 8.75,
                         StarRating = 6.42,
-                        StarRatingNC = 8.91,
-                        StarRatingHT = 4.18,
                         BgFile = "stage-hyper.webp",
                         BackgroundEntryName = "art/stage-hyper.webp",
                         NumberRowEnabled = true,
@@ -427,8 +594,6 @@ namespace OpenRT.Tests.Storage
                         Name = "Apex",
                         OverallDifficulty = 6.25,
                         StarRating = 4.125,
-                        StarRatingNC = null,
-                        StarRatingHT = null,
                         BgFile = null,
                         BackgroundEntryName = null,
                         NumberRowEnabled = false,
@@ -495,10 +660,12 @@ namespace OpenRT.Tests.Storage
                 Assert.That(actualDiff.EntryName, Is.EqualTo(expectedDiff.EntryName));
                 Assert.That(actualDiff.DiffId, Is.EqualTo(expectedDiff.DiffId));
                 Assert.That(actualDiff.Name, Is.EqualTo(expectedDiff.Name));
+                Assert.That(actualDiff.ChartHash, Is.EqualTo(expectedDiff.ChartHash));
+                Assert.That(actualDiff.RatingHash, Is.EqualTo(expectedDiff.RatingHash));
+                Assert.That(actualDiff.SourceFileSha256, Is.EqualTo(expectedDiff.SourceFileSha256));
+                Assert.That(actualDiff.BmsMd5, Is.EqualTo(expectedDiff.BmsMd5));
                 Assert.That(actualDiff.OverallDifficulty, Is.EqualTo(expectedDiff.OverallDifficulty));
                 Assert.That(actualDiff.StarRating, Is.EqualTo(expectedDiff.StarRating));
-                Assert.That(actualDiff.StarRatingNC, Is.EqualTo(expectedDiff.StarRatingNC));
-                Assert.That(actualDiff.StarRatingHT, Is.EqualTo(expectedDiff.StarRatingHT));
                 Assert.That(actualDiff.BgFile, Is.EqualTo(expectedDiff.BgFile));
                 Assert.That(actualDiff.BackgroundEntryName, Is.EqualTo(expectedDiff.BackgroundEntryName));
                 Assert.That(actualDiff.NumberRowEnabled, Is.EqualTo(expectedDiff.NumberRowEnabled));
@@ -521,6 +688,7 @@ namespace OpenRT.Tests.Storage
                 Length = length,
                 WriteTicks = writeTicks,
                 SetKey = setKey,
+                ReaderSpec = ChartReading.ReaderFor(ChartReading.FormatRtm),
                 AudioEntryName = "audio.mp3",
                 BackgroundEntryName = "bg.jpg",
                 Meta = new BeatmapMeta

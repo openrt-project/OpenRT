@@ -97,7 +97,10 @@ namespace OpenRT.Library.OsuLazer
                     offset is >= short.MinValue and <= short.MaxValue ? (short)offset : (short)0,
                     set.DynamicApi.Get<DateTimeOffset?>("DateAdded") ?? DateTimeOffset.UnixEpoch,
                     mania, ReadFiles(files, ref leftOut));
-                if (!known.TryGetValue(read.Id, out string? mark) || mark != read.ComputeMark()) list.Add(read);
+                string computedMark = read.ComputeMark();
+                if (!known.TryGetValue(read.Id, out string? mark)
+                    || (mark != computedMark && mark != LazerSet.StampToHex(LazerSet.StampOf(computedMark))))
+                    list.Add(read);
                 gone.Remove(read.Id);
             }
             list.Finish([.. gone], total, leftOut);

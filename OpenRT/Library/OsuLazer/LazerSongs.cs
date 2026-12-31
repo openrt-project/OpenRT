@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -62,6 +63,26 @@ namespace OpenRT.Library.OsuLazer
             }
             writer.Flush();
             return Convert.ToHexStringLower(SHA256.HashData(content.GetBuffer().AsSpan(0, (int)content.Length)));
+        }
+
+        /// <summary>
+        /// Derives the non-zero 64-bit <c>map_sets.stamp</c> stored in SQLite from a 64-character hex mark returned by
+        /// <see cref="ComputeMark"/> (or a 16-character stamp hex prefix).
+        /// </summary>
+        internal static long StampOf(string mark)
+        {
+            Span<byte> prefix = stackalloc byte[8];
+            Convert.FromHexString(mark.AsSpan(0, 16), prefix, out _, out _);
+            long stamp = BinaryPrimitives.ReadInt64LittleEndian(prefix);
+            return stamp == 0 ? 1L : stamp;
+        }
+
+        /// <summary>Formats a non-zero <c>map_sets.stamp</c> back as the 16-character lowercase hex mark prefix.</summary>
+        internal static string StampToHex(long stamp)
+        {
+            Span<byte> bytes = stackalloc byte[8];
+            BinaryPrimitives.WriteInt64LittleEndian(bytes, stamp);
+            return Convert.ToHexStringLower(bytes);
         }
     }
 

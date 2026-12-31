@@ -131,7 +131,7 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
-        public void AnUnreadableSongIsRememberedUntilItOrTheGameChanges()
+        public void AnUnreadableSongIsRememberedUntilItOrItsFormatReaderChanges()
         {
             string broken = Path.Combine(folder.Beatmaps, "broken.rtm");
             File.WriteAllText(broken, "not a zip");
@@ -139,20 +139,29 @@ namespace OpenRT.Tests.Library
             Directory.CreateDirectory(bare);
             File.WriteAllText(Path.Combine(bare, "chart.osu"), "not a chart");
 
-            Assert.That(folder.Load(out var first, "build-1"), Is.Empty);
+            static ChartReaderSpec Bump(string bumpedFormat, int rev, string format)
+            {
+                var spec = ChartReading.ReaderFor(format);
+                return format == bumpedFormat ? spec with { Revision = rev } : spec;
+            }
+
+            Assert.That(folder.Load(out var first), Is.Empty);
             Assert.That(first, Has.Count.EqualTo(2));
-            folder.Load(out var second, "build-1");
+            folder.Load(out var second);
             Assert.That(second, Is.Empty);
 
-            folder.Load(out var updated, "build-2");
-            Assert.That(updated, Is.EquivalentTo(first), "a newer build may read what an older one could not");
+            folder.Load(out var rtmUpdated, format => Bump(ChartReading.FormatRtm, 1, format));
+            Assert.That(rtmUpdated, Is.EqualTo(new[] { broken }), "bumping rtm retries only broken.rtm");
+
+            folder.Load(out var osuUpdated, format => Bump(ChartReading.FormatOsu, 1, format));
+            Assert.That(osuUpdated, Is.EquivalentTo(new[] { broken, bare }), "rtm reverted to rev 0 and osu advanced to rev 1");
 
             folder.Rtm("broken", "Mended");
-            Assert.That(Titles(folder.Load(out var mended, "build-2")), Is.EqualTo(new[] { "Mended" }));
+            Assert.That(Titles(folder.Load(out var mended, format => Bump(ChartReading.FormatOsu, 1, format))), Is.EqualTo(new[] { "Mended" }));
             Assert.That(mended, Is.EqualTo(new[] { broken }));
 
             File.Delete(Path.Combine(bare, "chart.osu"));
-            folder.Load(out _, "build-2");
+            folder.Load(out _, format => Bump(ChartReading.FormatOsu, 1, format));
             Assert.That(folder.Query<long>("SELECT COUNT(*) FROM map_sets"), Is.EqualTo(1), "nothing is kept of an unreadable song that is gone");
         }
 
@@ -282,21 +291,69 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
-        public void SongFoldersAndOszArchivesAreReadAgainByAnotherBuild()
+        public void ChangingOneFormatReaderOnlyInvalidatesSetsOfThatFormat()
         {
             folder.OneOfEveryKind();
-            folder.Load(out _, "build-1");
+            folder.StepFolder("steps", "Steps");
 
-            folder.Load(out var read, "build-2");
+            var revisions = new Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                [ChartReading.FormatRtm] = ChartReading.RtmRevision,
+                [ChartReading.FormatOrtm] = ChartReading.OrtmRevision,
+                [ChartReading.FormatOsu] = ChartReading.OsuRevision,
+                [ChartReading.FormatStep] = ChartReading.StepRevision,
+                [ChartReading.FormatBms] = ChartReading.BmsRevision
+            };
+            ChartReaderSpec Active(string format) => new(format, ChartReading.Version, revisions[format]);
 
-            Assert.That(read.Select(Path.GetFileName), Is.EquivalentTo(new[] { "unpacked", "mania", "measures", "zipped.osz" }));
+            folder.Load(out var initial, Active);
+            Assert.That(initial, Has.Count.EqualTo(7));
+
+            // Restart with unchanged readers rereads 0 songs.
+            folder.Load(out var restart, Active);
+            Assert.That(restart, Is.Empty);
+
+            // Bumping BMS rereads only the BMS set.
+            revisions[ChartReading.FormatBms]++;
+            folder.Load(out var bmsRead, Active);
+            Assert.That(bmsRead.Select(Path.GetFileName), Is.EqualTo(new[] { "measures" }));
+
+            // Bumping Step rereads only the Step set.
+            revisions[ChartReading.FormatStep]++;
+            folder.Load(out var stepRead, Active);
+            Assert.That(stepRead.Select(Path.GetFileName), Is.EqualTo(new[] { "steps" }));
+
+            // Bumping Osu rereads only the .osu folder and .osz archive.
+            revisions[ChartReading.FormatOsu]++;
+            folder.Load(out var osuRead, Active);
+            Assert.That(osuRead.Select(Path.GetFileName), Is.EquivalentTo(new[] { "mania", "zipped.osz" }));
+
+            // Bumping Rtm rereads only the .rtm archive and extracted folder.
+            revisions[ChartReading.FormatRtm]++;
+            folder.Load(out var rtmRead, Active);
+            Assert.That(rtmRead.Select(Path.GetFileName), Is.EquivalentTo(new[] { "typed.rtm", "unpacked" }));
+
+            // Bumping Ortm rereads only the .ortm archive.
+            revisions[ChartReading.FormatOrtm]++;
+            folder.Load(out var ortmRead, Active);
+            Assert.That(ortmRead.Select(Path.GetFileName), Is.EqualTo(new[] { "packed.ortm" }));
+
+            // Another restart with the updated revisions rereads 0 songs.
+            folder.Load(out var settled, Active);
+            Assert.That(settled, Is.Empty);
         }
 
         [Test]
-        public void AnOszArchiveKeptFromAnEarlierBuildIsListedAsItsChartsSayNow()
+        public void AnOszArchiveKeptFromAnEarlierReaderIsReadAgainWhenOsuReaderAdvances()
         {
             folder.Osz("zipped", "Zipped");
-            folder.Load(out _, "build-1");
+            static ChartReaderSpec OsuRev(int rev, string format)
+            {
+                var spec = ChartReading.ReaderFor(format);
+                return format == ChartReading.FormatOsu ? spec with { Revision = rev } : spec;
+            }
+
+            folder.Load(out _, f => OsuRev(0, f));
             // As a build that read an 8 key chart its own way left it.
             using (var database = OpenRtDatabase.Open(folder.Root))
                 database.ExecuteWriteTransaction((connection, transaction) =>
@@ -307,8 +364,8 @@ namespace OpenRT.Tests.Library
                     command.ExecuteNonQuery();
                 });
 
-            var kept = folder.Load(out var none, "build-1").Single().Difficulties.Single();
-            var again = folder.Load(out var read, "build-2").Single().Difficulties.Single();
+            var kept = folder.Load(out var none, f => OsuRev(0, f)).Single().Difficulties.Single();
+            var again = folder.Load(out var read, f => OsuRev(1, f)).Single().Difficulties.Single();
 
             Assert.That(none, Is.Empty);
             Assert.That(kept.Keymode.Label, Is.EqualTo("7K+1"));
@@ -483,13 +540,13 @@ namespace OpenRT.Tests.Library
         {
             string path = folder.Rtm("typed", "Typed");
             Convert(folder.Load(out _));
-            string hash = folder.Query<string>("SELECT chart_hash FROM charts");
+            string hash = folder.Query<string>("SELECT lower(hex(chart_hash)) FROM charts");
             Assert.That(hash, Does.Match("^[0-9a-f]{64}$"));
 
             File.Move(path, path + ".away");
             Convert(folder.Load(out _));
 
-            Assert.That(folder.Query<string>("SELECT chart_hash FROM charts"), Is.EqualTo(hash));
+            Assert.That(folder.Query<string>("SELECT lower(hex(chart_hash)) FROM charts"), Is.EqualTo(hash));
             File.Move(path + ".away", path);
             Assert.That(folder.Load(out var read).Single().Difficulties.Single().ChartHash, Is.EqualTo(hash));
             Assert.That(read, Is.Empty);
@@ -519,36 +576,37 @@ namespace OpenRT.Tests.Library
             string path = folder.Osz("zipped", "Zipped");
             byte[] original = File.ReadAllBytes(path);
             DateTime written = File.GetLastWriteTimeUtc(path);
+            static Func<string, ChartReaderSpec> Specs(string version) => format => new ChartReaderSpec(format, version, 0);
 
-            folder.Load(out _, "build-1");
-            Assert.That(folder.Query<string>("SELECT read_by FROM map_sets"), Is.EqualTo("build-1"));
+            folder.Load(out _, Specs("build-1"));
+            Assert.That(folder.Query<string>("SELECT cr.version FROM map_sets ms JOIN chart_readers cr ON cr.reader_key = ms.reader_key"), Is.EqualTo("build-1"));
 
             // Mark the archive Missing, then bring back an unreadable copy with identical length and timestamp.
             File.Move(path, path + ".away");
-            folder.Load(out _, "build-1");
+            folder.Load(out _, Specs("build-1"));
             Assert.That(folder.Query<long>("SELECT state FROM map_sets"), Is.EqualTo((long)StoredSongState.Missing));
 
             File.WriteAllBytes(path, new byte[original.Length]);
             File.SetLastWriteTimeUtc(path, written);
 
-            var kept = folder.Load(out var failedRead, "build-2");
+            var kept = folder.Load(out var failedRead, Specs("build-2"));
 
             Assert.That(failedRead, Is.EqualTo(new[] { path }));
             Assert.That(Titles(kept), Is.EqualTo(new[] { "Zipped" }));
             Assert.That(folder.Query<long>("SELECT state FROM map_sets"), Is.EqualTo((long)StoredSongState.Here));
-            Assert.That(folder.Query<string>("SELECT read_by FROM map_sets"), Is.EqualTo("build-1"));
+            Assert.That(folder.Query<string>("SELECT cr.version FROM map_sets ms JOIN chart_readers cr ON cr.reader_key = ms.reader_key"), Is.EqualTo("build-1"));
 
-            // Restoring the valid bytes lets the next scan retry and update to the new build.
+            // Restoring the valid bytes lets the next scan retry and update to the new reader version.
             File.WriteAllBytes(path, original);
             File.SetLastWriteTimeUtc(path, written);
 
-            var retried = folder.Load(out var retryRead, "build-2");
-            folder.Load(out var settled, "build-2");
+            var retried = folder.Load(out var retryRead, Specs("build-2"));
+            folder.Load(out var settled, Specs("build-2"));
 
             Assert.That(retryRead, Is.EqualTo(new[] { path }));
             Assert.That(settled, Is.Empty);
             Assert.That(Titles(retried), Is.EqualTo(new[] { "Zipped" }));
-            Assert.That(folder.Query<string>("SELECT read_by FROM map_sets"), Is.EqualTo("build-2"));
+            Assert.That(folder.Query<string>("SELECT cr.version FROM map_sets ms JOIN chart_readers cr ON cr.reader_key = ms.reader_key"), Is.EqualTo("build-2"));
         }
     }
 }

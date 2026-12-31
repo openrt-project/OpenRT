@@ -141,7 +141,8 @@ namespace OpenRT.Tests.Beatmaps
                 WHERE m.source_path = $p;
                 """;
             cmd.Parameters.AddWithValue("$p", Path.GetFullPath(sourcePath));
-            return (string)(cmd.ExecuteScalar() ?? "");
+            object? value = cmd.ExecuteScalar();
+            return value is byte[] bytes ? Convert.ToHexStringLower(bytes) : "";
         }
 
         [Test]
@@ -654,6 +655,208 @@ namespace OpenRT.Tests.Beatmaps
                 Assert.That(calls, Is.EqualTo(0));
                 Assert.That(Directory.Exists(mapsDir), Is.False);
             }
+        }
+
+        private static string WriteAudioMissingRtm(string path, string title = "No Audio Song")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (File.Exists(path)) File.Delete(path);
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            void Add(string name, string content)
+            {
+                using var w = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
+                w.Write(content);
+            }
+            Add("meta.json",
+                "{\"mapsetId\":\"ms-no-audio\",\"songName\":\"" + title + "\",\"artistName\":\"Studio Beta\",\"mapper\":\"Mapper Beta\"," +
+                "\"audioFile\":\"missing.ogg\",\"timingPoints\":[{\"offset\":0,\"time\":0,\"bpm\":128,\"timeSignature\":[4,4]}]," +
+                "\"difficulties\":[{\"diffId\":\"d-na\",\"name\":\"Hard\",\"filename\":\"song-Hard.rtm.json\"}]}");
+            Add("song-Hard.rtm.json",
+                "{\"diffId\":\"d-na\",\"name\":\"Hard\",\"overallDifficulty\":5.0," +
+                "\"notes\":[{\"key\":\"f\",\"time\":1000,\"type\":\"tap\"}]}");
+            return path;
+        }
+
+        [Test]
+        public void WorkerSkipsPermanentFailureAndRetriesOnFileOrReaderChange()
+        {
+            string rtmPath = Path.GetFullPath(WriteAudioMissingRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "broken-audio.rtm")));
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+            Assert.That(sets, Has.Count.EqualTo(1));
+
+            int firstCalls = 0;
+            using (var worker1 = new OrtmConversionWorker(root, store, converter: (src, dst) =>
+            {
+                Interlocked.Increment(ref firstCalls);
+                return OrtmConverter.ConvertRtmToOrtm(src, dst);
+            }))
+            {
+                worker1.Start(sets);
+                WaitUntil(() => !worker1.Busy && Volatile.Read(ref firstCalls) == 1, "first failure attempt");
+                Assert.That(worker1.Converted, Is.EqualTo(0));
+            }
+
+            var state = store.GetConversionStates()[rtmPath];
+            var info = new FileInfo(rtmPath);
+            Assert.That(state.ConvertedOrtmPath, Is.EqualTo(""));
+            Assert.That(state.ConvertedLength, Is.EqualTo(info.Length));
+            Assert.That(state.ConvertedWriteTicks, Is.EqualTo(info.LastWriteTimeUtc.Ticks));
+            Assert.That(state.ConvertedReaderKey, Is.EqualTo(store.TryGetReaderKey(ChartReading.ReaderFor(ChartReading.FormatRtm))));
+
+            // Second launch skips the known permanent failure without invoking the converter.
+            int secondCalls = 0;
+            using (var worker2 = new OrtmConversionWorker(root, store, converter: (src, dst) =>
+            {
+                Interlocked.Increment(ref secondCalls);
+                return OrtmConverter.ConvertRtmToOrtm(src, dst);
+            }))
+            {
+                worker2.Start(sets);
+                Assert.That(worker2.Busy, Is.False);
+                Assert.That(secondCalls, Is.EqualTo(0));
+            }
+
+            // Advancing the rtm reader revision retries the previously failed file.
+            int bumpedReaderCalls = 0;
+            var bumpedSpec = ChartReading.ReaderFor(ChartReading.FormatRtm) with { Revision = ChartReading.RtmRevision + 1 };
+            using (var worker3 = new OrtmConversionWorker(root, store, converter: (src, dst) =>
+            {
+                Interlocked.Increment(ref bumpedReaderCalls);
+                return OrtmConverter.ConvertRtmToOrtm(src, dst);
+            })
+            { ReaderSpec = bumpedSpec })
+            {
+                worker3.Start(sets);
+                WaitUntil(() => !worker3.Busy && Volatile.Read(ref bumpedReaderCalls) == 1, "retry after reader revision bump");
+            }
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedReaderKey, Is.EqualTo(store.TryGetReaderKey(bumpedSpec)));
+
+            // Replacing the broken .rtm with a valid one (new write time / length) retries and succeeds.
+            WriteRtm(rtmPath, title: "Fixed Audio Song", mapsetId: "ms-no-audio");
+            File.SetLastWriteTimeUtc(rtmPath, DateTime.UtcNow.AddSeconds(15));
+            var updatedSets = ChartLibrary.LoadAll(root, store);
+            using (var worker4 = new OrtmConversionWorker(root, store) { ReaderSpec = bumpedSpec })
+            {
+                worker4.Start(updatedSets);
+                WaitUntil(() => !worker4.Busy && worker4.Converted == 1, "conversion after file fix");
+            }
+            var fixedState = store.GetConversionStates()[rtmPath];
+            Assert.That(string.IsNullOrEmpty(fixedState.ConvertedOrtmPath), Is.False);
+            Assert.That(File.Exists(fixedState.ConvertedOrtmPath!), Is.True);
+        }
+
+        [Test]
+        public void WorkerReconvertsStaleOrtmWhenConvertedReaderKeyAdvances()
+        {
+            string rtmPath = Path.GetFullPath(WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "stale-reader.rtm"), title: "Reader Upgrade"));
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+
+            var rev0 = ChartReading.ReaderFor(ChartReading.FormatRtm);
+            var rev1 = rev0 with { Revision = rev0.Revision + 1 };
+
+            using (var worker1 = new OrtmConversionWorker(root, store) { ReaderSpec = rev0 })
+            {
+                worker1.Start(sets);
+                WaitUntil(() => !worker1.Busy && worker1.Converted == 1, "initial rev0 conversion");
+            }
+            long rev0Key = store.TryGetReaderKey(rev0)!.Value;
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedReaderKey, Is.EqualTo(rev0Key));
+
+            // Same reader skips reconversion.
+            int sameCalls = 0;
+            using (var worker2 = new OrtmConversionWorker(root, store, converter: (src, dst) =>
+            {
+                Interlocked.Increment(ref sameCalls);
+                return OrtmConverter.ConvertRtmToOrtm(src, dst);
+            })
+            { ReaderSpec = rev0 })
+            {
+                worker2.Start(sets);
+                Assert.That(worker2.Busy, Is.False);
+                Assert.That(sameCalls, Is.EqualTo(0));
+            }
+
+            // Advanced reader re-converts the .rtm and updates converted_reader_key.
+            int upgradedCalls = 0;
+            using (var worker3 = new OrtmConversionWorker(root, store, converter: (src, dst) =>
+            {
+                Interlocked.Increment(ref upgradedCalls);
+                return OrtmConverter.ConvertRtmToOrtm(src, dst);
+            })
+            { ReaderSpec = rev1 })
+            {
+                worker3.Start(sets);
+                WaitUntil(() => !worker3.Busy && worker3.Converted == 1, "reconversion on reader bump");
+                Assert.That(upgradedCalls, Is.EqualTo(1));
+            }
+            long rev1Key = store.TryGetReaderKey(rev1)!.Value;
+            Assert.That(rev1Key, Is.Not.EqualTo(rev0Key));
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedReaderKey, Is.EqualTo(rev1Key));
+        }
+
+        [Test]
+        public void WorkerDoesNotCacheTransientIoOrAccessFailures()
+        {
+            string rtmPath = Path.GetFullPath(WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "transient.rtm"), title: "Transient Track"));
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+
+            // 1. Thrown IOException (e.g. disk full) is NOT recorded as a permanent failure.
+            int ioCalls = 0;
+            using (var wIo = new OrtmConversionWorker(root, store, converter: (_, _) =>
+            {
+                Interlocked.Increment(ref ioCalls);
+                throw new IOException("No space left on device");
+            }))
+            {
+                wIo.Start(sets);
+                WaitUntil(() => !wIo.Busy && Volatile.Read(ref ioCalls) == 1, "disk full attempt");
+            }
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedOrtmPath, Is.Null);
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedReaderKey, Is.Null);
+
+            // 2. Thrown UnauthorizedAccessException is NOT recorded as a permanent failure.
+            int accessCalls = 0;
+            using (var wAccess = new OrtmConversionWorker(root, store, converter: (_, _) =>
+            {
+                Interlocked.Increment(ref accessCalls);
+                throw new UnauthorizedAccessException("Access to path denied");
+            }))
+            {
+                wAccess.Start(sets);
+                WaitUntil(() => !wAccess.Busy && Volatile.Read(ref accessCalls) == 1, "access denied attempt");
+            }
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedOrtmPath, Is.Null);
+
+            // 3. Returned transient OrtmConvertResult (IsTransientFailure = true) is NOT recorded.
+            int transientResultCalls = 0;
+            using (var wTransient = new OrtmConversionWorker(root, store, converter: (_, _) =>
+            {
+                Interlocked.Increment(ref transientResultCalls);
+                return new OrtmConvertResult(
+                    null,
+                    Array.Empty<OrtmDiagnostic>(),
+                    new[] { new OrtmDiagnostic("ERR_ORTM_IO_FAILED", "sharing violation") })
+                { IsTransientFailure = true };
+            }))
+            {
+                wTransient.Start(sets);
+                WaitUntil(() => !wTransient.Busy && Volatile.Read(ref transientResultCalls) == 1, "transient result attempt");
+            }
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedOrtmPath, Is.Null);
+
+            // 4. Subsequent pass retries and converts successfully.
+            using (var wSuccess = new OrtmConversionWorker(root, store))
+            {
+                wSuccess.Start(sets);
+                WaitUntil(() => !wSuccess.Busy && wSuccess.Converted == 1, "conversion succeeds after transient faults");
+            }
+            Assert.That(string.IsNullOrEmpty(store.GetConversionStates()[rtmPath].ConvertedOrtmPath), Is.False);
         }
     }
 }

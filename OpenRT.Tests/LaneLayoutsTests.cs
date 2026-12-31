@@ -415,7 +415,7 @@ namespace OpenRT.Tests
             var (_, chart) = Chart(SevenOne);
             using var database = OpenRtDatabase.Open(Path.Combine(root, "data"), writable: true);
             var store = new RatingStore(database);
-            var scope = new RatingScope(GameMode.Vsrg, 8, MultiKeyRatingCalculator.DefaultCalcId, version);
+            var scope = RatingScope.For(SevenOne, version);
             var ratings = new ChartRatings
             {
                 ChartHash = chart.ChartHash,
@@ -424,7 +424,7 @@ namespace OpenRT.Tests
                 TimingHash = RatingCache.InputTimingHashOf(chart),
                 At = RatingCache.Rates.Select(rate => new RateRating { Rate = rate, Rr = 14.0, RrStatus = RatingStatus.Rated, Sr = 14.0 }).ToList()
             };
-            store.SaveChanges(scope, new Dictionary<string, ChartRatings> { [RatingCache.KeyOf(chart)] = ratings }, Array.Empty<string>());
+            store.SaveChanges(scope, new Dictionary<string, ChartRatings> { [RatingKey.FromDifficulty(chart).ToHex()] = ratings }, Array.Empty<string>());
 
             using var cache = new RatingCache(store, persist: false);
 
@@ -493,7 +493,6 @@ namespace OpenRT.Tests
             var (_, marked) = Chart(Named(layout));
             using var database = OpenRtDatabase.Open(Path.Combine(root, "data"), writable: true);
             var store = new RatingStore(database);
-            var scope = new RatingScope(GameMode.Vsrg, 8, MultiKeyRatingCalculator.DefaultCalcId, MultiKeyRatingCalculator.DefaultCalcVersion);
             ChartRatings Skilled(double stream) => new()
             {
                 ChartHash = plain.ChartHash,
@@ -503,10 +502,8 @@ namespace OpenRT.Tests
                     Skillsets = new SkillsetRatings(stream, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
                 }).ToList()
             };
-            var saved = new Dictionary<string, ChartRatings>();
-            saved[RatingCache.KeyOf(plain)] = Skilled(10.0);
-            saved[RatingCache.KeyOf(marked)] = Skilled(12.0);
-            store.SaveChanges(scope, saved, Array.Empty<string>());
+            store.SaveChanges(RatingScope.For(EightK), new Dictionary<string, ChartRatings> { [RatingCache.KeyOf(plain)] = Skilled(10.0) }, Array.Empty<string>());
+            store.SaveChanges(RatingScope.For(Named(layout)), new Dictionary<string, ChartRatings> { [RatingCache.KeyOf(marked)] = Skilled(12.0) }, Array.Empty<string>());
             var provider = new RatingStoreSkillsetProvider(store);
             double Stream(BeatmapDifficulty chart, KeymodeKey page) =>
                 provider.GetSkillsets(chart.ChartHash, chart.RatingHash, page, rate, 95.0)!.Single(value => value.Label == ProfileSkillsetLabels.Stream).Value;

@@ -37,12 +37,13 @@ namespace OpenRT.Formats
 
             var warnings = new List<OrtmDiagnostic>();
             var errors = new List<OrtmDiagnostic>();
+            bool transient = false;
 
-            return WithOpenedRtm(rtmArchivePath, long.MaxValue, errors, (metaRoot, files) =>
+            return WithOpenedRtm(rtmArchivePath, long.MaxValue, errors, ref transient, (metaRoot, files) =>
                     ParseOpenedRtm(metaRoot, files, warnings, errors) is { } parsed
                         ? WriteConvertedOrtm(outputOrtmPath, parsed, warnings, errors)
                         : null)
-                ?? new OrtmConvertResult(null, warnings, errors);
+                ?? new OrtmConvertResult(null, warnings, errors) { IsTransientFailure = transient };
         }
 
         /// <summary>
@@ -63,8 +64,9 @@ namespace OpenRT.Formats
             var errors = new List<OrtmDiagnostic>();
             var none = Array.Empty<(string, string)>();
             var noneRefused = Array.Empty<(string, OrtmDiagnostic)>();
+            bool transient = false;
 
-            return WithOpenedRtm(rtmArchivePath, maxJsonBytes, errors, (metaRoot, files) =>
+            return WithOpenedRtm(rtmArchivePath, maxJsonBytes, errors, ref transient, (metaRoot, files) =>
                 {
                     if (StatedJsonBytes(metaRoot, files) is var stated && stated > maxJsonBytes)
                     {
@@ -132,7 +134,11 @@ namespace OpenRT.Formats
         // Opens the archive and its meta.json, and hands both to read while they are open. Null when the archive or its
         // metadata cannot be read or meta.json states more than maxJsonBytes (errors says why), or when read gives nothing.
         private static T? WithOpenedRtm<T>(
-            string rtmArchivePath, long maxJsonBytes, List<OrtmDiagnostic> errors, Func<JsonElement?, ISongFiles, T?> read)
+            string rtmArchivePath,
+            long maxJsonBytes,
+            List<OrtmDiagnostic> errors,
+            ref bool isTransient,
+            Func<JsonElement?, ISongFiles, T?> read)
             where T : class
         {
             ISongFiles files;
@@ -140,39 +146,54 @@ namespace OpenRT.Formats
             {
                 files = SongFiles.OpenArchive(rtmArchivePath);
             }
-            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
             {
                 errors.Add(new OrtmDiagnostic("ERR_ORTM_PACKAGE_INVALID", $"Failed to open .rtm archive: {ex.Message}"));
                 return null;
             }
-
-            using (files)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                JsonDocument? metaDoc = null;
-                if (FindEntry(files, "meta.json") is { } metaEntry)
-                {
-                    if (metaEntry.Length > maxJsonBytes)
-                    {
-                        errors.Add(TooMuchJson(metaEntry.Length, maxJsonBytes));
-                        return null;
-                    }
-                    if (!TryParseZipJson(metaEntry, out metaDoc, out string? parseError) || metaDoc == null)
-                    {
-                        errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", $"Failed to parse meta.json: {parseError}"));
-                        return null;
-                    }
-                    if (metaDoc.RootElement.ValueKind != JsonValueKind.Object)
-                    {
-                        metaDoc.Dispose();
-                        errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", "meta.json root must be a JSON object."));
-                        return null;
-                    }
-                }
+                isTransient = true;
+                errors.Add(new OrtmDiagnostic("ERR_ORTM_IO_FAILED", $"Failed to open .rtm archive: {ex.Message}"));
+                return null;
+            }
 
-                using (metaDoc)
+            try
+            {
+                using (files)
                 {
-                    return read(metaDoc?.RootElement, files);
+                    JsonDocument? metaDoc = null;
+                    if (FindEntry(files, "meta.json") is { } metaEntry)
+                    {
+                        if (metaEntry.Length > maxJsonBytes)
+                        {
+                            errors.Add(TooMuchJson(metaEntry.Length, maxJsonBytes));
+                            return null;
+                        }
+                        if (!TryParseZipJson(metaEntry, out metaDoc, out string? parseError) || metaDoc == null)
+                        {
+                            errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", $"Failed to parse meta.json: {parseError}"));
+                            return null;
+                        }
+                        if (metaDoc.RootElement.ValueKind != JsonValueKind.Object)
+                        {
+                            metaDoc.Dispose();
+                            errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", "meta.json root must be a JSON object."));
+                            return null;
+                        }
+                    }
+
+                    using (metaDoc)
+                    {
+                        return read(metaDoc?.RootElement, files);
+                    }
                 }
+            }
+            catch (Exception ex) when ((ex is IOException && ex is not EndOfStreamException) || ex is UnauthorizedAccessException)
+            {
+                isTransient = true;
+                errors.Add(new OrtmDiagnostic("ERR_ORTM_IO_FAILED", $"Failed to read .rtm archive: {ex.Message}"));
+                return null;
             }
         }
 
@@ -353,10 +374,15 @@ namespace OpenRT.Formats
                 OrtmPackage.Write(outputOrtmPath, parsed.Map, package);
                 return new OrtmConvertResult(parsed.Map, warnings, errors);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException)
             {
                 errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
                 return new OrtmConvertResult(null, warnings, errors);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                errors.Add(new OrtmDiagnostic("ERR_ORTM_IO_FAILED", ex.Message));
+                return new OrtmConvertResult(null, warnings, errors) { IsTransientFailure = true };
             }
         }
 
@@ -1435,7 +1461,7 @@ namespace OpenRT.Formats
                 using var reader = new StreamReader(new MemoryStream(rawBytes, writable: false), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
                 text = WithWholeCharacters(reader.ReadToEnd());
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException)
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
             {
                 error = ex.Message;
                 return false;

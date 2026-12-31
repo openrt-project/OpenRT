@@ -129,6 +129,16 @@ namespace OpenRT.Tests.Library
             return folder;
         }
 
+        public string StepFolder(string name, string title)
+        {
+            string folder = Path.Combine(External, name);
+            Directory.CreateDirectory(folder);
+            Write(Path.Combine(folder, "song.sm"),
+                $"#TITLE:{title};\n#ARTIST:Artist;\n#MUSIC:audio.ogg;\n#BPMS:0.000=120.000;\n#NOTES:\n     dance-single:\n     :\n     Hard:\n     8:\n     0,0,0,0,0:\n1000\n0100\n0010\n0001\n;\n");
+            Write(Path.Combine(folder, "audio.ogg"), "a");
+            return folder;
+        }
+
         public string ExtractedFolder(string name, string title)
         {
             string folder = Path.Combine(Extracted, name);
@@ -151,13 +161,13 @@ namespace OpenRT.Tests.Library
         }
 
         /// <summary>Loads the library and reports the paths of the songs it had to read.</summary>
-        public List<BeatmapSet> Load(out List<string> read, string? readBy = null)
+        public List<BeatmapSet> Load(out List<string> read, Func<string, ChartReaderSpec>? readerSpecs = null)
         {
             var paths = new List<string>();
             using var database = OpenRtDatabase.Open(Root);
-            using var library = readBy == null
+            using var library = readerSpecs == null
                 ? new SongLibrary(Root, new LibraryStore(database)) { Reading = paths.Add }
-                : new SongLibrary(Root, new LibraryStore(database)) { Reading = paths.Add, ReadBy = readBy };
+                : new SongLibrary(Root, new LibraryStore(database)) { Reading = paths.Add, ReaderSpecs = readerSpecs };
             var sets = library.Load();
             read = paths;
             return sets;
