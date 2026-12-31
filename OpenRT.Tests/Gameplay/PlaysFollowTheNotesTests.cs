@@ -168,7 +168,7 @@ namespace OpenRT.Tests.Gameplay
             game.ShowResults();
             game.Saved();
 
-            TickJudgeWindows windows = TickJudgeWindows.FromScoreProcessor(new ScoreProcessor { OverallDifficulty = judged });
+            TickJudgeWindows windows = TickJudgeWindows.FromScoreProcessor(new ScoreProcessor { OfficialRtMode = true, OverallDifficulty = judged });
             Assert.That(OrtrPackage.Read(game.ReplayFiles.Single()).Replay.WindowsTicks,
                 Is.EqualTo(new[] { windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, windows.Miss }));
         }
