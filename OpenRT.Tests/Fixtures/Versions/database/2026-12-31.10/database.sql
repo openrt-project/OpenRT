@@ -96,7 +96,8 @@ CREATE TABLE chart_notes (
 
 CREATE TABLE chart_state (
     chart_hash BLOB NOT NULL PRIMARY KEY,
-    audio_offset_ms INTEGER NOT NULL DEFAULT 0
+    audio_offset_ms INTEGER NOT NULL DEFAULT 0,
+    CHECK (length(chart_hash) = 32)
 ) STRICT, WITHOUT ROWID;
 
 

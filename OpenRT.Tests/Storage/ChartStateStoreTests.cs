@@ -150,12 +150,27 @@ namespace OpenRT.Tests.Storage
             using (var db = OpenRtDatabase.Open(root))
             {
                 var store = new ChartStateStore(db);
+                Assert.That(ChartStateStore.NormalizeChartHash(null), Is.Null);
+                Assert.That(ChartStateStore.NormalizeChartHash("aabbccdd"), Is.Null);
+                Assert.That(ChartStateStore.NormalizeChartHash(HashA + "00"), Is.Null);
+                Assert.That(ChartStateStore.NormalizeChartHash(HashA.ToUpperInvariant()), Is.EqualTo(HashA));
+
                 Assert.That(store.TrySetAudioOffset(null, 10), Is.False);
                 Assert.That(store.TrySetAudioOffset("", 10), Is.False);
                 Assert.That(store.TrySetAudioOffset("abc", 10), Is.False);
+                Assert.That(store.TrySetAudioOffset("aabbccdd", 10), Is.False);
                 Assert.That(store.TrySetAudioOffset("not-hex!", 10), Is.False);
+                Assert.That(store.GetAudioOffset("aabbccdd"), Is.EqualTo(0));
                 Assert.That(store.GetAudioOffset("not-hex!"), Is.EqualTo(0));
                 Assert.That(store.TrySetAudioOffset(HashA, 10), Is.True);
+
+                Assert.That(() => db.ExecuteWriteTransaction((conn, tx) =>
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = "INSERT INTO chart_state (chart_hash, audio_offset_ms) VALUES (X'aabbccdd', 5);";
+                    cmd.ExecuteNonQuery();
+                }), Throws.TypeOf<Microsoft.Data.Sqlite.SqliteException>());
             }
 
             using var ro = OpenRtDatabase.Open(root, writable: false);

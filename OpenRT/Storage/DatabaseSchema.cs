@@ -368,7 +368,8 @@ namespace OpenRT.Storage
             new UpgradeStep(2026123109, """
                 CREATE TABLE chart_state (
                     chart_hash BLOB NOT NULL PRIMARY KEY,
-                    audio_offset_ms INTEGER NOT NULL DEFAULT 0
+                    audio_offset_ms INTEGER NOT NULL DEFAULT 0,
+                    CHECK (length(chart_hash) = 32)
                 ) STRICT, WITHOUT ROWID;
                 """)
         ]);
@@ -505,7 +506,8 @@ namespace OpenRT.Storage
 
             CREATE TABLE chart_state (
                 chart_hash BLOB NOT NULL PRIMARY KEY,
-                audio_offset_ms INTEGER NOT NULL DEFAULT 0
+                audio_offset_ms INTEGER NOT NULL DEFAULT 0,
+                CHECK (length(chart_hash) = 32)
             ) STRICT, WITHOUT ROWID;
 
 

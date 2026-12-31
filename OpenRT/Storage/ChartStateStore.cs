@@ -20,6 +20,8 @@ namespace OpenRT.Storage
         public const int MaxAudioOffsetMs = 500;
         public const int CoarseStepMs = 5;
         public const int FineStepMs = 1;
+        public const int ChartHashByteLength = 32;
+        public const int ChartHashHexLength = ChartHashByteLength * 2;
 
         private const string UpsertOffsetSql =
             "INSERT INTO chart_state (chart_hash, audio_offset_ms) VALUES ($chart_hash, $audio_offset_ms) " +
@@ -56,7 +58,7 @@ namespace OpenRT.Storage
             return Texts.Common.TimeMilliseconds(number);
         }
 
-        /// <summary>Normalizes a valid non-empty hex chart hash to lowercase, or returns null when absent or malformed.</summary>
+        /// <summary>Normalizes a valid 64-character hex SHA-256 chart hash to lowercase, or returns null when absent or malformed.</summary>
         public static string? NormalizeChartHash(string? chartHash)
         {
             if (!TryHexToBlob(chartHash, out byte[] blob))
@@ -75,7 +77,7 @@ namespace OpenRT.Storage
             while (reader.Read())
             {
                 string hex = LibraryStore.BlobToHex(reader, 0);
-                if (hex.Length == 0) continue;
+                if (hex.Length != ChartHashHexLength) continue;
                 int offset = ClampAudioOffset((int)Math.Clamp(reader.GetInt64(1), int.MinValue, int.MaxValue));
                 if (offset != 0) offsets[hex] = offset;
             }
@@ -147,12 +149,12 @@ namespace OpenRT.Storage
             if (string.IsNullOrWhiteSpace(hex))
                 return false;
             string trimmed = hex.Trim();
-            if (trimmed.Length == 0 || (trimmed.Length & 1) != 0)
+            if (trimmed.Length != ChartHashHexLength)
                 return false;
             try
             {
                 blob = Convert.FromHexString(trimmed);
-                return blob.Length > 0;
+                return blob.Length == ChartHashByteLength;
             }
             catch (FormatException)
             {
