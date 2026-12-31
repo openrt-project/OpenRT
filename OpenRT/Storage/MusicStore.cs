@@ -15,11 +15,12 @@ namespace OpenRT.Storage
     /// </summary>
     public sealed record SongRef(string Key, string Title, string Artist)
     {
-        public static SongRef Of(BeatmapSet set)
+        /// <summary>The song of <paramref name="difficulty"/>, or the set's own without one.</summary>
+        public static SongRef Of(BeatmapSet set, BeatmapDifficulty? difficulty = null)
         {
             ArgumentNullException.ThrowIfNull(set);
             // meta.json can hold an explicit null, which the title and artist columns refuse.
-            return new SongRef(set.SetKey, set.Meta.SongName ?? "", set.Meta.ArtistName ?? "");
+            return new SongRef(set.SongKeyOf(difficulty), set.TitleOf(difficulty) ?? "", set.ArtistOf(difficulty) ?? "");
         }
     }
 
@@ -259,7 +260,8 @@ namespace OpenRT.Storage
         /// <summary>
         /// Finds the remembered songs whose key the library no longer lists but that it has under another one. Only a set
         /// without an online id changes its key when it is renamed, so only such a set can be the new home; it is taken when
-        /// it alone has the song's title and artist and has no history of its own.
+        /// it alone has the song's title and artist and has no history of its own. A set of several songs is one home for
+        /// each of them (<see cref="BeatmapSet.SongKeyOf"/>).
         /// </summary>
         /// <param name="songs">The remembered songs, as <see cref="LoadSongs"/> gives them.</param>
         /// <param name="sets">The whole library; a partly loaded one would make present songs look renamed.</param>
@@ -279,12 +281,24 @@ namespace OpenRT.Storage
             foreach (var set in sets)
             {
                 if (songs.ContainsKey(set.SetKey)) listed.Add(set.SetKey);
+                Name(set, null);
+                foreach (var difficulty in set.Difficulties)
+                {
+                    if (BeatmapSet.SongIdOf(difficulty).Length == 0) continue;
+                    string key = set.SongKeyOf(difficulty);
+                    if (songs.ContainsKey(key)) listed.Add(key);
+                    Name(set, difficulty);
+                }
+            }
+
+            void Name(BeatmapSet set, BeatmapDifficulty? difficulty)
+            {
                 // A set without a key cannot be named by likes or the queue, so nothing moves to it.
-                if (string.IsNullOrEmpty(set.SetKey) || !string.IsNullOrEmpty(set.Meta.MapsetId) || string.IsNullOrEmpty(set.Meta.SongName)) continue;
-                var name = (set.Meta.SongName, set.Meta.ArtistName ?? "");
-                if (!wanted.Contains(name)) continue;
+                if (string.IsNullOrEmpty(set.SetKey) || !string.IsNullOrEmpty(set.Meta.MapsetId) || string.IsNullOrEmpty(set.TitleOf(difficulty))) return;
+                var name = (set.TitleOf(difficulty), set.ArtistOf(difficulty) ?? "");
+                if (!wanted.Contains(name)) return;
                 if (!byName.TryGetValue(name, out var keys)) byName[name] = keys = new HashSet<string>(StringComparer.Ordinal);
-                keys.Add(set.SetKey);
+                keys.Add(set.SongKeyOf(difficulty));
             }
 
             var claims = new Dictionary<string, List<SongState>>(StringComparer.Ordinal);

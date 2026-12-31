@@ -61,8 +61,8 @@ namespace OpenRT.UI.Screens
         public Action OpenProfile { get; init; } = () => { };
         public Action Import { get; init; } = () => { };
 
-        /// <summary>Selects the set in song select, leaving the music screen.</summary>
-        public Action<BeatmapSet> PlayMap { get; init; } = _ => { };
+        /// <summary>Selects a difficulty of the song in song select, leaving the music screen.</summary>
+        public Action<MusicSong> PlayMap { get; init; } = _ => { };
 
         /// <summary>Up next was cleared; the argument brings it back.</summary>
         public Action<Action> Cleared { get; init; } = _ => { };
@@ -425,13 +425,16 @@ namespace OpenRT.UI.Screens
             (string, BeatmapSet, long)? now = player.CurrentSong is { } song
                 ? (song.Key, song.Set, ClampMilliseconds(player.LengthMs))
                 : null;
+            string songId = BeatmapSet.SongIdOf(player.CurrentSong?.Difficulty);
             if (now != densityFor)
             {
                 // The same song at another length, as when the music's length replaces the chart's, keeps its bars until the
                 // new ones are read.
                 if (now?.Item1 != densityFor?.Key) density = null;
                 densityFor = now;
-                densityTask = densityFor is { } target ? densities.GetAsync(target.Set, MusicView.DensityBars, target.Length) : null;
+                densityTask = densityFor is { } target
+                    ? densities.GetAsync(target.Set, MusicView.DensityBars, target.Length, songId: songId)
+                    : null;
             }
             if (densityTask is { IsCompleted: true } done)
             {
@@ -956,7 +959,7 @@ namespace OpenRT.UI.Screens
 
         private void PlayMap()
         {
-            if (player.CurrentSong is { } song) environment.PlayMap(song.Set);
+            if (player.CurrentSong is { } song) environment.PlayMap(song);
         }
 
         private void LikeCurrent()
@@ -1048,7 +1051,7 @@ namespace OpenRT.UI.Screens
                     ClickRow(shot, hit);
                     break;
                 case MusicHitKind.PlayMap:
-                    if (shot.Model.Now is { } playing && player.Library?.Find(playing.Key) is { } song) environment.PlayMap(song.Set);
+                    if (shot.Model.Now is { } playing && player.Library?.Find(playing.Key) is { } song) environment.PlayMap(song);
                     break;
                 case MusicHitKind.Like:
                     if (shot.Model.Now is { } heard) player.ToggleLike(heard.Key);

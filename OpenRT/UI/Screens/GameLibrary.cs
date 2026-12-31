@@ -262,6 +262,7 @@ namespace OpenRT
 
             // Selecting a chart in the list switches to it (music, background, info); a reload keeps the current chart.
             var playing = ReadAgain(sets, currentBeatmapSet, currentDifficulty)?.Set;
+            string resumeSongId = BeatmapSet.SongIdOf(currentDifficulty);
             // The chart chosen a moment ago may not have loaded yet, so it is not always the one playing.
             bool kept = dropped == null
                 && (currentBeatmapSet == null || sets.Contains(currentBeatmapSet))
@@ -313,16 +314,17 @@ namespace OpenRT
             // Shown as it was made though the question has changed, or ratings or mods changed since the rows were made: their
             // re-sort ran on the rows before these or is dropped with them.
             if (!asAsked || library.RatingChanges != ratingChanges) RefreshSearch();
-            if (resumeAt is double position && previewWanted is { } wanted && ReferenceEquals(wanted.Set, playing))
+            if (resumeAt is double position && previewWanted is { } wanted && ReferenceEquals(wanted.Set, playing)
+                && BeatmapSet.SongIdOf(wanted.Difficulty) == resumeSongId)
             {
                 // The refreshed song reopens its music without waiting for the selection delay, then seeks to where it was.
-                previewResume = (wanted.Set, position, resumePaused);
+                previewResume = (wanted.Set, resumeSongId, position, resumePaused);
                 previewDebounce.Cancel();
                 previewWanted = null;
                 int generation = Volatile.Read(ref previewGeneration);
                 Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic: false, keepsMix: false));
             }
-            else if (resumeAt is double switchedAt && currentBeatmapSet == playing && currentTrack != null)
+            else if (resumeAt is double switchedAt && currentBeatmapSet == playing && BeatmapSet.SongIdOf(currentDifficulty) == resumeSongId && currentTrack != null)
             {
                 currentTrack.CurrentTime = switchedAt;
             }

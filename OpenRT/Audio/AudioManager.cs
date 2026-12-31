@@ -561,8 +561,16 @@ namespace OpenRT.Audio
         /// The track of <paramref name="set"/>'s music, decoded as its chart times expect it; null when there is none to open.
         /// The first call for a set may read the set's files.
         /// </summary>
-        public AudioTrack? LoadMusic(BeatmapSet set) =>
-            !CanLoad || string.IsNullOrEmpty(set.AudioFilePath) ? null : LoadTrack(set.AudioFilePath, AudioReaders.Of(set));
+        public AudioTrack? LoadMusic(BeatmapSet set) => LoadMusic(set, difficulty: null);
+
+        /// <summary>
+        /// The track of <paramref name="difficulty"/>'s music (or <paramref name="set"/>'s when null), decoded as its chart
+        /// times expect it; null when there is none to open. The first call for a set may read the set's files.
+        /// </summary>
+        public AudioTrack? LoadMusic(BeatmapSet set, BeatmapDifficulty? difficulty) =>
+            !CanLoad || (difficulty == null ? set.AudioFilePath : set.AudioFileOf(difficulty)) is not { Length: > 0 } path
+                ? null
+                : LoadTrack(path, AudioReaders.Of(set));
 
         /// <summary>Opens the files songs are read from; a test puts one that fails in their place.</summary>
         internal Func<string, Stream> OpenSong { get; set; } = SongFiles.OpenShared;

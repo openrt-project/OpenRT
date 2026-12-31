@@ -557,7 +557,7 @@ namespace OpenRT.Tests
             Player.Dispose();
             Set("musicPlayer", new MusicPlayer(new MusicPlayerEnvironment
             {
-                Load = _ => null,
+                Load = (_, _) => null,
                 LoadPlays = () =>
                 {
                     reading.Set();

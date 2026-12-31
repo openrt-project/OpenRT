@@ -19,7 +19,8 @@ namespace OpenRT
     public partial class Game
     {
         /// <summary>What the header player shows while the music player has the music.</summary>
-        private sealed record HeaderSong(BeatmapSet Set, string Title, string Artist, MusicPlayerState State, bool Liked);
+        private sealed record HeaderSong(BeatmapSet Set, BeatmapDifficulty Difficulty, string Title, string Artist, MusicPlayerState State,
+            bool Liked);
 
         private MusicPlayer musicPlayer = null!;
         private MusicScreen musicScreen = null!;
@@ -37,10 +38,11 @@ namespace OpenRT
         {
             musicPlayer = new MusicPlayer(new MusicPlayerEnvironment
             {
-                Load = set =>
+                Load = (set, difficulty) =>
                 {
                     RtmParser.ExtractMedia(set, ChartLibrary.MediaDirectory(dataRoot));
-                    return audioManager.LoadMusic(set);
+                    RtmParser.ExtractSong(set, difficulty, ChartLibrary.MediaDirectory(dataRoot));
+                    return audioManager.LoadMusic(set, difficulty);
                 },
                 // A visual snapshot reads and writes nothing, so its shots do not depend on what was played before.
                 Store = snapshotDirectory == null ? new MusicStore(database, dbWriteQueue) : null,
@@ -110,16 +112,18 @@ namespace OpenRT
         private void SettleMusic()
         {
             // While a newer selection is loading, the track is the song being left; its load settles the music again.
-            if (musicPlayer.IsListening || MusicLoading() || currentTrack is not { } track || currentTrackSetKey is not { } key) return;
+            if (musicPlayer.IsListening || MusicLoading() || currentTrack is not { } track || currentTrackSongKey is not { } key) return;
             bool paused = PausedByPlayer;
-            // A mix is one chart's sounds, not the song listed under this key, so it stays with song select.
-            if (!PlaysSoundMix && musicPlayer.TryAdopt(key, track, paused))
+            // A mix is one chart's sounds and a preview clip is a piece of them, not the song listed under this key, so both
+            // stay with song select.
+            if (!PlaysSoundMix && !PlaysClip && musicPlayer.TryAdopt(key, track, paused))
             {
                 songMusic.Release(track);
                 currentTrack = null;
                 currentTrackSetKey = null;
+                currentTrackSongKey = null;
                 musicHeldSongSelect = false;
-                listeningSelectionKey = SelectedSetKey();
+                listeningSelectionKey = SelectedSongKey();
             }
             else if (musicPlayer.IsWaiting && !songMusic.Paused)
             {
@@ -137,26 +141,28 @@ namespace OpenRT
             musicHeldSongSelect = false;
         }
 
-        private string? SelectedSetKey() => (highlighted?.Set ?? currentBeatmapSet)?.SetKey;
+        private string? SelectedSongKey() =>
+            highlighted is { } shown ? shown.Set.SongKeyOf(shown.Difficulty) : currentBeatmapSet?.SongKeyOf(currentDifficulty);
 
         private void MakeWayForMusicPlayer()
         {
-            listeningSelectionKey = SelectedSetKey();
+            listeningSelectionKey = SelectedSongKey();
             musicHeldSongSelect = false;
             LeaveTrack();
         }
 
         /// <summary>
-        /// Whether a selection of <paramref name="set"/> leaves the music player playing, and remembers the selection when it
-        /// does: it is the one kept before, or the song the player plays, or the music screen is up.
+        /// Whether a selection of this difficulty leaves the music player playing, and remembers the selection when it does: its
+        /// song is the one kept before, or the one the player plays, or the music screen is up.
         /// </summary>
-        private bool KeepListening(BeatmapSet set)
+        private bool KeepListening(BeatmapSet set, BeatmapDifficulty difficulty)
         {
             if (musicPlayer?.IsListening != true) return false;
+            string song = set.SongKeyOf(difficulty);
             // The music screen, the page of maps and the profile page take every key and click, so a selection that moves under them came from an
             // import or a reload.
-            if (musicScreen?.IsOpen != true && !IsProfileOpen && !IsGetMapsOpen && set.SetKey != listeningSelectionKey && set.SetKey != musicPlayer.CurrentKey) return false;
-            listeningSelectionKey = set.SetKey;
+            if (musicScreen?.IsOpen != true && !IsProfileOpen && !IsGetMapsOpen && song != listeningSelectionKey && song != musicPlayer.CurrentKey) return false;
+            listeningSelectionKey = song;
             return true;
         }
 
@@ -188,7 +194,7 @@ namespace OpenRT
                 MusicDeck.Playing => MusicPlayerState.Playing,
                 _ => MusicPlayerState.Paused
             };
-            headerSong = new HeaderSong(song.Set, song.Title, song.Artist, state, musicPlayer.IsLiked(song.Key));
+            headerSong = new HeaderSong(song.Set, song.Difficulty, song.Title, song.Artist, state, musicPlayer.IsLiked(song.Key));
         }
 
         /// <summary>Whether the header player's next button carries on with the queue.</summary>
@@ -197,21 +203,23 @@ namespace OpenRT
 
         private void ToggleHeaderLike()
         {
-            string? key = musicPlayer.IsListening ? musicPlayer.CurrentKey : SelectedSetKey();
+            string? key = musicPlayer.IsListening ? musicPlayer.CurrentKey : SelectedSongKey();
             if (!string.IsNullOrEmpty(key)) musicPlayer.ToggleLike(key);
         }
 
         /// <summary>
-        /// Leaves the music screen with <paramref name="set"/> selected in song select, on the mode tab that has it and without
-        /// a search that would hide it.
+        /// Leaves the music screen with a difficulty of <paramref name="song"/> selected in song select, on the mode tab that
+        /// has it and without a search that would hide it.
         /// </summary>
-        private void ShowInSongSelect(BeatmapSet set)
+        private void ShowInSongSelect(MusicSong song)
         {
             CloseMusic();
-            var listed = loadedBeatmaps.FirstOrDefault(s => s.SetKey == set.SetKey) ?? set;
-            if (listed.Difficulties.Count == 0) return;
-            var target = ChartSearch.FilterDifficulties(listed, keymodeTabs.ActiveKeymode, keymodeTabs.Choices).FirstOrDefault()
-                ?? listed.Difficulties[0];
+            var listed = loadedBeatmaps.FirstOrDefault(s => s.SetKey == song.Set.SetKey) ?? song.Set;
+            var ofSong = listed.Difficulties.Where(d => listed.SongKeyOf(d) == song.Key).ToList();
+            if (ofSong.Count == 0) return;
+            var target = ChartSearch.FilterDifficulties(listed, keymodeTabs.ActiveKeymode, keymodeTabs.Choices)
+                .FirstOrDefault(d => listed.SongKeyOf(d) == song.Key)
+                ?? ofSong[0];
             SelectInSongSelect(listed, target);
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }
@@ -252,7 +260,8 @@ namespace OpenRT
             return new NowPlaying(song.Title, song.Artist, Volatile.Read(ref headerPositionMs), Volatile.Read(ref headerLengthMs),
                 song.State, CanPrevious: true, CanNext: true)
             {
-                Cover = new PlayerCover(song.Set.BackgroundFilePath, false, ArtPlaceholder.SeedOf(song.Title, song.Artist)),
+                Cover = new PlayerCover(song.Difficulty.BackgroundFilePath ?? song.Set.BackgroundFilePath, false,
+                    ArtPlaceholder.SeedOf(song.Title, song.Artist)),
                 Liked = song.Liked,
                 CanOpen = true
             };

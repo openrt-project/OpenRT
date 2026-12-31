@@ -165,6 +165,19 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AKeySoundedChartWhoseClipCannotBeDecodedPlaysItsSounds()
+        {
+            string clip = Path.Combine(library.Root, "broken.wav");
+            File.WriteAllText(clip, "not a sound");
+            bms.Difficulties[0].Song = new DifficultySong { ClipName = "broken.wav", ClipPath = clip };
+
+            Call("RequestPreview", bms, bms.Difficulties[0]);
+            WaitFor(() => Applied(bms) && Track != null, "the mix to stand in for the clip");
+
+            Assert.That(Track!.Length, Is.EqualTo(MixLengthMs).Within(1.0));
+        }
+
+        [Test]
         public void APlayWaitsWithItsClockHeldUntilTheSoundsAreThere()
         {
             Start();
@@ -495,7 +508,7 @@ namespace OpenRT.Tests
         {
             Call("RequestPreview", bms, bms.Difficulties[0]);
             // What a refresh leaves for the selection to take up: where the music was, and that the player had paused it.
-            Set("previewResume", (bms, 3000.0, true));
+            Set("previewResume", (bms, "", 3000.0, true));
 
             WaitFor(() => Track != null, "the mix to be made");
 

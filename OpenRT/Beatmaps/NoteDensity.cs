@@ -12,13 +12,18 @@ namespace OpenRT.Beatmaps
     {
         private const int NotesPerCancellationCheck = 4096;
 
-        /// <summary>The difficulty with the most notes to hit (mines are not counted), or null for a set without charts.</summary>
-        public static BeatmapDifficulty? Densest(BeatmapSet set)
+        /// <summary>
+        /// The difficulty with the most notes to hit (mines are not counted) among those of one song of the set, or null when
+        /// it has none.
+        /// </summary>
+        /// <param name="songId">The song's <see cref="DifficultySong.Id"/>; empty for the set's own.</param>
+        public static BeatmapDifficulty? Densest(BeatmapSet set, string songId = "")
         {
             ArgumentNullException.ThrowIfNull(set);
             BeatmapDifficulty? densest = null;
             foreach (var difficulty in set.Difficulties)
             {
+                if (BeatmapSet.SongIdOf(difficulty) != songId) continue;
                 if (densest == null || difficulty.NoteCount - difficulty.MineCount > densest.NoteCount - densest.MineCount)
                     densest = difficulty;
             }
@@ -83,17 +88,18 @@ namespace OpenRT.Beatmaps
         }
 
         /// <summary>
-        /// The density of the set's chart with the most notes. A cached answer is complete at once; otherwise the chart is read
-        /// on a worker without being kept in the library. A chart that cannot be read gives a flat line and is read again next
-        /// time.
+        /// The density of the chart with the most notes of one song of the set (<see cref="NoteDensity.Densest"/>). A cached
+        /// answer is complete at once; otherwise the chart is read on a worker without being kept in the library. A chart
+        /// that cannot be read gives a flat line and is read again next time.
         /// </summary>
-        public Task<float[]> GetAsync(BeatmapSet set, int bars, double songLengthMs = 0, CancellationToken cancellationToken = default)
+        public Task<float[]> GetAsync(BeatmapSet set, int bars, double songLengthMs = 0, CancellationToken cancellationToken = default,
+            string songId = "")
         {
             ArgumentNullException.ThrowIfNull(set);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bars);
             if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<float[]>(cancellationToken);
 
-            var difficulty = NoteDensity.Densest(set);
+            var difficulty = NoteDensity.Densest(set, songId);
             if (difficulty == null) return Task.FromResult(new float[bars]);
 
             long lengthMsKey = !double.IsFinite(songLengthMs) || songLengthMs <= 0.0

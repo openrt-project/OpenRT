@@ -5,7 +5,7 @@ using OpenRT.Storage;
 
 namespace OpenRT.Tests
 {
-    /// <summary>A set whose difficulties have songs of their own, in the library and the search.</summary>
+    /// <summary>A set whose difficulties have songs of their own, in the library, the search and the music list.</summary>
     [TestFixture]
     public class DifficultySongTests
     {
@@ -95,6 +95,70 @@ namespace OpenRT.Tests
             var found = ChartSearch.Run(query, SortMode.Title, new[] { Pack() });
 
             Assert.That(string.Join(",", found.SelectMany(f => f.Difficulties).Select(d => d.Name).Order()), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void TheMusicListHasEachSongOfASetOnce()
+        {
+            var set = Pack();
+
+            var list = MusicSongList.Build(new[] { set });
+
+            Assert.That(list.Songs.Select(s => (s.Key, s.Title, s.Artist, s.Bpm, s.Length.TotalMilliseconds)), Is.EqualTo(new[]
+            {
+                ("pack", "First Song", "First Artist", 120.0, 70000.0),
+                ("pack\u001fsongs/two.wav", "Second Song", "Second Artist", 200.0, 30000.0)
+            }));
+        }
+
+        [Test]
+        public void ASearchOfTheMusicListFindsTheSongOfTheDifficultyItMatches()
+        {
+            var list = MusicSongList.Build(new[] { Pack() });
+
+            var found = list.Show(MusicSet.AllSongs, null, "Second", MusicActivity.Empty);
+
+            Assert.That(found.Select(s => s.Title), Is.EqualTo(new[] { "Second Song" }));
+        }
+
+        [Test]
+        public void PlaysCountForTheSongTheyWereMadeOn()
+        {
+            var list = MusicSongList.Build(new[] { Pack() });
+            var plays = new Dictionary<string, ChartPlays> { [HashC] = new ChartPlays(3, DateTime.UtcNow) };
+            var activity = new MusicActivity(new Dictionary<string, SongState>(), plays);
+
+            var played = list.Show(MusicSet.MostPlayed, null, "", activity);
+
+            Assert.That(played.Select(s => s.Title), Is.EqualTo(new[] { "Second Song" }));
+        }
+
+        [Test]
+        public void ASongWhoseFileIsNotThereIsLeftOutAlone()
+        {
+            var set = Pack();
+            set.Difficulties[2].Song!.AudioPath = null;
+
+            var list = MusicSongList.Build(new[] { set });
+
+            Assert.That((list.Songs.Select(s => s.Key), list.LeftOutSongs), Is.EqualTo((new[] { "pack" }, true)));
+        }
+
+        [Test]
+        public void ARenamedSetKeepsTheLikeOfEachOfItsSongs()
+        {
+            var set = Pack();
+            var liked = new Dictionary<string, SongState>
+            {
+                ["old-folder\u001fsongs/two.wav"] = new("old-folder\u001fsongs/two.wav", "Second Song", "Second Artist", DateTime.UtcNow, 0, null)
+            };
+
+            var renames = MusicStore.FindRenames(liked, new[] { set });
+
+            Assert.That(renames, Is.EqualTo(new Dictionary<string, string>
+            {
+                ["old-folder\u001fsongs/two.wav"] = "pack\u001fsongs/two.wav"
+            }));
         }
     }
 }

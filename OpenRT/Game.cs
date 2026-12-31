@@ -310,6 +310,8 @@ namespace OpenRT
         private OpenTextHints? openTextHints;
         private AudioTrack? currentTrack;
         private string? currentTrackSetKey;
+        // The song of that set the track plays (BeatmapSet.SongKeyOf).
+        private string? currentTrackSongKey;
 
         // Browsing song select: a selection starts its music, notes and wallpaper only after it has stayed put
         // (SelectionDebouncer), on a worker, and a preview that finished after a newer selection is thrown away.
@@ -318,20 +320,21 @@ namespace OpenRT
         private readonly SelectionDebouncer previewDebounce = new();
         private (BeatmapSet Set, BeatmapDifficulty Difficulty)? previewWanted;
         // Where the music of a song that is opened again for a library reading goes on, and whether the player had paused it.
-        private (BeatmapSet Set, double PositionMs, bool Paused)? previewResume;
+        private (BeatmapSet Set, string SongId, double PositionMs, bool Paused)? previewResume;
         private readonly object previewSync = new();
         private PreviewLoad? loadedPreview;
         private int previewGeneration;
         // The generation of the last selection whose load was applied or dropped; the music player shows Loading while the
         // current generation is ahead of it.
         private int previewAppliedGeneration;
-        // The set of the latest selection, which stays set after its load is dispatched.
-        private BeatmapSet? previewRequestedSet;
+        // The chart of the latest selection, which stays set after its load is dispatched.
+        private ChartListItem? previewRequested;
 
         // The music of song select (fades, loop, pause), the order the player's next and previous buttons move in, and what the
         // update thread tells the draw thread about the music.
         private readonly SongSelectMusic songMusic = new();
-        private readonly ShuffleHistory<BeatmapSet> shuffle = new();
+        // One entry for each song, named by a difficulty played to it, so that going back finds the song of a set of several.
+        private readonly ShuffleHistory<BeatmapDifficulty> shuffle = new(comparer: new OneSong());
         private volatile bool hasMusicTrack;
         private volatile bool musicLoading;
         // Visual snapshots replace the player's model with a fixed one, so a shot does not depend on what is playing.
@@ -2901,7 +2904,8 @@ namespace OpenRT
             PlayerShot("loading", () =>
             {
                 var shown = highlighted?.Set ?? currentBeatmapSet;
-                snapshotPlayer = new NowPlaying(shown?.Meta.SongName ?? "", shown?.Meta.ArtistName ?? "", 0, 0, MusicPlayerState.Loading, CanPrevious: true, CanNext: true);
+                var chart = highlighted?.Difficulty ?? currentDifficulty;
+                snapshotPlayer = new NowPlaying(shown?.TitleOf(chart) ?? "", shown?.ArtistOf(chart) ?? "", 0, 0, MusicPlayerState.Loading, CanPrevious: true, CanNext: true);
             });
             PlayerShot("nothing", () => snapshotPlayer = new NowPlaying("", "", 0, 0, MusicPlayerState.NothingToPlay, CanPrevious: false, CanNext: false));
             // The seeking shot reads the seek bar of the last frame, so a frame with the real model is drawn first.
@@ -4071,11 +4075,12 @@ namespace OpenRT
             int number = set.Difficulties.IndexOf(difficulty);
 
             // Compared from the first to the last, so that each only decides between charts alike in those before it.
-            (bool Keymode, bool Notes, bool Place, bool Name, bool Number) Likeness(ChartListItem item) => (
+            (bool Keymode, bool Notes, bool Place, bool Name, bool SameSong, bool Number) Likeness(ChartListItem item) => (
                 item.Difficulty.Keymode == difficulty.Keymode,
                 item.Difficulty.ChartHash.Length > 0 && item.Difficulty.ChartHash == difficulty.ChartHash,
                 item.Set.Place == place,
                 item.Difficulty.Name == difficulty.Name,
+                BeatmapSet.SameSong(item.Difficulty, difficulty),
                 item.Set.Difficulties.IndexOf(item.Difficulty) == number);
 
             return sets
@@ -4973,7 +4978,7 @@ namespace OpenRT
         public void SwitchBeatmap(BeatmapSet set, BeatmapDifficulty diff, bool startImmediately = false, PlayStart start = PlayStart.First)
         {
             CancelPreview();
-            bool listening = !startImmediately && KeepListening(set);
+            bool listening = !startImmediately && KeepListening(set, diff);
             if (startImmediately)
             {
                 CloseMusic();
@@ -4982,7 +4987,8 @@ namespace OpenRT
             }
             // Coming back to the chart just played leaves the next button with the queue. A player that still sounds gives way
             // even then, or the chart's music would play over it.
-            else if (!listening && (musicPlayer?.IsListening == true || !ReferenceEquals(set, currentBeatmapSet)))
+            else if (!listening && (musicPlayer?.IsListening == true || !ReferenceEquals(set, currentBeatmapSet)
+                || !BeatmapSet.SameSong(currentDifficulty, diff)))
             {
                 musicPlayer?.Yield();
             }
@@ -5003,6 +5009,7 @@ namespace OpenRT
             }
             updateWatch?.Step("open the music");
             var track = OpenChartMusic(set, diff, listening, startImmediately);
+            if (track == null && !listening) TellSongMissing(set, diff);
             updateWatch?.Step("set the chart");
             ApplyChart(set, diff, track, startImmediately, start: start);
         }
@@ -5015,6 +5022,7 @@ namespace OpenRT
             currentTrack?.Dispose();
             currentTrack = null;
             currentTrackSetKey = null;
+            currentTrackSongKey = null;
         }
 
         /// <summary>Lets the current track go by fading it out, when song select's music moves on to another song.</summary>
@@ -5023,6 +5031,17 @@ namespace OpenRT
             if (currentTrack != null) songMusic.HandOver(currentTrack, MusicClockMs());
             currentTrack = null;
             currentTrackSetKey = null;
+            currentTrackSongKey = null;
+        }
+
+        // A difficulty whose own song cannot be opened is the only one to say so: the others of its set play theirs.
+        private void TellSongMissing(BeatmapSet set, BeatmapDifficulty diff)
+        {
+            // Without an audio device no file opens, which says nothing about the file.
+            if (!audioManager.HasOutput) return;
+            if (diff.Song is not { AudioName: not null } || diff.PlaysNoMusic || BeatmapSet.ClipOf(diff) != null) return;
+            Console.WriteLine($"[WARN] ERR_AUDIO_SONG_UNREADABLE: {set.ArchivePath ?? set.FolderPath}: {diff.Name}");
+            notificationOverlay?.Post(Texts.Messages.SongNoticeTitle(), Texts.Music.AudioUnreadable(), ToastType.Warning);
         }
 
         private static long MusicClockMs() => (long)NowMs();
@@ -5031,6 +5050,7 @@ namespace OpenRT
         private void LoadChartData(BeatmapSet set, BeatmapDifficulty diff)
         {
             RtmParser.ExtractMedia(set, ChartLibrary.MediaDirectory(dataRoot));
+            RtmParser.ExtractSong(set, diff, ChartLibrary.MediaDirectory(dataRoot));
             LoadNotes(diff);
         }
 
@@ -5064,13 +5084,14 @@ namespace OpenRT
             }
             currentTrack = music;
             currentTrackSetKey = music != null ? set.SetKey : null;
+            currentTrackSongKey = music != null ? set.SongKeyOf(diff) : null;
             currentBeatmapSet = set;
             currentDifficulty = diff;
-            shuffle.Note(set);
+            shuffle.Note(diff);
 
             double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
             bool preservePitch = activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch();
-            if (!string.IsNullOrEmpty(set.AudioFilePath) || diff.PlaysNoMusic)
+            if (!string.IsNullOrEmpty(set.AudioFileOf(diff)) || diff.PlaysNoMusic)
             {
                 currentTrack?.SetRate(rate, preservePitch);
                 if (activeReplayPlayer == null)
@@ -5097,7 +5118,7 @@ namespace OpenRT
                 gameplayMarks = null;
                 if (currentTrack is { } playing)
                 {
-                    if (!keepPlaying) songMusic.Begin(playing, set.Meta.PreviewTime.TotalMilliseconds, MusicClockMs());
+                    if (!keepPlaying) songMusic.Begin(playing, set.PreviewMsOf(diff), MusicClockMs());
                 }
                 else
                 {
@@ -5148,10 +5169,10 @@ namespace OpenRT
         private void RequestPreview(BeatmapSet set, BeatmapDifficulty diff)
         {
             Interlocked.Increment(ref previewGeneration);
-            if (currentTrackSetKey == set.SetKey && !KeepsMusic(set)) ReleaseToReopen(set);
+            if (currentTrackSetKey == set.SetKey && !KeepsSet(set)) ReleaseToReopen(set);
             chartSoundLoader?.Leave(diff);
             previewWanted = (set, diff);
-            previewRequestedSet = set;
+            previewRequested = new ChartListItem(set, diff);
             previewDebounce.Changed(NowMs());
         }
 
@@ -5161,7 +5182,8 @@ namespace OpenRT
         {
             // Releasing clears the pause, so it is read first. A song whose file failed starts afresh: the place where it stopped
             // may still be unreadable.
-            if (PlaysSong(set) && !currentTrack!.ReadFailed) previewResume = (set, currentTrack.CurrentTime, PausedByPlayer);
+            if (currentTrack != null && ReferenceEquals(currentBeatmapSet, set) && !currentTrack.ReadFailed)
+                previewResume = (set, BeatmapSet.SongIdOf(currentDifficulty), currentTrack.CurrentTime, PausedByPlayer);
             ReleaseTrack();
         }
 
@@ -5176,17 +5198,22 @@ namespace OpenRT
             TakeLoadedPreview()?.Track?.Dispose();
         }
 
-        /// <summary>Whether <paramref name="set"/> is the song the current track plays.</summary>
-        private bool PlaysSong(BeatmapSet set) => currentTrack != null && ReferenceEquals(currentBeatmapSet, set);
+        /// <summary>Whether the current track plays what a selection of this difficulty would.</summary>
+        private bool PlaysSong(BeatmapSet set, BeatmapDifficulty diff) =>
+            currentTrack != null && ReferenceEquals(currentBeatmapSet, set) && BeatmapSet.SamePreview(currentDifficulty, diff);
 
         /// <summary>
-        /// Whether a selection of <paramref name="set"/> leaves the music playing: it is the song the current track plays, its
-        /// file can still be read, and no library reload is pending or running, since a replaced archive unpacks its audio again
-        /// over the file the track holds open. A reload clears <c>libraryReloadDue</c> as it starts, so the two flags together
-        /// cover the whole reload. The first scan only adds songs, so it changes nothing that is playing.
+        /// Whether the current track is of <paramref name="set"/>, its file can still be read, and no library reload is pending
+        /// or running, since a replaced archive unpacks its audio again over the file the track holds open. A reload clears
+        /// <c>libraryReloadDue</c> as it starts, so the two flags together cover the whole reload. The first scan only adds
+        /// songs, so it changes nothing that is playing.
         /// </summary>
-        private bool KeepsMusic(BeatmapSet set) =>
-            PlaysSong(set) && currentTrack?.ReadFailed != true && !libraryReloadDue && !osuLazerDue && (!libraryLoading || !libraryApplied);
+        private bool KeepsSet(BeatmapSet set) =>
+            currentTrack != null && ReferenceEquals(currentBeatmapSet, set)
+            && currentTrack.ReadFailed != true && !libraryReloadDue && !osuLazerDue && (!libraryLoading || !libraryApplied);
+
+        /// <summary>Whether a selection of this difficulty leaves the music playing.</summary>
+        private bool KeepsMusic(BeatmapSet set, BeatmapDifficulty diff) => KeepsSet(set) && PlaysSong(set, diff);
 
         private PreviewLoad? TakeLoadedPreview()
         {
@@ -5212,9 +5239,10 @@ namespace OpenRT
                     // A load that opened no audio because the song was playing carries on with that track, even when a reload has
                     // started since; the generation check above means nothing released it. A mix of sounds only carries on for
                     // another chart that has a mix of its own to take over, and a song file only for a chart that plays one.
-                    bool keep = done.KeepsMusic && PlaysSong(done.Set) && done.Track == null
-                        && (PlaysSoundMix ? NoteSounds.PlaysNoteSounds(done.Difficulty) : !done.Difficulty.PlaysNoMusic);
-                    if (KeepListening(done.Set))
+                    bool keep = done.KeepsMusic && PlaysSong(done.Set, done.Difficulty) && done.Track == null
+                        && (PlaysSoundMix ? NoteSounds.PlaysNoteSounds(done.Difficulty)
+                            : !done.Difficulty.PlaysNoMusic || BeatmapSet.ClipOf(done.Difficulty) != null);
+                    if (KeepListening(done.Set, done.Difficulty))
                     {
                         done.Track?.Dispose();
                         ApplyChart(done.Set, done.Difficulty, null, startImmediately: false);
@@ -5222,11 +5250,12 @@ namespace OpenRT
                     else
                     {
                         if (!keep) musicPlayer.Yield();
+                        if (!keep && done.Track == null) TellSongMissing(done.Set, done.Difficulty);
                         ApplyChart(done.Set, done.Difficulty, keep ? currentTrack : done.Track, startImmediately: false, keepPlaying: keep);
                     }
                     if (previewResume is { } resume)
                     {
-                        bool resumed = ReferenceEquals(resume.Set, done.Set);
+                        bool resumed = ReferenceEquals(resume.Set, done.Set) && resume.SongId == BeatmapSet.SongIdOf(done.Difficulty);
                         if (resumed && currentTrack != null)
                         {
                             currentTrack.CurrentTime = resume.PositionMs;
@@ -5251,9 +5280,9 @@ namespace OpenRT
                 previewWanted = null;
                 int generation = Volatile.Read(ref previewGeneration);
                 // Kept from here on, so that a song of the player's that ends during the load goes on into the next one.
-                bool keepsMusic = KeepListening(wanted.Set) || KeepsMusic(wanted.Set);
+                bool keepsMusic = KeepListening(wanted.Set, wanted.Difficulty) || KeepsMusic(wanted.Set, wanted.Difficulty);
                 // A reload that began after the selection leaves the track holding audio the load is about to unpack.
-                if (!keepsMusic && currentTrackSetKey == wanted.Set.SetKey) ReleaseToReopen(wanted.Set);
+                if (!keepsMusic && currentTrackSetKey == wanted.Set.SetKey && !KeepsSet(wanted.Set)) ReleaseToReopen(wanted.Set);
                 bool keepsMix = keepsMusic && PlaysSoundMix;
                 previewOutputReturns = outputReturns;
                 Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic, keepsMix));
@@ -5275,8 +5304,9 @@ namespace OpenRT
                 if (!Current()) return;
                 // A chart that plays no music file gets none here: its mix is made with its sounds. A chart with one takes over
                 // from a mix that was to go on.
-                if (!diff.PlaysNoMusic && (!keepsMusic || keepsMix) && !string.IsNullOrEmpty(set.AudioFilePath))
-                    track = audioManager.LoadMusic(set);
+                if (!keepsMusic) track = OpenClip(diff);
+                if (BeatmapSet.ClipOf(diff) == null && !diff.PlaysNoMusic && (!keepsMusic || keepsMix))
+                    track = audioManager.LoadMusic(set, diff);
             }
             catch (Exception ex)
             {
@@ -5309,7 +5339,7 @@ namespace OpenRT
         private void UpdateSongMusic(double frameStampMs)
         {
             var track = currentTrack;
-            double previewMs = currentBeatmapSet?.Meta.PreviewTime.TotalMilliseconds ?? 0.0;
+            double previewMs = currentBeatmapSet?.PreviewMsOf(currentDifficulty) ?? 0.0;
             songMusic.Update(track, previewMs, loop: track != null && currentScreen == ScreenState.SongSelect, (long)frameStampMs);
             hasMusicTrack = track != null;
             musicLoading = MusicLoading() || AwaitsPreviewMix();
@@ -5322,7 +5352,7 @@ namespace OpenRT
         private bool MusicLoading()
         {
             bool selectionPending = previewWanted != null || Volatile.Read(ref previewGeneration) != Volatile.Read(ref previewAppliedGeneration);
-            return selectionPending && !(previewRequestedSet is { } requested && PlaysSong(requested));
+            return selectionPending && !(previewRequested is { } requested && PlaysSong(requested.Set, requested.Difficulty));
         }
 
         /// <summary>The player's model for the frame (draw thread): the highlighted song, with the playing track's state and position.</summary>
@@ -5333,6 +5363,10 @@ namespace OpenRT
 
             // A mode without songs highlights nothing while the song of the mode before plays on, so the player names that song.
             shown ??= currentBeatmapSet;
+            // A set of several songs names the one of the chart in view.
+            var chart = highlighted is { } row && ReferenceEquals(row.Set, shown) ? row.Difficulty
+                : ReferenceEquals(shown, currentBeatmapSet) ? currentDifficulty
+                : null;
 
             bool hasTrack = hasMusicTrack;
             var state = shown != null && musicLoading ? MusicPlayerState.Loading
@@ -5346,40 +5380,56 @@ namespace OpenRT
             double length = songMusic.LengthMs;
             double position = songMusic.PositionMs;
             // Visual snapshots hold the position where the song started, so a shot does not depend on timing.
-            if (snapshotDirectory != null) position = MusicTiming.PreviewPoint(shown?.Meta.PreviewTime.TotalMilliseconds ?? 0.0, length);
-            return new NowPlaying(shown?.Meta.SongName ?? "", shown?.Meta.ArtistName ?? "", position, length, state, CanPrevious: true, CanNext: items.Count > 0)
+            if (snapshotDirectory != null) position = MusicTiming.PreviewPoint(shown?.PreviewMsOf(chart) ?? 0.0, length);
+            return new NowPlaying(shown?.TitleOf(chart) ?? "", shown?.ArtistOf(chart) ?? "", position, length, state, CanPrevious: true, CanNext: items.Count > 0)
             {
-                Liked = shown == null ? null : likedSongs.Contains(shown.SetKey),
+                Liked = shown == null ? null : likedSongs.Contains(shown.SongKeyOf(chart)),
                 CanOpen = shown != null
             };
         }
 
-        /// <summary>The listed songs, each once, in list order: what the player's next button chooses among, so a search narrows it.</summary>
-        private List<BeatmapSet> ListedSongs()
+        // Difficulties of one set that are played to one song stand for that song.
+        private sealed class OneSong : IEqualityComparer<BeatmapDifficulty>
         {
-            var seen = new HashSet<BeatmapSet>(ReferenceEqualityComparer.Instance);
-            var songs = new List<BeatmapSet>();
+            public bool Equals(BeatmapDifficulty? one, BeatmapDifficulty? other) =>
+                ReferenceEquals(one, other)
+                || (one?.ParentSet != null && ReferenceEquals(one.ParentSet, other?.ParentSet) && BeatmapSet.SameSong(one, other));
+
+            public int GetHashCode(BeatmapDifficulty difficulty) =>
+                HashCode.Combine(difficulty.ParentSet?.GetHashCode() ?? difficulty.GetHashCode(), BeatmapSet.SongIdOf(difficulty));
+        }
+
+        /// <summary>
+        /// The listed songs, each once by a difficulty of it, in list order: what the player's next button chooses among, so a
+        /// search narrows it.
+        /// </summary>
+        private List<BeatmapDifficulty> ListedSongs()
+        {
+            var seen = new HashSet<BeatmapDifficulty>(new OneSong());
+            var songs = new List<BeatmapDifficulty>();
             foreach (var item in chartList.Items)
             {
-                if (seen.Add(item.Set)) songs.Add(item.Set);
+                if (seen.Add(item.Difficulty)) songs.Add(item.Difficulty);
             }
             return songs;
         }
 
         /// <summary>
-        /// Selects <paramref name="set"/> through the chart list, as a click on a row does: its first listed difficulty, so the
-        /// list scrolls to it and the preview, art and music follow the same path (update thread).
+        /// Selects the song of <paramref name="of"/> through the chart list, as a click on a row does: its first listed
+        /// difficulty, so the list scrolls to it and the preview, art and music follow the same path (update thread).
         /// </summary>
-        private void SelectSong(BeatmapSet set)
+        private void SelectSong(BeatmapDifficulty of)
         {
+            if (of.ParentSet is not { } set) return;
             BeatmapDifficulty? difficulty = null;
             foreach (var item in chartList.Items)
             {
-                if (!ReferenceEquals(item.Set, set)) continue;
+                if (!ReferenceEquals(item.Set, set) || !BeatmapSet.SameSong(item.Difficulty, of)) continue;
                 difficulty = item.Difficulty;
                 break;
             }
-            difficulty ??= ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode, keymodeTabs.Choices).FirstOrDefault();
+            difficulty ??= ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode, keymodeTabs.Choices)
+                .FirstOrDefault(d => BeatmapSet.SameSong(d, of));
             if (difficulty == null) return;
 
             songSelectScreen.StopGlide();
@@ -5391,7 +5441,7 @@ namespace OpenRT
         private void RestartSong()
         {
             if (currentTrack is { } track && currentBeatmapSet is { } set)
-                songMusic.Begin(track, set.Meta.PreviewTime.TotalMilliseconds, MusicClockMs());
+                songMusic.Begin(track, set.PreviewMsOf(currentDifficulty), MusicClockMs());
         }
 
         /// <summary>The player's next button: a random song of the list that has not played this round, never the one selected while another is listed.</summary>
@@ -5399,9 +5449,10 @@ namespace OpenRT
         {
             // A queue with nothing left to go to leaves the button to the shuffle of song select.
             if (NextContinuesQueue() && (musicPlayer.Next() || musicPlayer.IsListening)) return;
-            var selected = highlighted?.Set ?? currentBeatmapSet;
+            var selected = highlighted?.Difficulty ?? currentDifficulty;
             if (shuffle.PickNext(ListedSongs(), selected) is not { } next) return;
-            if (ReferenceEquals(next, selected) && ReferenceEquals(next, currentBeatmapSet)) RestartSong();
+            var same = new OneSong();
+            if (same.Equals(next, selected) && same.Equals(next, currentDifficulty)) RestartSong();
             else SelectSong(next);
         }
 
@@ -5428,8 +5479,8 @@ namespace OpenRT
             }
             var library = loadedBeatmaps;
             // A song without a chart in the mode in use is not in the list, so its details would stay empty.
-            bool CanReturnTo(BeatmapSet set) => library.Contains(set)
-                && ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode, keymodeTabs.Choices).Count > 0;
+            bool CanReturnTo(BeatmapDifficulty song) => song.ParentSet is { } set && library.Contains(set)
+                && ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode, keymodeTabs.Choices).Any(d => BeatmapSet.SameSong(d, song));
             if (shuffle.Back(CanReturnTo) is { } previous) SelectSong(previous);
             else RestartSong();
         }
@@ -5784,10 +5835,11 @@ namespace OpenRT
                     // The song is opened afresh on a worker: a drive that does not answer would hold up the game.
                     RequestPreview(currentBeatmapSet, currentDifficulty);
                 }
-                else if (currentTrack != null)
+                // A chart with a preview clip leaves the music of the play for its clip.
+                else if (currentTrack != null && BeatmapSet.ClipOf(currentDifficulty) == null)
                 {
                     currentTrack.SetRate(modManager.GetPlaybackRate(), modManager.PreservesPitch());
-                    songMusic.Begin(currentTrack, currentBeatmapSet.Meta.PreviewTime.TotalMilliseconds, MusicClockMs());
+                    songMusic.Begin(currentTrack, currentBeatmapSet.PreviewMsOf(currentDifficulty), MusicClockMs());
                 }
                 else
                 {
@@ -8731,7 +8783,7 @@ namespace OpenRT
             }
             activeReplayIsEarlierReading = false;
 
-            if (!PlaysSong(set) && previewWanted != null)
+            if (!PlaysSong(set, diff) && previewWanted != null)
             {
                 SwitchBeatmap(set, diff, startImmediately: false);
             }

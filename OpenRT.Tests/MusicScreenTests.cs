@@ -50,7 +50,7 @@ namespace OpenRT.Tests
                 ToggleMute = () => asked.Add("mute"),
                 OpenRail = entry => asked.Add($"rail {entry}"),
                 Import = () => asked.Add("import"),
-                PlayMap = set => asked.Add($"play {set.SetKey}"),
+                PlayMap = song => asked.Add($"play {song.Set.SetKey}"),
                 Cleared = action => undo = action,
                 Closed = () => asked.Add("closed"),
                 Background = work => work()
