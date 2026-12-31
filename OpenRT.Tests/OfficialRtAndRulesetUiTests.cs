@@ -763,7 +763,7 @@ namespace OpenRT.Tests
 
             var chart = MakeTypingChart(8.0);
             var set = rig.Sets[0];
-            byte[] chartHashBytes = Enumerable.Repeat((byte)0x5A, ChartIdentity.DigestByteLength).ToArray();
+            byte[] chartHashBytes = Enumerable.Repeat((byte)0x5A, NotesIdentity.DigestByteLength).ToArray();
             string chartHashHex = Convert.ToHexString(chartHashBytes).ToLowerInvariant();
             chart.ChartHash = chartHashHex;
 
