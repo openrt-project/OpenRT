@@ -202,7 +202,7 @@ namespace OpenRT
             }
             Console.WriteLine($"[ERROR] ERR_GAME_ALREADY_OPEN: another OpenRT holds the data folder {dataFolder} and does not answer");
             Environment.ExitCode = 1;
-            ErrorDialog.ShowNote(Texts.Messages.AlreadyOpenTitle(), Texts.Messages.AlreadyOpen());
+            ErrorDialog.ShowNote(IntPtr.Zero, Texts.Messages.AlreadyOpenTitle(), Texts.Messages.AlreadyOpen());
         }
 
         /// <summary>

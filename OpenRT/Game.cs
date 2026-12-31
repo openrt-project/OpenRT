@@ -537,15 +537,22 @@ namespace OpenRT
         /// <summary>
         /// Opens the database of a data folder. One that cannot be opened or brought to the current schema, or that belongs to
         /// a newer game, ends the start, after <paramref name="tell"/> has given the player a title and a message. Nothing in
-        /// it is lost: an upgrade is one transaction.
+        /// it is lost: an upgrade is one transaction. Where scores start again, <paramref name="note"/> says so before the
+        /// tables are made: a start that ends before they are saved says it again.
         /// </summary>
-        internal static OpenRtDatabase OpenDatabase(string dataRoot, bool writable, Action<string, string> tell)
+        internal static OpenRtDatabase OpenDatabase(
+            string dataRoot, bool writable, Action<string, string> tell, DatabaseSchema? schema = null, Action<string, string>? note = null)
         {
             try
             {
-                return OpenRtDatabase.Open(dataRoot, writable);
+                return OpenRtDatabase.Open(dataRoot, writable, schema ?? DatabaseSchema.Current, beforeTables: () =>
+                {
+                    if (OpenRtDatabase.HasEarlierDatabase(dataRoot))
+                        note?.Invoke(Texts.Messages.ScoresStartAgainTitle(), Texts.Messages.ScoresStartAgain(dataRoot));
+                });
             }
-            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException
+                || (ex is InvalidOperationException && ex.Message.StartsWith("ERR_DB_SCHEMA_VERSION_OUTDATED", StringComparison.Ordinal)))
             {
                 Console.WriteLine($"[ERROR] ERR_DB_OPEN_FAILED: {OpenRtDatabase.PathIn(dataRoot)}: {ex.Message}");
                 tell(Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseUnreadable());
@@ -627,13 +634,13 @@ namespace OpenRT
             database = OpenDatabase(dataRoot, writable: snapshotDirectory == null, (title, message) =>
             {
                 if (snapshotDirectory == null) ErrorDialog.Show(window.SdlWindowHandle, title, message);
-            });
+            }, note: (title, message) => ErrorDialog.ShowNote(window.SdlWindowHandle, title, message));
             dbWriteQueue = new DatabaseWriteQueue(database);
             libraryStore = new LibraryStore(database, dbWriteQueue);
             songLibrary = new SongLibrary(dataRoot, libraryStore);
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
-            ratingCache = new RatingCache(ratingStore, legacyRatingsPath: ChartLibrary.RatingsPath(dataRoot), persist: snapshotDirectory == null);
+            ratingCache = new RatingCache(ratingStore, persist: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
             WatchScannedPlays(replayRepairScanner);

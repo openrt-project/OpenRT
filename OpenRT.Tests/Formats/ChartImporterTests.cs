@@ -7,6 +7,7 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Formats.Importers;
+using OpenRT.Tests.Library;
 
 namespace OpenRT.Tests.Formats
 {
@@ -480,7 +481,7 @@ namespace OpenRT.Tests.Formats
             File.WriteAllText(
                 Path.Combine(dataRoot, ChartLibrary.SettingsFileName),
                 "{ \"externalFolders\": [ \"" + externalRoot.Replace("\\", "\\\\") + "\" ] }");
-            var loadedSets = ChartLibrary.LoadAll(dataRoot);
+            var loadedSets = TestLibraryFolder.Read(dataRoot);
             Assert.That(loadedSets.Any(s => s.Meta.SongName == "Pulse Grid" && s.SourceKind == 3), Is.True);
             Assert.That(loadedSets.Any(s => s.Meta.SongName == "Folder Measure" && s.SourceKind == 3), Is.True);
 
@@ -620,7 +621,7 @@ namespace OpenRT.Tests.Formats
                 Path.Combine(dataRoot, ChartLibrary.SettingsFileName),
                 "{ \"externalFolders\": [ \"" + externalRoot.Replace("\\", "\\\\") + "\" ] }");
 
-            var sets = ChartLibrary.LoadAll(dataRoot);
+            var sets = TestLibraryFolder.Read(dataRoot);
             Assert.That(sets, Has.Count.EqualTo(2));
 
             var oszSet = sets.Single(s => s.Meta.SongName == "Pulse Grid");

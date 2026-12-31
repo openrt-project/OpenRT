@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using Microsoft.Data.Sqlite;
-using Newtonsoft.Json;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Rating;
@@ -24,13 +22,10 @@ namespace OpenRT.Storage
     /// Reads and updates cached chart ratings in SQLite (<c>chart_ratings</c>), partitioned by
     /// <c>(mode, key_count, calc_id, calc_version)</c> so VSRG and Typing calculators never collide.
     /// Failed charts are stored as a single sentinel row at <c>rate = 0.0</c> with <c>failed = 1</c>.
-    /// When no Typing rows match the active model and official formula version, <see cref="LoadValid(string, string, IReadOnlyList{double}, string?, bool)"/>
-    /// imports a matching legacy v5 <c>ratings.json</c> and seeds the database if it is writable.
     /// </summary>
     public sealed class RatingStore
     {
         public const string TypingCalcId = "typing";
-        private const int LegacyFileVersion = 5;
         private const double FailedSentinelRate = 0.0;
 
         private const string SelectScopedRatingsSql = """
@@ -163,15 +158,6 @@ namespace OpenRT.Storage
             );
             """;
 
-        private sealed class LegacyCacheFile
-        {
-            [JsonProperty("version")] public int Version { get; set; }
-            [JsonProperty("model")] public string Model { get; set; } = "";
-            [JsonProperty("official")] public string Official { get; set; } = "";
-            [JsonProperty("rates")] public List<double>? RateList { get; set; }
-            [JsonProperty("entries")] public Dictionary<string, ChartRatings>? Entries { get; set; }
-        }
-
         public OpenRtDatabase Database { get; }
         public DatabaseWriteQueue? WriteQueue { get; }
 
@@ -185,29 +171,13 @@ namespace OpenRT.Storage
         public Dictionary<string, ChartRatings> LoadValid(
             string modelFingerprint,
             string officialVersion,
-            IReadOnlyList<double> rates,
-            string? legacyRatingsPath = null,
-            bool persistImport = true)
+            IReadOnlyList<double> rates)
         {
             ArgumentNullException.ThrowIfNull(modelFingerprint);
             ArgumentNullException.ThrowIfNull(officialVersion);
             ArgumentNullException.ThrowIfNull(rates);
 
-            double[] expectedRates = SortedCopy(rates);
-            var results = LoadScopedCore(RatingScope.Typing, modelFingerprint, officialVersion, expectedRates, out int matchedRows);
-
-            if (matchedRows == 0 && !string.IsNullOrEmpty(legacyRatingsPath) && File.Exists(legacyRatingsPath))
-            {
-                var imported = ImportLegacyRatings(legacyRatingsPath, modelFingerprint, officialVersion, rates, expectedRates);
-                if (imported.Count > 0)
-                {
-                    if (persistImport && Database.IsWritable)
-                        SaveChanges(RatingScope.Typing, imported, Array.Empty<string>(), modelFingerprint, officialVersion);
-                    return imported;
-                }
-            }
-
-            return results;
+            return LoadScopedCore(RatingScope.Typing, modelFingerprint, officialVersion, SortedCopy(rates));
         }
 
         /// <summary>Loads cached ratings scoped strictly to <paramref name="scope"/>.</summary>
@@ -220,18 +190,16 @@ namespace OpenRT.Storage
             ArgumentNullException.ThrowIfNull(rates);
             ArgumentNullException.ThrowIfNull(modelFingerprint);
             ArgumentNullException.ThrowIfNull(officialVersion);
-            return LoadScopedCore(scope, modelFingerprint, officialVersion, SortedCopy(rates), out _);
+            return LoadScopedCore(scope, modelFingerprint, officialVersion, SortedCopy(rates));
         }
 
         private Dictionary<string, ChartRatings> LoadScopedCore(
             RatingScope scope,
             string modelFingerprint,
             string officialVersion,
-            double[] expectedRates,
-            out int matchedRows)
+            double[] expectedRates)
         {
             var results = new Dictionary<string, ChartRatings>(StringComparer.Ordinal);
-            matchedRows = 0;
 
             bool isVsrg = scope.Mode != GameMode.Typing;
             using (var connection = Database.CreateConnection())
@@ -259,7 +227,6 @@ namespace OpenRT.Storage
                     failedOrdinal: 7,
                     chartHashOrdinal: isVsrg ? 8 : -1,
                     skillsetsOrdinal: isVsrg ? 9 : -1,
-                    ref matchedRows,
                     (key, rating) => results[key] = rating);
             }
 
@@ -588,7 +555,6 @@ namespace OpenRT.Storage
             int failedOrdinal,
             int chartHashOrdinal,
             int skillsetsOrdinal,
-            ref int matchedRows,
             Action<string, ChartRatings> onGroup)
         {
             string? currentKey = null;
@@ -627,7 +593,6 @@ namespace OpenRT.Storage
 
             while (reader.Read())
             {
-                matchedRows++;
                 string ratingKey = reader.GetString(keyOrdinal);
                 if (!string.Equals(ratingKey, currentKey, StringComparison.Ordinal))
                 {
@@ -794,59 +759,6 @@ namespace OpenRT.Storage
             }
         }
 
-        private static Dictionary<string, ChartRatings> ImportLegacyRatings(
-            string legacyRatingsPath,
-            string modelFingerprint,
-            string officialVersion,
-            IReadOnlyList<double> rates,
-            double[] expectedRates)
-        {
-            var imported = new Dictionary<string, ChartRatings>(StringComparer.Ordinal);
-            try
-            {
-                var file = JsonConvert.DeserializeObject<LegacyCacheFile>(File.ReadAllText(legacyRatingsPath));
-                if (file == null || file.Version != LegacyFileVersion || file.Model != modelFingerprint || file.Official != officialVersion)
-                    return imported;
-                if (file.RateList == null || file.Entries == null || !SameRates(file.RateList, rates))
-                    return imported;
-
-                foreach (var (key, value) in file.Entries)
-                {
-                    if (value?.At == null || value.At.Contains(null!))
-                        continue;
-                    if (value.Failed)
-                    {
-                        imported[key] = new ChartRatings
-                        {
-                            Length = value.Length,
-                            WriteTicks = value.WriteTicks,
-                            Failed = true
-                        };
-                        continue;
-                    }
-                    if (!SameRatesUnordered(value.At, expectedRates) || !HasValidStatuses(value.At))
-                        continue;
-                    imported[key] = value;
-                }
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-            {
-                Console.WriteLine($"[WARN] ERR_RATING_CACHE_UNREADABLE: {legacyRatingsPath}: {ex.Message}; rating again");
-            }
-            return imported;
-        }
-
-        private static bool HasValidStatuses(IReadOnlyList<RateRating> entries)
-        {
-            for (int i = 0; i < entries.Count; i++)
-            {
-                int status = (int)entries[i].RrStatus;
-                if (status is not ((int)RatingStatus.Rated or (int)RatingStatus.Unrated or (int)RatingStatus.Failed))
-                    return false;
-            }
-            return true;
-        }
-
         private static double[] SortedCopy(IReadOnlyList<double> rates)
         {
             var copy = new double[rates.Count];
@@ -856,36 +768,12 @@ namespace OpenRT.Storage
             return copy;
         }
 
-        private static bool SameRates(IReadOnlyList<double> left, IReadOnlyList<double> right)
-        {
-            if (left.Count != right.Count) return false;
-            for (int i = 0; i < left.Count; i++)
-            {
-                if (Math.Abs(left[i] - right[i]) > ChartRatings.RateTolerance) return false;
-            }
-            return true;
-        }
-
         private static bool SameRates(List<RateRating> orderedAt, double[] expectedSorted)
         {
             if (orderedAt.Count != expectedSorted.Length) return false;
             for (int i = 0; i < orderedAt.Count; i++)
             {
                 if (Math.Abs(orderedAt[i].Rate - expectedSorted[i]) > ChartRatings.RateTolerance) return false;
-            }
-            return true;
-        }
-
-        private static bool SameRatesUnordered(List<RateRating> entries, double[] expectedSorted)
-        {
-            if (entries.Count != expectedSorted.Length) return false;
-            var actual = new double[entries.Count];
-            for (int i = 0; i < entries.Count; i++)
-                actual[i] = entries[i].Rate;
-            Array.Sort(actual);
-            for (int i = 0; i < actual.Length; i++)
-            {
-                if (Math.Abs(actual[i] - expectedSorted[i]) > ChartRatings.RateTolerance) return false;
             }
             return true;
         }

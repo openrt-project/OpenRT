@@ -11,7 +11,7 @@ using OpenRT.Storage;
 namespace OpenRT.Tests.Storage
 {
     /// <summary>
-    /// The work the upgrade to R7 ratings leaves: 3,000 saved plays, half RhythmTyper and half 4K, over 200 charts.
+    /// Plays that wait for their result at R7: 3,000 saved plays, half RhythmTyper and half 4K, over 200 charts.
     /// </summary>
     [TestFixture, Explicit("A measurement"), Category("Performance")]
     public class R7BacklogPerformanceTests
@@ -44,7 +44,13 @@ namespace OpenRT.Tests.Storage
                 {
                     using var index = new ReplayRepairScanner(root, new PlayStore(seeded), _ => default, report: _ => { });
                     index.ScanOnce();
-                    seeded.ExecuteWriteTransaction(OldSchema.BackToVersion4);
+                    seeded.ExecuteWriteTransaction((connection, transaction) =>
+                    {
+                        using var command = connection.CreateCommand();
+                        command.Transaction = transaction;
+                        command.CommandText = "UPDATE plays SET r7_grade = '', r7_version = 0;";
+                        command.ExecuteNonQuery();
+                    });
                 }
 
                 var opening = Stopwatch.StartNew();
@@ -82,7 +88,7 @@ namespace OpenRT.Tests.Storage
 
                 long live = GC.GetTotalMemory(forceFullCollection: true);
                 TestContext.Progress.WriteLine(
-                    $"[R7-BACKLOG] plays {PlayCount}, charts {ChartCount}, {NotesPerChart} notes; open with upgrade {opening.ElapsedMilliseconds} ms; " +
+                    $"[R7-BACKLOG] plays {PlayCount}, charts {ChartCount}, {NotesPerChart} notes; open {opening.ElapsedMilliseconds} ms; " +
                     $"Start() {starting.Elapsed.TotalMilliseconds:F2} ms; pass {working.Elapsed.TotalSeconds:F1} s; " +
                     $"heap before {heapBefore / 1048576} MB, peak {heapPeak / 1048576} MB, after {live / 1048576} MB; " +
                     $"working set before {setBefore / 1048576} MB, peak {setPeak / 1048576} MB");

@@ -61,7 +61,6 @@ namespace OpenRT.Rating
 
         private readonly string? path;
         private readonly RatingStore? store;
-        private readonly string? legacyRatingsPath;
         private readonly string modelFingerprint;
         private readonly int workerCount;
         private readonly bool persist;
@@ -120,7 +119,7 @@ namespace OpenRT.Rating
         // Called with gate held.
         private bool Drained => queue.Count == 0 && urgent.Count == 0 && inFlightKeys.Count == 0;
 
-        /// <param name="path">The cache file, normally <c>Cache/ratings.json</c> in the data folder.</param>
+        /// <param name="path">The cache file; none when empty.</param>
         /// <param name="modelPath">The RR model file whose content keys the cache; the shipped model when null.</param>
         /// <param name="workers">Rating threads; <see cref="DefaultWorkers"/> when 0.</param>
         /// <param name="persist">False to read the cache file but never write it (visual snapshots leave the data folder as it is).</param>
@@ -143,7 +142,6 @@ namespace OpenRT.Rating
         }
 
         /// <param name="store">SQLite-backed rating store.</param>
-        /// <param name="legacyRatingsPath">Optional legacy v5 <c>ratings.json</c> imported when the store has no matching rows.</param>
         /// <param name="modelPath">The RR model file whose content keys the cache; the shipped model when null.</param>
         /// <param name="workers">Rating threads; <see cref="DefaultWorkers"/> when 0.</param>
         /// <param name="persist">False to read ratings without writing changes back to the store.</param>
@@ -151,7 +149,6 @@ namespace OpenRT.Rating
         /// <param name="calculators">Optional calculator registry for non-Typing modes; <see cref="RatingCalculatorRegistry.Default"/> when null.</param>
         public RatingCache(
             RatingStore store,
-            string? legacyRatingsPath = null,
             string? modelPath = null,
             int workers = 0,
             bool persist = true,
@@ -160,7 +157,6 @@ namespace OpenRT.Rating
         {
             ArgumentNullException.ThrowIfNull(store);
             this.store = store;
-            this.legacyRatingsPath = legacyRatingsPath;
             this.persist = persist;
             this.calculators = calculators ?? RatingCalculatorRegistry.Default;
             this.rater = rater ?? (difficulty => Rate(difficulty, this.calculators));
@@ -818,7 +814,7 @@ namespace OpenRT.Rating
             {
                 try
                 {
-                    foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.FormulaVersion, Rates, legacyRatingsPath, persistImport: persist))
+                    foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.FormulaVersion, Rates))
                     {
                         if (value?.At != null && !value.At.Contains(null!))
                         {

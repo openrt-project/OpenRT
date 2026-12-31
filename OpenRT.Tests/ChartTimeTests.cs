@@ -420,44 +420,5 @@ namespace OpenRT.Tests
             Assert.That(back.Time, Is.EqualTo(ChartTime.MaxMagnitude));
             Assert.That(back.EndTime, Is.EqualTo(-ChartTime.MaxMagnitude));
         }
-
-        [TestCase(1)]
-        [TestCase(2)]
-        public void AChartIndexFromBeforeTickTimesIsRebuilt(int oldVersion)
-        {
-            string path = Path.Combine(root, "index.json");
-            File.WriteAllText(path, "{ 'version': " + oldVersion + ", 'entries': { 'x.rtm': { 'length': 1, 'writeTicks': 1, 'setKey': 'x', "
-                + "'meta': { 'offset': 1234, 'previewTime': 100 }, 'difficulties': [ { 'lengthMs': 4200 } ] } } }");
-
-            var index = ChartIndex.Load(path);
-
-            Assert.That(index.Version, Is.EqualTo(ChartIndex.CurrentVersion));
-            Assert.That(index.Entries, Is.Empty);
-            Assert.That(index.Changed, Is.True);
-        }
-
-        [Test]
-        public void AChartIndexKeepsEveryTickAcrossSaveAndLoad()
-        {
-            string path = Path.Combine(root, "index.json");
-            var index = new ChartIndex();
-            var meta = new BeatmapMeta { Offset = Ticks(12_345_678), PreviewTime = Ticks(456_784_001) };
-            meta.TimingPoints.Add(new TimingPoint { Offset = Ticks(-7), Bpm = 150 });
-            meta.TimingPoints.Add(new TimingPoint { TimeSeconds = 1.2345, Bpm = 90 });
-            index.Entries["x.rtm"] = new ChartIndexEntry
-            {
-                SetKey = "x",
-                Meta = meta,
-                Difficulties = { new DifficultySummary { Length = Ticks(42_005_001) }, new DifficultySummary { Length = ChartTime.MaxMagnitude + ChartTime.MaxMagnitude } }
-            };
-
-            index.Save(path);
-            var loaded = ChartIndex.Load(path).Entries["x.rtm"];
-
-            Assert.That(loaded.Meta.Offset, Is.EqualTo(Ticks(12_345_678)));
-            Assert.That(loaded.Meta.PreviewTime, Is.EqualTo(Ticks(456_784_001)));
-            Assert.That(loaded.Meta.TimingPoints.Select(p => p.Time), Is.EqualTo(new[] { Ticks(-7), Ticks(12_345_000) }));
-            Assert.That(loaded.Difficulties.Select(d => d.Length), Is.EqualTo(new[] { Ticks(42_005_001), ChartTime.MaxMagnitude + ChartTime.MaxMagnitude }));
-        }
     }
 }

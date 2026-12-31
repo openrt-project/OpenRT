@@ -12,6 +12,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Recording;
 using OpenRT.MapDownloads;
 using OpenRT.Tests.Accounts;
+using OpenRT.Tests.Library;
 
 namespace OpenRT.Tests.MapDownloads
 {
@@ -233,7 +234,7 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         /// <summary>The library as a start of the game would read it.</summary>
-        public List<BeatmapSet> ReadLibrary() => ChartLibrary.LoadAll(Root);
+        public List<BeatmapSet> ReadLibrary() => TestLibraryFolder.Read(Root);
 
         public void Dispose()
         {

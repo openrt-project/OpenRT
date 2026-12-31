@@ -252,8 +252,8 @@ never how our servers and storage work inside or are protected.
 Never commit secrets, licence keys, personal file paths, real personal data,
 copyrighted songs, chart libraries (`Beatmaps/`), audio assets
 (`raw_web_assets/`), user settings (`settings.json`), local databases
-(`openrt.db*`) or `.local/` snapshot baselines. Test data is made up, and uses
-reserved domains such as `example.com` or `.test`.
+(`playdata.db*`, `openrt.db*`) or `.local/` snapshot baselines. Test data is made up,
+and uses reserved domains such as `example.com` or `.test`.
 
 ## Versions and changelog
 

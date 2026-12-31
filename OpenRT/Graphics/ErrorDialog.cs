@@ -5,7 +5,7 @@ using Veldrid.Sdl2;
 namespace OpenRT.Graphics
 {
     /// <summary>
-    /// The system's own message box, for what ends the start before the game can draw a message itself.
+    /// The system's own message box, for what a start has to say before the game can draw a message itself.
     /// </summary>
     internal static class ErrorDialog
     {
@@ -25,8 +25,8 @@ namespace OpenRT.Graphics
         /// </summary>
         public static void Show(IntPtr window, string title, string message) => Show(Error, window, title, message);
 
-        /// <summary>The same for a start that has no window and ends without a failure of its own.</summary>
-        public static void ShowNote(string title, string message) => Show(Information, IntPtr.Zero, title, message);
+        /// <summary>The same for what is no failure of this start. <paramref name="window"/> is zero where none is open.</summary>
+        public static void ShowNote(IntPtr window, string title, string message) => Show(Information, window, title, message);
 
         private static void Show(uint kind, IntPtr window, string title, string message)
         {

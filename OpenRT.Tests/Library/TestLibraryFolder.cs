@@ -40,6 +40,13 @@ namespace OpenRT.Tests.Library
             });
         }
 
+        /// <summary>The songs of a data folder, read without leaving anything in it.</summary>
+        public static List<BeatmapSet> Read(string root, IProgress<(int Done, int Total)>? progress = null)
+        {
+            using var database = OpenRtDatabase.Open(root, writable: false);
+            return ChartLibrary.LoadAll(root, new LibraryStore(database), progress);
+        }
+
         private static void Write(string path, string text) => File.WriteAllText(path, text, new UTF8Encoding(false));
 
         private static string Zip(string path, params (string Name, string Text)[] entries)

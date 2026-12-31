@@ -184,126 +184,6 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void AnUpgradeFromSchemaFiveKeepsEveryRowAsAnArchiveThatIsHere()
-        {
-            string archive = Path.GetFullPath(Path.Combine(root, "Beatmaps", "a.rtm"));
-            using (var database = OpenRtDatabase.Open(root))
-            {
-                new LibraryStore(database).ApplyChanges(
-                    new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal) { [archive] = BuildRichEntry() },
-                    Array.Empty<string>());
-                database.ExecuteWriteTransaction(OldSchema.BackToVersion5);
-            }
-
-            using var upgraded = OpenRtDatabase.Open(root);
-            var entry = new LibraryStore(upgraded).LoadEntries()[archive];
-
-            AssertRichEntryEqual(entry, BuildRichEntry());
-            Assert.That((entry.IsFolder, entry.State, entry.Stamp, entry.ReadBy), Is.EqualTo((false, StoredSongState.Here, "", "")));
-            Assert.That(File.Exists(OpenRtDatabase.BackupPathOf(upgraded.DatabasePath)), Is.True);
-        }
-
-        [Test]
-        public void LegacyV3ChartIndexJsonImportsOnceIntoWritableDatabase()
-        {
-            string archivePath = Path.GetFullPath(Path.Combine(root, "Beatmaps", "legacy-v3.rtm"));
-            string legacyPath = ChartLibrary.IndexPath(root);
-            ChartIndexEntry expected = BuildRichEntry();
-
-            var legacyIndex = new ChartIndex
-            {
-                Version = ChartIndex.CurrentVersion,
-                Entries = { [archivePath] = expected }
-            };
-            legacyIndex.Save(legacyPath);
-            Assert.That(File.Exists(legacyPath), Is.True);
-
-            using (var db = OpenRtDatabase.Open(root, writable: true))
-            {
-                var store = new LibraryStore(db);
-                var imported = store.LoadEntries(legacyPath);
-                Assert.That(imported.Keys, Is.EqualTo(new[] { archivePath }));
-                AssertRichEntryEqual(imported[archivePath], expected);
-
-                using var conn = db.CreateConnection();
-                Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM map_sets;"), Is.EqualTo(1));
-                Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM charts;"), Is.EqualTo(2));
-            }
-
-            var mutatedLegacy = new ChartIndex
-            {
-                Version = ChartIndex.CurrentVersion,
-                Entries =
-                {
-                    [archivePath] = new ChartIndexEntry
-                    {
-                        Length = 1L,
-                        WriteTicks = 2L,
-                        SetKey = "mutated",
-                        Meta = new BeatmapMeta { SongName = "Mutated Legacy Copy" }
-                    },
-                    [Path.GetFullPath(Path.Combine(root, "Beatmaps", "ghost.rtm"))] = new ChartIndexEntry
-                    {
-                        Length = 3L,
-                        WriteTicks = 4L,
-                        SetKey = "ghost",
-                        Meta = new BeatmapMeta { SongName = "Ghost Entry" }
-                    }
-                }
-            };
-            mutatedLegacy.Save(legacyPath);
-
-            using var reopenedDb = OpenRtDatabase.Open(root, writable: true);
-            var secondLoad = new LibraryStore(reopenedDb).LoadEntries(legacyPath);
-            Assert.That(secondLoad.Keys, Is.EqualTo(new[] { archivePath }));
-            Assert.That(secondLoad[archivePath].Meta.SongName, Is.EqualTo(expected.Meta.SongName));
-        }
-
-        [Test]
-        public void LegacyV3ChartIndexJsonInReadOnlyModeLoadsInMemoryWithoutCreatingDatabaseFile()
-        {
-            string roRoot = Path.Combine(root, "readonly-upgrade");
-            string beatmapsDir = Path.Combine(roRoot, ChartLibrary.ImportFolderName);
-            Directory.CreateDirectory(beatmapsDir);
-
-            string archivePath = Path.GetFullPath(Path.Combine(beatmapsDir, "ro-song.rtm"));
-            File.WriteAllBytes(archivePath, Encoding.ASCII.GetBytes("NON_ZIP_ARCHIVE_PLACEHOLDER"));
-            var info = new FileInfo(archivePath);
-
-            ChartIndexEntry expected = BuildRichEntry();
-            expected.Length = info.Length;
-            expected.WriteTicks = info.LastWriteTimeUtc.Ticks;
-            expected.Meta.SongName = "ReadOnly Imported Song";
-
-            string legacyPath = ChartLibrary.IndexPath(roRoot);
-            new ChartIndex
-            {
-                Version = ChartIndex.CurrentVersion,
-                Entries = { [archivePath] = expected }
-            }.Save(legacyPath);
-
-            using (var roDb = OpenRtDatabase.Open(roRoot, writable: false))
-            {
-                Assert.That(roDb.IsWritable, Is.False);
-                var store = new LibraryStore(roDb);
-
-                var entries = store.LoadEntries(legacyPath);
-                Assert.That(entries.Keys, Is.EqualTo(new[] { archivePath }));
-                AssertRichEntryEqual(entries[archivePath], expected);
-
-                var sets = ChartLibrary.LoadAll(roRoot, store);
-                Assert.That(sets, Has.Count.EqualTo(1));
-                Assert.That(sets[0].Meta.SongName, Is.EqualTo("ReadOnly Imported Song"));
-                Assert.That(sets[0].Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Zenith", "Apex" }));
-            }
-
-            string dbPath = OpenRtDatabase.PathIn(roRoot);
-            Assert.That(File.Exists(dbPath), Is.False);
-            Assert.That(File.Exists(dbPath + "-wal"), Is.False);
-            Assert.That(File.Exists(dbPath + "-shm"), Is.False);
-        }
-
-        [Test]
         public void LoadAllReusesUnchangedEntriesReparsesStatChangesAndKeepsDeletedArchivesAsMissing()
         {
             string beatmapsDir = Path.Combine(root, ChartLibrary.ImportFolderName);
@@ -317,7 +197,6 @@ namespace OpenRT.Tests.Storage
             var initialSets = ChartLibrary.LoadAll(root, store, new SynchronousProgress(p => lastProgress = p));
             Assert.That(initialSets.Select(s => s.Meta.SongName), Is.EqualTo(new[] { "Alpha Original", "Beta Removable" }));
             Assert.That(lastProgress, Is.EqualTo((2, 2)));
-            Assert.That(File.Exists(ChartLibrary.IndexPath(root)), Is.False);
 
             db.ExecuteWriteTransaction((conn, tx) =>
             {

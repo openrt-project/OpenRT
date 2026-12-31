@@ -583,29 +583,5 @@ namespace OpenRT.Tests.Storage
             Assert.That(Rows(), Has.Count.EqualTo(2));
             Assert.That(Results().Where(r => r.Key == waiting.ReplaySha256), Is.EquivalentTo(before));
         }
-
-        // Schema 4 is that of a released version, which saved no result at R7.
-        [Test]
-        public void AnOlderDatabaseUpgradedWithoutItsReplaysKeepsEveryPlay()
-        {
-            Saved(4);
-            var played = Rows().Select(r => (r.ReplaySha256, r.Score, r.AccuracyE5, r.MaxCombo, r.Miss)).ToList();
-            var before = Results();
-            database.ExecuteWriteTransaction(OldSchema.BackToVersion4);
-            database.Dispose();
-            LeaveReplaysBehind();
-
-            database = OpenRtDatabase.Open(root);
-            store = new PlayStore(database);
-            Scan();
-
-            Assert.That(Rows().Select(r => (r.ReplaySha256, r.Score, r.AccuracyE5, r.MaxCombo, r.Miss)), Is.EquivalentTo(played));
-
-            Directory.Move(Elsewhere, Replays);
-            Scan();
-
-            Assert.That(Rows(), Has.Count.EqualTo(4));
-            Assert.That(Results(), Is.EquivalentTo(before), "judged at R7 again once the replays are there");
-        }
     }
 }

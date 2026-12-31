@@ -13,16 +13,14 @@ namespace OpenRT.Beatmaps
 {
     /// <summary>
     /// The player's chart library under a data root. Archives (.rtm, .ortm and .osz) are read in place
-    /// from <c>Beatmaps/</c>, from any folder listed under <c>"chartFolders"</c> or
-    /// <c>"externalFolders"</c> in <c>library.json</c>, through an index cached in
-    /// <c>Cache/chart-index.json</c>; sets already extracted into <c>Cache/Songs/</c> load as folders.
-    /// A set found twice (same mapset id) keeps its newest copy.
+    /// from <c>Beatmaps/</c> and from any folder listed under <c>"chartFolders"</c> or
+    /// <c>"externalFolders"</c> in <c>library.json</c>; sets already extracted into <c>Cache/Songs/</c>
+    /// load as folders. A set found twice (same mapset id) keeps its newest copy.
     /// </summary>
     public static class ChartLibrary
     {
         public const string ImportFolderName = "Beatmaps";
         public const string SettingsFileName = "library.json";
-        private const int ProgressEvery = 25;
         private static readonly object LibrarySettingsLock = new();
         private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -38,11 +36,6 @@ namespace OpenRT.Beatmaps
 
         /// <summary>Where background-converted <c>.ortm</c> packages are cached for <c>.rtm</c> archives.</summary>
         public static string ConvertedMapsDirectory(string dataRoot) => Path.Combine(dataRoot, "Cache", "Maps");
-
-        public static string IndexPath(string dataRoot) => Path.Combine(dataRoot, "Cache", "chart-index.json");
-
-        /// <summary>The file where <see cref="OpenRT.Rating.RatingCache"/> keeps the ratings of the library's charts.</summary>
-        public static string RatingsPath(string dataRoot) => Path.Combine(dataRoot, "Cache", "ratings.json");
 
         /// <summary>The folders searched for archives: <c>Beatmaps/</c>, then those in library.json (relative paths are from the data root).</summary>
         public static List<string> ChartFolders(string dataRoot) => ChartFolders(dataRoot, unread: null);
@@ -290,57 +283,6 @@ namespace OpenRT.Beatmaps
         }
 
         /// <summary>
-        /// Every set in the library, sorted by title. Unchanged archives come from the index; new or changed
-        /// ones are read (summaries only) and the index is saved. <paramref name="progress"/> receives
-        /// (archives done, archives total).
-        /// </summary>
-        public static List<BeatmapSet> LoadAll(string dataRoot, IProgress<(int Done, int Total)>? progress = null)
-        {
-            var byKey = new Dictionary<string, (BeatmapSet Set, DateTime Written)>(StringComparer.Ordinal);
-            int duplicates = 0;
-
-            void Add(BeatmapSet set, DateTime written)
-            {
-                if (set.Difficulties.Count == 0) return;
-                if (byKey.TryGetValue(set.SetKey, out var existing))
-                {
-                    duplicates++;
-                    if (written <= existing.Written) return;
-                }
-                byKey[set.SetKey] = (set, written);
-            }
-
-            string songsDir = SongsDirectory(dataRoot);
-            if (Directory.Exists(songsDir))
-            {
-                foreach (var folder in Directory.GetDirectories(songsDir).OrderBy(p => p, StringComparer.Ordinal))
-                {
-                    var set = RtmParser.LoadFromDirectory(folder);
-                    if (set != null) Add(set, Directory.GetLastWriteTimeUtc(folder));
-                }
-            }
-
-            var archives = ChartFolders(dataRoot).SelectMany(ArchivesIn).Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).ToList();
-            var index = ChartIndex.Load(IndexPath(dataRoot));
-            for (int i = 0; i < archives.Count; i++)
-            {
-                var set = index.Get(archives[i]);
-                if (set != null) Add(set, ArchiveWriteUtc(archives[i]));
-                if ((i + 1) % ProgressEvery == 0 || i + 1 == archives.Count) progress?.Report((i + 1, archives.Count));
-            }
-
-            index.Prune(new HashSet<string>(archives, StringComparer.Ordinal));
-            if (index.Changed) index.Save(IndexPath(dataRoot));
-            LoadExternalFolders(dataRoot, Add);
-            if (duplicates > 0) Console.WriteLine($"[INFO] {duplicates} duplicate set(s) found in more than one place; kept the newest copy of each");
-
-            return byKey.Values.Select(v => v.Set)
-                .OrderBy(s => s.Meta.SongName, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(s => s.Meta.ArtistName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-        }
-
-        /// <summary>
         /// Every set in the library, sorted by title, as <see cref="SongLibrary"/> knows it from <paramref name="store"/>
         /// and the folders.
         /// </summary>
@@ -360,22 +302,6 @@ namespace OpenRT.Beatmaps
             return Directory.GetFiles(directory)
                 .Where(IsChartArchive)
                 .OrderBy(p => p, StringComparer.Ordinal);
-        }
-
-        private static void LoadExternalFolders(string dataRoot, Action<BeatmapSet, DateTime> add)
-        {
-            foreach (string externalRoot in ExternalFolders(dataRoot))
-            {
-                if (!Directory.Exists(externalRoot)) continue;
-                var source = new ExternalFolderChartSource(externalRoot);
-                foreach (var set in source.ScanSets())
-                {
-                    DateTime written = set.ArchivePath != null
-                        ? ArchiveWriteUtc(set.ArchivePath)
-                        : ExternalFolderChartSource.GetFolderLatestWriteUtc(set.FolderPath);
-                    add(set, written);
-                }
-            }
         }
 
         /// <summary>
@@ -404,9 +330,6 @@ namespace OpenRT.Beatmaps
                 return null;
             }
         }
-
-        private static DateTime ArchiveWriteUtc(string archivePath) =>
-            ResolveArchiveFile(archivePath) is { } file ? file.LastWriteTimeUtc : DateTime.MinValue;
 
         internal static bool IsChartArchive(string path)
         {

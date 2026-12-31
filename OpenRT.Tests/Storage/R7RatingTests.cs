@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -16,8 +15,8 @@ using OpenRT.UI.Preview;
 namespace OpenRT.Tests.Storage
 {
     /// <summary>
-    /// Every play is judged again at R7 for ratings: the same inputs give the same result under any rules, a database of
-    /// schema 4 keeps every row, and the scanner judges the plays that wait without losing what it cannot judge.
+    /// Every play is judged again at R7 for ratings: the same inputs give the same result under any rules, and the scanner
+    /// judges the plays that wait without losing what it cannot judge.
     /// </summary>
     [TestFixture]
     public class R7RatingTests
@@ -167,152 +166,6 @@ namespace OpenRT.Tests.Storage
             Assert.That((record.R7Version, record.R7Grade, record.RhythmScore), Is.EqualTo((R7Evaluator.Version, "", (double?)null)));
         }
 
-        // ---- The upgrade from schema 4. ----
-
-        private static List<Dictionary<string, object>> Rows(SqliteConnection connection)
-        {
-            using var command = connection.CreateCommand();
-            command.CommandText = "SELECT * FROM plays ORDER BY id;";
-            using var reader = command.ExecuteReader();
-            var rows = new List<Dictionary<string, object>>();
-            while (reader.Read())
-            {
-                var row = new Dictionary<string, object>();
-                for (int i = 0; i < reader.FieldCount; i++) row[reader.GetName(i)] = reader.GetValue(i);
-                rows.Add(row);
-            }
-            return rows;
-        }
-
-        private static object Scalar(SqliteConnection connection, string sql)
-        {
-            using var command = connection.CreateCommand();
-            command.CommandText = sql;
-            return command.ExecuteScalar()!;
-        }
-
-        private static SqliteConnection OpenFile(string path)
-        {
-            var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ConnectionString);
-            connection.Open();
-            return connection;
-        }
-
-        // Plays of every ruleset, with and without the optional values, and rows no game would write.
-        private void SeedSchema4()
-        {
-            using var seeded = OpenRtDatabase.Open(root);
-            seeded.ExecuteWriteTransaction((connection, transaction) =>
-            {
-                using var command = connection.CreateCommand();
-                command.Transaction = transaction;
-                var random = new Random(9);
-                string[] odd = { "'abc'", "-5", "9223372036854775807", "1e308", "''", "x'00ff'" };
-                for (int i = 0; i < 300; i++)
-                {
-                    int ruleset = i % 6;
-                    bool lanes = ruleset is 2 or 3 or 5;
-                    string hash = i % 17 == 0 ? "" : new string((char)('a' + i % 6), 64);
-                    string Maybe(string value) => i % 3 == 0 ? "NULL" : value;
-                    string score = i % 23 == 0 ? odd[random.Next(odd.Length)] : random.Next(1_000_000).ToString(CultureInfo.InvariantCulture);
-                    command.CommandText = $"""
-                        INSERT INTO plays (
-                            replay_path, chart_hash, chart_name, player, played_at_utc, ruleset, mode, key_count,
-                            score, accuracy, accuracy_e5, max_combo, grade,
-                            marvelous, perfect, great, good, bad, miss, judge_level, overall_difficulty, od_override,
-                            rhythm_score, pp, mean_error_ms, storyboard_visuals,
-                            r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
-                            r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss
-                        ) VALUES (
-                            'Replays/{i}-é.ortr', '{hash}', {Maybe("'Hard'")}, {Maybe("'Nova'")}, '2026-12-01T00:00:00Z',
-                            {ruleset}, {(lanes ? 1 : 0)}, {(lanes ? 4 : 41)},
-                            {score}, 97.5, 9750000, 120, 'S', 100, 10, 5, 1, 0, 2, {Maybe("4")}, 7.0, {Maybe("8.0")},
-                            {Maybe("12.25")}, {Maybe("80.5")}, {Maybe("-3.5")}, {Maybe("1")},
-                            {i}, 98.25, 9825000, {(i % 2 == 0 ? "'A'" : "''")}, 90, 20, 5, 1, 0, 2
-                        );
-                        """;
-                    command.ExecuteNonQuery();
-                }
-                OldSchema.BackToVersion4(connection, transaction);
-            });
-        }
-
-        [Test]
-        public void TheUpgradeToSchema5KeepsEveryRowAndACopyOfTheOldFile()
-        {
-            SeedSchema4();
-            string path = OpenRtDatabase.PathIn(root);
-            string backup = OpenRtDatabase.BackupPathOf(path);
-            List<Dictionary<string, object>> before;
-            using (var connection = OpenFile(path)) before = Rows(connection);
-            Assert.That(File.Exists(backup), Is.False);
-
-            database = OpenRtDatabase.Open(root);
-
-            using (var connection = database.CreateConnection())
-            {
-                Assert.That(Scalar(connection, "PRAGMA user_version;"), Is.EqualTo((long)OpenRtDatabase.CurrentSchemaVersion));
-                List<Dictionary<string, object>> after = Rows(connection);
-                Assert.That(after, Has.Count.EqualTo(300));
-                for (int i = 0; i < before.Count; i++)
-                {
-                    foreach (var (column, value) in before[i])
-                    {
-                        string now = column.StartsWith("j4_", StringComparison.Ordinal) ? "r7_" + column[3..] : column;
-                        Assert.That(after[i][now], Is.EqualTo(column == "j4_grade" ? "" : value), $"row {i}, {column}");
-                    }
-                    Assert.That((after[i]["r7_version"], after[i]["rhythm_judge_level"]), Is.EqualTo(((object)0L, (object)DBNull.Value)));
-                }
-            }
-
-            using (var copy = OpenFile(backup))
-            {
-                Assert.That(Scalar(copy, "PRAGMA user_version;"), Is.EqualTo(4L));
-                Assert.That(Rows(copy), Is.EqualTo(before));
-            }
-            Assert.That(Directory.GetFiles(root, "*.partial"), Is.Empty);
-
-            var store = new PlayStore(database);
-            Assert.That(store.LoadPlaysWithoutR7(), Has.Count.EqualTo(300));
-            Assert.That(() => store.GetTopPlaysForChart(new string('b', 64)), Throws.Nothing);
-
-            // Opening again changes neither the file nor the copy.
-            DateTime copied = File.GetLastWriteTimeUtc(backup);
-            database.Dispose();
-            database = OpenRtDatabase.Open(root);
-            Assert.That(File.GetLastWriteTimeUtc(backup), Is.EqualTo(copied));
-            Assert.That(new PlayStore(database).CountPlays(), Is.EqualTo(300));
-        }
-
-        [Test]
-        public void AnUpgradeCutShortStartsAgainWithoutLosingARow()
-        {
-            SeedSchema4();
-            string path = OpenRtDatabase.PathIn(root);
-            List<Dictionary<string, object>> before;
-            using (var connection = OpenFile(path))
-            {
-                before = Rows(connection);
-                // A table under the name of the second new index stops the upgrade after the columns were renamed.
-                using var command = connection.CreateCommand();
-                command.CommandText = "CREATE TABLE idx_plays_chart_p7_acc (x);";
-                command.ExecuteNonQuery();
-            }
-
-            Assert.Throws<SqliteException>(() => OpenRtDatabase.Open(root));
-
-            using (var connection = OpenFile(path))
-            {
-                Assert.That(Scalar(connection, "PRAGMA user_version;"), Is.EqualTo(4L));
-                Assert.That(Rows(connection), Is.EqualTo(before));
-                using var command = connection.CreateCommand();
-                command.CommandText = "DROP TABLE idx_plays_chart_p7_acc;";
-                command.ExecuteNonQuery();
-            }
-            database = OpenRtDatabase.Open(root);
-            Assert.That(new PlayStore(database).CountPlays(), Is.EqualTo(300));
-        }
-
         // ---- The scanner. ----
 
         private sealed record Saved(BeatmapSet Set, BeatmapDifficulty Chart, string Path, string FullPath);
@@ -335,8 +188,8 @@ namespace OpenRT.Tests.Storage
             return scanner.ScanOnce(token);
         }
 
-        // Rows as the upgrade leaves them: indexed, with the rating of the old kind and no R7 result.
-        private PlayStore Upgraded(params Saved[] plays)
+        // Rows that wait: indexed, with a rating of an old kind and no R7 result.
+        private PlayStore Waiting(params Saved[] plays)
         {
             database = OpenRtDatabase.Open(root);
             var store = new PlayStore(database);
@@ -389,7 +242,7 @@ namespace OpenRT.Tests.Storage
             Saved fine = Save(set1, chart1, 1);
             Saved missing = Save(set2, chart2, 2);
             Saved failing = Save(set3, chart3, 3);
-            PlayStore store = Upgraded(fine, missing, failing);
+            PlayStore store = Waiting(fine, missing, failing);
             Assert.That(Rating(store), Is.Null, "an old rating does not count");
 
             // A key no keyboard has stops the judging of the third play.
@@ -459,7 +312,7 @@ namespace OpenRT.Tests.Storage
                 (BeatmapSet set, BeatmapDifficulty chart) = R7RatingFixtures.TypingChart(c);
                 for (int i = 0; i < 40; i++) plays.Add(Save(set, chart, c * 100 + i));
             }
-            PlayStore store = Upgraded(plays.ToArray());
+            PlayStore store = Waiting(plays.ToArray());
             Func<string, ResolvedReplayChart> charts = Charts(plays.ToArray());
 
             using var stop = new CancellationTokenSource();
@@ -483,7 +336,7 @@ namespace OpenRT.Tests.Storage
         {
             (BeatmapSet set, BeatmapDifficulty chart) = R7RatingFixtures.TypingChart(5);
             Saved play = Save(set, chart, 5);
-            PlayStore store = Upgraded(play);
+            PlayStore store = Waiting(play);
             using var scanner = new ReplayRepairScanner(root, store, Charts(play), report: _ => { });
             var passes = new List<ReplayRepairReport>();
             scanner.PassCompleted += passes.Add;
