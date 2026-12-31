@@ -112,13 +112,15 @@ namespace OpenRT.Beatmaps
             Import(paths, chartsDirectory, skinsDirectory, storyboardsDirectory, rulesetsDirectory, written: null);
 
         /// <param name="written">Called with the path of each temporary file before it takes the place of its file.</param>
+        /// <param name="replaceAcrossNames">When true, a dropped chart replaces an existing package of the same map set even under another file name.</param>
         internal static List<DroppedFile> Import(
             IEnumerable<string> paths,
             string chartsDirectory,
             string skinsDirectory,
             string? storyboardsDirectory,
             string? rulesetsDirectory,
-            Action<string>? written)
+            Action<string>? written,
+            bool replaceAcrossNames = true)
         {
             string defaultRoot = Path.GetDirectoryName(Path.GetFullPath(chartsDirectory)) ?? chartsDirectory;
             string effectiveStoryboardsDir = string.IsNullOrWhiteSpace(storyboardsDirectory)
@@ -147,7 +149,7 @@ namespace OpenRT.Beatmaps
             {
                 try
                 {
-                    return ImportFile(file, chartsDirectory, skinsDirectory, effectiveStoryboardsDir, effectiveRulesetsDir, written);
+                    return ImportFile(file, chartsDirectory, skinsDirectory, effectiveStoryboardsDir, effectiveRulesetsDir, written, replaceAcrossNames);
                 }
                 catch (OutOfMemoryException ex)
                 {
@@ -189,7 +191,8 @@ namespace OpenRT.Beatmaps
             string skinsDirectory,
             string storyboardsDirectory,
             string rulesetsDirectory,
-            Action<string>? written)
+            Action<string>? written,
+            bool replaceAcrossNames)
         {
             var kind = KindOf(source);
             if (kind == DropKind.Other || !File.Exists(source))
@@ -199,7 +202,7 @@ namespace OpenRT.Beatmaps
                 return ImportRuleset(source, rulesetsDirectory);
 
             if (kind == DropKind.Chart && string.Equals(Path.GetExtension(source), OszChartExtension, StringComparison.OrdinalIgnoreCase))
-                return ImportOszChart(source, chartsDirectory, written);
+                return ImportOszChart(source, chartsDirectory, written, replaceAcrossNames);
 
             string? mapsetId = null;
             ChartFingerprint? incomingChart = null;
@@ -228,7 +231,7 @@ namespace OpenRT.Beatmaps
             {
                 destination = kind switch
                 {
-                    DropKind.Chart => ChartDestination(chartsDirectory, Path.GetFileName(source), incomingChart!),
+                    DropKind.Chart => ChartDestination(chartsDirectory, Path.GetFileName(source), incomingChart!, replaceAcrossNames),
                     DropKind.Skin => Path.GetFullPath(Path.Combine(skinsDirectory, Path.GetFileName(source))),
                     _ => Path.GetFullPath(Path.Combine(storyboardsDirectory, Path.GetFileName(source)))
                 };
@@ -467,7 +470,7 @@ namespace OpenRT.Beatmaps
             }
         }
 
-        private static DroppedFile ImportOszChart(string source, string chartsDirectory, Action<string>? written)
+        private static DroppedFile ImportOszChart(string source, string chartsDirectory, Action<string>? written, bool replaceAcrossNames)
         {
             var preview = ChartImporterRegistry.Default.ImportFile(source);
             if (!preview.Succeeded || preview.Map == null)
@@ -482,7 +485,7 @@ namespace OpenRT.Beatmaps
             string? temporary = null;
             try
             {
-                destination = ChartDestination(chartsDirectory, ortmFileName, incoming);
+                destination = ChartDestination(chartsDirectory, ortmFileName, incoming, replaceAcrossNames);
                 var sourceInfo = new FileInfo(source);
                 var existing = new FileInfo(destination);
                 bool existingHealthy = existing.Exists && !IsDamagedPackage(destination);
@@ -598,7 +601,7 @@ namespace OpenRT.Beatmaps
         /// or shared chart identity / source file even under another filename such as <c>name (1).osz</c>), else its own
         /// file name or <c>name (2).ext</c> and up while that name holds a different set.
         /// </summary>
-        private static string ChartDestination(string directory, string fileName, ChartFingerprint incoming)
+        private static string ChartDestination(string directory, string fileName, ChartFingerprint incoming, bool replaceAcrossNames)
         {
             string stem = Path.GetFileNameWithoutExtension(fileName);
             string extension = Path.GetExtension(fileName);
@@ -612,7 +615,7 @@ namespace OpenRT.Beatmaps
                     return preferred;
             }
 
-            if (Directory.Exists(directory))
+            if (replaceAcrossNames && Directory.Exists(directory))
             {
                 var pathCmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
                 foreach (string file in Directory.EnumerateFiles(directory)
