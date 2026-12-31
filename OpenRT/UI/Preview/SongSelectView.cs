@@ -321,7 +321,8 @@ namespace OpenRT.UI.Preview
         double? BackdropDim = null,
         bool ModeMenuLayouts = false,
         int PlaybackRatePermille = PlaybackSpeed.DefaultPermille,
-        bool SpeedChipHovered = false);
+        bool SpeedChipHovered = false,
+        bool AllSpeedsScores = false);
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
@@ -358,6 +359,9 @@ namespace OpenRT.UI.Preview
         public const string SearchAction = "search";
         public const string ListAction = "list";
         public const string ScoreAction = "score";
+        public const string ScoreScopeSpeedAction = "scoreScopeSpeed";
+        public const string ScoreScopeAllAction = "scoreScopeAll";
+        public const string ScoreShowAllSpeedsAction = "scoreShowAllSpeeds";
         public const string ScoreModePlayedAction = "scoreModePlayed";
         public const string ScoreModeR7Action = "scoreModeR7";
         public const string ScoresAreaAction = "scoresArea";

@@ -37,6 +37,15 @@ namespace OpenRT.UI.Kit
         /// <summary>The ring key of the song select's list: the selected row.</summary>
         internal const string List = "list";
 
+        /// <summary>The ring key of the "Scores" chosen-speed scope segment.</summary>
+        internal const string ScoreScopeSpeed = "score-scope:speed";
+
+        /// <summary>The ring key of the "Scores" all-speeds scope segment.</summary>
+        internal const string ScoreScopeAll = "score-scope:all";
+
+        /// <summary>The ring key of the empty-state "Show all speeds" button.</summary>
+        internal const string ScoreShowAllSpeeds = "score-scope:show-all";
+
         /// <summary>The ring key of the "Your best" Played mode segment.</summary>
         internal const string ScoreModePlayed = "score-mode:played";
 
@@ -100,6 +109,15 @@ namespace OpenRT.UI.Kit
                         var row = new FocusTarget(hit.Rect, radius, p.PanelDepth(hit.Index == selectedRow), listClip);
                         if (hit.Index == selectedRow) targets.AddFocus(List, row);
                         targets.AddHover(row);
+                        break;
+                    case SongSelectHit.ScoreScopeSpeedAction:
+                        Segment(p, targets, ScoreScopeSpeed, hit.Rect);
+                        break;
+                    case SongSelectHit.ScoreScopeAllAction:
+                        Segment(p, targets, ScoreScopeAll, hit.Rect);
+                        break;
+                    case SongSelectHit.ScoreShowAllSpeedsAction:
+                        Button(p, targets, ScoreShowAllSpeeds, hit.Rect);
                         break;
                     case SongSelectHit.ScoreModePlayedAction:
                         Segment(p, targets, ScoreModePlayed, hit.Rect);

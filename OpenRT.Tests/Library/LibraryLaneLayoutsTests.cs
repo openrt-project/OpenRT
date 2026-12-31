@@ -485,7 +485,13 @@ namespace OpenRT.Tests.Library
             foreach (var song in markedFirst ? songs : Enumerable.Reverse(songs))
             {
                 Choose(rig, song.Difficulties[0]);
-                marks[song.Difficulties[0].Keymode] = ((SongSelectInput)rig.Call("SongSelectInputNow")!).Scores!.Single().Mods;
+                SongSelectInput input = null!;
+                HangGuard.Until(() =>
+                {
+                    input = (SongSelectInput)rig.Call("SongSelectInputNow")!;
+                    return input.ScoreState != ScoreListState.Loading;
+                }, "Song Select scores to settle");
+                marks[song.Difficulties[0].Keymode] = input.Scores!.Single().Mods;
             }
 
             Assert.That((marks[SevenOne], marks[EightK]), Is.EqualTo(("", TextNames.Mode(SevenOne))));

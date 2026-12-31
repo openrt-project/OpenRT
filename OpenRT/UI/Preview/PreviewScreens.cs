@@ -372,7 +372,20 @@ namespace OpenRT.UI.Preview
         /// <paramref name="rightEdge"/> on opaque fills so both labels maintain WCAG AA contrast even over a backdrop.
         /// </summary>
         private static (RectangleF Group, RectangleF Played, RectangleF R7) DrawModeToggle(
-            UiPainter p, float rightEdge, float centreY, string playedLabel, bool r7Selected)
+            UiPainter p, float rightEdge, float centreY, string playedLabel, bool r7Selected) =>
+            DrawSegmentedToggle(p, rightEdge, centreY, playedLabel, PlayResult.R7ModeLabel, r7Selected, minRightWidth: 44f);
+
+        private static (RectangleF Group, RectangleF Left, RectangleF Right) DrawSegmentedToggle(
+            UiPainter p,
+            float rightEdge,
+            float centreY,
+            string leftLabel,
+            string rightLabel,
+            bool rightSelected,
+            FontFace leftFace = FontFace.Text,
+            bool leftTabular = false,
+            float minLeftWidth = 0f,
+            float minRightWidth = 0f)
         {
             var skin = p.Skin;
             var c = skin.Colours;
@@ -381,9 +394,9 @@ namespace OpenRT.UI.Preview
             const float segHeight = 28f;
             const float segGap = 2f;
 
-            float playedWidth = p.Measure(playedLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f;
-            float r7Width = Math.Max(44f, p.Measure(PlayResult.R7ModeLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f);
-            float groupWidth = playedWidth + segGap + r7Width + 4f;
+            float leftWidth = Math.Max(minLeftWidth, p.Measure(leftLabel, fontSize, leftFace, FontWeight.SemiBold, leftTabular) + padX * 2f);
+            float rightWidth = Math.Max(minRightWidth, p.Measure(rightLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f);
+            float groupWidth = leftWidth + segGap + rightWidth + 4f;
             float groupHeight = segHeight + 4f;
             var group = new RectangleF(rightEdge - groupWidth, centreY - groupHeight / 2f, groupWidth, groupHeight);
 
@@ -392,13 +405,13 @@ namespace OpenRT.UI.Preview
             p.Fill(group, UiPainter.Over(c.Edge, c.Raised), outerRadius);
             p.Fill(UiPainter.Inset(group, 1f), c.Raised, Math.Max(0f, outerRadius - 1f));
 
-            var playedRect = new RectangleF(group.X + 2f, group.Y + 2f, playedWidth, segHeight);
-            var r7Rect = new RectangleF(playedRect.Right + segGap, group.Y + 2f, r7Width, segHeight);
-            p.Fill(playedRect, !r7Selected ? c.Accent : c.Raised, innerRadius);
-            p.Fill(r7Rect, r7Selected ? c.Accent : c.Raised, innerRadius);
-            p.TextMiddle(playedLabel, playedRect.X + playedWidth / 2f, centreY, fontSize, !r7Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-            p.TextMiddle(PlayResult.R7ModeLabel, r7Rect.X + r7Width / 2f, centreY, fontSize, r7Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-            return (group, playedRect, r7Rect);
+            var leftRect = new RectangleF(group.X + 2f, group.Y + 2f, leftWidth, segHeight);
+            var rightRect = new RectangleF(leftRect.Right + segGap, group.Y + 2f, rightWidth, segHeight);
+            p.Fill(leftRect, !rightSelected ? c.Accent : c.Raised, innerRadius);
+            p.Fill(rightRect, rightSelected ? c.Accent : c.Raised, innerRadius);
+            p.TextMiddle(leftLabel, leftRect.X + leftWidth / 2f, centreY, fontSize, !rightSelected ? c.OnAccent : c.Muted, leftFace, FontWeight.SemiBold, TextAlign.Centre, leftTabular);
+            p.TextMiddle(rightLabel, rightRect.X + rightWidth / 2f, centreY, fontSize, rightSelected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            return (group, leftRect, rightRect);
         }
 
         // ================================================================== song select
@@ -1476,12 +1489,27 @@ namespace OpenRT.UI.Preview
             ScoreListState effectiveState = !hasLibrary && view.State == LibraryState.Loading
                 ? ScoreListState.Loading
                 : view.ScoreState;
-            bool showToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsR7Scores);
-            if (showToggle)
+            bool showSpeedToggle = hasLibrary && view.Selected != null;
+            bool showModeToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsR7Scores);
+            string activeSpeedLabel = PlaybackSpeed.Format(PlaybackSpeed.NormalizePermille(view.PlaybackRatePermille));
+            if (showModeToggle || showSpeedToggle)
             {
-                var (_, playedRect, r7Rect) = DrawModeToggle(p, inner.Right, inner.Y + 9f, Texts.Common.ShowRecordedResult(), view.IsR7Scores);
-                hits.Add(new SongSelectHit(SongSelectHit.ScoreModePlayedAction, -1, playedRect));
-                hits.Add(new SongSelectHit(SongSelectHit.ScoreModeR7Action, -1, r7Rect));
+                float rightEdge = inner.Right;
+                if (showModeToggle)
+                {
+                    var (modeGroup, playedRect, r7Rect) = DrawModeToggle(p, rightEdge, inner.Y + 9f, Texts.Common.ShowRecordedResult(), view.IsR7Scores);
+                    hits.Add(new SongSelectHit(SongSelectHit.ScoreModePlayedAction, -1, playedRect));
+                    hits.Add(new SongSelectHit(SongSelectHit.ScoreModeR7Action, -1, r7Rect));
+                    rightEdge = modeGroup.X - 10f;
+                }
+                if (showSpeedToggle)
+                {
+                    var (_, speedRect, allRect) = DrawSegmentedToggle(
+                        p, rightEdge, inner.Y + 9f, activeSpeedLabel, Texts.SongSelect.ScoresAllSpeeds(), view.AllSpeedsScores,
+                        leftFace: FontFace.Mono, leftTabular: true, minLeftWidth: 66f);
+                    hits.Add(new SongSelectHit(SongSelectHit.ScoreScopeSpeedAction, -1, speedRect));
+                    hits.Add(new SongSelectHit(SongSelectHit.ScoreScopeAllAction, -1, allRect));
+                }
             }
             else
             {
@@ -1509,8 +1537,31 @@ namespace OpenRT.UI.Preview
 
             if (effectiveState == ScoreListState.Empty || view.Scores.Count == 0)
             {
-                string emptyText = !string.IsNullOrWhiteSpace(view.ScoreStatusText) ? view.ScoreStatusText : Texts.SongSelect.ScoresEmpty();
-                p.Text(emptyText, inner.X + inner.Width / 2f, inner.Y + inner.Height / 2f - 12f, 17f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                if (!string.IsNullOrWhiteSpace(view.ScoreStatusText))
+                {
+                    p.Text(view.ScoreStatusText, inner.X + inner.Width / 2f, inner.Y + inner.Height / 2f - 12f, 17f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                    return;
+                }
+                if (showSpeedToggle && !view.AllSpeedsScores)
+                {
+                    string emptyAtSpeed = Texts.SongSelect.ScoresEmptyAtSpeed(activeSpeedLabel);
+                    float bodyCenterY = viewportTop + viewportHeight / 2f;
+                    if (viewportHeight >= 90f)
+                    {
+                        p.Text(emptyAtSpeed, inner.X + inner.Width / 2f, bodyCenterY - 30f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                        string showAllLabel = Texts.SongSelect.ShowAllSpeeds();
+                        float btnWidth = p.Measure(showAllLabel, 16f, FontFace.Text, FontWeight.Medium) + 36f;
+                        var btnRect = new RectangleF(inner.X + (inner.Width - btnWidth) / 2f, bodyCenterY + 4f, btnWidth, 38f);
+                        p.Button(btnRect, showAllLabel);
+                        hits.Add(new SongSelectHit(SongSelectHit.ScoreShowAllSpeedsAction, -1, btnRect));
+                    }
+                    else
+                    {
+                        p.Text(emptyAtSpeed, inner.X + inner.Width / 2f, inner.Y + inner.Height / 2f - 12f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                    }
+                    return;
+                }
+                p.Text(Texts.SongSelect.ScoresEmpty(), inner.X + inner.Width / 2f, inner.Y + inner.Height / 2f - 12f, 17f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
                 return;
             }
 
