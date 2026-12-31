@@ -76,9 +76,9 @@ sidebar-mods-active = Mods · { $mods }
 ## Header: speed control
 
 # Where: floating tip under the speed control in the header of Song Select, while the pointer is over it at normal speed
-# Means: tells the player that the mouse wheel or the minus and equals keys change the speed
+# Means: tells the player that the mouse wheel or the minus and plus keys change the speed
 # Room: about 34 letters, one line
-sidebar-speed-step-tip = Scroll or press - / = to adjust
+sidebar-speed-step-tip = Scroll or press - / + to adjust
 
 # Where: floating tip under the speed control in the header of Song Select, while the pointer is over it at a speed other than normal
 # Means: clicking the speed number returns playback to normal speed
@@ -249,7 +249,7 @@ sidebar-reload-library = Refresh
 # Room: about 14 letters, one line
 sidebar-switch-mode = Mode
 
-# Where: row of key hints at the bottom of Song Select, after the -/= key cap
+# Where: row of key hints at the bottom of Song Select, after the -/+ key cap
 # Means: the keys make the song slower or faster
 # Room: about 14 letters, one line
 sidebar-change-speed = Speed

@@ -63,6 +63,16 @@ namespace OpenRT.Tests
             Assert.That(TextRepeat.ProducesText(Key.A, ModifierKeys.Alt), Is.False);
         }
 
+        [TestCase(Key.KeypadMinus)]
+        [TestCase(Key.KeypadSubtract)]
+        [TestCase(Key.KeypadPlus)]
+        [TestCase(Key.KeypadAdd)]
+        public void KeypadMinusAndPlusKeysProduceText(Key key)
+        {
+            Assert.That(TextRepeat.ProducesText(key, ModifierKeys.None), Is.True);
+            Assert.That(TextKeys.ProducesText(key), Is.True);
+        }
+
         [Test]
         public void TheQueueKeepsEachCharactersMomentAndRepeatFlagInOrder()
         {

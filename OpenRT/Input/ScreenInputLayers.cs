@@ -122,13 +122,10 @@ namespace OpenRT.Input
                     return true;
                 }
 
-                int speedDirection = e.Key switch
-                {
-                    Key.Minus or Key.KeypadSubtract => -1,
-                    Key.Plus or Key.KeypadAdd => 1,
-                    _ => 0
-                };
-                if (speedDirection != 0 && (withCtrl || (!Host.HasSearchQuery && !Host.HasPendingSearchText(e.TimestampMs))))
+                int speedDirection = e.Key == Key.Minus || e.Key == Key.KeypadMinus || e.Key == Key.KeypadSubtract ? -1
+                    : e.Key == Key.Plus || e.Key == Key.KeypadPlus || e.Key == Key.KeypadAdd ? 1
+                    : 0;
+                if (speedDirection != 0 && (withCtrl || (!Host.IsSearchFocused && !Host.HasPendingSearchText(e.TimestampMs))))
                 {
                     Host.DropTextOfKey(e);
                     if (CheckSpeedChordReset(speedDirection, e.TimestampMs, e.Repeat))
@@ -184,8 +181,8 @@ namespace OpenRT.Input
             if (char.IsControl(character)) return false;
             // A search never starts with a space, and the space that pressed a button arrives here too.
             if (character == ' ' && !Host.HasSearchQuery) return true;
-            // Layouts that place '-' or '=' on other physical keys still step speed while the search is empty.
-            if (!Host.HasSearchQuery)
+            // Layouts that place '-' or '=' on other physical keys still step speed while the search box is not focused.
+            if (!Host.IsSearchFocused)
             {
                 int layoutSteps = character switch
                 {

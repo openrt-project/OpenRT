@@ -211,5 +211,79 @@ namespace OpenRT.Tests
             Assert.That(guard.TakesCharacter(10), Is.False);
             Assert.That(new BoundKeyTextGuard().TakesCharacter(0), Is.False);
         }
+
+        [TestCase(Key.Minus, ModifierKeys.None, '-')]
+        [TestCase(Key.Minus, ModifierKeys.Shift, '_')]
+        [TestCase(Key.Plus, ModifierKeys.None, '=')]
+        [TestCase(Key.Plus, ModifierKeys.Shift, '+')]
+        [TestCase(Key.KeypadMinus, ModifierKeys.None, '-')]
+        [TestCase(Key.KeypadSubtract, ModifierKeys.None, '-')]
+        [TestCase(Key.KeypadPlus, ModifierKeys.None, '+')]
+        [TestCase(Key.KeypadAdd, ModifierKeys.None, '+')]
+        public void CrossPumpMatchingCharacterWithinWindowIsDroppedOnce(Key key, ModifierKeys modifiers, char ch)
+        {
+            Press(key, 1000.0, taken: true, modifiers: modifiers);
+
+            Assert.That(guard.TakesCharacter(1008.0, false, ch), Is.True);
+            Assert.That(guard.TakesCharacter(1008.0, false, ch), Is.False);
+        }
+
+        [Test]
+        public void CrossPumpCharacterIsStillDroppedAfterKeyRelease()
+        {
+            Press(Key.Minus, 1000.0, taken: true);
+            guard.KeyReleased(Key.Minus);
+
+            Assert.That(guard.TakesCharacter(1006.0, false, '-'), Is.True);
+        }
+
+        [Test]
+        public void CrossPumpDropsTakenCharacterWhileKeepingFastTypedNextKey()
+        {
+            Press(Key.Minus, 1000.0, taken: true);
+            Press(Key.A, 1006.0);
+
+            Assert.That(guard.TakesCharacter(1006.0, false, '-'), Is.True);
+            Assert.That(guard.TakesCharacter(1006.0, false, 'a'), Is.False);
+        }
+
+        [Test]
+        public void CrossPumpKeepsCharacterOfUntakenSameKeyInLaterPump()
+        {
+            Press(Key.Minus, 1000.0, taken: true);
+            Press(Key.Minus, 1008.0, taken: false);
+
+            Assert.That(guard.TakesCharacter(1008.0, false, '-'), Is.False);
+        }
+
+        [Test]
+        public void CrossPumpDoesNotDropCharacterOutsideWindow()
+        {
+            Press(Key.Minus, 1000.0, taken: true);
+
+            Assert.That(guard.TakesCharacter(1060.0, false, '-'), Is.False);
+        }
+
+        [Test]
+        public void CrossPumpChordDropsBothMatchingCharacters()
+        {
+            Press(Key.Minus, 1000.0, taken: true);
+            Press(Key.Plus, 1010.0, taken: true);
+
+            Assert.That(guard.TakesCharacter(1016.0, false, '-'), Is.True);
+            Assert.That(guard.TakesCharacter(1016.0, false, '='), Is.True);
+            Assert.That(guard.TakesCharacter(1016.0, false, '='), Is.False);
+        }
+
+        [Test]
+        public void CrossPumpDelayedCharArrivingInNextTakenPumpDropsBothWithoutLeaking()
+        {
+            Press(Key.Minus, 1000.0, taken: true);
+            Press(Key.Plus, 1010.0, taken: true);
+
+            Assert.That(guard.TakesCharacter(1010.0, false, '-'), Is.True);
+            Assert.That(guard.TakesCharacter(1010.0, false, '='), Is.True);
+            Assert.That(guard.TakesCharacter(1010.0, false, '='), Is.False);
+        }
     }
 }

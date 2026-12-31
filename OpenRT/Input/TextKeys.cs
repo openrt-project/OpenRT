@@ -15,11 +15,12 @@ namespace OpenRT.Input
 
         /// <summary>Whether <paramref name="key"/> is one that types a character: a letter, a digit or a punctuation key, on the main block or the keypad.</summary>
         public static bool ProducesText(Key key) =>
-            key is >= Key.A and <= Key.Z
+            key == Key.KeypadMinus || key == Key.KeypadSubtract || key == Key.KeypadPlus || key == Key.KeypadAdd
+            || key is >= Key.A and <= Key.Z
                 or >= Key.Number0 and <= Key.Number9
                 or >= Key.Keypad0 and <= Key.Keypad9
                 or Key.Space or Key.Tilde or Key.Minus or Key.Plus or Key.BracketLeft or Key.BracketRight or Key.Semicolon
                 or Key.Quote or Key.Comma or Key.Period or Key.Slash or Key.BackSlash or Key.NonUSBackSlash
-                or Key.KeypadDivide or Key.KeypadMultiply or Key.KeypadMinus or Key.KeypadPlus or Key.KeypadDecimal;
+                or Key.KeypadDivide or Key.KeypadMultiply or Key.KeypadDecimal;
     }
 }
