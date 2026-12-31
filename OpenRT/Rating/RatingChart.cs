@@ -32,7 +32,9 @@ namespace OpenRT.Rating
         /// </summary>
         public static RatingChart From(BeatmapSet set, BeatmapDifficulty difficulty)
         {
-            var timing = Snaps.TimingFromMeta(set.Meta);
+            var timing = difficulty.ChartTimingPoints is { Count: > 0 } own
+                ? Snaps.TimingFromPoints(own)
+                : Snaps.TimingFromMeta(set.Meta);
             var hitNotes = difficulty.Notes;
 
             var starts = new double[hitNotes.Count];

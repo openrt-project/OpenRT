@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Library;
 using OpenRT.Skinning;
 using OpenRT.Storage;
 
@@ -489,7 +490,8 @@ namespace OpenRT.Beatmaps
                 var sourceInfo = new FileInfo(source);
                 var existing = new FileInfo(destination);
                 bool existingHealthy = existing.Exists && !IsDamagedPackage(destination);
-                if (existingHealthy && existing.LastWriteTimeUtc > sourceInfo.LastWriteTimeUtc)
+                if (existingHealthy && existing.LastWriteTimeUtc > sourceInfo.LastWriteTimeUtc
+                    && !LacksOwnSongs(destination, preview.Map))
                     return new DroppedFile(source, DropKind.Chart, DropOutcome.AlreadyPresent, destination, mapsetId);
 
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -521,6 +523,23 @@ namespace OpenRT.Beatmaps
             finally
             {
                 RemoveTemporary(temporary);
+            }
+        }
+
+        // A package made of this archive before difficulties could have their own songs holds only one song, so adding the
+        // archive again replaces it.
+        private static bool LacksOwnSongs(string package, OrtmMap map)
+        {
+            if (!RtmParser.IsOrtmArchive(package) || map.Charts.TrueForAll(chart => chart.Song?.AudioName == null)) return false;
+            try
+            {
+                using var files = SongFiles.OpenPackage(package);
+                return OrtmPackage.Read(files).Map.Charts.TrueForAll(chart => chart.Song == null);
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_DROP_IMPORT_FAILED: {package}: {ex.Message}");
+                return false;
             }
         }
 

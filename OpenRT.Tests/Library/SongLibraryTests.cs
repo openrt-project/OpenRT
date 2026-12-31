@@ -512,5 +512,43 @@ namespace OpenRT.Tests.Library
             Assert.That(File.ReadAllBytes(path), Is.EqualTo(before));
             Assert.That(Directory.GetFiles(folder.Root, "*.bak"), Is.Empty);
         }
+
+        [Test]
+        public void AnUnchangedArchiveThatFailsToReadKeepsRememberedEntryAndRetries()
+        {
+            string path = folder.Osz("zipped", "Zipped");
+            byte[] original = File.ReadAllBytes(path);
+            DateTime written = File.GetLastWriteTimeUtc(path);
+
+            folder.Load(out _, "build-1");
+            Assert.That(folder.Query<string>("SELECT read_by FROM map_sets"), Is.EqualTo("build-1"));
+
+            // Mark the archive Missing, then bring back an unreadable copy with identical length and timestamp.
+            File.Move(path, path + ".away");
+            folder.Load(out _, "build-1");
+            Assert.That(folder.Query<long>("SELECT state FROM map_sets"), Is.EqualTo((long)StoredSongState.Missing));
+
+            File.WriteAllBytes(path, new byte[original.Length]);
+            File.SetLastWriteTimeUtc(path, written);
+
+            var kept = folder.Load(out var failedRead, "build-2");
+
+            Assert.That(failedRead, Is.EqualTo(new[] { path }));
+            Assert.That(Titles(kept), Is.EqualTo(new[] { "Zipped" }));
+            Assert.That(folder.Query<long>("SELECT state FROM map_sets"), Is.EqualTo((long)StoredSongState.Here));
+            Assert.That(folder.Query<string>("SELECT read_by FROM map_sets"), Is.EqualTo("build-1"));
+
+            // Restoring the valid bytes lets the next scan retry and update to the new build.
+            File.WriteAllBytes(path, original);
+            File.SetLastWriteTimeUtc(path, written);
+
+            var retried = folder.Load(out var retryRead, "build-2");
+            folder.Load(out var settled, "build-2");
+
+            Assert.That(retryRead, Is.EqualTo(new[] { path }));
+            Assert.That(settled, Is.Empty);
+            Assert.That(Titles(retried), Is.EqualTo(new[] { "Zipped" }));
+            Assert.That(folder.Query<string>("SELECT read_by FROM map_sets"), Is.EqualTo("build-2"));
+        }
     }
 }

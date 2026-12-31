@@ -238,6 +238,25 @@ namespace OpenRT.Formats
             return cleaned;
         }
 
+        /// <summary>A name as charts write it, in its own script and in Latin letters, as a map stores the two.</summary>
+        internal static (string? Name, string? Romanized) Names(string original, string latin)
+        {
+            if (string.IsNullOrWhiteSpace(original)) return (string.IsNullOrWhiteSpace(latin) ? null : latin, null);
+            bool both = !string.IsNullOrWhiteSpace(latin) && !string.Equals(original, latin, StringComparison.Ordinal);
+            return (original, both ? latin : null);
+        }
+
+        /// <summary>
+        /// Gives <paramref name="song"/> the title and artist a chart names, where they are not the map's.
+        /// </summary>
+        internal static DifficultySong Named(
+            this DifficultySong song, OrtmMap map, (string? Name, string? Romanized) title, (string? Name, string? Romanized) artist)
+        {
+            if (title.Name != null && title != (map.Title, map.TitleRomanized)) (song.Title, song.TitleRomanized) = title;
+            if (artist.Name != null && artist != (map.Artist, map.ArtistRomanized)) (song.Artist, song.ArtistRomanized) = artist;
+            return song;
+        }
+
         internal static bool TimingPointsEqual(IReadOnlyList<OrtmTimingPoint> a, IReadOnlyList<OrtmTimingPoint> b)
         {
             if (a.Count != b.Count) return false;
@@ -307,6 +326,20 @@ namespace OpenRT.Formats
 
                 foreach (var chart in map.Charts)
                 {
+                    // One that cannot be packed leaves the package without it, and only its charts without their song.
+                    if (chart.Song?.AudioName is { } own && !assets.Contains(own)
+                        && imported.AssetPaths.TryGetValue(own, out string? ownPath) && File.Exists(ownPath))
+                    {
+                        try
+                        {
+                            AddDiskAsset(assets, own, ownPath);
+                        }
+                        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                        {
+                            warnings.Add(new OrtmDiagnostic("ERR_IMPORT_AUDIO_MISSING", $"Audio file '{own}' could not be read: {ex.Message}", chart.Name));
+                        }
+                    }
+
                     if (!string.IsNullOrEmpty(chart.Background)
                         && !assets.Contains(chart.Background)
                         && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgPath)

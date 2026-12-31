@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using OpenRT.Formats;
 using OpenRT.Library;
 using OpenRT.Rating;
@@ -100,7 +101,10 @@ namespace OpenRT.Beatmaps
                 diff.SourceFileSha256 = sourceFileSha256;
                 diff.ReadingVersion = ChartReading.Version;
                 diff.SourceChart = "";
-                diff.TimingPoints = new List<TimingPoint>(timingPoints);
+                ApplyOwnSong(set, diff, files, set.AudioFilePath == null ? null : Path.GetRelativePath(root, set.AudioFilePath).Replace(Path.DirectorySeparatorChar, '/'));
+                if (diff.Song is { } own)
+                    own.AudioPath = Path.Combine(root, own.AudioName!.Replace('/', Path.DirectorySeparatorChar));
+                diff.TimingPoints = new List<TimingPoint>(diff.ChartTimingPoints ?? timingPoints);
                 diff.BackgroundFilePath = OnDisk(FirstExistingFile(files, new[] { diff.BgFile })) ?? set.BackgroundFilePath;
                 // A stable sort: notes at one time keep their file order, which the rating depends on.
                 diff.Notes = diff.Notes.OrderBy(n => n.StartTime).ToList();
@@ -111,6 +115,73 @@ namespace OpenRT.Beatmaps
             }
 
             return set;
+        }
+
+        // Reads what a difficulty file says of a song of its own, as Rhythm Typer does: its music file where that is not
+        // the set's, with its own timing points (or one made of its offset and bpm), preview point and video. A difficulty
+        // whose own song file is not there has none: it is played to the set's song and timing.
+        private static void ApplyOwnSong(BeatmapSet set, BeatmapDifficulty difficulty, ISongFiles files, string? setAudio)
+        {
+            var keys = difficulty.RtmSong;
+            difficulty.RtmSong = null;
+            if (keys == null || Text(keys.AudioFile) is not { } audio || audio == set.Meta.AudioFile) return;
+            if (FindEntry(files, audio)?.Name is not { } found || found == setAudio) return;
+
+            var song = new DifficultySong { AudioName = found };
+            if (Milliseconds(keys.PreviewTime) is { } preview && preview > TimeSpan.Zero) song.PreviewTime = preview;
+            string? video = Text(keys.VideoFile);
+            if (video != null && video != set.Meta.VideoFile && FindEntry(files, video) is { } videoEntry)
+            {
+                song.VideoName = videoEntry.Name;
+                song.VideoStartTime = Milliseconds(keys.VideoStartTime);
+            }
+
+            double bpm = Number(keys.Bpm) is { } named && named > 0 ? named : 0;
+            var points = Points(keys.TimingPoints);
+            if (points.Count == 0)
+            {
+                var offset = Milliseconds(keys.Offset) ?? TimeSpan.Zero;
+                points.Add(new TimingPoint { Time = offset, Offset = offset, Bpm = bpm > 0 ? bpm : 120.0 });
+            }
+            if (bpm <= 0) bpm = points[0].Bpm;
+            if (bpm != set.Meta.Bpm) song.Bpm = bpm;
+            difficulty.Song = song;
+            difficulty.ChartTimingPoints = points;
+
+            static string? Text(JToken? value) => value?.Type == JTokenType.String && value.Value<string>() is { Length: > 0 } text ? text : null;
+
+            static double? Number(JToken? value) =>
+                value is { Type: JTokenType.Integer or JTokenType.Float } && value.Value<double>() is var number && double.IsFinite(number)
+                    ? number
+                    : null;
+
+            static TimeSpan? Milliseconds(JToken? value)
+            {
+                try
+                {
+                    return Number(value) is { } ms ? ChartTime.FromMilliseconds(ms) : null;
+                }
+                catch (OverflowException)
+                {
+                    return null;
+                }
+            }
+
+            static List<TimingPoint> Points(JToken? value)
+            {
+                try
+                {
+                    if (value is not JArray list) return new List<TimingPoint>();
+                    using var reader = new StringReader(list.ToString(Formatting.None));
+                    var read = RtmJson.Read<List<TimingPoint?>>(reader);
+                    return read?.OfType<TimingPoint>().OrderBy(p => p.Time).ToList() ?? new List<TimingPoint>();
+                }
+                catch (Exception ex) when (ex is JsonException || ex is OverflowException)
+                {
+                    Console.WriteLine($"[WARN] ERR_RTM_DIFFICULTY_TIMING_INVALID: {ex.Message}");
+                    return new List<TimingPoint>();
+                }
+            }
         }
 
         /// <summary>The set's timing points sorted by time, or one point from meta.bpm and meta.offset when it has none.</summary>
@@ -201,12 +272,15 @@ namespace OpenRT.Beatmaps
                     diff.ReadingVersion = ChartReading.Version;
                     diff.SourceChart = "";
                     diff.BackgroundEntryName = FindEntry(files, diff.BgFile)?.Name ?? set.BackgroundEntryName;
+                    ApplyOwnSong(set, diff, files, set.AudioEntryName);
                     diff.Summarize();
                     NotesIdentity.Give(diff);
                     diff.RatingHash = RatingHash.Of(diff, set.Meta);
                     // New lists, since a cleared one keeps room for every note.
                     diff.Notes = new List<HitNote>();
                     diff.TypingSections = new List<TypingSection>();
+                    diff.ChartTimingPoints = null;
+                    diff.TimingPoints.Clear();
                     diff.IsLoaded = false;
                     set.Difficulties.Add(diff);
                 }
@@ -349,7 +423,8 @@ namespace OpenRT.Beatmaps
                 full.SourceFileSha256 = sourceFileSha256;
                 full.ReadingVersion = ChartReading.Version;
                 full.SourceChart = "";
-                full.TimingPoints = new List<TimingPoint>(set.TimingPoints);
+                ApplyOwnSong(set, full, files, set.AudioEntryName);
+                full.TimingPoints = new List<TimingPoint>(full.ChartTimingPoints ?? set.TimingPoints);
                 full.Summarize();
                 NotesIdentity.Give(full);
                 full.RatingHash = RatingHash.Of(full, set.Meta);

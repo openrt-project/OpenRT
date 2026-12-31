@@ -1,6 +1,6 @@
 # Map format (`.ortm`)
 
-An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0, 2.1, 2.2 and 2.3 of the format.
+An `.ortm` file is a map: a song, one or more charts, and the images that go with them. A chart can have a song of its own in place of the map's. This page defines versions 1.0, 1.1, 2.0, 2.1, 2.2 and 2.3 of the format.
 
 Pure Typing maps (no VSRG charts, no mines or rolls, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, a map with a chart that states `halves` or `layoutScratches` writes `[2, 2]`, and a map with a roll writes `[2, 3]`. Of several, the highest counts. Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
@@ -28,6 +28,7 @@ An `.ortm` file is a zip package with the rules in the [overview](README.md#ever
 |---|---|---|
 | `map.cbor` | Yes | The map: its metadata, timing points and charts. |
 | An audio file | Yes | The song. `map.cbor` names it. |
+| More audio files | No | Songs of single charts. `map.cbor` names them. |
 | Image files | No | Backgrounds. `map.cbor` names them. |
 | A video file | No | A background video. `map.cbor` names it. |
 | `storyboard/` | No | A folder that holds what an `.ortb` package holds. |
@@ -169,6 +170,26 @@ A chart has two parts:
 | 9 | `readingVersion` | text | No | Dated version of the chart reader that turned the source file into notes (see [Chart reading](../versions/chart-reading.md)). Left out when empty. |
 | 10 | `sourceChart` | text | No | Deterministic selector of which chart inside a multi-chart source file (`.sm` or `.ssc`) this chart came from. Left out when empty. |
 | 11 | `bmsMd5` | text | No | 32 lowercase hexadecimal MD5 of the original BMS/BME/BML/PMS chart file bytes. Left out for other formats or when empty. |
+| 12 | `song` | map | No | What the chart has of its own song. See [A chart's own song](#a-charts-own-song). |
+
+### A chart's own song
+
+A map can hold charts of several songs, such as a pack. A chart that is played to another song than the map's carries chart key 12, a map with its own integer keys. A chart without it is played to the map's song with the map's preview point and video.
+
+| Key | Name | Type | Required | Meaning |
+|---|---|---|---|---|
+| 1 | `audio` | text | No | Entry name of the chart's audio file. Without it, the chart plays the map's. |
+| 2 | `previewTime` | int | No | Tick of the chart's song where the song-list preview starts. Only used with key 1; left out to start where a song without a preview point does. |
+| 3 | `title` | text | No | The song's title, where it is not the map's. |
+| 4 | `titleRomanized` | text | No | As map key 2, for key 3. |
+| 5 | `artist` | text | No | The song's artist, where it is not the map's. |
+| 6 | `artistRomanized` | text | No | As map key 4, for key 5. |
+| 7 | `video` | text | No | Entry name of a video timed to the chart's song. A chart with its own audio and no video of its own has none: the map's video is timed to the map's song. |
+| 8 | `videoStart` | int | No | Tick of the chart's song at which its video starts. Only used with key 7. |
+
+A chart with its own song usually has its own timing points too (play map key 13). The song map is beside the play map, so it is not part of the chart's [identity](#chart-identity), and a map whose charts all share one song is written without it. A reader that does not know key 12 skips it and plays such a chart with the map's song.
+
+A chart whose own audio entry is missing from the package, or cannot be read, has no music; the other charts are not affected. The map's audio entry may be missing only while some chart has its own audio that is there.
 
 ### Lane layout
 
@@ -418,6 +439,9 @@ On export, `time` is `exactSeconds` when the point has one, else the ticks divid
 | `typingSections` | play map 7 to 9 | See the table after next. |
 | `mapsetId` | none | It repeats the map's id. Export writes the map's `onlineId`. |
 | `starRating`, `starRatingNC`, `starRatingHT` | none | Not stored; export computes them. See [what is not kept](#what-is-not-kept). |
+| `audioFile`, `previewTime` | chart key 12, keys 1 and 2 | Only when the difficulty names another audio file than `meta.json` that exists in the archive: its own song. A missing file falls back to the map's song and timing. |
+| `videoFile`, `videoStartTime` | chart key 12, keys 7 and 8 | With its own song, a video of its own. |
+| `timingPoints`, `bpm`, `offset` | play map 13 `timingPoints` | With its own song. Without `timingPoints`, one point made of `offset` and `bpm`. Left out when they are the map's. |
 | `customKeysEnabled`, `numberRowEnabled`, `spacebarEnabled` | none | Not kept. A chart converts only when all its notes are on the 41 keys. On export, `numberRowEnabled` is `true` when any note uses keys 30 to 39, `spacebarEnabled` is `true` when any note uses key 40, and `customKeysEnabled` is `false`. |
 | `layersEnabled`, `layers`, `bookmarks` | none | Editor data. Not kept. |
 
@@ -461,6 +485,8 @@ Everything that decides what the player does and what the star rating reads is k
 | Hit sound files that are not used: all of them when `hasCustomHitsounds` is not `true`, a second file for one sound, in another format or folder, one past the [limits](#hit-sound-files), or one of 100 bytes or more that cannot be unpacked | The notes sound the same without them, with one exception. When every file a reader takes is damaged and so left out, the map counts as one without hit sound files from then on. A chart in which no note chooses more than the plain hit sound can then sound different, such as at the end of a hold. | None of them, except one the map uses as its song, video or background. |
 
 Converting a map that came from Rhythm Typer to `.rtm` and back to `.ortm` gives the same timing points and play maps. A timing point written without `time`, and the point made from `bpm` and `offset` when a map has none, come back with a `time` that equals their ticks divided by 10,000,000, so the writer leaves `exactSeconds` out again. `titleRomanized`, `artistRomanized` and `source` have no Rhythm Typer field and do not survive a trip through `.rtm`.
+
+A chart with its own audio is exported with `audioFile`, `timingPoints`, `bpm`, `offset`, `previewTime` and, when it has one, its video in its difficulty file. Rhythm Typer names one title and artist for a whole map, so a chart's own are not exported.
 
 Storyboards are left out of an export, as the [overview](README.md#converting-to-and-from-rhythm-typer) says.
 
@@ -563,7 +589,9 @@ A reader checks a map in this order. A failure in the package or the map stops t
 | Key 0 is `[major, minor]` and the major version is `1` or `2`. | The map is refused, and the reader says which version it found (`ERR_ORTM_VERSION_UNSUPPORTED`). |
 | Every required map key is present with the right type. Text is valid UTF-8. Every `bpm` is finite. | The map is refused (`ERR_ORTM_FIELD_INVALID`). |
 | The timing points are in order of `time`. `meter` numbers are 1 or more. `bpm` is 0 or more. `exactSeconds` is finite. There is at least one point. | The map is refused (`ERR_ORTM_FIELD_INVALID`). |
-| The entry named by `audio` exists in the package. | The map is refused (`ERR_ORTM_ENTRY_MISSING`). |
+| The entry named by `audio` exists in the package, or some chart names its own audio that does. | The map is refused (`ERR_ORTM_ENTRY_MISSING`). |
+| The entry a chart's `song` names as its audio exists in the package. | The chart is loaded without music. It reports a warning (`ERR_ORTM_ASSET_MISSING`). |
+| `song`, when present, is a map whose known keys have the types of [its table](#a-charts-own-song). | The chart is left out. |
 | An entry named by `backgrounds`, a chart's `background` or `video` is missing, or cannot be decoded. | The reader goes on without it: a chart falls back to the map's backgrounds, then to none. It reports a warning (`ERR_ORTM_ASSET_MISSING`). |
 | Every time is within 2^61 - 1 ticks of 0 in size, and so is every hold end and typing section end (start plus length). | The chart is left out (`ERR_ORTM_CHART_INVALID`). |
 | The chart map has its required keys (`name` and `play`), and the play map has its required keys (`overallDifficulty`, `noteStarts` and `noteKeys`). Each key has the type the tables above state. | The chart is left out. |

@@ -187,7 +187,8 @@ namespace OpenRT.Formats
                 if (!imported.Succeeded || imported.Map == null)
                     return null;
 
-                var set = BuildMountedBeatmapSet(imported, FolderKey(fullFolder, mountRoot), File.Exists, loadNotes);
+                var set = BuildMountedBeatmapSet(imported, FolderKey(fullFolder, mountRoot), File.Exists, loadNotes,
+                    song => Locate(song, imported.AssetPaths, fullFolder));
                 set.FolderPath = fullFolder;
                 set.SourceKind = ExternalSourceKind;
                 return set;
@@ -218,7 +219,8 @@ namespace OpenRT.Formats
                     AssetPaths = imported.AssetPaths.ToDictionary(asset => asset.Key, asset => stored.PathOf(asset.Value) ?? "", StringComparer.Ordinal)
                 };
                 // The library says that the files are there, and one that is not cannot be opened later either.
-                var set = BuildMountedBeatmapSet(placed, $"osu-lazer-{stored.Id:N}", isThere: path => path.Length > 0, loadNotes);
+                var set = BuildMountedBeatmapSet(placed, $"osu-lazer-{stored.Id:N}", isThere: path => path.Length > 0, loadNotes,
+                    song => LocateStored(song, imported.AssetPaths, stored));
                 set.StoredFiles = stored;
                 set.SourceKind = LazerSongFiles.SourceKind;
                 return set;
@@ -544,7 +546,8 @@ namespace OpenRT.Formats
             ChartImportResult imported,
             string keyWithoutId,
             Func<string, bool> isThere,
-            bool loadNotes)
+            bool loadNotes,
+            Action<DifficultySong> locateSong)
         {
             var map = imported.Map!;
             var timingPoints = OrtmPackage.BuildBeatmapTimingPoints(map.TimingPoints);
@@ -581,6 +584,7 @@ namespace OpenRT.Formats
 
                 var diff = OrtmPackage.BuildBeatmapDifficulty(chart, i, set, timingPoints, fallbackBg: null, missing, loadNotes);
                 diff.BackgroundEntryName = null;
+                if (diff.Song is { } song) locateSong(song);
                 diff.BackgroundFilePath = !string.IsNullOrEmpty(chart.Background)
                     && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgPath)
                     && isThere(chartBgPath)
@@ -631,6 +635,8 @@ namespace OpenRT.Formats
                 });
 
                 var diff = OrtmPackage.BuildBeatmapDifficulty(chart, i, set, timingPoints, bgEntryName, missing, loadNotes);
+                if (diff.Song is { AudioName: { } audio } own && imported.AssetPaths.TryGetValue(audio, out string? songEntry))
+                    own.AudioName = songEntry;
                 diff.BackgroundEntryName = !string.IsNullOrEmpty(chart.Background)
                     && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgEntry)
                     ? chartBgEntry
@@ -639,6 +645,56 @@ namespace OpenRT.Formats
             }
 
             return set;
+        }
+
+        // A folder's set names its files by their place in the folder. A music file that is not there keeps its name, so
+        // that its difficulty stays one of another song than the set's.
+        private static void Locate(DifficultySong song, IReadOnlyDictionary<string, string> assetPaths, string folderPath)
+        {
+            string? Found(string? name) =>
+                name != null && assetPaths.TryGetValue(name, out string? path) && File.Exists(path) ? path : null;
+            string InFolder(string path) => Path.GetRelativePath(folderPath, path).Replace(Path.DirectorySeparatorChar, '/');
+
+            if (song.AudioName != null)
+            {
+                song.AudioPath = Found(song.AudioName) ?? Path.Combine(folderPath, song.AudioName.Replace('/', Path.DirectorySeparatorChar));
+                song.AudioName = InFolder(song.AudioPath);
+            }
+            if (song.ClipName != null)
+            {
+                song.ClipPath = Found(song.ClipName);
+                song.ClipName = song.ClipPath == null ? null : InFolder(song.ClipPath);
+            }
+        }
+
+        // An osu!lazer set names its files as osu! stores them; a missing file keeps its name with no disk path.
+        private static void LocateStored(DifficultySong song, IReadOnlyDictionary<string, string> storedNames, LazerSongFiles stored)
+        {
+            if (song.AudioName != null)
+            {
+                if (storedNames.TryGetValue(song.AudioName, out string? exact) && stored.PathOf(exact) is { } path)
+                {
+                    song.AudioName = exact;
+                    song.AudioPath = path;
+                }
+                else
+                {
+                    song.AudioPath = null;
+                }
+            }
+            if (song.ClipName != null)
+            {
+                if (storedNames.TryGetValue(song.ClipName, out string? exact) && stored.PathOf(exact) is { } path)
+                {
+                    song.ClipName = exact;
+                    song.ClipPath = path;
+                }
+                else
+                {
+                    song.ClipName = null;
+                    song.ClipPath = null;
+                }
+            }
         }
 
         private static BeatmapMeta BuildBeatmapMeta(OrtmMap map, List<TimingPoint> timingPoints) => new()

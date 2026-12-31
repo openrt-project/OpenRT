@@ -19,7 +19,8 @@ namespace OpenRT.Formats.Importers
     /// The format has no music file: a song is the <c>#WAV</c> sounds its objects name, so each note keeps its sound and
     /// the background channel keeps every one with its time. The exception is a set whose every sounding chart is one
     /// file placed at the very start under silent notes; that file is its music, and the folder's audio stands for it
-    /// when no file has its name.
+    /// when no file has its name. Charts of one folder can be of several songs: each then has its own file, or, where
+    /// they are made of sounds, shares neither most sounds nor the title and artist of the first.
     ///
     /// As in other BMS players, invisible notes (channels 3x and 4x) only choose what an empty press sounds like and are
     /// never heard by themselves, so they are not read, and neither is a <c>#LNOBJ</c> marker's own sound or a mine's
@@ -195,8 +196,14 @@ namespace OpenRT.Formats.Importers
             // chart is that one song. A song whose file is not found under its name is still the one song, and takes what
             // the folder has.
             var sounding = playable.Where(p => p.Parsed.Sounds.Count > 0).ToList();
-            bool oneSong = sounding.Count > 0 && resolvedAudio != null
-                && sounding.All(p => p.Parsed.SongFile is { } song && (files.FindAudio(song)?.Name ?? resolvedAudio) == resolvedAudio);
+            bool songFiles = sounding.Count > 0 && resolvedAudio != null && sounding.All(p => p.Parsed.SongFile != null);
+            // Charts that name different files have different songs, and then a file that is not there is missing for its
+            // own chart alone rather than replaced by what the folder has.
+            bool severalFiles = songFiles && sounding
+                .Select(p => files.FindAudio(p.Parsed.SongFile)?.Name ?? p.Parsed.SongFile!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count() > 1;
+            var soundSongs = new List<ParsedMeasureChart>();
 
             map.TimingPoints = new List<OrtmTimingPoint>(primary.TimingPoints);
             var addedBackgrounds = new HashSet<string>(StringComparer.Ordinal);
@@ -219,11 +226,40 @@ namespace OpenRT.Formats.Importers
                 // A map holds one timing list, and a chart that differs from it keeps its own.
                 chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
                 // The song file is the music, so it is not a sound to play over itself.
-                if (!oneSong)
+                if (!songFiles)
                 {
                     chart.Sounds = parsed.Sounds;
                     chart.BackgroundSounds = parsed.BackgroundSounds;
                     chart.PlaysNoMusic = parsed.Sounds.Count > 0;
+                }
+                if (parsed.Sounds.Count > 0)
+                {
+                    DifficultySong? own = null;
+                    if (!songFiles)
+                    {
+                        int group = SoundSong(soundSongs, parsed);
+                        if (group > 0) own = new DifficultySong { SoundGroup = group };
+                    }
+                    else if (severalFiles)
+                    {
+                        string? found = files.FindAudio(parsed.SongFile)?.Name;
+                        string? name = ChartImportUtilities.SanitizeRelativeEntryName(found ?? parsed.SongFile);
+                        if (name != null && found != resolvedAudio)
+                        {
+                            own = new DifficultySong { AudioName = name };
+                            if (found != null) assetPaths[name] = found;
+                        }
+                    }
+                    if (own != null)
+                        chart.Song = own.Named(map, (Titled(parsed), null), (Credited(parsed), null));
+                }
+
+                // The sound file song select plays in place of the chart's song.
+                if (files.FindAudio(parsed.PreviewFile)?.Name is { } preview
+                    && ChartImportUtilities.SanitizeRelativeEntryName(preview) is { } clip)
+                {
+                    (chart.Song ??= new DifficultySong()).ClipName = clip;
+                    assetPaths[clip] = preview;
                 }
                 map.Charts.Add(chart);
             }
@@ -243,6 +279,44 @@ namespace OpenRT.Formats.Importers
             {
                 AudioIsKeySound = resolvedAudio != null && !IsSongRecording(primary, files, resolvedAudio)
             };
+        }
+
+        // Which of the folder's songs made of sounds the chart is of, counted from 0, the map's. Charts of one song share
+        // most of their sounds, or name the same song.
+        private static int SoundSong(List<ParsedMeasureChart> songs, ParsedMeasureChart chart)
+        {
+            var sounds = chart.Sounds.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < songs.Count; i++)
+            {
+                var other = songs[i];
+                if (string.Equals(SongName(Titled(other)), SongName(Titled(chart)), StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Credited(other), Credited(chart), StringComparison.OrdinalIgnoreCase))
+                    return i;
+                int shared = other.Sounds.Select(s => s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count(sounds.Contains);
+                if (shared * 2 >= Math.Min(sounds.Count, other.Sounds.Count)) return i;
+            }
+            songs.Add(chart);
+            return songs.Count - 1;
+        }
+
+        private static string Titled(ParsedMeasureChart chart) =>
+            !string.IsNullOrWhiteSpace(chart.Title) ? chart.Title : chart.FallbackName;
+
+        private static string Credited(ParsedMeasureChart chart) =>
+            !string.IsNullOrWhiteSpace(chart.Artist) ? chart.Artist : "Unknown Artist";
+
+        // A title without the difficulty that charts often put behind it, such as "[HYPER]" or "(SP ANOTHER)".
+        private static string SongName(string title)
+        {
+            string name = title.TrimEnd();
+            while (name.Length > 1)
+            {
+                char open = name[^1] switch { ']' => '[', ')' => '(', '>' => '<', '~' => '~', '-' => '-', _ => '\0' };
+                int at = open == '\0' ? -1 : name.LastIndexOf(open, name.Length - 2);
+                if (at <= 0) break;
+                name = name[..at].TrimEnd();
+            }
+            return name;
         }
 
         private static OrtmChart ToChart(ParsedMeasureChart parsed)
@@ -327,6 +401,7 @@ namespace OpenRT.Formats.Importers
             public string? StageFile { get; set; }
             public string? Banner { get; set; }
             public string? BackBmp { get; set; }
+            public string? PreviewFile { get; set; }
             public double OverallDifficulty { get; set; } = 5.5;
             public int KeyCount { get; set; } = 8;
             public ulong ScratchMask { get; set; } = 1UL;
@@ -487,6 +562,11 @@ namespace OpenRT.Formats.Importers
             {
                 chart.Wavs[cmd[3..]] = val;
                 chart.SoundDefinitions.Add((line.Substring(4, 2), val));
+                return;
+            }
+            if (cmd == "PREVIEW")
+            {
+                chart.PreviewFile = val;
                 return;
             }
             if (cmd.Length == 5 && cmd.StartsWith("BMP", StringComparison.Ordinal))

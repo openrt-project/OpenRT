@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using OpenRT.Formats;
 using OpenRT.Library.OsuLazer;
 
@@ -360,6 +361,25 @@ namespace OpenRT.Beatmaps
         }
 
         public BeatmapSet? ParentSet { get; set; }
+
+        // What a Rhythm Typer difficulty file says of a song of its own, until RtmParser has read it. The values are taken
+        // as written, so that one of an unexpected form never costs a chart that names no song of its own.
+        internal RtmSongKeys? RtmSong { get; set; }
+
+        private RtmSongKeys Rtm => RtmSong ??= new RtmSongKeys();
+
+        [JsonProperty("audioFile")] private JToken? RtmAudioFile { set => Rtm.AudioFile = value; }
+        [JsonProperty("previewTime")] private JToken? RtmPreviewTime { set => Rtm.PreviewTime = value; }
+        [JsonProperty("timingPoints")] private JToken? RtmTimingPoints { set => Rtm.TimingPoints = value; }
+        [JsonProperty("bpm")] private JToken? RtmBpm { set => Rtm.Bpm = value; }
+        [JsonProperty("offset")] private JToken? RtmOffset { set => Rtm.Offset = value; }
+        [JsonProperty("videoFile")] private JToken? RtmVideoFile { set => Rtm.VideoFile = value; }
+        [JsonProperty("videoStartTime")] private JToken? RtmVideoStartTime { set => Rtm.VideoStartTime = value; }
+    }
+
+    internal sealed class RtmSongKeys
+    {
+        public JToken? AudioFile, PreviewTime, TimingPoints, Bpm, Offset, VideoFile, VideoStartTime;
     }
 
     public enum NoteType

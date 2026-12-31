@@ -41,6 +41,8 @@ namespace OpenRT.Beatmaps
             var seen = new HashSet<Type>();
             var open = new Stack<Type>();
             open.Push(type);
+            // A difficulty file can carry its own timingPoints array as a raw JToken; keep TimingPoint's exact keys intact.
+            if (type == typeof(BeatmapDifficulty)) open.Push(typeof(TimingPoint));
             while (open.TryPop(out Type? next))
             {
                 if (!seen.Add(next)) continue;
