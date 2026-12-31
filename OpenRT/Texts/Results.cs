@@ -450,6 +450,13 @@ namespace OpenRT
             /// Room: free, wraps
             /// </summary>
             public static partial string ReplayEarlierNotesMissing();
+
+            /// <summary>
+            /// Where: body of the notice results-replay-playback-failed
+            /// Means: the replay file uses an older or unknown format version that this version of OpenRT cannot open; the file stays untouched
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayVersionUnsupported();
         }
     }
 }

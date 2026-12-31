@@ -277,6 +277,13 @@ namespace OpenRT
             public static partial string PlayerUnnamed();
 
             /// <summary>
+            /// Where: saved plays and results for a replay that does not belong to the local profile
+            /// Means: stands for a replay recorded on another profile without storing a player name
+            /// Room: about 16 letters
+            /// </summary>
+            public static partial string OtherPlayer();
+
+            /// <summary>
             /// Where: top bar of the Music screen as its title, and title of notices about playing music
             /// Means: the name of the screen for listening to songs; should agree with sidebar-open-music
             /// Room: about 15 letters
