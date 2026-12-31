@@ -122,45 +122,11 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void AConvertedPlayShowsItsR7ResultWhereverItCounts()
+        public void AnUnknownRulesetPlayStillHasNoR7Result()
         {
             (BeatmapSet set, BeatmapDifficulty chart) = R7RatingFixtures.TypingChart(1);
             OrtrReplay replay = R7RatingFixtures.Play(chart, 1);
-            replay.Origin = OrtrReplay.OriginRhythmTyper;
-            replay.Ruleset = OrtrReplay.RulesetRhythmTyper;
-            replay.WindowsTicks = null;
-            PlayRecord record = Evaluate(replay, set, chart);
-            Assert.That((record.Grade, record.HasOnlyR7), Is.EqualTo(("", true)), "nothing as played, a result at R7");
-
-            var shown = (record.R7Grade, record.R7Score, record.R7Accuracy);
-            foreach (bool r7 in new[] { false, true })
-            {
-                var row = Game.ProjectScoreRow(record, r7, DateTimeOffset.UtcNow);
-                Assert.That((row.Grade, row.Score, row.Accuracy), Is.EqualTo(shown));
-                Assert.That(row.JudgeLabel, Is.EqualTo(Texts.Common.RhythmJudgeLevel(7)));
-
-                var past = Game.BuildPastPlayResult(record, r7, canExport: false, DateTimeOffset.UtcNow);
-                Assert.That((past.Grade, past.Score, past.Accuracy), Is.EqualTo(shown));
-                Assert.That((past.Good, past.Miss), Is.EqualTo((record.R7Good, record.R7Miss)));
-                Assert.That((past.RatingLabel, past.RatingText), Is.EqualTo(
-                    (RatingWords.Heading(official: false), record.RhythmScore!.Value.ToString("0.00", CultureInfo.InvariantCulture))));
-                Assert.That(past.AlternateR7, Is.Null, "there is no other view");
-                Assert.That(new[] { PreviewScreens.ComboText(row.MaxCombo), PreviewScreens.ComboText(past.MaxCombo) },
-                    Is.All.EqualTo("-"), "its longest combo is not known");
-            }
-            Assert.That((PreviewScreens.ComboText(0), PreviewScreens.ComboText(1234)), Is.EqualTo((Texts.Common.ComboLength(0), Texts.Common.ComboLength(1234))));
-        }
-
-        [Test]
-        public void AConvertedPlayOfAChartWithTypingSectionsHasNoR7Result()
-        {
-            (BeatmapSet set, BeatmapDifficulty chart) = R7RatingFixtures.TypingChart(1);
-            OrtrReplay replay = R7RatingFixtures.Play(chart, 1);
-            replay.Origin = OrtrReplay.OriginRhythmTyper;
-            replay.Ruleset = OrtrReplay.RulesetRhythmTyper;
-            Assert.That(Evaluate(replay, set, chart).R7Grade, Is.Not.Empty, "without typing sections it can be judged");
-
-            chart.TypingSections.Add(new TypingSection { Text = "words", StartTime = TimeSpan.FromSeconds(60), EndTime = TimeSpan.FromSeconds(63) });
+            replay.Ruleset = 99;
             PlayRecord record = Evaluate(replay, set, chart);
 
             Assert.That((record.R7Version, record.R7Grade, record.RhythmScore), Is.EqualTo((R7Evaluator.Version, "", (double?)null)));

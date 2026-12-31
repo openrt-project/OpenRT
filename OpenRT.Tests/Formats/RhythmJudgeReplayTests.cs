@@ -96,19 +96,20 @@ namespace OpenRT.Tests.Formats
             return OrtrPackage.Read(stream).Replay;
         }
 
-        [TestCase(OrtrReplay.RulesetRhythmJudgeTyping, 1UL)]
-        [TestCase(OrtrReplay.RulesetRhythmJudgeLanes, 2UL)]
-        public void ARhythmJudgeReplayIsWrittenWithItsMinorVersionAndReadBackAsItWas(ulong ruleset, ulong major)
+        [TestCase(OrtrReplay.RulesetRhythmJudgeTyping)]
+        [TestCase(OrtrReplay.RulesetRhythmJudgeLanes)]
+        public void ARhythmJudgeReplayIsWrittenWithItsDatedVersionAndReadBackAsItWas(ulong ruleset)
         {
             foreach (int level in new[] { 1, 7, 13 })
             {
                 OrtrReplay replay = RhythmJudgeReplay(ruleset, level, ratePermille: 1500);
                 byte[] cbor = OrtrPackage.EncodeReplayCbor(replay);
                 var map = TopMap(cbor);
-                Assert.That(map[0], Is.EqualTo(Array(major, 1)));
+                Assert.That(map[0], Is.EqualTo(Value(w => w.WriteTextString(OrtrPackage.Version))));
                 Assert.That(map.Keys, Is.SupersetOf(new ulong[] { 16, 25, 26 }));
 
                 OrtrReplay read = Read(Package(replay));
+                Assert.That(read.Version, Is.EqualTo(OrtrPackage.Version));
                 Assert.That(read.Ruleset, Is.EqualTo(ruleset));
                 Assert.That(read.RhythmJudgeLevel, Is.EqualTo(level));
                 Assert.That(read.WindowsTicks, Is.EqualTo(replay.WindowsTicks));
@@ -145,16 +146,16 @@ namespace OpenRT.Tests.Formats
                 ("release windows that shrink", new (ulong, byte[]?)[] { (25, Array(release.Reverse().ToArray())) }),
                 ("a speed the windows were not made for", new (ulong, byte[]?)[] { (12, Value(w => w.WriteUInt64(1001))) }),
                 ("a speed past 32 bits", new (ulong, byte[]?)[] { (12, Value(w => w.WriteUInt64(1UL << 33))) }),
-                ("minor version 0", new (ulong, byte[]?)[] { (0, Array(major, 0)) })
+                ("numbered version", new (ulong, byte[]?)[] { (0, Array(major, 1)) }),
+                ("unknown dated version", new (ulong, byte[]?)[] { (0, Value(w => w.WriteTextString("2099-01-01"))) })
             };
             if (ruleset == OrtrReplay.RulesetRhythmJudgeLanes)
             {
-                cases.Add(("major version 1", new (ulong, byte[]?)[] { (0, Array(1, 1)) }));
                 cases.Add(("no key count", new (ulong, byte[]?)[] { (23, null) }));
             }
             else
             {
-                cases.Add(("a key count on a Typing replay", new (ulong, byte[]?)[] { (0, Array(2, 1)), (23, Value(w => w.WriteUInt64(4))) }));
+                cases.Add(("a key count on a Typing replay", new (ulong, byte[]?)[] { (23, Value(w => w.WriteUInt64(4))) }));
             }
 
             Assert.Multiple(() =>
@@ -202,10 +203,9 @@ namespace OpenRT.Tests.Formats
             Refused(r => r.KeyCount = 4);
             Refused(r => r.KeyCount = null, OrtrReplay.RulesetRhythmJudgeLanes);
 
-            // Release windows and a level belong to Rhythm Judge alone.
+            // A level belongs to Rhythm Judge alone, and release windows are required for every ruleset.
             Refused(r => r.Ruleset = OrtrReplay.RulesetOpenRt);
-            Refused(r => { r.Ruleset = OrtrReplay.RulesetOpenRt; r.ReleaseWindowsTicks = null; });
-            Refused(r => { r.Ruleset = OrtrReplay.RulesetOpenRt; r.RhythmJudgeLevel = null; });
+            Refused(r => { r.Ruleset = OrtrReplay.RulesetOpenRt; r.ReleaseWindowsTicks = null; r.RhythmJudgeLevel = null; });
         }
 
         [Test]
@@ -242,7 +242,7 @@ namespace OpenRT.Tests.Formats
             typing.Results.UnknownKeys.Clear();
             typing.Results.MineHits = 1;
             var misplaced = Assert.Throws<InvalidDataException>(() => OrtrPackage.EncodeReplayCbor(typing));
-            Assert.That(misplaced!.Message, Does.StartWith("ERR_ORTR_FIELD_INVALID"));
+            Assert.That(misplaced!.Message, Does.StartWith("ERR_ORTR_RESULTS_INVALID"));
         }
 
         [Test]

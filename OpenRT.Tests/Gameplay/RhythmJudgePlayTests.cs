@@ -315,8 +315,8 @@ namespace OpenRT.Tests.Gameplay
         // Marvelous to Miss.
         [TestCase(GameMode.Typing, "", "e7bebf1941d21e0872f7e106ac643d326e74410e8b44fd411938eacec4249b2f", "C 2505 77.27273 7: 0 8 0 1 0 2")]
         [TestCase(GameMode.Typing, "double-time", "cde7dd26177469557edbd17638d51e3f618450703df7a741daa261a7d68bc11a", "C 2555 79.54545 8: 0 8 0 1 1 1")]
-        [TestCase(GameMode.Vsrg, "", "7150ebb1c3ec47eb26664249abfab31a8548dbd3d3c09ff7f26c306982c069f2", "F 779078 22.90397 4: 5 0 0 1 0 1")]
-        [TestCase(GameMode.Vsrg, "double-time", "06f91f0a1392babf8a5c947c874cf31c8efd3c54698e09db58302da365c93655", "F 804096 32.01682 4: 5 0 1 0 0 1")]
+        [TestCase(GameMode.Vsrg, "", "c71bbd98c6ffa58cbad9661e525c6baf315f07b8a94bea994e78dd1f0f7895af", "F 779078 22.90397 4: 5 0 0 1 0 1")]
+        [TestCase(GameMode.Vsrg, "double-time", "8f4a2e4a7ab0cad0b9c00cd1f4437e939e5e5fe67bf1d66817e800609538afa9", "F 804096 32.01682 4: 5 0 1 0 0 1")]
         public void APlayWithoutALevelStoresItsInputsAsBeforeAndItsFileJudgesAsItPlayed(GameMode mode, string mod, string inputs, string results)
         {
             if (mode == GameMode.Typing)
@@ -341,12 +341,13 @@ namespace OpenRT.Tests.Gameplay
             string dump = string.Join(" ", replay.Events.Select(e => $"{e.TimeTicks}:{e.Key}:{(int)e.Kind}"))
                 + " | " + string.Join(" ", replay.Pauses.Select(p => $"{p.TimeTicks}:{p.StartEventIndex}-{p.EndEventIndex}"))
                 + " | " + string.Join(" ", replay.Typing.Select(t => $"{t.TimeTicks}:{(int)t.Kind}:{t.CharScalar}"))
-                + $" | {string.Join(",", replay.WindowsTicks!)} | {string.Join(",", replay.Mods)} | {replay.Player} | {replay.StoryboardVisuals}"
+                + $" | {string.Join(",", replay.WindowsTicks!)} | {string.Join(",", replay.Mods)} | {replay.ProfileId} | {replay.StoryboardVisuals}"
                 + $" | {replay.Results!.Score} {replay.Results.Accuracy} {replay.Results.MaxCombo} {string.Join(",", replay.Results.Counts)} {result.Grade}";
 
             replay.Results = null;
             replay.ChartHash = new byte[32];
             replay.FirstTicks = null;
+            replay.ProfileId = null;
             replay.PlayedAtUnixSeconds = 0;
             replay.GameVersion = "any";
             replay.Pauses = replay.Pauses.Select(pause => pause with { DurationMs = 0 }).ToList();

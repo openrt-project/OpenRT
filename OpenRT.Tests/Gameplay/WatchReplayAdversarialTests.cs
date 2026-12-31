@@ -429,12 +429,10 @@ namespace OpenRT.Tests.Gameplay
             int preResetLen = fullFrames.Count > 2 ? rng.Next(1, fullFrames.Count) : 0;
             double[] preReset = preResetLen > 0 ? fullFrames.Take(preResetLen).ToArray() : Array.Empty<double>();
 
-            byte origin = rng.Next(3) == 0 ? OrtrReplay.OriginRhythmTyper : OrtrReplay.OriginOpenRt;
             var replay = new OrtrReplay
             {
-                Origin = origin,
-                ChartHash = origin == OrtrReplay.OriginOpenRt || rng.Next(2) == 0 ? new byte[NotesIdentity.DigestByteLength] : null,
-                Import = origin == OrtrReplay.OriginRhythmTyper ? new OrtrImport() : null,
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = new byte[NotesIdentity.DigestByteLength],
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
                 Mods = rng.Next(2) == 0 ? new List<string> { "hidden" } : new List<string>(),
@@ -443,6 +441,7 @@ namespace OpenRT.Tests.Gameplay
                 VisualOffsetMs = rng.Next(-40, 41),
                 ReleaseOffsetMs = releaseOffsetMs,
                 WindowsTicks = new[] { w0, w1, w2, w3, w4, w5 },
+                ReleaseWindowsTicks = new[] { w0, w1, w2, w3, w4, w5 },
                 Events = sortedEvents,
                 Typing = sortedTyping,
                 Pauses = pauses
@@ -516,7 +515,6 @@ namespace OpenRT.Tests.Gameplay
         {
             Origin = src.Origin,
             ChartHash = src.ChartHash?.ToArray(),
-            Import = src.Import != null ? new OrtrImport() : null,
             Ruleset = src.Ruleset,
             RulesVersion = src.RulesVersion,
             Mods = new List<string>(src.Mods),
@@ -525,6 +523,7 @@ namespace OpenRT.Tests.Gameplay
             VisualOffsetMs = src.VisualOffsetMs,
             ReleaseOffsetMs = src.ReleaseOffsetMs,
             WindowsTicks = src.WindowsTicks?.ToArray(),
+            ReleaseWindowsTicks = src.ReleaseWindowsTicks?.ToArray(),
             Events = new List<OrtrEvent>(src.Events),
             Typing = new List<OrtrTypingInput>(src.Typing),
             Pauses = new List<OrtrPause>(src.Pauses)
@@ -644,12 +643,13 @@ namespace OpenRT.Tests.Gameplay
         {
             Origin = OrtrReplay.OriginOpenRt,
             ChartHash = Enumerable.Repeat(hashFill, NotesIdentity.DigestByteLength).ToArray(),
-            Player = "Kira",
+            ProfileId = "0123456789abcdef0123456789abcdef",
             GameVersion = "0.1.0",
             Ruleset = OrtrReplay.RulesetOpenRt,
             RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
             RatePermille = 1000,
-            WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 }
+            WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+            ReleaseWindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 }
         };
 
         [Test]
@@ -782,7 +782,8 @@ namespace OpenRT.Tests.Gameplay
         }
 
         private static byte[] EncodeCustomCbor(
-            int majorVersion = 1,
+            int? numberedMajorVersion = null,
+            string? version = null,
             ulong ruleset = OrtrReplay.RulesetOpenRt,
             ulong rulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
             ulong ratePermille = 1000,
@@ -794,8 +795,16 @@ namespace OpenRT.Tests.Gameplay
             long[]? win = windowsTicks ?? new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 };
             return DeterministicCbor.Encode(w =>
             {
-                w.WriteStartMap(win != null ? 13 : 12);
-                w.WriteUInt64(0); w.WriteStartArray(2); w.WriteUInt64((ulong)majorVersion); w.WriteUInt64(0); w.WriteEndArray();
+                w.WriteStartMap(win != null ? 14 : 12);
+                w.WriteUInt64(0);
+                if (numberedMajorVersion.HasValue)
+                {
+                    w.WriteStartArray(2); w.WriteUInt64((ulong)numberedMajorVersion.Value); w.WriteUInt64(0); w.WriteEndArray();
+                }
+                else
+                {
+                    w.WriteTextString(version ?? OrtrPackage.Version);
+                }
                 w.WriteUInt64(1); w.WriteUInt64(OrtrReplay.OriginOpenRt);
                 w.WriteUInt64(2); w.WriteByteString(new byte[NotesIdentity.DigestByteLength]);
                 w.WriteUInt64(8); w.WriteTextString("0.1.0");
@@ -819,6 +828,13 @@ namespace OpenRT.Tests.Gameplay
                 w.WriteUInt64(1); w.WriteStartArray(0); w.WriteEndArray();
                 w.WriteUInt64(2); w.WriteStartArray(0); w.WriteEndArray();
                 w.WriteEndMap();
+                if (win != null)
+                {
+                    w.WriteUInt64(25);
+                    w.WriteStartArray(win.Length);
+                    for (int i = 0; i < win.Length; i++) w.WriteInt64(win[i]);
+                    w.WriteEndArray();
+                }
                 w.WriteEndMap();
             });
         }
@@ -852,7 +868,8 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(Game.TryLoadReplayForPlayback(dataDir, WriteRawOrtrPackage(dataDir, "empty-cbor.ortr", Array.Empty<byte>()), null).Succeeded, Is.False);
             Assert.That(Game.TryLoadReplayForPlayback(dataDir, WriteRawOrtrPackage(dataDir, "trunc-cbor.ortr", validCborBytes[..(validCborBytes.Length / 2)]), null).Succeeded, Is.False);
             Assert.That(Game.TryLoadReplayForPlayback(dataDir, WriteRawOrtrPackage(dataDir, "trail-cbor.ortr", validCborBytes.Concat(new byte[] { 0x00 }).ToArray()), null).Succeeded, Is.False);
-            Assert.That(Game.TryLoadReplayForPlayback(dataDir, WriteRawOrtrPackage(dataDir, "ver3.ortr", EncodeCustomCbor(majorVersion: 3)), null).Succeeded, Is.False);
+            Assert.That(Game.TryLoadReplayForPlayback(dataDir, WriteRawOrtrPackage(dataDir, "ver3.ortr", EncodeCustomCbor(numberedMajorVersion: 3)), null).Succeeded, Is.False);
+            Assert.That(Game.TryLoadReplayForPlayback(dataDir, WriteRawOrtrPackage(dataDir, "ver-future.ortr", EncodeCustomCbor(version: "2099-01-01")), null).Succeeded, Is.False);
 
             var floatWriter = new CborWriter(CborConformanceMode.Lax);
             floatWriter.WriteStartMap(1); floatWriter.WriteUInt64(13); floatWriter.WriteDouble(1.25); floatWriter.WriteEndMap();

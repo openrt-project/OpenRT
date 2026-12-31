@@ -199,20 +199,14 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void APlayWhoseTypedTextIsNotRecordedIsNotJudgedAgain()
+        public void APlayWithUnknownRulesetIsStillAvailableForCustomRescoreWhenChartMatches()
         {
             var play = new Play().Note('q', 500).Section(1000, 2000, "hello").Press('q', 500);
-            play.Replay.Ruleset = OrtrReplay.RulesetRhythmTyper;
-            play.Replay.Origin = OrtrReplay.OriginRhythmTyper;
             var entries = new[] { "one", "two" }.Select(id => new RulesetEntry(id, IsBuiltIn: false, FilePath: null, "", OwnCurve().Clone(id))).ToList();
             var session = new ResultsLiveRescoreSession();
 
             session.Configure(play.Replay, ResultsLiveRescoreSession.BuildNoteEntries(play.Chart), entries, sourceDifficulty: play.Chart);
-            Assert.That(session.IsAvailable, Is.False);
-
-            play.Chart.TypingSections.Clear();
-            session.Configure(play.Replay, ResultsLiveRescoreSession.BuildNoteEntries(play.Chart), entries, sourceDifficulty: play.Chart);
-            Assert.That(session.IsAvailable, Is.True, "without sections nothing is missing");
+            Assert.That(session.IsAvailable, Is.True);
         }
 
         [Test]

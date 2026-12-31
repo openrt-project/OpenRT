@@ -861,7 +861,7 @@ namespace OpenRT.Tests.Storage
             var recorder = new ReplayRecorder();
             bool started = recorder.Start(
                 set, diff, scores.TickWindows, playbackRate, audioOffsetMs, visualOffsetMs, releaseOffsetMs,
-                activeModIds: activeMods, odOverride: odOverride, playerName: rng.Next(4) == 0 ? null : "AdvPlayer",
+                activeModIds: activeMods, odOverride: odOverride, profileId: rng.Next(4) == 0 ? null : "0123456789abcdef0123456789abcdef",
                 storyboardVisualsEnabled: storyboardVisuals, isAutoplay: false, playedAtUtc: playedAtUtc, gameVersion: "0.9.0-adv");
             Assert.That(started, Is.True);
 
@@ -1104,16 +1104,15 @@ namespace OpenRT.Tests.Storage
             WriteZipEntry(zip, "diff.rtm.json", diffSb.ToString());
         }
 
-        private static OrtrReplay CloneWithPlayer(OrtrReplay source, string player) => new()
+        private static OrtrReplay CloneWithPlayer(OrtrReplay source, string tag) => new()
         {
-            MajorVersion = source.MajorVersion,
-            MinorVersion = source.MinorVersion,
+            Version = source.Version,
             Origin = source.Origin,
             ChartHash = source.ChartHash?.ToArray(),
             MapId = source.MapId,
             ChartId = source.ChartId,
-            ChartName = source.ChartName,
-            Player = player,
+            ChartName = tag,
+            ProfileId = source.ProfileId,
             PlayedAtUnixSeconds = source.PlayedAtUnixSeconds,
             GameVersion = source.GameVersion,
             Ruleset = source.Ruleset,
@@ -1124,6 +1123,7 @@ namespace OpenRT.Tests.Storage
             VisualOffsetMs = source.VisualOffsetMs,
             ReleaseOffsetMs = source.ReleaseOffsetMs,
             WindowsTicks = source.WindowsTicks?.ToArray(),
+            ReleaseWindowsTicks = source.ReleaseWindowsTicks?.ToArray(),
             Events = new List<OrtrEvent>(source.Events),
             Results = source.Results is null ? null : new OrtrResults
             {

@@ -145,18 +145,17 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(evalOpenRt.Accuracy, Is.EqualTo(98.76543).Within(1e-12));
             Assert.That((evalOpenRt.R7Version, evalOpenRt.R7Grade), Is.EqualTo((0, "")), "no chart, so no R7 result yet");
 
-            var rtFallback = new OrtrReplay
+            var unknownFallback = new OrtrReplay
             {
-                Origin = OrtrReplay.OriginRhythmTyper,
+                Origin = OrtrReplay.OriginOpenRt,
                 GameVersion = "0.1.0",
-                Ruleset = OrtrReplay.RulesetRhythmTyper,
+                Ruleset = 99,
                 RulesVersion = 1,
                 RatePermille = 1000,
-                Results = new OrtrResults { Counts = new ulong[] { 1, 0, 1, 0, 0, 0 }, Score = 500, Accuracy = 0, MaxCombo = 2 },
-                Import = new OrtrImport()
+                Results = new OrtrResults { Counts = new ulong[] { 1, 0, 1, 0, 0, 0 }, Score = 500, Accuracy = 0, MaxCombo = 2 }
             };
-            var evalRt = PlayEvaluator.Evaluate(rtFallback, "Replays/2026-08/b.ortr", new string('b', 64), 128, 100L);
-            Assert.That(evalRt.Accuracy, Is.EqualTo(ScoreProcessor.EstimateTierAccuracy(1, 0, 1, 0, 0, 0)).Within(1e-12));
+            var evalFallback = PlayEvaluator.Evaluate(unknownFallback, "Replays/2026-08/b.ortr", new string('b', 64), 128, 100L);
+            Assert.That(evalFallback.Accuracy, Is.EqualTo(ScoreProcessor.EstimateTierAccuracy(1, 0, 1, 0, 0, 0)).Within(1e-12));
         }
 
         [Test]

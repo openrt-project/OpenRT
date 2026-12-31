@@ -395,6 +395,7 @@ namespace OpenRT.Tests.Formats
                 VisualOffsetMs = 0,
                 ReleaseOffsetMs = s.ReleaseOffsetMs,
                 WindowsTicks = new[] { tw.Marvelous, tw.Perfect, tw.Great, tw.Good, tw.Bad, tw.Miss },
+                ReleaseWindowsTicks = new[] { tw.Marvelous, tw.Perfect, tw.Great, tw.Good, tw.Bad, tw.Miss },
                 Events = replayEvents,
                 Typing = replayTyping,
                 Pauses = replayPauses,
@@ -578,48 +579,12 @@ namespace OpenRT.Tests.Formats
             });
         }
 
-        private static OrtrCborValue RandomMetadataValue(Random rng, int depth)
-        {
-            int pick = rng.Next(depth <= 0 ? 7 : 9);
-            switch (pick)
-            {
-                case 0: return OrtrCborValue.Null;
-                case 1: return OrtrCborValue.FromBoolean(rng.Next(2) == 0);
-                case 2: return OrtrCborValue.FromInteger(rng.Next(-100_000, 100_000));
-                case 3: return OrtrCborValue.FromUnsignedInteger((ulong)long.MaxValue + (ulong)rng.Next(1, 5000));
-                case 4:
-                    double[] specials = { -0.0, 0.0, 0.5, -12.25, 3.141592653589793, 1e-12, -1e18 };
-                    return OrtrCborValue.FromFloat(rng.Next(2) == 0 ? specials[rng.Next(specials.Length)] : (rng.NextDouble() - 0.5) * 1e6);
-                case 5: return OrtrCborValue.FromString(RandomText(rng, 0, 20));
-                case 6:
-                    byte[] raw = new byte[rng.Next(0, 10)];
-                    rng.NextBytes(raw);
-                    return OrtrCborValue.FromBytes(raw);
-                case 7:
-                    int count = rng.Next(0, 4);
-                    var arr = new OrtrCborValue[count];
-                    for (int i = 0; i < count; i++) arr[i] = RandomMetadataValue(rng, depth - 1);
-                    return OrtrCborValue.FromArray(arr);
-                default:
-                    int mapCount = rng.Next(0, 4);
-                    var pairs = new List<KeyValuePair<string, OrtrCborValue>>(mapCount);
-                    var seen = new HashSet<string>(StringComparer.Ordinal);
-                    for (int i = 0; i < mapCount; i++)
-                    {
-                        string k = $"k{i}_{RandomText(rng, 1, 6)}";
-                        if (seen.Add(k)) pairs.Add(new KeyValuePair<string, OrtrCborValue>(k, RandomMetadataValue(rng, depth - 1)));
-                    }
-                    return OrtrCborValue.FromMap(pairs);
-            }
-        }
-
         private static ReplayCase GenerateReplayCase(Random rng, int _)
         {
-            byte origin = (byte)rng.Next(2);
-            byte[]? hash = origin == 0 || rng.Next(2) == 0 ? new byte[32] : null;
-            if (hash != null) rng.NextBytes(hash);
+            byte[] hash = new byte[32];
+            rng.NextBytes(hash);
 
-            ulong ruleset = origin == 0 ? OrtrReplay.RulesetOpenRt : OrtrReplay.RulesetRhythmTyper;
+            ulong ruleset = OrtrReplay.RulesetOpenRt;
             int[] rates = { 500, 750, 1000, 1250, 1500, 2000 };
             ulong rate = (ulong)rates[rng.Next(rates.Length)];
 
@@ -662,55 +627,30 @@ namespace OpenRT.Tests.Formats
                 }
             }
 
-            long[]? windows = null;
-            if (ruleset == OrtrReplay.RulesetOpenRt)
-            {
-                windows = new long[6];
-                long w = rng.Next(0, 100_000);
-                for (int i = 0; i < 6; i++) { w += rng.Next(0, 250_000); windows[i] = w; }
-            }
-
-            OrtrImport? imp = null;
-            if (origin == OrtrReplay.OriginRhythmTyper)
-            {
-                var others = new List<OrtrOtherInput>();
-                int pos = rng.Next(0, 3);
-                int oc = rng.Next(0, 4);
-                for (int i = 0; i < oc; i++)
-                {
-                    others.Add(new OrtrOtherInput(pos, rng.Next(-1000, 50000), i % 2 == 0 ? "freeType" : "keydown", "Shift", rng.Next(2) == 0 ? null : "S"));
-                    pos += rng.Next(1, 4);
-                }
-                imp = new OrtrImport
-                {
-                    Judgments = rng.Next(2) == 0 ? new ulong[] { 10, 2, 1, 0, 3, 1 } : null,
-                    Accuracy = rng.Next(2) == 0 ? "98.76" : null,
-                    IsFailed = rng.Next(3) == 0 ? null : rng.Next(2) == 0,
-                    ClientVersion = rng.Next(2) == 0 ? "1.4.2" : null,
-                    AttemptsDropped = (ulong)rng.Next(0, 10),
-                    OtherInputs = others,
-                    Metadata = rng.Next(2) == 0 ? RandomMetadataValue(rng, 2) : null
-                };
-                if (rng.Next(2) == 0) imp.UnknownKeys[99] = RandomCanonicalCborNoFloats(rng, 1);
-            }
+            var windows = new long[6];
+            long w = rng.Next(0, 100_000);
+            for (int i = 0; i < 6; i++) { w += rng.Next(0, 250_000); windows[i] = w; }
+            var releaseWindows = new long[6];
+            long rw = rng.Next(0, 100_000);
+            for (int i = 0; i < 6; i++) { rw += rng.Next(0, 250_000); releaseWindows[i] = rw; }
 
             var replay = new OrtrReplay
             {
-                MajorVersion = 1, MinorVersion = rng.Next(0, 3), Origin = origin, ChartHash = hash,
+                Version = OrtrPackage.Version, Origin = OrtrReplay.OriginOpenRt, ChartHash = hash,
                 MapId = rng.Next(2) == 0 ? RandomText(rng, 1, 10) : null,
                 ChartId = rng.Next(2) == 0 ? RandomText(rng, 1, 10) : null,
                 ChartName = rng.Next(2) == 0 ? RandomText(rng, 1, 12) : null,
-                Player = rng.Next(2) == 0 ? RandomText(rng, 1, 12) : null,
+                ProfileId = rng.Next(2) == 0 ? "0123456789abcdef0123456789abcdef" : null,
                 PlayedAtUnixSeconds = rng.Next(2) == 0 ? (ulong)rng.Next(0, int.MaxValue) : null,
                 GameVersion = "0.9.0-test", Ruleset = ruleset, RulesVersion = (ulong)rng.Next(1, 3),
                 Mods = rng.Next(2) == 0 ? new List<string> { "double-time", "no-fail" } : new List<string>(),
                 RatePermille = rate, AudioOffsetMs = rng.Next(-200, 201), VisualOffsetMs = rng.Next(-200, 201),
-                ReleaseOffsetMs = rng.Next(-200, 201), WindowsTicks = windows, Events = events,
+                ReleaseOffsetMs = rng.Next(-200, 201), WindowsTicks = windows, ReleaseWindowsTicks = releaseWindows, Events = events,
                 Results = rng.Next(2) == 0 ? new OrtrResults { Counts = new ulong[] { 1, 2, 3, 4, 5, 6 }, Score = 12345, Accuracy = 9500000, MaxCombo = 10 } : null,
-                Import = imp, Typing = typing, Pauses = pauses,
+                Typing = typing, Pauses = pauses,
                 StoryboardVisuals = rng.Next(3) switch { 0 => null, 1 => true, _ => false }
             };
-            if (rng.Next(2) == 0) replay.UnknownTopKeys[(ulong)rng.Next(29, 200)] = RandomCanonicalCborNoFloats(rng, 2);
+            if (rng.Next(2) == 0) replay.UnknownTopKeys[(ulong)rng.Next(50, 200)] = RandomCanonicalCborNoFloats(rng, 2);
             if (rng.Next(2) == 0) replay.UnknownEventsKeys[50] = RandomCanonicalCborNoFloats(rng, 1);
             if (typing.Count > 0 && rng.Next(2) == 0) replay.UnknownTypingKeys[51] = RandomCanonicalCborNoFloats(rng, 1);
             if (pauses.Count > 0 && rng.Next(2) == 0) replay.UnknownPausesKeys[52] = RandomCanonicalCborNoFloats(rng, 1);
@@ -815,13 +755,13 @@ namespace OpenRT.Tests.Formats
 
         private static OrtrReplay CloneMinimal(OrtrReplay r) => new()
         {
-            MajorVersion = r.MajorVersion, MinorVersion = r.MinorVersion, Origin = r.Origin, ChartHash = r.ChartHash,
-            MapId = r.MapId, ChartId = r.ChartId, ChartName = r.ChartName, Player = r.Player,
+            Version = r.Version, Origin = r.Origin, ChartHash = r.ChartHash,
+            MapId = r.MapId, ChartId = r.ChartId, ChartName = r.ChartName, ProfileId = r.ProfileId,
             PlayedAtUnixSeconds = r.PlayedAtUnixSeconds, GameVersion = r.GameVersion, Ruleset = r.Ruleset,
             RulesVersion = r.RulesVersion, Mods = new List<string>(r.Mods), RatePermille = r.RatePermille,
             AudioOffsetMs = r.AudioOffsetMs, VisualOffsetMs = r.VisualOffsetMs, ReleaseOffsetMs = r.ReleaseOffsetMs,
-            WindowsTicks = r.WindowsTicks, Events = new List<OrtrEvent>(r.Events), Results = r.Results,
-            Import = r.Import, Typing = new List<OrtrTypingInput>(r.Typing), Pauses = new List<OrtrPause>(r.Pauses),
+            WindowsTicks = r.WindowsTicks, ReleaseWindowsTicks = r.ReleaseWindowsTicks, Events = new List<OrtrEvent>(r.Events), Results = r.Results,
+            Typing = new List<OrtrTypingInput>(r.Typing), Pauses = new List<OrtrPause>(r.Pauses),
             StoryboardVisuals = r.StoryboardVisuals,
             UnknownTopKeys = new Dictionary<ulong, byte[]>(r.UnknownTopKeys),
             UnknownEventsKeys = new Dictionary<ulong, byte[]>(r.UnknownEventsKeys),
@@ -869,6 +809,7 @@ namespace OpenRT.Tests.Formats
 
         private static OrtrReplay MinimalValidOpenRtReplay() => new()
         {
+            Version = OrtrPackage.Version,
             Origin = OrtrReplay.OriginOpenRt,
             ChartHash = new byte[32],
             GameVersion = "0.9.0",
@@ -876,6 +817,7 @@ namespace OpenRT.Tests.Formats
             RulesVersion = 1,
             RatePermille = 1000,
             WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+            ReleaseWindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
             Events = new List<OrtrEvent> { new(100_000, 12, OrtrEventKind.Press), new(200_000, 12, OrtrEventKind.Release) }
         };
 
@@ -942,19 +884,14 @@ namespace OpenRT.Tests.Formats
         public void AdversarialCborVectors_RejectWithDeterministicErrOrtr()
         {
             var baseR = MinimalValidOpenRtReplay();
-            var impR = new OrtrReplay
-            {
-                Origin = OrtrReplay.OriginRhythmTyper, GameVersion = "0.9.0", Ruleset = OrtrReplay.RulesetRhythmTyper,
-                RulesVersion = 1, RatePermille = 1000, Import = new OrtrImport()
-            };
 
             var cases = new (string Name, byte[] Cbor, string Prefix)[]
             {
                 ("floatInUnknownTopKey", EncodeMapWithOverride(baseR, 99, w => w.WriteDouble(1.5)), "ERR_ORTR_CBOR_INVALID"),
                 ("tag1FloatPlayedAt", EncodeMapWithOverride(baseR, 7, w => { w.WriteTag(CborTag.UnixTimeSeconds); w.WriteDouble(1700000000.5); }), "ERR_ORTR_CBOR_INVALID"),
                 ("tag1NegIntPlayedAt", EncodeMapWithOverride(baseR, 7, w => { w.WriteTag(CborTag.UnixTimeSeconds); w.WriteInt64(-5); }), "ERR_ORTR_FIELD_INVALID"),
-                ("nanInImportMetadata", EncodeMapWithOverride(impR, 19, w => { w.WriteStartMap(3); w.WriteUInt64(4); w.WriteUInt64(0); w.WriteUInt64(5); w.WriteStartArray(0); w.WriteEndArray(); w.WriteUInt64(6); w.WriteDouble(double.NaN); w.WriteEndMap(); }), "ERR_ORTR_CBOR_INVALID"),
-                ("oversizedTextInImportMetadata", EncodeMapWithOverride(impR, 19, w => { w.WriteStartMap(3); w.WriteUInt64(4); w.WriteUInt64(0); w.WriteUInt64(5); w.WriteStartArray(0); w.WriteEndArray(); w.WriteUInt64(6); w.WriteTextString(new string('x', OrtrPackage.MaxTextBytes + 1)); w.WriteEndMap(); }), "ERR_ORTR_"),
+                ("numberedVersionRejected", EncodeMapWithOverride(baseR, 0, w => { w.WriteStartArray(2); w.WriteUInt64(1); w.WriteUInt64(0); w.WriteEndArray(); }), "ERR_ORTR_VERSION_UNSUPPORTED"),
+                ("unknownDatedVersionRejected", EncodeMapWithOverride(baseR, 0, w => w.WriteTextString("2099-01-01")), "ERR_ORTR_VERSION_UNSUPPORTED"),
                 ("overflowAudioOffsetProduct", EncodeMapWithOverride(baseR, 13, w => w.WriteInt64(long.MaxValue / 100)), "ERR_ORTR_FIELD_INVALID"),
                 ("overflow500RateProduct", EncodeMapWithOverride(baseR, 12, w => w.WriteUInt64((ulong)long.MaxValue / 1000)), "ERR_ORTR_FIELD_INVALID"),
                 ("negativeEventDelta", EncodeMapWithOverride(baseR, 17, w => { w.WriteStartMap(3); w.WriteUInt64(0); w.WriteStartArray(2); w.WriteInt64(100); w.WriteInt64(-1); w.WriteEndArray(); w.WriteUInt64(1); w.WriteStartArray(2); w.WriteUInt64(0); w.WriteUInt64(0); w.WriteEndArray(); w.WriteUInt64(2); w.WriteStartArray(2); w.WriteUInt64(0); w.WriteUInt64(1); w.WriteEndArray(); w.WriteEndMap(); }), "ERR_ORTR_EVENTS_INVALID"),
@@ -1041,238 +978,6 @@ namespace OpenRT.Tests.Formats
             var failure = ExpectOrtrError(() => OrtrPackage.Rejudge(read.Replay, chart), "ERR_ORTR_");
             if (failure != null && failure.Kind != "UnexpectedSuccess")
                 Assert.Fail($"Valid .ortr with extreme offsets broke Rejudge: [{failure.Kind}] {failure.Detail}");
-        }
-
-        private readonly record struct RtrInputSpec(long TimestampMs, string Type, string Key, string? ActualChar);
-
-        private sealed record RtrCase(
-            int WrapMode,
-            List<string> Mods,
-            int Attempts,
-            List<RtrInputSpec> AllInputs,
-            List<RtrInputSpec> LastAttemptInputs,
-            ulong[]? Judgments,
-            string? Accuracy,
-            bool? IsFailed,
-            string? ClientVersion);
-
-        private static RtrCase GenerateRtrCase(Random rng, int _)
-        {
-            int wrapMode = rng.Next(3);
-            string[] knownMods = { "DT", "NC", "HT", "DC", "NF", "SD", "PF", "AT" };
-            var mods = new List<string>();
-            if (rng.Next(2) == 0) mods.Add(knownMods[rng.Next(knownMods.Length)]);
-            if (rng.Next(3) == 0) mods.Add("NF");
-
-            int attempts = rng.Next(1, 5);
-            var all = new List<RtrInputSpec>();
-            var last = new List<RtrInputSpec>();
-
-            for (int a = 0; a < attempts; a++)
-            {
-                long t = a == 0 ? rng.Next(500, 10_000) : rng.Next(-5000, 200);
-                if (a > 0 && all.Count > 0 && all[^1].TimestampMs - t <= 200)
-                    t = all[^1].TimestampMs - rng.Next(201, 50_000);
-                int count = rng.Next(2, 10);
-                var current = new List<RtrInputSpec>(count);
-                for (int i = 0; i < count; i++)
-                {
-                    if (i > 0) t += rng.Next(0, 500);
-                    int kindPick = rng.Next(4);
-                    RtrInputSpec item;
-                    if (kindPick == 0)
-                    {
-                        item = new RtrInputSpec(t, "freeType", "a", rng.Next(2) == 0 ? "a" : null);
-                    }
-                    else if (kindPick == 1)
-                    {
-                        string[] nonChart = { "Shift", "Enter", "Tab", "F1", "Control" };
-                        string nk = nonChart[rng.Next(nonChart.Length)];
-                        item = new RtrInputSpec(t, rng.Next(2) == 0 ? "keydown" : "keyup", nk, rng.Next(2) == 0 ? null : nk);
-                    }
-                    else
-                    {
-                        byte k = (byte)rng.Next(0, FormatKeys.KeyCount);
-                        string rtrKey = FormatKeys.ToRtrKey(k);
-                        item = new RtrInputSpec(t, kindPick == 2 ? "keydown" : "keyup", rtrKey, rtrKey);
-                    }
-                    all.Add(item);
-                    current.Add(item);
-                }
-                if (a == attempts - 1) last = current;
-            }
-
-            ulong[]? judgments = rng.Next(2) == 0
-                ? new[] { (ulong)rng.Next(50), (ulong)rng.Next(20), (ulong)rng.Next(10), (ulong)rng.Next(10), (ulong)rng.Next(5), (ulong)rng.Next(5) }
-                : null;
-            string? acc = rng.Next(2) == 0 ? "97.25" : null;
-            bool? isFailed = rng.Next(3) switch { 0 => null, 1 => true, _ => false };
-            string? cv = rng.Next(2) == 0 ? "2.0.1" : null;
-            return new RtrCase(wrapMode, mods.Distinct().ToList(), attempts, all, last, judgments, acc, isFailed, cv);
-        }
-
-        private static string SerializeRtrCase(RtrCase c)
-        {
-            using var ms = new MemoryStream();
-            using (var w = new Utf8JsonWriter(ms))
-            {
-                if (c.WrapMode == 1) { w.WriteStartObject(); w.WritePropertyName("replay"); }
-                else if (c.WrapMode == 2) { w.WriteStartObject(); w.WritePropertyName("replayData"); }
-                w.WriteStartObject();
-                w.WriteString("mapsetId", "m1");
-                w.WriteString("difficultyId", "d1");
-                w.WriteString("difficultyName", "Hard");
-                w.WriteStartArray("mods");
-                foreach (var m in c.Mods) w.WriteStringValue(m);
-                w.WriteEndArray();
-                w.WriteStartArray("inputs");
-                foreach (var inp in c.AllInputs)
-                {
-                    w.WriteStartObject();
-                    w.WriteNumber("timestamp", inp.TimestampMs);
-                    w.WriteString("type", inp.Type);
-                    w.WriteString("key", inp.Key);
-                    if (inp.ActualChar != null) w.WriteString("actualChar", inp.ActualChar);
-                    w.WriteEndObject();
-                }
-                w.WriteEndArray();
-                if (c.Judgments != null)
-                {
-                    w.WriteStartObject("judgments");
-                    w.WriteNumber("perfect", c.Judgments[0]); w.WriteNumber("good", c.Judgments[1]);
-                    w.WriteNumber("ok", c.Judgments[2]); w.WriteNumber("miss", c.Judgments[3]);
-                    w.WriteNumber("caught", c.Judgments[4]); w.WriteNumber("catchMiss", c.Judgments[5]);
-                    w.WriteEndObject();
-                }
-                if (c.Accuracy != null) w.WriteString("accuracy", c.Accuracy);
-                if (c.IsFailed.HasValue) w.WriteBoolean("isFailed", c.IsFailed.Value);
-                if (c.ClientVersion != null) w.WriteString("clientVersion", c.ClientVersion);
-                w.WritePropertyName("metadata");
-                w.WriteStartObject(); w.WriteNumber("ratio", 1.25); w.WriteString("tag", "adv"); w.WriteEndObject();
-                w.WriteEndObject();
-                if (c.WrapMode != 0) w.WriteEndObject();
-            }
-            return Encoding.UTF8.GetString(ms.ToArray());
-        }
-
-        [Test, CancelAfter(TimeoutBudgetMs)]
-        public void RtrRoundTrip_MultiAttemptAndInterleavedOtherInputs_Lossless()
-        {
-            ForAll(
-                nameof(RtrRoundTrip_MultiAttemptAndInterleavedOtherInputs_Lossless),
-                seedDomain: 401,
-                cases: PropertyIterations,
-                generate: GenerateRtrCase,
-                check: c =>
-                {
-                    string json = SerializeRtrCase(c);
-                    var imported1 = OrtrConverter.ImportRtr(json);
-                    if (imported1.Import is null)
-                        return new PropertyFailure("MissingImport", "Origin=1 replay missing Import section.");
-                    if (imported1.Import.AttemptsDropped != (ulong)(c.Attempts - 1))
-                        return new PropertyFailure("AttemptsDroppedMismatch", $"expected {c.Attempts - 1}, got {imported1.Import.AttemptsDropped}");
-
-                    using var ms = new MemoryStream();
-                    OrtrPackage.Write(ms, imported1);
-                    ms.Position = 0;
-                    var read = OrtrPackage.Read(ms);
-
-                    string exportedJson = OrtrConverter.ExportRtr(read.Replay);
-                    using var doc = JsonDocument.Parse(exportedJson);
-                    var inputsEl = doc.RootElement.GetProperty("inputs");
-                    if (inputsEl.GetArrayLength() != c.LastAttemptInputs.Count)
-                        return new PropertyFailure("InputCountMismatch", $"expected {c.LastAttemptInputs.Count}, got {inputsEl.GetArrayLength()}");
-
-                    int idx = 0;
-                    foreach (var el in inputsEl.EnumerateArray())
-                    {
-                        var exp = c.LastAttemptInputs[idx];
-                        long gotTs = el.GetProperty("timestamp").GetInt64();
-                        string gotType = el.GetProperty("type").GetString() ?? "";
-                        string gotKey = el.GetProperty("key").GetString() ?? "";
-                        string? gotChar = el.TryGetProperty("actualChar", out var ac) && ac.ValueKind == JsonValueKind.String ? ac.GetString() : null;
-                        if (gotTs != exp.TimestampMs || gotType != exp.Type || gotKey != exp.Key || gotChar != exp.ActualChar)
-                            return new PropertyFailure("InputItemMismatch", $"at[{idx}] expected ({exp.TimestampMs},{exp.Type},{exp.Key},{exp.ActualChar ?? "null"}) got ({gotTs},{gotType},{gotKey},{gotChar ?? "null"})");
-                        idx++;
-                    }
-
-                    var imported2 = OrtrConverter.ImportRtr(exportedJson);
-                    if (imported2.Import!.AttemptsDropped != 0)
-                        return new PropertyFailure("SecondImportDropped", $"expected 0 dropped on re-import, got {imported2.Import.AttemptsDropped}");
-                    if (imported2.Events.Count != read.Replay.Events.Count || imported2.Import.OtherInputs.Count != read.Replay.Import!.OtherInputs.Count)
-                        return new PropertyFailure("ReImportCountMismatch", "Event/OtherInputs count drifted on second import.");
-                    return null;
-                },
-                shrinkCandidates: c => c.Attempts > 1 ? new[] { c with { Attempts = 1, AllInputs = c.LastAttemptInputs } } : Array.Empty<RtrCase>(),
-                describe: c => $"wrap={c.WrapMode} attempts={c.Attempts} all={c.AllInputs.Count} last={c.LastAttemptInputs.Count}");
-        }
-
-        [Test, CancelAfter(TimeoutBudgetMs)]
-        public void AdversarialRtrJsonChaos_MalformedAndBoundaryInputs_DeterministicErrOrtr()
-        {
-            string[] targetedBad =
-            {
-                "", "null", "[]", "123", "{", "{\"inputs\":123}", "{\"inputs\":[null]}",
-                "{\"inputs\":[{\"timestamp\":\"bad\",\"type\":\"keydown\",\"key\":\"a\"}]}",
-                "{\"inputs\":[{\"timestamp\":1e308,\"type\":\"keydown\",\"key\":\"a\"}]}",
-                "{\"inputs\":[{\"timestamp\":9223372036854775808,\"type\":\"freeType\",\"key\":\"Shift\"}]}",
-                "{\"inputs\":[{\"timestamp\":9223372036854775808.0,\"type\":\"freeType\",\"key\":\"Shift\"}]}",
-                "{\"mods\":123}", "{\"judgments\":[-1,0,0,0,0,0]}", "{\"judgments\":[1,2,3]}",
-                "{\"accuracy\":true}", "{\"isFailed\":\"yes\"}",
-                "{\"metadata\":" + new string('[', 12) + "1" + new string(']', 12) + "}",
-                "{\"metadata\":{\"x\":1e999}}"
-            };
-            var failures = new List<string>();
-            for (int i = 0; i < targetedBad.Length; i++)
-            {
-                string payload = targetedBad[i];
-                var failure = ExpectOrtrError(() => OrtrConverter.ImportRtr(payload), "ERR_ORTR_IMPORT_INVALID");
-                if (failure != null)
-                    failures.Add($"Targeted bad .rtr[{i}] ('{payload}'): [{failure.Kind}] {failure.Detail}");
-            }
-            if (failures.Count > 0)
-                Assert.Fail(string.Join("\n", failures));
-        }
-
-        [Test, CancelAfter(TimeoutBudgetMs)]
-        public void AdversarialRtrJsonFuzzing_TruncatedAndMalformed_DeterministicErrOrtr()
-        {
-            string seedValid = SerializeRtrCase(GenerateRtrCase(CreateRng(0, 402), 0));
-            ForAll(
-                nameof(AdversarialRtrJsonChaos_MalformedAndBoundaryInputs_DeterministicErrOrtr),
-                seedDomain: 402,
-                cases: PropertyIterations,
-                generate: (rng, i) =>
-                {
-                    int mode = i % 3;
-                    if (mode == 0) return seedValid[..rng.Next(0, Math.Max(1, seedValid.Length - 1))];
-                    if (mode == 1)
-                    {
-                        var chars = seedValid.ToCharArray();
-                        chars[rng.Next(chars.Length)] = (char)rng.Next(0, 128);
-                        return new string(chars);
-                    }
-                    return "{\"inputs\":[{\"timestamp\":" + rng.Next(-1000, 1000) + ",\"type\":123}]}";
-                },
-                check: json =>
-                {
-                    try
-                    {
-                        var r = OrtrConverter.ImportRtr(json);
-                        OrtrPackage.EncodeReplayCbor(r);
-                        return null;
-                    }
-                    catch (InvalidDataException ex) when (ex.Message.StartsWith("ERR_ORTR_", StringComparison.Ordinal))
-                    {
-                        return null;
-                    }
-                    catch (Exception ex) when (ex is not AssertionException)
-                    {
-                        return new PropertyFailure("Unhandled:" + ex.GetType().Name, ex.Message);
-                    }
-                },
-                shrinkCandidates: s => s.Length > 2 ? new[] { s[..(s.Length / 2)], s[..^1] } : Array.Empty<string>(),
-                describe: s => s.Length <= 120 ? s : s[..120] + "...");
         }
     }
 }

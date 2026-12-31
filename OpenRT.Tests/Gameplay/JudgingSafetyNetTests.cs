@@ -33,16 +33,13 @@ namespace OpenRT.Tests.Gameplay
         {
             [OrtrReplay.RulesetOpenRt] = (
                 "dc6eefad559d572010e4307df64521e2b9328e75c5a4163ca102b745999d826e",
-                "5c223752f02ce3ed9e6cae34f83c2d0017c09ed7ae608cbcc3dd17fdaba725b2"),
-            [OrtrReplay.RulesetRhythmTyper] = (
-                "593d9bae3c5063952085e262141322285d7a6f307967bb1444fdcbf7c0c0f421",
-                "aac313055e247e9191d19d0542d489d7b8d0742334f07cc4661421cea5328628"),
+                "9bdde5e1c3747beb3badc7fc8ebdfa9dc1028582f82aa91a71b024c77265b6b6"),
             [OrtrReplay.RulesetVsrgContinuous] = (
-                "b27dd46b4b432269db96c4d2db1dc9f8bc78881fdb11f9a55620784c3a2e8ce0",
-                "a07371ddbbc03f6a59cd0e9f785e211313132bebabeef284e3dad9af072742b8"),
+                "e695c8d34a95718c4afa67adfa8124cff1fa61b8dd37be80f12e6f7409080485",
+                "99ab5ab03a6f6987ea918dfb0aa8dee931d4b2eee925932e7f3038b0d30e6c4a"),
             [OrtrReplay.RulesetVsrgTimedOd] = (
-                "38df2e1a97c884924387d85808f38c947d1d34f674a420729b0f69a783832a11",
-                "8e483e97ed74b13399dbdb0932ae49999dfca54f71c745b8b4ce87c87ee874cb")
+                "204f082d87232774afd14a6ff787f7ec92ddd37c194775b195c333ecc20ec9d2",
+                "abcd6b70600139429ca5831edcff36a490544b56d49c0429f3159d032e7f8775")
         };
 
         // SplitMix64: its sequence is fixed by its definition, on every system and runtime.
@@ -85,7 +82,6 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [TestCase(0UL)]
-        [TestCase(1UL)]
         [TestCase(2UL)]
         [TestCase(3UL)]
         public void MadeUpPlaysAreJudgedAndWrittenAsBefore(ulong ruleset)
@@ -101,7 +97,6 @@ namespace OpenRT.Tests.Gameplay
                 OrtrReplay replay = ruleset switch
                 {
                     OrtrReplay.RulesetOpenRt => TypingPlay(rng, line, totals),
-                    OrtrReplay.RulesetRhythmTyper => RhythmTyperPlay(rng, line, totals),
                     _ => LanePlay(rng, ruleset, line, totals)
                 };
 
@@ -152,14 +147,14 @@ namespace OpenRT.Tests.Gameplay
                 ReleaseOffsetMs = rng.Int(-100, 100),
                 PlayedAtUnixSeconds = (ulong)rng.Range(1_700_000_000, 1_900_000_000)
             };
-            if (rng.Chance(50)) replay.Player = "Mira";
+            if (rng.Chance(50)) replay.ProfileId = "0123456789abcdef0123456789abcdef";
             if (rng.Chance(50)) replay.ChartName = "Expert";
             if (rng.Chance(20)) replay.MapId = "map-" + rng.Int(1, 999).ToString(CultureInfo.InvariantCulture);
             if (rng.Chance(20)) replay.ChartId = "chart-" + rng.Int(1, 999).ToString(CultureInfo.InvariantCulture);
             if (rng.Chance(30)) replay.StoryboardVisuals = rng.Chance(50);
 
             // Keys no version of this ruleset defines must be written back as they were.
-            if (rng.Chance(10)) replay.UnknownTopKeys[25] = new byte[] { 0x18, 0x2A };
+            _ = rng.Chance(10);
             if (rng.Chance(10)) replay.UnknownTopKeys[26] = new byte[] { 0x07 };
             if (rng.Chance(10)) replay.UnknownTopKeys[40] = new byte[] { 0x61, 0x78 };
             return replay;
@@ -275,6 +270,7 @@ namespace OpenRT.Tests.Gameplay
                 }
                 replay.WindowsTicks = windows;
             }
+            replay.ReleaseWindowsTicks = replay.WindowsTicks.ToArray();
 
             // A few keys, so that notes on one key crowd each other.
             var keys = Enumerable.Range(0, rng.Int(2, 8)).Select(_ => (byte)rng.Int(0, 40)).ToArray();
@@ -345,55 +341,9 @@ namespace OpenRT.Tests.Gameplay
             return replay;
         }
 
-        private static OrtrReplay RhythmTyperPlay(Rng rng, StringBuilder line, Totals totals)
-        {
-            OrtrReplay replay = NewReplay(rng, OrtrReplay.RulesetRhythmTyper);
-            var events = new List<OrtrEvent>();
-            long time = rng.Range(0, 2000) * TicksPerMs;
-            for (int i = rng.Int(2, 20); i > 0; i--)
-            {
-                time += rng.Range(30, 400) * TicksPerMs;
-                byte key = (byte)rng.Int(0, 40);
-                bool hold = rng.Chance(30);
-                PlayNote(rng, events, replay, key, time, time + rng.Range(50, 900) * TicksPerMs, hold);
-            }
-            replay.Events = events.OrderBy(e => e.TimeTicks).ToList();
-            AddPauses(rng, replay, totals);
-            totals.Releases += replay.Events.Count(e => e.Kind == OrtrEventKind.Release);
-
-            var counts = new ulong[6];
-            for (int i = 0; i < 6; i++) counts[i] = (ulong)rng.Int(0, i == 5 ? 30 : 200);
-            if (rng.Chance(85))
-            {
-                replay.Results = new OrtrResults
-                {
-                    Counts = counts,
-                    Score = (ulong)rng.Range(0, 2_000_000),
-                    Accuracy = rng.Chance(30) ? 0UL : (ulong)rng.Range(1, 10_000_000),
-                    MaxCombo = (ulong)rng.Int(0, 900)
-                };
-                totals.Add((long)counts[0], (long)counts[1], (long)counts[2], (long)counts[3], (long)counts[4], (long)counts[5]);
-            }
-            if (rng.Chance(50))
-            {
-                replay.Origin = OrtrReplay.OriginRhythmTyper;
-                replay.Import = new OrtrImport
-                {
-                    Accuracy = "98.5",
-                    AttemptsDropped = (ulong)rng.Int(0, 3),
-                    OtherInputs = new List<OrtrOtherInput> { new(rng.Int(0, 40), rng.Range(-50, 5000), "freeType", "a", "a") }
-                };
-            }
-
-            var refusal = Assert.Throws<NotSupportedException>(() => OrtrPackage.Rejudge(replay, new OrtmChart()));
-            line.Append(refusal!.Message.StartsWith("ERR_ORTR_RULESET_UNSUPPORTED", StringComparison.Ordinal) ? "refused;" : "other;");
-            return replay;
-        }
-
         private static OrtrReplay LanePlay(Rng rng, ulong ruleset, StringBuilder line, Totals totals)
         {
             OrtrReplay replay = NewReplay(rng, ruleset);
-            replay.MajorVersion = 2;
             int keyCount = rng.Chance(80) ? rng.Int(4, 8) : rng.Int(1, 18);
             ulong scratchMask = rng.Chance(20) ? 1UL << rng.Int(0, keyCount - 1) : 0UL;
             replay.KeyCount = keyCount;
@@ -427,6 +377,19 @@ namespace OpenRT.Tests.Gameplay
                     TickJudgeWindows r = VsrgTimedOdRuleset.ComputeReleaseWindows(config);
                     releaseWindows = new[] { r.Marvelous, r.Perfect, r.Great, r.Good, r.Bad, r.Miss };
                 }
+                replay.ReleaseWindowsTicks = releaseWindows ?? replay.WindowsTicks.ToArray();
+            }
+            else
+            {
+                var defaultConfig = new VsrgJudgeConfig(keyCount, scratchMask, (int)replay.RatePermille, od, JudgeLevels.Standard, 1.0);
+                TickJudgeWindows dw = ruleset == OrtrReplay.RulesetVsrgTimedOd
+                    ? VsrgTimedOdRuleset.ComputeWindows(defaultConfig)
+                    : VsrgContinuousRuleset.ComputeWindows(defaultConfig);
+                TickJudgeWindows dr = ruleset == OrtrReplay.RulesetVsrgTimedOd
+                    ? VsrgTimedOdRuleset.ComputeReleaseWindows(defaultConfig)
+                    : dw;
+                replay.WindowsTicks = new[] { dw.Marvelous, dw.Perfect, dw.Great, dw.Good, dw.Bad, dw.Miss };
+                replay.ReleaseWindowsTicks = new[] { dr.Marvelous, dr.Perfect, dr.Great, dr.Good, dr.Bad, dr.Miss };
             }
 
             var events = new List<OrtrEvent>();

@@ -180,7 +180,7 @@ namespace OpenRT.Tests
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(Hash(chart)),
                 ChartName = chartName,
-                Player = "Mira",
+                ProfileId = Get<SkinManager>("skinManager").PlayerProfileId.Value,
                 PlayedAtUnixSeconds = playedAt,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetOpenRt,
@@ -188,6 +188,7 @@ namespace OpenRT.Tests
                 Mods = new List<string>(),
                 RatePermille = 1000,
                 WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+                ReleaseWindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
                 Events = new List<OrtrEvent>()
             };
             return ReplayPath.WriteAtomic(data, replay, "Invented");
@@ -202,6 +203,7 @@ namespace OpenRT.Tests
                 ReplayPath = written.RelativePath,
                 ChartHash = Hash(chart),
                 ChartName = chartName,
+                ProfileId = Get<SkinManager>("skinManager").PlayerProfileId.Value,
                 Mode = sets[chart].Difficulties[0].Mode,
                 KeyCount = sets[chart].Difficulties[0].KeyCount,
                 PlayedAtUtc = "2026-12-01T10:00:00Z",

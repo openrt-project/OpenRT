@@ -311,6 +311,7 @@ namespace OpenRT.Tests.Formats
                 ChartHash = chartHash,
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+                ReleaseWindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
                 Events = new List<OrtrEvent>
                 {
                     new(1_000_000L, 12, OrtrEventKind.Press),
@@ -319,7 +320,7 @@ namespace OpenRT.Tests.Formats
             };
             byte[] typingCbor = OrtrPackage.EncodeReplayCbor(typingReplay);
             var typingTop = ReadUIntMap(typingCbor);
-            Assert.That(ReadVersionPair(typingTop[0]), Is.EqualTo((1, 0)));
+            Assert.That(ReadVersionString(typingTop[0]), Is.EqualTo(OrtrPackage.Version));
             Assert.That(typingTop.ContainsKey(23), Is.False);
             Assert.That(typingTop.ContainsKey(24), Is.False);
 
@@ -334,6 +335,7 @@ namespace OpenRT.Tests.Formats
                     KeyCount = withScratch ? 8 : 4,
                     ScratchMask = withScratch ? 1UL << 0 : null,
                     WindowsTicks = new long[] { 180_000, 450_000, 760_000, 1_060_000, 1_270_000, 1_640_000 },
+                    ReleaseWindowsTicks = new long[] { 180_000, 450_000, 760_000, 1_060_000, 1_270_000, 1_640_000 },
                     Events = new List<OrtrEvent>
                     {
                         new(1_000_000L, 0, OrtrEventKind.Press),
@@ -347,7 +349,7 @@ namespace OpenRT.Tests.Formats
                 OrtrPackage.Write(replayPath, vsrgReplay);
 
                 var read = OrtrPackage.Read(replayPath);
-                Assert.That((read.Replay.MajorVersion, read.Replay.MinorVersion), Is.EqualTo((2, 0)));
+                Assert.That(read.Replay.Version, Is.EqualTo(OrtrPackage.Version));
                 Assert.That(read.Replay.Ruleset, Is.EqualTo(ruleset));
                 Assert.That(read.Replay.KeyCount, Is.EqualTo(withScratch ? 8 : 4));
                 Assert.That(read.Replay.ScratchMask, Is.EqualTo(withScratch ? 1UL : (ulong?)null));
@@ -355,7 +357,7 @@ namespace OpenRT.Tests.Formats
 
                 byte[] reencoded = OrtrPackage.EncodeReplayCbor(read.Replay);
                 var top = ReadUIntMap(reencoded);
-                Assert.That(ReadVersionPair(top[0]), Is.EqualTo((2, 0)));
+                Assert.That(ReadVersionString(top[0]), Is.EqualTo(OrtrPackage.Version));
                 Assert.That(top.ContainsKey(23), Is.True);
                 Assert.That(top.ContainsKey(24), Is.EqualTo(withScratch));
             }
@@ -365,28 +367,31 @@ namespace OpenRT.Tests.Formats
         public void OrtrRejectsOutOfRangeVsrgKeyAndUnsupportedMajorVersion()
         {
             byte[] chartHash = Convert.FromHexString(ExpectedWorkedExampleHash);
+            long[] win = { 180_000, 450_000, 760_000, 1_060_000, 1_270_000, 1_640_000 };
 
             var badWrite = new OrtrReplay
             {
                 ChartHash = chartHash,
                 Ruleset = OrtrReplay.RulesetVsrgContinuous,
                 KeyCount = 4,
+                WindowsTicks = win,
+                ReleaseWindowsTicks = win,
                 Events = new List<OrtrEvent> { new(1_000_000L, 4, OrtrEventKind.Press) }
             };
             Assert.That(() => OrtrPackage.EncodeReplayCbor(badWrite),
                 Throws.TypeOf<InvalidDataException>().With.Message.Contain("ERR_ORTR_EVENTS_INVALID"));
 
-            // Reader rejects raw v2 CBOR with event key >= keyCount (even though < 41).
-            byte[] rawBadEvent = EncodeRawV2OrtrReplay(major: 2, chartHash: chartHash, ruleset: 2, keyCount: 4, eventKey: 4);
+            // Reader rejects raw draft CBOR with event key >= keyCount (even though < 41).
+            byte[] rawBadEvent = EncodeRawOrtrReplay(version: OrtrPackage.Version, chartHash: chartHash, ruleset: 2, keyCount: 4, eventKey: 4);
             string badEventPath = WriteOrtrRaw("ortr-oob-key.ortr", rawBadEvent);
             Assert.That(() => OrtrPackage.Read(badEventPath),
                 Throws.TypeOf<InvalidDataException>().With.Message.Contain("ERR_ORTR_EVENTS_INVALID"));
 
-            // Reader rejects major version > 2.
-            byte[] v3Cbor = EncodeRawV2OrtrReplay(major: 3, chartHash: chartHash, ruleset: 2, keyCount: 4, eventKey: 0);
-            string v3Path = WriteOrtrRaw("ortr-v3.ortr", v3Cbor);
-            Assert.That(() => OrtrPackage.Read(v3Path),
-                Throws.TypeOf<InvalidDataException>().With.Message.Contain("ERR_ORTR_VERSION_UNSUPPORTED").And.Message.Contain("[3, 0]"));
+            // Reader rejects unknown dated version.
+            byte[] futureCbor = EncodeRawOrtrReplay(version: "2099-01-01", chartHash: chartHash, ruleset: 2, keyCount: 4, eventKey: 0);
+            string futurePath = WriteOrtrRaw("ortr-future.ortr", futureCbor);
+            Assert.That(() => OrtrPackage.Read(futurePath),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contain("ERR_ORTR_VERSION_UNSUPPORTED").And.Message.Contain("2099-01-01"));
         }
 
         [Test]
@@ -564,12 +569,12 @@ namespace OpenRT.Tests.Formats
             });
         }
 
-        private static byte[] EncodeRawV2OrtrReplay(ulong major, byte[] chartHash, ulong ruleset, ulong keyCount, ulong eventKey)
+        private static byte[] EncodeRawOrtrReplay(string version, byte[] chartHash, ulong ruleset, ulong keyCount, ulong eventKey)
         {
             return DeterministicCbor.Encode(w =>
             {
-                w.WriteStartMap(13);
-                w.WriteUInt64(0); w.WriteStartArray(2); w.WriteUInt64(major); w.WriteUInt64(0); w.WriteEndArray();
+                w.WriteStartMap(15);
+                w.WriteUInt64(0); w.WriteTextString(version);
                 w.WriteUInt64(1); w.WriteUInt64(0);
                 w.WriteUInt64(2); w.WriteByteString(chartHash);
                 w.WriteUInt64(8); w.WriteTextString("0.2.0");
@@ -580,12 +585,14 @@ namespace OpenRT.Tests.Formats
                 w.WriteUInt64(13); w.WriteInt64(0);
                 w.WriteUInt64(14); w.WriteInt64(0);
                 w.WriteUInt64(15); w.WriteInt64(0);
+                w.WriteUInt64(16); w.WriteStartArray(6); for (int i = 0; i < 6; i++) w.WriteUInt64(180_000UL * (ulong)(i + 1)); w.WriteEndArray();
                 w.WriteUInt64(17); w.WriteStartMap(3);
                 w.WriteUInt64(0); w.WriteStartArray(1); w.WriteInt64(1_000_000L); w.WriteEndArray();
                 w.WriteUInt64(1); w.WriteStartArray(1); w.WriteUInt64(eventKey); w.WriteEndArray();
                 w.WriteUInt64(2); w.WriteStartArray(1); w.WriteUInt64(0); w.WriteEndArray();
                 w.WriteEndMap();
                 w.WriteUInt64(23); w.WriteUInt64(keyCount);
+                w.WriteUInt64(25); w.WriteStartArray(6); for (int i = 0; i < 6; i++) w.WriteUInt64(180_000UL * (ulong)(i + 1)); w.WriteEndArray();
                 w.WriteEndMap();
             });
         }
@@ -611,6 +618,12 @@ namespace OpenRT.Tests.Formats
             Assert.That(count, Is.GreaterThan(0));
             var first = reader.ReadEncodedValue();
             return ReadUIntMap(first);
+        }
+
+        private static string ReadVersionString(ReadOnlyMemory<byte> cbor)
+        {
+            var reader = DeterministicCbor.CreateReader(cbor, requireCanonical: false);
+            return reader.ReadTextString();
         }
 
         private static (int Major, int Minor) ReadVersionPair(ReadOnlyMemory<byte> cbor)

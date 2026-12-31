@@ -320,12 +320,12 @@ namespace OpenRT.Tests.Formats
             var relW = RhythmJudgeRules.ReleaseWindows(7, 1000);
             var v1Replay = new OrtrReplay
             {
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(v1Diff.ChartHash),
                 FirstTicks = v1Diff.FirstTicks,
                 ChartName = v1Diff.Name,
-                Player = "Tester",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
@@ -530,12 +530,12 @@ namespace OpenRT.Tests.Formats
             var relW = RhythmJudgeRules.ReleaseWindows(7, 1000);
             var v1Replay = new OrtrReplay
             {
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(v1Diff.ChartHash),
                 FirstTicks = v1Diff.FirstTicks,
                 ChartName = v1Diff.Name,
-                Player = "Tester",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
@@ -637,12 +637,12 @@ namespace OpenRT.Tests.Formats
 
             var nullFirstReplay = new OrtrReplay
             {
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(shiftedDiff.ChartHash),
                 FirstTicks = null,
                 ChartName = shiftedDiff.Name,
-                Player = "Tester",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
@@ -697,12 +697,12 @@ namespace OpenRT.Tests.Formats
 
             var knownFirstReplay = new OrtrReplay
             {
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(typingDiff.ChartHash),
                 FirstTicks = typingDiff.FirstTicks,
                 ChartName = typingDiff.Name,
-                Player = "Tester",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 PlayedAtUnixSeconds = 1_784_116_900UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeTyping,
@@ -931,12 +931,12 @@ namespace OpenRT.Tests.Formats
             // Both record.FirstTicks and replay.FirstTicks null -> returns null instead of fabricating 0-based kept notes.
             var nullFirstReplay = new OrtrReplay
             {
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(extremeDiff.ChartHash),
                 FirstTicks = null,
                 ChartName = extremeDiff.Name,
-                Player = "Tester",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
@@ -961,12 +961,12 @@ namespace OpenRT.Tests.Formats
             // Record lacks FirstTicks in SQLite, but replay file carries extremeFirst -> recovers and loads kept notes cleanly.
             var knownFirstReplay = new OrtrReplay
             {
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(extremeDiff.ChartHash),
                 FirstTicks = extremeFirst,
                 ChartName = extremeDiff.Name,
-                Player = "Tester",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 PlayedAtUnixSeconds = 1_784_116_900UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,
@@ -987,12 +987,12 @@ namespace OpenRT.Tests.Formats
             // Replay file swapped to one from a different chart is refused rather than supplying mismatched FirstTicks.
             var otherChartReplay = new OrtrReplay
             {
-                MinorVersion = OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(new string('9', 64)),
                 FirstTicks = extremeFirst,
                 ChartName = "OtherChart",
-                Player = "Tester",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 PlayedAtUnixSeconds = 1_784_116_950UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetRhythmJudgeLanes,

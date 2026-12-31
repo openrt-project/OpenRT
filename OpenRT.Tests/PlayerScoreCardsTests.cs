@@ -39,16 +39,19 @@ namespace OpenRT.Tests
                 Directory.Delete(root, recursive: true);
         }
 
+        private const string LocalProfileId = "0123456789abcdef0123456789abcdef";
+        private const string ForeignProfileId = "fedcba9876543210fedcba9876543210";
+
         [Test]
-        public void ResolvePlayIdentityHandlesBlankCaseInsensitiveOwnPlayAndDistinctOtherPlayers()
+        public void ResolvePlayIdentityMatchesByProfileIdAndNeverMisattributesForeignOrMissingProfileId()
         {
             string emptyRoot = Path.Combine(root, "readonly-root");
             Directory.CreateDirectory(emptyRoot);
             var readOnlyStore = new AvatarStore(emptyRoot);
 
-            var blankBoth = Game.ResolvePlayIdentity("", "", readOnlyStore, "missing.png");
+            var blankBoth = Game.ResolvePlayIdentity("", "", "", readOnlyStore, "missing.png");
             Assert.That((blankBoth.PlayerName, blankBoth.IsOwnPlay, blankBoth.AvatarPath, blankBoth.AvatarWriteTicks),
-                Is.EqualTo((Texts.Common.PlayerUnnamed(), true, (string?)null, 0L)));
+                Is.EqualTo((Texts.Common.OtherPlayer(), false, (string?)null, 0L)));
             Assert.That(Directory.Exists(readOnlyStore.AvatarsDirectory), Is.False, "read-only resolution never creates Avatars/");
 
             string srcPng = Path.Combine(root, "nova.png");
@@ -56,21 +59,21 @@ namespace OpenRT.Tests
             var avatarStore = new AvatarStore(Path.Combine(root, "profile-root"));
             var imported = avatarStore.ImportAvatar(srcPng);
 
-            var blankStoredWithName = Game.ResolvePlayIdentity("  \t ", "Nova", avatarStore, imported.FileName);
-            Assert.That((blankStoredWithName.PlayerName, blankStoredWithName.IsOwnPlay, blankStoredWithName.AvatarPath, blankStoredWithName.AvatarWriteTicks),
+            var missingStoredProfileId = Game.ResolvePlayIdentity("", LocalProfileId, "Nova", avatarStore, imported.FileName);
+            Assert.That((missingStoredProfileId.PlayerName, missingStoredProfileId.IsOwnPlay, missingStoredProfileId.AvatarPath, missingStoredProfileId.AvatarWriteTicks),
+                Is.EqualTo((Texts.Common.OtherPlayer(), false, (string?)null, 0L)));
+
+            var ownPlayNamed = Game.ResolvePlayIdentity(LocalProfileId, LocalProfileId, "Nova", avatarStore, imported.FileName);
+            Assert.That((ownPlayNamed.PlayerName, ownPlayNamed.IsOwnPlay, ownPlayNamed.AvatarPath, ownPlayNamed.AvatarWriteTicks),
                 Is.EqualTo(("Nova", true, imported.FullPath, imported.WriteTicks)));
 
-            var caseInsensitive = Game.ResolvePlayIdentity("Nova", "nova", avatarStore, imported.FileName);
-            Assert.That((caseInsensitive.PlayerName, caseInsensitive.IsOwnPlay, caseInsensitive.AvatarPath, caseInsensitive.AvatarWriteTicks),
-                Is.EqualTo(("nova", true, imported.FullPath, imported.WriteTicks)));
+            var ownPlayBlankName = Game.ResolvePlayIdentity(LocalProfileId, LocalProfileId, "", avatarStore, imported.FileName);
+            Assert.That((ownPlayBlankName.PlayerName, ownPlayBlankName.IsOwnPlay, ownPlayBlankName.AvatarPath, ownPlayBlankName.AvatarWriteTicks),
+                Is.EqualTo((Texts.Common.PlayerUnnamed(), true, imported.FullPath, imported.WriteTicks)));
 
-            var otherPlayer = Game.ResolvePlayIdentity("Mira", "Nova", avatarStore, imported.FileName);
+            var otherPlayer = Game.ResolvePlayIdentity(ForeignProfileId, LocalProfileId, "Nova", avatarStore, imported.FileName);
             Assert.That((otherPlayer.PlayerName, otherPlayer.IsOwnPlay, otherPlayer.AvatarPath, otherPlayer.AvatarWriteTicks),
-                Is.EqualTo(("Mira", false, (string?)null, 0L)));
-
-            var otherWhenLocalBlank = Game.ResolvePlayIdentity("Mira", "", avatarStore, imported.FileName);
-            Assert.That((otherWhenLocalBlank.PlayerName, otherWhenLocalBlank.IsOwnPlay, otherWhenLocalBlank.AvatarPath),
-                Is.EqualTo(("Mira", false, (string?)null)));
+                Is.EqualTo((Texts.Common.OtherPlayer(), false, (string?)null, 0L)));
         }
 
         [Test]
@@ -95,6 +98,7 @@ namespace OpenRT.Tests
             {
                 ReplayPath = "Replays/2026-07/play.ortr",
                 PlayedAtUtc = "2026-07-20T14:55:00Z",
+                ProfileId = LocalProfileId,
                 Ruleset = (int)OrtrReplay.RulesetOpenRt,
                 Grade = "A",
                 Score = 7_600_000,
@@ -111,25 +115,25 @@ namespace OpenRT.Tests
                 R7Marvelous = 370, R7Perfect = 38, R7Great = 9, R7Good = 2, R7Bad = 0, R7Miss = 1
             };
 
-            var ownPlayed = Game.ProjectScoreRow(baseRecord, isR7: false, now, "Nova", avatarStore, entry.FileName);
-            var ownJ4 = Game.ProjectScoreRow(baseRecord, isR7: true, now, "Nova", avatarStore, entry.FileName);
+            var ownPlayed = Game.ProjectScoreRow(baseRecord, isR7: false, now, LocalProfileId, "Nova", avatarStore, entry.FileName);
+            var ownJ4 = Game.ProjectScoreRow(baseRecord, isR7: true, now, LocalProfileId, "Nova", avatarStore, entry.FileName);
             Assert.That((ownPlayed.Grade, ownPlayed.Score, ownPlayed.Accuracy, ownPlayed.PlayerName, ownPlayed.IsOwnPlay, ownPlayed.AvatarPath, ownPlayed.AvatarWriteTicks),
                 Is.EqualTo(("A", 7_600_000L, 93.45, "Nova", true, entry.FullPath, entry.WriteTicks)));
             Assert.That((ownJ4.Grade, ownJ4.Score, ownJ4.Accuracy, ownJ4.JudgeLabel, ownJ4.IsOwnPlay),
                 Is.EqualTo(("S", 8_510_000L, 97.90, "J7", true)));
 
-            var guestRecord = baseRecord with { Player = "Sora" };
-            var guestRow = Game.ProjectScoreRow(guestRecord, isR7: true, now, "Nova", avatarStore, entry.FileName);
+            var guestRecord = baseRecord with { ProfileId = ForeignProfileId };
+            var guestRow = Game.ProjectScoreRow(guestRecord, isR7: true, now, LocalProfileId, "Nova", avatarStore, entry.FileName);
             Assert.That((guestRow.PlayerName, guestRow.IsOwnPlay, guestRow.AvatarPath, guestRow.AvatarWriteTicks),
-                Is.EqualTo(("Sora", false, (string?)null, 0L)));
+                Is.EqualTo((Texts.Common.OtherPlayer(), false, (string?)null, 0L)));
 
-            var ownPast = Game.BuildPastPlayResult(baseRecord, preferR7: true, canExport: true, now, "Nova", avatarStore, entry.FileName);
+            var ownPast = Game.BuildPastPlayResult(baseRecord, preferR7: true, canExport: true, now, LocalProfileId, "Nova", avatarStore, entry.FileName);
             Assert.That((ownPast.PlayerName, ownPast.AvatarPath, ownPast.AvatarWriteTicks, ownPast.IsR7Selected),
                 Is.EqualTo(("Nova", entry.FullPath, entry.WriteTicks, true)));
 
-            var guestPast = Game.BuildPastPlayResult(guestRecord, preferR7: false, canExport: true, now, "Nova", avatarStore, entry.FileName);
+            var guestPast = Game.BuildPastPlayResult(guestRecord, preferR7: false, canExport: true, now, LocalProfileId, "Nova", avatarStore, entry.FileName);
             Assert.That((guestPast.PlayerName, guestPast.AvatarPath, guestPast.AvatarWriteTicks, guestPast.IsR7Selected),
-                Is.EqualTo(("Sora", (string?)null, 0L, false)));
+                Is.EqualTo((Texts.Common.OtherPlayer(), (string?)null, 0L, false)));
         }
 
         [Test]
@@ -221,11 +225,11 @@ namespace OpenRT.Tests
             Assert.That(songSelect.ScoreScrollOffset, Is.EqualTo(0f));
         }
 
-        private sealed record IdentityCase(string? Stored, string? Current, bool SelectImportedAvatar)
+        private sealed record IdentityCase(string? StoredProfileId, string? CurrentProfileId, string? CurrentName, bool SelectImportedAvatar)
         {
             public override string ToString() =>
-                $"IdentityCase(Stored:{(Stored == null ? "null" : $"\"{Stored.Replace("\0", "\\0")}\"")}, " +
-                $"Current:{(Current == null ? "null" : $"\"{Current.Replace("\0", "\\0")}\"")}, SelectAvatar:{SelectImportedAvatar})";
+                $"IdentityCase(StoredId:{StoredProfileId}, CurrentId:{CurrentProfileId}, " +
+                $"CurrentName:{(CurrentName == null ? "null" : $"\"{CurrentName.Replace("\0", "\\0")}\"")}, SelectAvatar:{SelectImportedAvatar})";
         }
 
         [Test, CancelAfter(HangGuard.LimitMs)]
@@ -237,6 +241,15 @@ namespace OpenRT.Tests
             var entry = populatedStore.ImportAvatar(srcPng);
             var uninitializedStore = new AvatarStore(Path.Combine(root, "prop-uninitialized"));
             const string alphabet = "abCD09 _-é太\0\n\t";
+
+            static string? PickProfileId(Random rng) => rng.Next(5) switch
+            {
+                0 => null,
+                1 => "",
+                2 => LocalProfileId,
+                3 => ForeignProfileId,
+                _ => "not-valid-hex"
+            };
 
             static string? PickName(Random rng) => rng.Next(6) switch
             {
@@ -251,16 +264,16 @@ namespace OpenRT.Tests
             ColourPickerPropertyKit.ForAll(
                 "ResolvePlayIdentity enforces ownership, sanitization, avatar isolation, and directory non-creation",
                 91_2026,
-                rng => new IdentityCase(PickName(rng), PickName(rng), rng.Next(2) == 1),
+                rng => new IdentityCase(PickProfileId(rng), PickProfileId(rng), PickName(rng), rng.Next(2) == 1),
                 tc =>
                 {
                     var store = tc.SelectImportedAvatar ? populatedStore : uninitializedStore;
                     string? selected = tc.SelectImportedAvatar ? entry.FileName : "missing.png";
-                    var resolved = Game.ResolvePlayIdentity(tc.Stored, tc.Current, store, selected);
+                    var resolved = Game.ResolvePlayIdentity(tc.StoredProfileId, tc.CurrentProfileId, tc.CurrentName, store, selected);
 
-                    string normStored = SkinManager.NormalizePlayerName(tc.Stored, maxLength: 256);
-                    string normCurrent = SkinManager.NormalizePlayerName(tc.Current, maxLength: 256);
-                    bool expectedOwn = normStored.Length == 0 || string.Equals(normStored, normCurrent, StringComparison.OrdinalIgnoreCase);
+                    string normStored = SkinManager.NormalizeProfileId(tc.StoredProfileId);
+                    string normCurrent = SkinManager.NormalizeProfileId(tc.CurrentProfileId);
+                    bool expectedOwn = normStored.Length > 0 && string.Equals(normStored, normCurrent, StringComparison.OrdinalIgnoreCase);
 
                     if (resolved.IsOwnPlay != expectedOwn)
                         return new PropertyFailure("ownership mismatch", $"got {resolved.IsOwnPlay}, expected {expectedOwn} for {tc}");
@@ -278,8 +291,7 @@ namespace OpenRT.Tests
 
             static IEnumerable<IdentityCase> ShrinkIdentity(IdentityCase tc)
             {
-                if (tc.Stored is { Length: > 1 } s) yield return tc with { Stored = s[..(s.Length / 2)] };
-                if (tc.Current is { Length: > 1 } c) yield return tc with { Current = c[..(c.Length / 2)] };
+                if (tc.CurrentName is { Length: > 1 } c) yield return tc with { CurrentName = c[..(c.Length / 2)] };
                 if (tc.SelectImportedAvatar) yield return tc with { SelectImportedAvatar = false };
             }
         }

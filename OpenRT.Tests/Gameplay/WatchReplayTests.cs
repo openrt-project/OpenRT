@@ -54,16 +54,18 @@ namespace OpenRT.Tests.Gameplay
         private static string SampleChartHash(byte fill = 0x3C) =>
             Convert.ToHexStringLower(Enumerable.Repeat(fill, NotesIdentity.DigestByteLength).ToArray());
 
+        private const string LocalProfileId = "0123456789abcdef0123456789abcdef";
+
         private static OrtrReplay CreateReplay(
             byte fillHash = 0x3C,
             ulong ratePermille = 1500,
-            string player = "Mira",
+            string? profileId = LocalProfileId,
             params string[] mods) => new()
             {
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Enumerable.Repeat(fillHash, NotesIdentity.DigestByteLength).ToArray(),
                 ChartName = "Orbit",
-                Player = player,
+                ProfileId = profileId,
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetOpenRt,
@@ -73,6 +75,7 @@ namespace OpenRT.Tests.Gameplay
                 AudioOffsetMs = 12,
                 ReleaseOffsetMs = -8,
                 WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
+                ReleaseWindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
                 Events = new List<OrtrEvent>()
             };
 
@@ -111,17 +114,9 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(watchable.CanExportReplay, Is.True);
             Assert.That(watchable.PrimaryActionLabel, Is.EqualTo(PlayResult.PlayAction));
 
-            var convertedOrigin1 = openRtRecord with { Origin = OrtrReplay.OriginRhythmTyper };
-            Assert.That(Game.BuildPastPlayResult(convertedOrigin1, preferR7: false, canExport: true, now).CanWatchReplay, Is.True);
-
             var missingFile = Game.BuildPastPlayResult(openRtRecord, preferR7: false, canExport: false, now);
             Assert.That(missingFile.CanWatchReplay, Is.False);
             Assert.That(missingFile.CanExportReplay, Is.False);
-
-            var rhythmTyperRuleset = openRtRecord with { Ruleset = (int)OrtrReplay.RulesetRhythmTyper };
-            var rtResult = Game.BuildPastPlayResult(rhythmTyperRuleset, preferR7: false, canExport: true, now);
-            Assert.That(rtResult.CanWatchReplay, Is.False);
-            Assert.That(rtResult.CanExportReplay, Is.True);
 
             var unknownRuleset = openRtRecord with { Ruleset = 2 };
             Assert.That(Game.BuildPastPlayResult(unknownRuleset, preferR7: false, canExport: true, now).CanWatchReplay, Is.False);
@@ -130,11 +125,11 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void TryLoadReplayForPlaybackAcceptsValidOpenRtReplayAndNormalizesRelativePath()
         {
-            var replay = CreateReplay(fillHash: 0x5E, ratePermille: 1500, player: "Sora", "nightcore", "hidden");
+            var replay = CreateReplay(fillHash: 0x5E, ratePermille: 1500, profileId: LocalProfileId, "nightcore", "hidden");
             var written = ReplayPath.WriteAtomic(root, replay, "Velvet Static");
             string backslashPath = written.RelativePath.Replace('/', '\\');
 
-            var loaded = Game.TryLoadReplayForPlayback(root, backslashPath, SampleChartHash(0x5E).ToUpperInvariant());
+            var loaded = Game.TryLoadReplayForPlayback(root, backslashPath, SampleChartHash(0x5E).ToUpperInvariant(), localProfileId: LocalProfileId, localPlayerName: "Sora");
 
             Assert.That(loaded.Succeeded, Is.True, loaded.UserMessage);
             Assert.That(loaded.ErrorCode, Is.Null);
@@ -145,14 +140,10 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(loaded.Player.HasHiddenMod, Is.True);
             Assert.That(loaded.Player.BadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Sora")));
 
-            // Empty expectedChartHash or Origin==1 null replay ChartHash also succeeds.
-            Assert.That(Game.TryLoadReplayForPlayback(root, written.RelativePath, "").Succeeded, Is.True);
-            var origin1 = CreateReplay(ratePermille: 1000, player: "");
-            origin1.Origin = OrtrReplay.OriginRhythmTyper;
-            origin1.ChartHash = null;
-            origin1.Import = new OrtrImport();
-            var writtenOrigin1 = ReplayPath.WriteAtomic(root, origin1, "Legacy Import");
-            Assert.That(Game.TryLoadReplayForPlayback(root, writtenOrigin1.RelativePath, SampleChartHash(0x99)).Succeeded, Is.True);
+            // Empty expectedChartHash succeeds; foreign profileId does not show local player name on badge.
+            var foreign = Game.TryLoadReplayForPlayback(root, written.RelativePath, "", localProfileId: "fedcba9876543210fedcba9876543210", localPlayerName: "Sora");
+            Assert.That(foreign.Succeeded, Is.True);
+            Assert.That(foreign.Player!.BadgeText, Is.EqualTo(Texts.Play.ReplayBadge()));
         }
 
         [Test]
@@ -173,10 +164,11 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(mismatch.ErrorCode, Is.EqualTo("ERR_REPLAY_CHART_MISMATCH"));
             Assert.That(mismatch.UserMessage, Is.Not.Empty);
 
-            // Ruleset 1 (.rtr import) is rejected for live playback.
-            var ruleset1 = OrtrConverter.ImportRtr("""{"mapsetId":"m1","difficultyId":"d1","inputs":[]}""");
-            var writtenRt = ReplayPath.WriteAtomic(dataDir, ruleset1, "Imported");
-            var unsupported = Game.TryLoadReplayForPlayback(dataDir, writtenRt.RelativePath, null);
+            // Unsupported ruleset is rejected for live playback.
+            var foreignRuleset = CreateReplay(fillHash: 0x11);
+            foreignRuleset.Ruleset = 99;
+            var writtenForeign = ReplayPath.WriteAtomic(dataDir, foreignRuleset, "Unsupported");
+            var unsupported = Game.TryLoadReplayForPlayback(dataDir, writtenForeign.RelativePath, null);
             Assert.That(unsupported.Succeeded, Is.False);
             Assert.That(unsupported.ErrorCode, Is.EqualTo("ERR_ORTR_RULESET_UNSUPPORTED"));
 
@@ -275,7 +267,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(activeToasts[0].Type, Is.EqualTo(ToastType.Warning));
 
             // 2. Active replay blocks human playfield keys/text/free-typing/KeyUp via InputHost.IsAutoplay.
-            var replay = CreateReplay(fillHash: 0x44, ratePermille: 1500, player: "Lyra", "double-time", "hidden");
+            var replay = CreateReplay(fillHash: 0x44, ratePermille: 1500, profileId: LocalProfileId, "double-time", "hidden");
             replay.AudioOffsetMs = 0;
             replay.ReleaseOffsetMs = 0;
             replay.Events.Add(new OrtrEvent(3000L * InputTiming.TicksPerMillisecond, FormatKeys.FromPlayfield("F"), OrtrEventKind.Press));

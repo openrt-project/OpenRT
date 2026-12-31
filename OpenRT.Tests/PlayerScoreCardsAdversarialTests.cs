@@ -505,7 +505,7 @@ namespace OpenRT.Tests
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Enumerable.Repeat((byte)0xDD, NotesIdentity.DigestByteLength).ToArray(),
                 ChartName = "Parity",
-                Player = "Lyra",
+                ProfileId = "0123456789abcdef0123456789abcdef",
                 PlayedAtUnixSeconds = 1_784_116_800UL,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetOpenRt,
@@ -514,6 +514,7 @@ namespace OpenRT.Tests
                 AudioOffsetMs = tc.AudioOffsetMs,
                 ReleaseOffsetMs = tc.ReleaseOffsetMs,
                 WindowsTicks = new[] { windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, windows.Miss },
+                ReleaseWindowsTicks = new[] { windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, windows.Miss },
                 Events = ortrEvents,
                 Typing = ortrTypingList,
                 Results = new OrtrResults
@@ -718,18 +719,17 @@ namespace OpenRT.Tests
             const string chartHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
             byte[] hashBytes = Convert.FromHexString(chartHash);
 
-            var legacyPerfect = new OrtrReplay
+            var fallbackPerfect = new OrtrReplay
             {
-                Origin = OrtrReplay.OriginRhythmTyper,
+                Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = hashBytes,
                 GameVersion = "0.1.0",
-                Ruleset = OrtrReplay.RulesetRhythmTyper,
+                Ruleset = 99,
                 RulesVersion = 1,
                 RatePermille = 1000,
-                Results = new OrtrResults { Counts = new ulong[] { 80, 0, 0, 0, 0, 0 }, Score = 50_000, Accuracy = 0, MaxCombo = 80 },
-                Import = new OrtrImport()
+                Results = new OrtrResults { Counts = new ulong[] { 80, 0, 0, 0, 0, 0 }, Score = 50_000, Accuracy = 0, MaxCombo = 80 }
             };
-            var legacyRec = PlayEvaluator.Evaluate(legacyPerfect, "Replays/2026-08/legacy-ss.ortr", new string('a', 64), 128L, 100L);
+            var legacyRec = PlayEvaluator.Evaluate(fallbackPerfect, "Replays/2026-08/legacy-ss.ortr", new string('a', 64), 128L, 100L);
             Assert.That(legacyRec.Accuracy, Is.EqualTo(100.0).Within(1e-12));
             Assert.That(legacyRec.AccuracyE5, Is.EqualTo(TimingAccuracy.MaxAccuracyE5));
 
@@ -1134,36 +1134,32 @@ namespace OpenRT.Tests
             var avatar = store.ImportAvatar(pngPath);
             var fixedNow = new DateTimeOffset(2026, 8, 10, 12, 0, 0, TimeSpan.Zero);
 
-            var ownCaseMatch = Game.ResolvePlayIdentity("  lYrA\t", "Lyra", store, avatar.FileName);
+            const string localId = "0123456789abcdef0123456789abcdef";
+            const string foreignId = "fedcba9876543210fedcba9876543210";
+
+            var ownCaseMatch = Game.ResolvePlayIdentity("  0123456789ABCDEF0123456789ABCDEF\t", localId, "Lyra", store, avatar.FileName);
             Assert.That((ownCaseMatch.PlayerName, ownCaseMatch.IsOwnPlay, ownCaseMatch.AvatarPath, ownCaseMatch.AvatarWriteTicks),
                 Is.EqualTo(("Lyra", true, avatar.FullPath, avatar.WriteTicks)));
 
-            var ownBlankStored = Game.ResolvePlayIdentity(" \r\n\0 ", "Lyra", store, avatar.FileName);
-            Assert.That((ownBlankStored.PlayerName, ownBlankStored.IsOwnPlay, ownBlankStored.AvatarPath),
-                Is.EqualTo(("Lyra", true, avatar.FullPath)));
+            var missingStored = Game.ResolvePlayIdentity(" \r\n\0 ", localId, "Lyra", store, avatar.FileName);
+            Assert.That((missingStored.PlayerName, missingStored.IsOwnPlay, missingStored.AvatarPath),
+                Is.EqualTo((Texts.Common.OtherPlayer(), false, (string?)null)));
 
-            var defaultLocal = Game.ResolvePlayIdentity(null, "   ", store, avatar.FileName);
+            var defaultLocal = Game.ResolvePlayIdentity(localId, localId, "   ", store, avatar.FileName);
             Assert.That((defaultLocal.PlayerName, defaultLocal.IsOwnPlay, defaultLocal.AvatarPath),
                 Is.EqualTo((Texts.Common.PlayerUnnamed(), true, avatar.FullPath)));
 
-            var foreign = Game.ResolvePlayIdentity("Sora", "Lyra", store, avatar.FileName);
+            var foreign = Game.ResolvePlayIdentity(foreignId, localId, "Lyra", store, avatar.FileName);
             Assert.That((foreign.PlayerName, foreign.IsOwnPlay, foreign.AvatarPath, foreign.AvatarWriteTicks),
-                Is.EqualTo(("Sora", false, (string?)null, 0L)));
-
-            // A 40-char foreign .ortr player sharing a 32-char prefix with the local player must remain isolated as foreign.
-            string localMax32 = new string('a', SkinManager.MaxPlayerNameLength);
-            string foreign40 = localMax32 + "_foreign";
-            var prefixCheck = Game.ResolvePlayIdentity(foreign40, localMax32, store, avatar.FileName);
-            Assert.That(prefixCheck.IsOwnPlay, Is.False, "foreign player sharing 32-char prefix collided with local player");
-            Assert.That(prefixCheck.AvatarPath, Is.Null);
+                Is.EqualTo((Texts.Common.OtherPlayer(), false, (string?)null, 0L)));
 
             // Deleting the selected avatar file on disk must degrade cleanly to initials with zero exceptions.
             File.Delete(avatar.FullPath);
-            var afterDelete = Game.ResolvePlayIdentity("Lyra", "Lyra", store, avatar.FileName);
+            var afterDelete = Game.ResolvePlayIdentity(localId, localId, "Lyra", store, avatar.FileName);
             Assert.That((afterDelete.PlayerName, afterDelete.IsOwnPlay, afterDelete.AvatarPath, afterDelete.AvatarWriteTicks),
                 Is.EqualTo(("Lyra", true, (string?)null, 0L)));
 
-            var deletedRow = Game.ProjectScoreRow(new PlayRecord { Player = "Lyra", Score = 500_000, Accuracy = 99.1, Grade = "S" }, false, fixedNow, "Lyra", store, avatar.FileName);
+            var deletedRow = Game.ProjectScoreRow(new PlayRecord { ProfileId = localId, Score = 500_000, Accuracy = 99.1, Grade = "S" }, false, fixedNow, localId, "Lyra", store, avatar.FileName);
             Assert.That((deletedRow.IsOwnPlay, deletedRow.AvatarPath, deletedRow.AvatarWriteTicks), Is.EqualTo((true, (string?)null, 0L)));
 
             // Control, zero-width format, and bare combining-mark names must never yield invisible/control avatar initials.
@@ -1239,7 +1235,12 @@ namespace OpenRT.Tests
                         _ => null
                     };
 
-                    var id = Game.ResolvePlayIdentity(tc.StoredPlayer, tc.CurrentPlayer, store, selectedFile);
+                    string storedProfileId = tc.StoredPlayer == tc.CurrentPlayer
+                        ? "0123456789abcdef0123456789abcdef"
+                        : string.IsNullOrWhiteSpace(tc.StoredPlayer) ? "" : "fedcba9876543210fedcba9876543210";
+                    const string currentProfileId = "0123456789abcdef0123456789abcdef";
+
+                    var id = Game.ResolvePlayIdentity(storedProfileId, currentProfileId, tc.CurrentPlayer, store, selectedFile);
                     if (string.IsNullOrWhiteSpace(id.PlayerName))
                         return new PropertyFailure("blank PlayerName", $"got '{id.PlayerName}' for {tc}");
                     if (!id.IsOwnPlay && (id.AvatarPath != null || id.AvatarWriteTicks != 0L))
@@ -1251,7 +1252,7 @@ namespace OpenRT.Tests
                     {
                         ReplayPath = "Replays/2026-08/fuzz.ortr",
                         PlayedAtUtc = "2026-08-15T11:45:00Z",
-                        Player = tc.StoredPlayer,
+                        ProfileId = storedProfileId,
                         Ruleset = (int)OrtrReplay.RulesetOpenRt,
                         Score = 8_500_000L,
                         Accuracy = tc.Accuracy,
@@ -1272,8 +1273,8 @@ namespace OpenRT.Tests
                         R7Marvelous = 320, R7Perfect = 28, R7Great = 3, R7Good = 0, R7Bad = 0, R7Miss = 1
                     };
 
-                    var row = Game.ProjectScoreRow(rec, tc.IsJ4, fixedNow, tc.CurrentPlayer, store, selectedFile);
-                    var past = Game.BuildPastPlayResult(rec, tc.IsJ4, canExport: true, fixedNow, tc.CurrentPlayer, store, selectedFile);
+                    var row = Game.ProjectScoreRow(rec, tc.IsJ4, fixedNow, currentProfileId, tc.CurrentPlayer, store, selectedFile);
+                    var past = Game.BuildPastPlayResult(rec, tc.IsJ4, canExport: true, fixedNow, currentProfileId, tc.CurrentPlayer, store, selectedFile);
                     _ = Game.BuildAlternateR7(rec);
 
                     if (!double.IsFinite(row.Accuracy) || row.Accuracy < 0.0 || row.Accuracy > 100.0)

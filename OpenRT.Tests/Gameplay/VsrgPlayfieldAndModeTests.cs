@@ -276,7 +276,7 @@ namespace OpenRT.Tests.Gameplay
                 KeybindMap = keybinds,
                 ReplayRecorder = recorder,
                 RecordReplay = true,
-                PlayerName = "TestPlayer"
+                ProfileId = "0123456789abcdef0123456789abcdef"
             });
 
             Assert.That(recorder.IsVsrgRecording, Is.True);
@@ -310,18 +310,17 @@ namespace OpenRT.Tests.Gameplay
             OrtrReplay? replay = liveMode.Finish(4200.0, wallClockMs: 6000.0);
             VsrgJudgeSummary liveSummary = liveMode.GetCurrentSummary()!;
             Assert.That(replay, Is.Not.Null);
-            Assert.That(replay!.MajorVersion, Is.EqualTo(2));
-            Assert.That(replay.MinorVersion, Is.EqualTo(0));
+            Assert.That(replay!.Version, Is.EqualTo(OrtrPackage.Version));
             Assert.That(replay.Ruleset, Is.EqualTo(rulesetId));
             Assert.That(replay.KeyCount, Is.EqualTo(4));
 
-            // 2. Round-trip through canonical .ortr v2.0 package
+            // 2. Round-trip through canonical .ortr package
             using var ms = new MemoryStream();
             OrtrPackage.Write(ms, replay);
             ms.Position = 0;
             OrtrReadResult decoded = OrtrPackage.Read(ms);
             Assert.That(decoded.Warnings, Is.Empty);
-            Assert.That(decoded.Replay.MajorVersion, Is.EqualTo(2));
+            Assert.That(decoded.Replay.Version, Is.EqualTo(OrtrPackage.Version));
             Assert.That(decoded.Replay.KeyCount, Is.EqualTo(4));
 
             // 3. Rejudge directly via OrtrPackage.RejudgeVsrg
@@ -625,8 +624,7 @@ namespace OpenRT.Tests.Gameplay
             // Replay has a single press+release inside a pause slice [0, 2) and NO events after the pause.
             var replay = new OrtrReplay
             {
-                MajorVersion = 2,
-                MinorVersion = 0,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = Convert.FromHexString(diff.ChartHash!),
                 Ruleset = OrtrReplay.RulesetVsrgContinuous,
