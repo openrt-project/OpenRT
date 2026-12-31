@@ -7278,6 +7278,7 @@ namespace OpenRT
 
         private void StartReplayPlayback(string? replayRelativePath)
         {
+            if (retryPending) return;
             int loadGen = Interlocked.Increment(ref replayLoadGeneration);
             Interlocked.Exchange(ref pendingReplayLoad, null);
 
@@ -7344,13 +7345,22 @@ namespace OpenRT
                         null, null, UsedKeptNotes: false, IsEarlierReading: false);
                 }
 
-                if (Volatile.Read(ref replayLoadGeneration) == loadGen)
+                var candidate = new PendingReplayLoad(loadGen, resGen, target, set, diff, wasSynthetic, resultIsEarlier, resultPrimaryAction);
+                while (Volatile.Read(ref replayLoadGeneration) == loadGen)
                 {
-                    Interlocked.Exchange(
-                        ref pendingReplayLoad,
-                        new PendingReplayLoad(loadGen, resGen, target, set, diff, wasSynthetic, resultIsEarlier, resultPrimaryAction));
+                    var current = Volatile.Read(ref pendingReplayLoad);
+                    if (current != null && current.Generation >= loadGen)
+                        break;
+                    if (Interlocked.CompareExchange(ref pendingReplayLoad, candidate, current) == current)
+                        break;
                 }
             });
+        }
+
+        private void CancelPendingReplayLoad()
+        {
+            Interlocked.Increment(ref replayLoadGeneration);
+            Interlocked.Exchange(ref pendingReplayLoad, null);
         }
 
         private void TakePendingReplayLoad()
@@ -7358,6 +7368,7 @@ namespace OpenRT
             var pending = Interlocked.Exchange(ref pendingReplayLoad, null);
             if (pending == null) return;
             if (currentScreen != ScreenState.Results
+                || retryPending
                 || pending.Generation != Volatile.Read(ref replayLoadGeneration)
                 || pending.ResultsGeneration != Volatile.Read(ref resultsGeneration))
                 return;
