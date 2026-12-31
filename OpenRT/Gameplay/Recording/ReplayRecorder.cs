@@ -33,12 +33,18 @@ namespace OpenRT.Gameplay.Recording
         private int? activeKeyCount;
         private ulong? activeScratchMask;
         private int? activeHalves;
+        private OrtrLaneLayout? activeMapLayout;
         private byte[]? chartHashBytes;
         private string? activeChartHash;
         private long firstTicks;
+        private string? sourceFileSha256;
+        private string? readingVersion;
+        private string? sourceChart;
+        private string? bmsMd5;
         private string? mapId;
         private string? chartId;
         private string? chartName;
+        private string? profileId;
         private string? recordedPlayerName;
         private string? lastFinishedPlayerName;
         private ulong playedAtUnixSeconds;
@@ -169,12 +175,14 @@ namespace OpenRT.Gameplay.Recording
             int releaseOffsetMs,
             IEnumerable<string>? activeModIds = null,
             double? odOverride = null,
-            string? playerName = null,
+            string? profileId = null,
             bool storyboardVisualsEnabled = true,
             bool isAutoplay = false,
             DateTimeOffset? playedAtUtc = null,
             string? gameVersion = null,
-            int? rhythmJudgeLevel = null)
+            int? rhythmJudgeLevel = null,
+            TickJudgeWindows? releaseWindows = null,
+            string? playerName = null)
         {
             ArgumentNullException.ThrowIfNull(diff);
             Discard();
@@ -190,6 +198,20 @@ namespace OpenRT.Gameplay.Recording
             int permille = InputTiming.RateToPermille(playbackRate);
             ValidateOffsetProducts(permille, audioOffsetMs, visualOffsetMs, releaseOffsetMs);
 
+            TickJudgeWindows resolvedRelease;
+            if (rhythmJudgeLevel is int level)
+            {
+                resolvedRelease = RhythmJudgeRules.ReleaseWindows(level, permille);
+            }
+            else
+            {
+                resolvedRelease = releaseWindows ?? windows;
+                resolvedRelease.Validate();
+                if (resolvedRelease.Miss > OrtrPackage.MaxTimeMagnitudeTicks)
+                    throw new ArgumentOutOfRangeException(nameof(releaseWindows), resolvedRelease.Miss,
+                        $"ERR_REPLAY_RECORDER_WINDOWS_OUT_OF_RANGE: release window {resolvedRelease.Miss} exceeds max tick range.");
+            }
+
             string? hashHex = NotesIdentity.Resolve(diff);
             if (hashHex is null)
                 return false;
@@ -198,9 +220,14 @@ namespace OpenRT.Gameplay.Recording
             chartHashBytes = Convert.FromHexString(hashHex);
             activeChartHash = hashHex;
             firstTicks = diff.FirstTicks;
+            sourceFileSha256 = NotesIdentity.IsValidHex(diff.SourceFileSha256) ? diff.SourceFileSha256 : null;
+            readingVersion = NullIfEmpty(diff.ReadingVersion);
+            sourceChart = NullIfEmpty(diff.SourceChart);
+            bmsMd5 = ChartReading.IsValidMd5Hex(diff.BmsMd5) ? diff.BmsMd5 : null;
             mapId = NullIfEmpty(effectiveSet?.Meta.MapsetId);
             chartId = NullIfEmpty(diff.DiffId);
             chartName = NullIfEmpty(diff.Name);
+            this.profileId = NormalizeProfileIdOrNull(profileId);
             recordedPlayerName = NormalizePlayerOrNull(playerName);
             long unixSeconds = (playedAtUtc ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
             playedAtUnixSeconds = unixSeconds > 0 ? (ulong)unixSeconds : 0UL;
@@ -211,29 +238,28 @@ namespace OpenRT.Gameplay.Recording
             this.visualOffsetMs = visualOffsetMs;
             this.releaseOffsetMs = releaseOffsetMs;
             windowsTicks = new[] { windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, windows.Miss };
+            releaseWindowsTicks = new[] { resolvedRelease.Marvelous, resolvedRelease.Perfect, resolvedRelease.Great, resolvedRelease.Good, resolvedRelease.Bad, resolvedRelease.Miss };
             storyboardVisuals = effectiveSet?.HasStoryboard == true ? storyboardVisualsEnabled : null;
             activeRuleset = OrtrReplay.RulesetOpenRt;
             activeRulesVersion = OrtrPackage.SupportedOpenRtRulesVersion;
-            if (rhythmJudgeLevel is int level)
+            if (rhythmJudgeLevel is int rjLevel)
             {
-                TickJudgeWindows release = RhythmJudgeRules.ReleaseWindows(level, permille);
-                releaseWindowsTicks = new[] { release.Marvelous, release.Perfect, release.Great, release.Good, release.Bad, release.Miss };
-                activeRhythmJudgeLevel = level;
+                activeRhythmJudgeLevel = rjLevel;
                 activeRuleset = OrtrReplay.RulesetRhythmJudgeTyping;
                 activeRulesVersion = OrtrPackage.RhythmJudgeRulesVersion;
             }
             activeKeyCount = null;
             activeScratchMask = null;
             activeHalves = null;
+            activeMapLayout = null;
             isRecording = true;
             return true;
         }
 
         /// <summary>
-        /// Begins a new VSRG (<c>[2, 0]</c>, or <c>[2, 1]</c> for Rhythm Judge) recording session for <paramref name="diff"/> under
-        /// <paramref name="ruleset"/> (<see cref="OrtrReplay.RulesetVsrgContinuous"/>,
-        /// <see cref="OrtrReplay.RulesetVsrgTimedOd"/> or <see cref="OrtrReplay.RulesetRhythmJudgeLanes"/>). Discards any prior
-        /// session first.
+        /// Begins a new VSRG recording session for <paramref name="diff"/> under <paramref name="ruleset"/>
+        /// (<see cref="OrtrReplay.RulesetVsrgContinuous"/>, <see cref="OrtrReplay.RulesetVsrgTimedOd"/> or
+        /// <see cref="OrtrReplay.RulesetRhythmJudgeLanes"/>). Discards any prior session first.
         /// Returns <c>false</c> without starting when autoplay is active or chart identity cannot be resolved.
         /// Under <see cref="OrtrReplay.RulesetRhythmJudgeLanes"/> <paramref name="rhythmJudgeLevel"/> is required, and the replay
         /// stores it with the release windows of that level; other rulesets ignore it.
@@ -251,14 +277,16 @@ namespace OpenRT.Gameplay.Recording
             int releaseOffsetMs,
             IEnumerable<string>? activeModIds = null,
             double? odOverride = null,
-            string? playerName = null,
+            string? profileId = null,
             bool storyboardVisualsEnabled = true,
             bool isAutoplay = false,
             DateTimeOffset? playedAtUtc = null,
             string? gameVersion = null,
             int? randomSeed = null,
             int? rhythmJudgeLevel = null,
-            bool twoHalves = false)
+            bool twoHalves = false,
+            TickJudgeWindows? releaseWindows = null,
+            string? playerName = null)
         {
             ArgumentNullException.ThrowIfNull(diff);
             Discard();
@@ -287,13 +315,30 @@ namespace OpenRT.Gameplay.Recording
             int permille = InputTiming.RateToPermille(playbackRate);
             ValidateOffsetProducts(permille, audioOffsetMs, visualOffsetMs, releaseOffsetMs);
 
-            TickJudgeWindows? release = null;
+            TickJudgeWindows resolvedRelease;
             if (vsrgRuleset.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes)
             {
                 if (rhythmJudgeLevel is not int level)
                     throw new ArgumentNullException(nameof(rhythmJudgeLevel),
                         "ERR_REPLAY_RECORDER_RHYTHM_JUDGE_LEVEL_MISSING: a Rhythm Judge replay needs its level.");
-                release = RhythmJudgeRules.ReleaseWindows(level, permille);
+                resolvedRelease = RhythmJudgeRules.ReleaseWindows(level, permille);
+            }
+            else if (releaseWindows is TickJudgeWindows explicitRelease)
+            {
+                explicitRelease.Validate();
+                if (explicitRelease.Miss > OrtrPackage.MaxTimeMagnitudeTicks)
+                    throw new ArgumentOutOfRangeException(nameof(releaseWindows), explicitRelease.Miss,
+                        $"ERR_REPLAY_RECORDER_WINDOWS_OUT_OF_RANGE: release window {explicitRelease.Miss} exceeds max tick range.");
+                resolvedRelease = explicitRelease;
+            }
+            else if (vsrgRuleset.RulesetId == OrtrReplay.RulesetVsrgTimedOd)
+            {
+                resolvedRelease = VsrgTimedOdRuleset.ComputeReleaseWindows(
+                    new VsrgJudgeConfig(keyCount, scratchMask, permille, odOverride ?? diff.OverallDifficulty, JudgeLevels.Standard, 1.0));
+            }
+            else
+            {
+                resolvedRelease = windows;
             }
 
             string? hashHex = NotesIdentity.Resolve(diff);
@@ -304,9 +349,14 @@ namespace OpenRT.Gameplay.Recording
             chartHashBytes = Convert.FromHexString(hashHex);
             activeChartHash = hashHex;
             firstTicks = diff.FirstTicks;
+            sourceFileSha256 = NotesIdentity.IsValidHex(diff.SourceFileSha256) ? diff.SourceFileSha256 : null;
+            readingVersion = NullIfEmpty(diff.ReadingVersion);
+            sourceChart = NullIfEmpty(diff.SourceChart);
+            bmsMd5 = ChartReading.IsValidMd5Hex(diff.BmsMd5) ? diff.BmsMd5 : null;
             mapId = NullIfEmpty(effectiveSet?.Meta.MapsetId);
             chartId = NullIfEmpty(diff.DiffId);
             chartName = NullIfEmpty(diff.Name);
+            this.profileId = NormalizeProfileIdOrNull(profileId);
             recordedPlayerName = NormalizePlayerOrNull(playerName);
             long unixSeconds = (playedAtUtc ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
             playedAtUnixSeconds = unixSeconds > 0 ? (ulong)unixSeconds : 0UL;
@@ -317,18 +367,25 @@ namespace OpenRT.Gameplay.Recording
             this.visualOffsetMs = visualOffsetMs;
             this.releaseOffsetMs = releaseOffsetMs;
             windowsTicks = new[] { windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, windows.Miss };
-            if (release is TickJudgeWindows r)
-            {
-                releaseWindowsTicks = new[] { r.Marvelous, r.Perfect, r.Great, r.Good, r.Bad, r.Miss };
+            releaseWindowsTicks = new[] { resolvedRelease.Marvelous, resolvedRelease.Perfect, resolvedRelease.Great, resolvedRelease.Good, resolvedRelease.Bad, resolvedRelease.Miss };
+            if (vsrgRuleset.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes)
                 activeRhythmJudgeLevel = rhythmJudgeLevel;
-            }
             storyboardVisuals = effectiveSet?.HasStoryboard == true ? storyboardVisualsEnabled : null;
             activeRuleset = vsrgRuleset.RulesetId;
             activeRulesVersion = vsrgRuleset.RulesVersion;
             activeKeyCount = keyCount;
             activeScratchMask = scratchMask != 0UL ? scratchMask : null;
-            int halves = new KeymodeKey(GameMode.Vsrg, keyCount, scratchMask, twoHalves).StoredHalves;
-            activeHalves = halves != 0 ? halves : null;
+            activeHalves = new KeymodeKey(GameMode.Vsrg, keyCount, scratchMask, twoHalves).IsDouble ? 2 : null;
+            if (diff.Mode == GameMode.Vsrg && FormatKeys.IsValidVsrgKeyCount(diff.KeyCount))
+            {
+                ulong mapScratch = diff.ScratchMask & ((1UL << diff.KeyCount) - 1UL);
+                bool mapTwoHalves = diff.TwoHalves && KeymodeKey.Double(diff.KeyCount, mapScratch).IsDouble;
+                activeMapLayout = new OrtrLaneLayout(diff.KeyCount, mapScratch, mapTwoHalves);
+            }
+            else
+            {
+                activeMapLayout = null;
+            }
             isRecording = true;
             return true;
         }
@@ -487,6 +544,7 @@ namespace OpenRT.Gameplay.Recording
             activeKeyCount = null;
             activeScratchMask = null;
             activeHalves = null;
+            activeMapLayout = null;
             Array.Clear(keyDown);
             events.Clear();
             typing.Clear();
@@ -495,9 +553,14 @@ namespace OpenRT.Gameplay.Recording
             chartHashBytes = null;
             activeChartHash = null;
             firstTicks = 0;
+            sourceFileSha256 = null;
+            readingVersion = null;
+            sourceChart = null;
+            bmsMd5 = null;
             mapId = null;
             chartId = null;
             chartName = null;
+            profileId = null;
             recordedPlayerName = null;
             lastFinishedPlayerName = null;
             playedAtUnixSeconds = 0;
@@ -560,7 +623,7 @@ namespace OpenRT.Gameplay.Recording
 
         /// <summary>
         /// Completes an active VSRG recording session using the authoritative <see cref="VsrgJudgeSummary"/>,
-        /// producing a canonical <c>[2, 0]</c> (<c>[2, 1]</c> for Rhythm Judge) <see cref="OrtrReplay"/> package.
+        /// producing a canonical <see cref="OrtrReplay"/> package.
         /// </summary>
         public OrtrReplay? Finish(VsrgJudgeSummary summary, double? endWallClockMs = null)
         {
@@ -596,15 +659,18 @@ namespace OpenRT.Gameplay.Recording
             bool isVsrg = IsVsrgRecording;
             var replay = new OrtrReplay
             {
-                MajorVersion = isVsrg ? OrtrPackage.MaxSupportedMajorVersion : OrtrPackage.SupportedMajorVersion,
-                MinorVersion = activeRhythmJudgeLevel is null ? OrtrPackage.CurrentMinorVersion : OrtrPackage.RhythmJudgeMinorVersion,
+                Version = OrtrPackage.Version,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = chartHashBytes!.ToArray(),
                 FirstTicks = firstTicks,
+                SourceFileSha256 = sourceFileSha256,
+                ReadingVersion = readingVersion,
+                SourceChart = sourceChart,
+                BmsMd5 = bmsMd5,
+                ProfileId = profileId,
                 MapId = mapId,
                 ChartId = chartId,
                 ChartName = chartName,
-                Player = null,
                 PlayedAtUnixSeconds = playedAtUnixSeconds,
                 GameVersion = gameVersion,
                 Ruleset = activeRuleset,
@@ -615,17 +681,17 @@ namespace OpenRT.Gameplay.Recording
                 VisualOffsetMs = visualOffsetMs,
                 ReleaseOffsetMs = releaseOffsetMs,
                 WindowsTicks = windowsTicks!.ToArray(),
-                ReleaseWindowsTicks = releaseWindowsTicks?.ToArray(),
+                ReleaseWindowsTicks = (releaseWindowsTicks ?? windowsTicks)!.ToArray(),
                 RhythmJudgeLevel = activeRhythmJudgeLevel,
                 Events = new List<OrtrEvent>(events),
                 Results = results,
-                Import = null,
                 Typing = isVsrg ? new List<OrtrTypingInput>() : new List<OrtrTypingInput>(typing),
                 Pauses = new List<OrtrPause>(pauses),
                 StoryboardVisuals = storyboardVisuals,
                 KeyCount = isVsrg ? activeKeyCount : null,
                 ScratchMask = isVsrg ? activeScratchMask : null,
-                Halves = isVsrg ? activeHalves : null
+                Halves = isVsrg ? activeHalves : null,
+                MapLayout = isVsrg ? activeMapLayout : null
             };
 
             string? finishedPlayerName = recordedPlayerName;
@@ -690,6 +756,12 @@ namespace OpenRT.Gameplay.Recording
         private static ulong ClampNonNegativeUlong(long value) => value > 0 ? (ulong)value : 0UL;
 
         private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
+
+        private static string? NormalizeProfileIdOrNull(string? value)
+        {
+            string normalized = SkinManager.NormalizeProfileId(value);
+            return normalized.Length == 0 ? null : normalized;
+        }
 
         private static string? NormalizePlayerOrNull(string? playerName)
         {

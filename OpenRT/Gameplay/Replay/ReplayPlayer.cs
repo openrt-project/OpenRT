@@ -49,14 +49,14 @@ namespace OpenRT.Gameplay.Replay
         private bool vsrgPauseOpen;
         private bool isFlushed;
 
-        public ReplayPlayer(OrtrReplay replay)
+        public ReplayPlayer(OrtrReplay replay, string? displayPlayerName = null)
         {
             ArgumentNullException.ThrowIfNull(replay);
 
-            if (replay.Origin is not (OrtrReplay.OriginOpenRt or OrtrReplay.OriginRhythmTyper))
+            if (replay.Origin != OrtrReplay.OriginOpenRt)
             {
                 throw new InvalidDataException(
-                    $"ERR_ORTR_FIELD_INVALID: origin must be 0 or 1, found {replay.Origin}.");
+                    $"ERR_ORTR_FIELD_INVALID: origin must be 0, found {replay.Origin}.");
             }
 
             bool isTyping = (replay.Ruleset == OrtrReplay.RulesetOpenRt && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion)
@@ -126,6 +126,32 @@ namespace OpenRT.Gameplay.Replay
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {replay.Ruleset} replay requires 6 hit windows.");
             }
 
+            TickJudgeWindows releaseWindows;
+            if (replay.ReleaseWindowsTicks is { Length: 6 } rw)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    if (rw[i] < 0 || rw[i] > OrtrPackage.MaxTimeMagnitudeTicks)
+                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: releaseWindows[{i}] must be in 0..{OrtrPackage.MaxTimeMagnitudeTicks}.");
+                    if (i > 0 && rw[i] < rw[i - 1])
+                        throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows must be non-decreasing.");
+                }
+                releaseWindows = new TickJudgeWindows(rw[0], rw[1], rw[2], rw[3], rw[4], rw[5]);
+                releaseWindows.Validate();
+            }
+            else if (replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping)
+            {
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows is required for Rhythm Judge replay.");
+            }
+            else if (vsrgRuleset != null)
+            {
+                releaseWindows = vsrgRuleset.ReleaseWindowsFor(new VsrgJudgeConfig(keyCount, scratchMask, ratePermille));
+            }
+            else
+            {
+                releaseWindows = windows;
+            }
+
             Int128 r10 = (Int128)ratePermille * 10;
             pressOffsetTicks = (long)((Int128)replay.AudioOffsetMs * r10);
             long releaseOffsetTotalTicks = (long)(((Int128)replay.AudioOffsetMs + replay.ReleaseOffsetMs) * r10);
@@ -137,9 +163,10 @@ namespace OpenRT.Gameplay.Replay
             RatePermille = ratePermille;
             PlaybackRate = ratePermille / (double)InputTiming.RatePermilleScale;
             Windows = windows;
+            ReleaseWindows = releaseWindows;
             PreservesPitch = (OfficialModResolver.FromNames(replay.Mods) & (OfficialMods.Nightcore | OfficialMods.Daycore)) == 0;
             HasHiddenMod = ContainsHiddenMod(replay.Mods);
-            playerName = SkinManager.NormalizePlayerName(replay.Player);
+            playerName = SkinManager.NormalizePlayerName(displayPlayerName);
 
             steps = CompileSteps(replay, isVsrg, keyCount, pressOffsetTicks, releaseOffsetTotalTicks);
             vsrgPauses = isVsrg && replay.Pauses is { Count: > 0 } p ? p.ToArray() : Array.Empty<OrtrPause>();
@@ -155,6 +182,7 @@ namespace OpenRT.Gameplay.Replay
         public bool PreservesPitch { get; }
         public bool HasHiddenMod { get; }
         public TickJudgeWindows Windows { get; }
+        public TickJudgeWindows ReleaseWindows { get; }
         /// <summary>The badge of the watched replay, with who made it.</summary>
         public string BadgeText => BadgeWith(null);
 

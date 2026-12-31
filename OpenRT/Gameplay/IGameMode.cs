@@ -73,6 +73,7 @@ namespace OpenRT.Gameplay
         public ReplayPlayer? ReplayPlayer { get; init; }
         public ReplayRecorder? ReplayRecorder { get; init; }
         public bool RecordReplay { get; init; }
+        public string? ProfileId { get; init; }
         public string? PlayerName { get; init; }
         public bool StoryboardVisualsEnabled { get; init; } = true;
         public DateTimeOffset? PlayedAtUtc { get; init; }

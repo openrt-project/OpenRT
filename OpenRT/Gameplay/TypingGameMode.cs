@@ -105,7 +105,7 @@ namespace OpenRT.Gameplay
             if (watchingReplay)
             {
                 activeReplayPlayer!.Reset();
-                scoreProcessor.SetReplayOverride(activeReplayPlayer.Windows, activeReplayPlayer.RatePermille, activeReplayPlayer.Replay.RhythmJudgeLevel);
+                scoreProcessor.SetReplayOverride(activeReplayPlayer.Windows, activeReplayPlayer.RatePermille, activeReplayPlayer.Replay.RhythmJudgeLevel, activeReplayPlayer.ReleaseWindows);
                 playfield.ReplayHiddenOverride = activeReplayPlayer.HasHiddenMod;
                 var replaying = activeReplayPlayer;
                 playfield.ScoreHUD.ReplayBadge = new TextBuilt<string>(() => replaying.BadgeText);
@@ -149,7 +149,7 @@ namespace OpenRT.Gameplay
                     config.ReleaseOffsetMs,
                     activeModIds: config.ActiveModIds,
                     odOverride: isRhythmJudge ? null : config.OdOverride,
-                    playerName: config.PlayerName,
+                    profileId: config.ProfileId,
                     storyboardVisualsEnabled: config.StoryboardVisualsEnabled,
                     isAutoplay: false,
                     playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,

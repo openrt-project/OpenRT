@@ -193,9 +193,11 @@ namespace OpenRT.Storage
             {
                 FirstTicks = firstTicks,
                 RatingHash = difficulty?.RatingHash ?? "",
-                SourceFileSha256 = difficulty?.SourceFileSha256 ?? "",
-                ReadingVersion = difficulty?.ReadingVersion ?? "",
-                SourceChart = difficulty?.SourceChart ?? ""
+                SourceFileSha256 = !string.IsNullOrEmpty(replay.SourceFileSha256) ? replay.SourceFileSha256 : (difficulty?.SourceFileSha256 ?? ""),
+                ReadingVersion = !string.IsNullOrEmpty(replay.ReadingVersion) ? replay.ReadingVersion : (difficulty?.ReadingVersion ?? ""),
+                SourceChart = !string.IsNullOrEmpty(replay.SourceChart) ? replay.SourceChart : (difficulty?.SourceChart ?? ""),
+                BmsMd5 = !string.IsNullOrEmpty(replay.BmsMd5) ? replay.BmsMd5 : (difficulty?.BmsMd5 ?? ""),
+                ProfileId = replay.ProfileId ?? ""
             };
             string normalizedPlayer = SkinManager.NormalizePlayerName(playerName);
             return played with
@@ -369,6 +371,13 @@ namespace OpenRT.Storage
             var w = replay.WindowsTicks!;
             var playedWindows = new TickJudgeWindows(w[0], w[1], w[2], w[3], w[4], w[5]);
             playedWindows.Validate();
+            TickJudgeWindows? playedReleaseWindows = null;
+            if (replay.ReleaseWindowsTicks is { Length: 6 } r)
+            {
+                var parsedRelease = new TickJudgeWindows(r[0], r[1], r[2], r[3], r[4], r[5]);
+                parsedRelease.Validate();
+                playedReleaseWindows = parsedRelease;
+            }
 
             var notes = ConvertNotes(difficulty);
             var typingSections = ConvertTypingSections(difficulty);
@@ -398,7 +407,9 @@ namespace OpenRT.Storage
                         {
                             hitErrorsMs.Add(InputTiming.TicksToMilliseconds(judgment.ErrorTicks) / playbackRate);
                         }
-                    });
+                    },
+                    rhythmJudge: null,
+                    releaseWindows: playedReleaseWindows);
             }
             catch (OverflowException ex)
             {
@@ -750,7 +761,9 @@ namespace OpenRT.Storage
                 OnlineMapId = string.IsNullOrEmpty(replay.MapId) ? null : replay.MapId,
                 OnlineChartId = string.IsNullOrEmpty(replay.ChartId) ? null : replay.ChartId,
                 ChartName = string.IsNullOrEmpty(replay.ChartName) ? null : replay.ChartName,
-                Player = string.IsNullOrEmpty(replay.Player) ? null : replay.Player,
+                Player = null,
+                ProfileId = replay.ProfileId ?? "",
+                BmsMd5 = replay.BmsMd5 ?? "",
                 PlayedAtUtc = playedAtUtc,
                 GameVersion = replay.GameVersion ?? "",
                 Origin = replay.Origin,
@@ -835,12 +848,14 @@ namespace OpenRT.Storage
             TickJudgeKeyEvent[] keyEvents,
             TickJudgeTypingEvent[]? typingEvents,
             Action<TickJudgeJudgment>? onJudgment,
-            RhythmJudgeTickRules? rhythmJudge = null)
+            RhythmJudgeTickRules? rhythmJudge = null,
+            TickJudgeWindows? releaseWindows = null)
         {
             var judge = new TickJudge(notes, typingSections, windows, ratePermille, onJudgment: onJudgment)
             {
                 RhythmJudge = rhythmJudge,
                 OfficialRtMode = rhythmJudge == null && OfficialRtRules.IsOfficialRtWindows(windows),
+                ReleaseWindows = releaseWindows,
                 ReleaseOffsetTicks = checked(releaseOffsetTotal - pressOffset)
             };
 

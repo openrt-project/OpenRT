@@ -9,13 +9,14 @@ using System.Text;
 using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Skinning;
 using OpenRT.Timing;
 
 namespace OpenRT.Formats
 {
     /// <summary>
-    /// Reads, validates, encodes, writes, and re-judges <c>.ortr</c> replay packages (format versions <c>[1, 0]</c>
-    /// and <c>[2, 0]</c>, and <c>[1, 1]</c> and <c>[2, 1]</c> for Rhythm Judge) according to <c>docs/formats/ortr.md</c>.
+    /// Reads, validates, encodes, writes, and re-judges <c>.ortr</c> replay packages (dated format version
+    /// <see cref="Version"/>; see <c>docs/versions/replay.md</c> and <c>docs/formats/ortr.md</c>).
     /// </summary>
     public static class OrtrPackage
     {
@@ -23,13 +24,12 @@ namespace OpenRT.Formats
         public const string ReplayEntryName = "replay.cbor";
         public const string HashEntryName = "replay.sha256";
 
-        public const int SupportedMajorVersion = 1;
-        public const int MaxSupportedMajorVersion = 2;
-        public const int CurrentMinorVersion = 0;
-        public const ulong SupportedOpenRtRulesVersion = 1;
+        /// <summary>
+        /// The dated version of the replay format (<c>docs/versions/replay.md</c>).
+        /// </summary>
+        public const string Version = "2026-12-31";
 
-        /// <summary>The minor version that defines the Rhythm Judge rulesets and keys 25 and 26.</summary>
-        public const int RhythmJudgeMinorVersion = 1;
+        public const ulong SupportedOpenRtRulesVersion = 1;
 
         // The key of results.mineHits inside the results map (key 18).
         private const ulong MineHitsResultKey = 4;
@@ -162,23 +162,18 @@ namespace OpenRT.Formats
             if (reader.PeekState() != CborReaderState.StartMap)
                 throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: {ReplayEntryName} root must be a CBOR map, found {reader.PeekState()}.");
 
-            ValidateCborMap(reader, allowTextKeysAndFloats: false, mapPathDepth: 0);
+            ValidateCborMap(reader);
         }
 
-        private static void ValidateCborMap(CborReader reader, bool allowTextKeysAndFloats, int mapPathDepth)
+        private static void ValidateCborMap(CborReader reader)
         {
             int count = DeterministicCbor.ReadDefiniteMapLength(reader, MaxCborDepth);
             for (int i = 0; i < count; i++)
             {
                 var keyState = reader.PeekState();
-                ulong? uintKey = null;
-                if (allowTextKeysAndFloats)
+                if (keyState == CborReaderState.UnsignedInteger)
                 {
-                    ValidateCborItem(reader, allowTextKeysAndFloats: true, childMapPathDepth: -1);
-                }
-                else if (keyState == CborReaderState.UnsignedInteger)
-                {
-                    uintKey = reader.ReadUInt64();
+                    reader.ReadUInt64();
                 }
                 else if (keyState == CborReaderState.NegativeInteger)
                 {
@@ -186,50 +181,38 @@ namespace OpenRT.Formats
                 }
                 else
                 {
-                    throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: map key outside import.metadata must be an integer, found {keyState}.");
+                    throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: map key must be an integer, found {keyState}.");
                 }
 
-                bool childAllow = allowTextKeysAndFloats || (mapPathDepth == 1 && uintKey == 6);
-                int childDepth = !allowTextKeysAndFloats && mapPathDepth == 0 && uintKey == 19 ? 1 : -1;
-                ValidateCborItem(reader, childAllow, childDepth);
+                ValidateCborItem(reader);
             }
             reader.ReadEndMap();
         }
 
-        private static void ValidateCborItem(CborReader reader, bool allowTextKeysAndFloats, int childMapPathDepth)
+        private static void ValidateCborItem(CborReader reader)
         {
             var state = reader.PeekState();
             switch (state)
             {
                 case CborReaderState.StartMap:
-                    ValidateCborMap(reader, allowTextKeysAndFloats, childMapPathDepth);
+                    ValidateCborMap(reader);
                     break;
                 case CborReaderState.StartArray:
                 {
                     int len = DeterministicCbor.ReadDefiniteArrayLength(reader, MaxCborDepth);
                     for (int i = 0; i < len; i++)
-                        ValidateCborItem(reader, allowTextKeysAndFloats, childMapPathDepth: -1);
+                        ValidateCborItem(reader);
                     reader.ReadEndArray();
                     break;
                 }
                 case CborReaderState.Tag:
                     reader.ReadTag();
-                    ValidateCborItem(reader, allowTextKeysAndFloats, childMapPathDepth: -1);
+                    ValidateCborItem(reader);
                     break;
                 case CborReaderState.HalfPrecisionFloat:
                 case CborReaderState.SinglePrecisionFloat:
                 case CborReaderState.DoublePrecisionFloat:
-                    if (!allowTextKeysAndFloats)
-                        throw new InvalidDataException("ERR_ORTR_CBOR_INVALID: floating-point numbers are not allowed outside import.metadata.");
-                    try
-                    {
-                        DeterministicCbor.ReadFiniteDouble(reader);
-                    }
-                    catch (InvalidDataException ex)
-                    {
-                        throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: {ex.Message}", ex);
-                    }
-                    break;
+                    throw new InvalidDataException("ERR_ORTR_CBOR_INVALID: floating-point numbers are not allowed in replay.cbor.");
                 case CborReaderState.UnsignedInteger:
                 case CborReaderState.NegativeInteger:
                 case CborReaderState.ByteString:
@@ -246,67 +229,76 @@ namespace OpenRT.Formats
 
         private static OrtrReadResult ParseReplayCbor(byte[] replayBytes, string verifiedHash)
         {
-            // Step 3: CBOR well-formedness, integer keys, and no floats outside import.metadata.
-            ValidateReplayCborTree(replayBytes);
+            // Step 3a: Basic CBOR well-formedness and root map check.
+            try
+            {
+                DeterministicCbor.Validate(replayBytes, MaxCborDepth, requireCanonical: false);
+            }
+            catch (InvalidDataException ex)
+            {
+                throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: {ex.Message}", ex);
+            }
 
             var reader = DeterministicCbor.CreateReader(replayBytes, requireCanonical: false);
+            if (reader.PeekState() != CborReaderState.StartMap)
+                throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: {ReplayEntryName} root must be a CBOR map, found {reader.PeekState()}.");
+
             int fieldCount = DeterministicCbor.ReadDefiniteMapLength(reader, MaxCborDepth);
-            var known = new Dictionary<int, ReadOnlyMemory<byte>>(23);
+            var known = new Dictionary<int, ReadOnlyMemory<byte>>(32);
             var unknownTopKeys = new Dictionary<ulong, byte[]>();
             List<CborRawEntry>? extraUnknownTop = null;
 
             for (int i = 0; i < fieldCount; i++)
             {
-                if (reader.PeekState() == CborReaderState.UnsignedInteger)
+                var keyState = reader.PeekState();
+                if (keyState == CborReaderState.UnsignedInteger)
                 {
                     ulong key = reader.ReadUInt64();
                     ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
-                    if (key <= 22)
+                    if (key <= 34 && key != 6 && key != 19)
                         known[(int)key] = rawVal;
                     else
                         unknownTopKeys[key] = rawVal.ToArray();
                 }
-                else
+                else if (keyState == CborReaderState.NegativeInteger)
                 {
                     ReadOnlyMemory<byte> rawKey = reader.ReadEncodedValue();
                     ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
                     (extraUnknownTop ??= new List<CborRawEntry>()).Add(new CborRawEntry(rawKey.ToArray(), rawVal.ToArray()));
                 }
+                else
+                {
+                    throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: map key must be an integer, found {keyState}.");
+                }
             }
             reader.ReadEndMap();
 
-            // Step 4: Version check.
+            // Step 4: Version check (checked before rejecting floats/text keys in nested maps so older numbered or future
+            // versions always report ERR_ORTR_VERSION_UNSUPPORTED).
             if (!known.TryGetValue(0, out var versionRaw))
                 throw new InvalidDataException("ERR_ORTR_VERSION_UNSUPPORTED: replay.cbor is missing key 0 (version).");
-            var (major, minor) = ParseVersion(versionRaw);
-            if (major < SupportedMajorVersion || major > MaxSupportedMajorVersion)
-                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: found version [{major}, {minor}], supported major versions are {SupportedMajorVersion}..{MaxSupportedMajorVersion}.");
+            string version = ParseVersion(versionRaw);
+            if (!string.Equals(version, Version, StringComparison.Ordinal))
+                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: found version '{version}', supported version is '{Version}'.");
 
-            // Keys 23 (keyCount) and 24 (scratchMask) are defined in major version 2+; in major version 1 they remain unknown keys.
-            if (major >= 2)
-            {
-                if (unknownTopKeys.Remove(23, out byte[]? rawKeyCount))
-                    known[23] = rawKeyCount;
-                if (unknownTopKeys.Remove(24, out byte[]? rawScratchMask))
-                    known[24] = rawScratchMask;
-            }
+            // Step 3b: Integer keys and no floating-point numbers anywhere in replay.cbor.
+            ValidateReplayCborTree(replayBytes);
 
             // Step 5 & 6: Required keys, types, and header value bounds.
             ulong originRaw = ReadRequiredUInt(known, 1, "origin");
-            if (originRaw is not (OrtrReplay.OriginOpenRt or OrtrReplay.OriginRhythmTyper))
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: origin must be 0 or 1, found {originRaw}.");
+            if (originRaw != OrtrReplay.OriginOpenRt)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: origin must be 0, found {originRaw}.");
             byte origin = (byte)originRaw;
 
             byte[]? chartHash = ReadOptionalBytes(known, 2, "chartHash");
-            if (origin == OrtrReplay.OriginOpenRt && chartHash is null)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: chartHash (key 2) is required when origin is 0.");
-            if (chartHash != null && chartHash.Length != NotesIdentity.DigestByteLength)
+            if (chartHash is null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: chartHash (key 2) is required.");
+            if (chartHash.Length != NotesIdentity.DigestByteLength)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chartHash must be {NotesIdentity.DigestByteLength} bytes, found {chartHash.Length}.");
 
             string? mapId = ReadOptionalText(known, 3, "mapId");
             string? chartId = ReadOptionalText(known, 4, "chartId");
             string? chartName = ReadOptionalText(known, 5, "chartName");
-            string? player = ReadOptionalText(known, 6, "player");
             ulong? playedAt = ReadOptionalPlayedAt(known, 7);
             string gameVersion = ReadRequiredText(known, 8, "gameVersion");
             ulong ruleset = ReadRequiredUInt(known, 9, "ruleset");
@@ -325,44 +317,30 @@ namespace OpenRT.Formats
             ValidateOffsetProducts(ratePermille, audioOffset, visualOffset, releaseOffset);
 
             long[]? windows = ReadOptionalWindows(known, 16, "windows");
-            if (ruleset == OrtrReplay.RulesetOpenRt && windows is null)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows (key 16) is required when ruleset is 0.");
+            if (windows is null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows (key 16) is required.");
 
-            // Keys 25 and 26 belong to Rhythm Judge; under any other ruleset they stay unknown keys.
-            long[]? releaseWindows = null;
+            long[]? releaseWindows = ReadOptionalWindows(known, 25, "releaseWindows");
+            if (releaseWindows is null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) is required.");
+
             int? rhythmJudgeLevel = null;
             if (ruleset is OrtrReplay.RulesetRhythmJudgeTyping or OrtrReplay.RulesetRhythmJudgeLanes)
             {
-                if (unknownTopKeys.Remove(25, out byte[]? rawReleaseWindows))
-                    known[25] = rawReleaseWindows;
-                if (unknownTopKeys.Remove(26, out byte[]? rawLevel))
-                    known[26] = rawLevel;
-
-                if (minor < RhythmJudgeMinorVersion)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {ruleset} requires format minor version {RhythmJudgeMinorVersion} or later.");
-                releaseWindows = ReadOptionalWindows(known, 25, "releaseWindows");
                 ulong level = ReadRequiredUInt(known, 26, "level");
                 if (level > int.MaxValue)
                     throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) {level} is out of range.");
                 rhythmJudgeLevel = (int)level;
                 ValidateRhythmJudge(ruleset, rulesVersion, ratePermille, windows, releaseWindows, rhythmJudgeLevel);
             }
+            else if (known.Remove(26, out var rawUnknownLevel))
+            {
+                unknownTopKeys[26] = rawUnknownLevel.ToArray();
+            }
 
             if (!known.TryGetValue(17, out var eventsRaw))
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: replay.cbor is missing key 17 (events).");
             EnsureMapRoot(eventsRaw, "events (key 17)", "ERR_ORTR_FIELD_INVALID");
-
-            OrtrImport? importData = null;
-            if (origin == OrtrReplay.OriginRhythmTyper)
-            {
-                if (!known.TryGetValue(19, out var importRaw))
-                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import (key 19) is required when origin is 1.");
-                importData = ParseImport(importRaw);
-            }
-            else if (known.ContainsKey(19))
-            {
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import (key 19) is only allowed when origin is 1.");
-            }
 
             if (known.TryGetValue(20, out var typingRaw))
                 EnsureMapRoot(typingRaw, "typing (key 20)", "ERR_ORTR_FIELD_INVALID");
@@ -376,13 +354,12 @@ namespace OpenRT.Formats
             int? keyCount = null;
             ulong? scratchMask = null;
             int? halves = null;
+            OrtrLaneLayout? mapLayout = null;
             byte maxEventKey;
 
             bool isVsrgRuleset = ruleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetRhythmJudgeLanes;
             if (isVsrgRuleset)
             {
-                if (major < 2)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: VSRG ruleset {ruleset} requires format major version 2.");
                 if (rawKeyCountVal is null || rawKeyCountVal.Value < KeymodeKey.MinVsrgKeyCount || rawKeyCountVal.Value > KeymodeKey.MaxVsrgKeyCount)
                     throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: keyCount (key 23) is required for VSRG ruleset {ruleset} and must be {KeymodeKey.MinVsrgKeyCount}..{KeymodeKey.MaxVsrgKeyCount}.");
                 keyCount = (int)rawKeyCountVal.Value;
@@ -395,35 +372,61 @@ namespace OpenRT.Formats
                 }
                 maxEventKey = (byte)(keyCount.Value - 1);
 
-                // Key 27 belongs to lane replays; under a Typing ruleset it stays an unknown key.
-                if (unknownTopKeys.Remove(27, out byte[]? rawHalves))
+                if (known.ContainsKey(27))
                 {
-                    known[27] = rawHalves;
                     ulong stored = ReadRequiredUInt(known, 27, "halves");
                     if (stored is not (1 or 2) || (stored == 2 && !KeymodeKey.Double(keyCount.Value, scratchMask ?? 0UL).IsDouble))
                         throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: halves (key 27) {stored} does not fit {keyCount.Value} lanes.");
                     halves = (int)stored;
                 }
+
+                if (known.TryGetValue(34, out var mapLayoutRaw))
+                    mapLayout = ParseMapLayout(mapLayoutRaw);
             }
             else
             {
-                if (ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetRhythmJudgeTyping)
+                if (ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmJudgeTyping)
                 {
                     if (rawKeyCountVal is not null)
                         throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: keyCount (key 23) is only allowed for VSRG rulesets (2, 3 or 5).");
                     if (rawScratchMaskVal is not null)
                         throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: scratchMask (key 24) is only allowed for VSRG rulesets (2, 3 or 5).");
+                    if (known.ContainsKey(27))
+                        throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: halves (key 27) is only allowed for VSRG rulesets (2, 3 or 5).");
+                    if (known.ContainsKey(34))
+                        throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: mapLayout (key 34) is only allowed for VSRG rulesets (2, 3 or 5).");
+                }
+                else
+                {
+                    if (known.Remove(23, out var rawUkKc)) unknownTopKeys[23] = rawUkKc.ToArray();
+                    if (known.Remove(24, out var rawUkSm)) unknownTopKeys[24] = rawUkSm.ToArray();
+                    if (known.Remove(27, out var rawUkH)) unknownTopKeys[27] = rawUkH.ToArray();
+                    if (known.Remove(34, out var rawUkMl)) unknownTopKeys[34] = rawUkMl.ToArray();
                 }
                 maxEventKey = (byte)(FormatKeys.KeyCount - 1);
             }
 
             long? firstTicks = null;
-            if (unknownTopKeys.Remove(28, out byte[]? rawFirst))
+            if (known.ContainsKey(28))
             {
-                known[28] = rawFirst;
                 firstTicks = ReadRequiredInt64(known, 28, "firstTime");
                 ValidateTickRange(firstTicks.Value, "firstTime (key 28)", "ERR_ORTR_FIELD_INVALID");
             }
+
+            string? sourceFileSha256 = ReadOptionalText(known, 29, "sourceFileSha256");
+            if (sourceFileSha256 != null && !NotesIdentity.IsValidHex(sourceFileSha256))
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: sourceFileSha256 (key 29) must be 64 lowercase hex characters.");
+
+            string? readingVersion = ReadOptionalText(known, 30, "readingVersion");
+            string? sourceChart = ReadOptionalText(known, 31, "sourceChart");
+
+            string? bmsMd5 = ReadOptionalText(known, 32, "bmsMd5");
+            if (bmsMd5 != null && !ChartReading.IsValidMd5Hex(bmsMd5))
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: bmsMd5 (key 32) must be 32 lowercase hex characters.");
+
+            string? profileId = ReadOptionalText(known, 33, "profileId");
+            if (profileId != null && !SkinManager.IsValidProfileId(profileId))
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: profileId (key 33) must be 32 lowercase hex characters.");
 
             var warnings = new List<OrtrDiagnostic>();
 
@@ -460,14 +463,12 @@ namespace OpenRT.Formats
 
             var replay = new OrtrReplay
             {
-                MajorVersion = major,
-                MinorVersion = minor,
+                Version = version,
                 Origin = origin,
                 ChartHash = chartHash,
                 MapId = mapId,
                 ChartId = chartId,
                 ChartName = chartName,
-                Player = player,
                 PlayedAtUnixSeconds = playedAt,
                 GameVersion = gameVersion,
                 Ruleset = ruleset,
@@ -482,7 +483,6 @@ namespace OpenRT.Formats
                 RhythmJudgeLevel = rhythmJudgeLevel,
                 Events = events,
                 Results = results,
-                Import = importData,
                 Typing = typing,
                 Pauses = pauses,
                 StoryboardVisuals = storyboardVisuals,
@@ -490,6 +490,12 @@ namespace OpenRT.Formats
                 ScratchMask = scratchMask,
                 Halves = halves,
                 FirstTicks = firstTicks,
+                SourceFileSha256 = sourceFileSha256,
+                ReadingVersion = readingVersion,
+                SourceChart = sourceChart,
+                BmsMd5 = bmsMd5,
+                ProfileId = profileId,
+                MapLayout = mapLayout,
                 UnknownTopKeys = unknownTopKeys,
                 ExtraUnknownTopEntries = extraUnknownTop,
                 UnknownEventsKeys = unknownEventsKeys,
@@ -503,24 +509,82 @@ namespace OpenRT.Formats
             return new OrtrReadResult(replay, verifiedHash, warnings, unknownTopKeys);
         }
 
-        private static (int Major, int Minor) ParseVersion(ReadOnlyMemory<byte> raw)
+        private static string ParseVersion(ReadOnlyMemory<byte> raw)
         {
             var reader = DeterministicCbor.CreateReader(raw, requireCanonical: false);
-            if (reader.PeekState() != CborReaderState.StartArray)
-                throw new InvalidDataException("ERR_ORTR_VERSION_UNSUPPORTED: key 0 (version) must be an array of 2 unsigned integers.");
-            int len = DeterministicCbor.ReadDefiniteArrayLength(reader, MaxCborDepth);
-            if (len != 2)
-                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: key 0 (version) must have 2 elements, found {len}.");
-            if (reader.PeekState() != CborReaderState.UnsignedInteger)
-                throw new InvalidDataException("ERR_ORTR_VERSION_UNSUPPORTED: major version must be an unsigned integer.");
-            ulong major = reader.ReadUInt64();
-            if (reader.PeekState() != CborReaderState.UnsignedInteger)
-                throw new InvalidDataException("ERR_ORTR_VERSION_UNSUPPORTED: minor version must be an unsigned integer.");
-            ulong minor = reader.ReadUInt64();
-            reader.ReadEndArray();
-            if (major > int.MaxValue || minor > int.MaxValue)
-                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: found version [{major}, {minor}], supported major versions are {SupportedMajorVersion}..{MaxSupportedMajorVersion}.");
-            return ((int)major, (int)minor);
+            var state = reader.PeekState();
+            if (state == CborReaderState.StartArray)
+                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: numbered replay format versions are not supported; expected '{Version}'.");
+            if (state != CborReaderState.TextString)
+                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: key 0 (version) must be a dated version string, found {state}.");
+            string text;
+            try
+            {
+                text = DeterministicCbor.ReadDefiniteTextString(reader, MaxTextBytes);
+            }
+            catch (InvalidDataException ex)
+            {
+                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: key 0 (version): {ex.Message}", ex);
+            }
+            if (string.IsNullOrEmpty(text))
+                throw new InvalidDataException("ERR_ORTR_VERSION_UNSUPPORTED: key 0 (version) cannot be empty.");
+            return text;
+        }
+
+        private static OrtrLaneLayout ParseMapLayout(ReadOnlyMemory<byte> raw)
+        {
+            EnsureMapRoot(raw, "mapLayout (key 34)", "ERR_ORTR_FIELD_INVALID");
+            var reader = DeterministicCbor.CreateReader(raw, requireCanonical: false);
+            int count = DeterministicCbor.ReadDefiniteMapLength(reader, MaxCborDepth);
+            int? keyCount = null;
+            ulong scratchMask = 0UL;
+            bool twoHalves = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (reader.PeekState() != CborReaderState.UnsignedInteger)
+                {
+                    reader.SkipValue();
+                    reader.SkipValue();
+                    continue;
+                }
+                ulong key = reader.ReadUInt64();
+                switch (key)
+                {
+                    case 0:
+                        if (reader.PeekState() != CborReaderState.UnsignedInteger)
+                            throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: mapLayout.keyCount must be an unsigned integer.");
+                        ulong kc = reader.ReadUInt64();
+                        if (kc < KeymodeKey.MinVsrgKeyCount || kc > KeymodeKey.MaxVsrgKeyCount)
+                            throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: mapLayout.keyCount must be {KeymodeKey.MinVsrgKeyCount}..{KeymodeKey.MaxVsrgKeyCount}, found {kc}.");
+                        keyCount = (int)kc;
+                        break;
+                    case 1:
+                        if (reader.PeekState() != CborReaderState.UnsignedInteger)
+                            throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: mapLayout.scratchMask must be an unsigned integer.");
+                        scratchMask = reader.ReadUInt64();
+                        break;
+                    case 2:
+                        if (reader.PeekState() != CborReaderState.Boolean)
+                            throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: mapLayout.twoHalves must be a boolean.");
+                        twoHalves = reader.ReadBoolean();
+                        break;
+                    default:
+                        reader.SkipValue();
+                        break;
+                }
+            }
+            reader.ReadEndMap();
+
+            if (keyCount is not int resolvedKeyCount)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: mapLayout (key 34) is missing required key 0 (keyCount).");
+            ulong validMask = (1UL << resolvedKeyCount) - 1UL;
+            if ((scratchMask & ~validMask) != 0UL)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: mapLayout.scratchMask 0x{scratchMask:X} has bits outside 0..{resolvedKeyCount - 1}.");
+            if (twoHalves && !KeymodeKey.Double(resolvedKeyCount, scratchMask).IsDouble)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: mapLayout.twoHalves does not fit {resolvedKeyCount} lanes with scratchMask 0x{scratchMask:X}.");
+
+            return new OrtrLaneLayout(resolvedKeyCount, scratchMask, twoHalves);
         }
 
         private static void ValidateOffsetProducts(ulong ratePermille, long audioOffset, long visualOffset, long releaseOffset)
@@ -740,118 +804,6 @@ namespace OpenRT.Formats
             }
             if (mineHits > presses)
                 throw new InvalidDataException($"ERR_ORTR_RESULTS_INVALID: results.mineHits {mineHits} is more than the {presses} presses of the replay.");
-        }
-
-        private static OrtrImport ParseImport(ReadOnlyMemory<byte> raw)
-        {
-            EnsureMapRoot(raw, "import (key 19)", "ERR_ORTR_FIELD_INVALID");
-            var reader = DeterministicCbor.CreateReader(raw, requireCanonical: false);
-            int count = DeterministicCbor.ReadDefiniteMapLength(reader, MaxCborDepth);
-
-            var imp = new OrtrImport();
-            bool hasAttempts = false;
-            bool hasOtherInputs = false;
-
-            for (int i = 0; i < count; i++)
-            {
-                if (reader.PeekState() != CborReaderState.UnsignedInteger)
-                {
-                    ReadOnlyMemory<byte> rawKey = reader.ReadEncodedValue();
-                    ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
-                    (imp.ExtraUnknownEntries ??= new List<CborRawEntry>()).Add(new CborRawEntry(rawKey.ToArray(), rawVal.ToArray()));
-                    continue;
-                }
-
-                ulong key = reader.ReadUInt64();
-                switch (key)
-                {
-                    case 0:
-                        imp.Judgments = ReadFixedUIntArray(reader, 6, "import.judgments", "ERR_ORTR_FIELD_INVALID");
-                        break;
-                    case 1:
-                        imp.Accuracy = ReadTextValue(reader, "import.accuracy", "ERR_ORTR_FIELD_INVALID");
-                        break;
-                    case 2:
-                        if (reader.PeekState() != CborReaderState.Boolean)
-                            throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import.isFailed must be a boolean.");
-                        imp.IsFailed = reader.ReadBoolean();
-                        break;
-                    case 3:
-                        imp.ClientVersion = ReadTextValue(reader, "import.clientVersion", "ERR_ORTR_FIELD_INVALID");
-                        break;
-                    case 4:
-                        if (reader.PeekState() != CborReaderState.UnsignedInteger)
-                            throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import.attemptsDropped must be an unsigned integer.");
-                        imp.AttemptsDropped = reader.ReadUInt64();
-                        hasAttempts = true;
-                        break;
-                    case 5:
-                        imp.OtherInputs = ParseOtherInputs(reader);
-                        hasOtherInputs = true;
-                        break;
-                    case 6:
-                        imp.Metadata = OrtrCborValue.ReadCbor(reader, currentDepth: 2, MaxCborDepth, MaxTextBytes);
-                        break;
-                    default:
-                        imp.UnknownKeys[key] = reader.ReadEncodedValue().ToArray();
-                        break;
-                }
-            }
-            reader.ReadEndMap();
-
-            if (!hasAttempts)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import (key 19) is missing required key 4 (attemptsDropped).");
-            if (!hasOtherInputs)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import (key 19) is missing required key 5 (otherInputs).");
-
-            return imp;
-        }
-
-        private static List<OrtrOtherInput> ParseOtherInputs(CborReader reader)
-        {
-            if (reader.PeekState() != CborReaderState.StartArray)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import.otherInputs must be a CBOR array.");
-            int count = DeterministicCbor.ReadDefiniteArrayLength(reader, MaxCborDepth);
-            var list = new List<OrtrOtherInput>(count);
-            int prevPos = -1;
-
-            for (int i = 0; i < count; i++)
-            {
-                if (reader.PeekState() != CborReaderState.StartArray)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.otherInputs[{i}] must be a 5-element CBOR array.");
-                int elemCount = DeterministicCbor.ReadDefiniteArrayLength(reader, MaxCborDepth);
-                if (elemCount != 5)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.otherInputs[{i}] must have 5 elements, found {elemCount}.");
-
-                if (reader.PeekState() != CborReaderState.UnsignedInteger)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.otherInputs[{i}][0] (position) must be an unsigned integer.");
-                ulong posUlong = reader.ReadUInt64();
-                if (posUlong > int.MaxValue)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.otherInputs[{i}][0] (position) exceeds Int32 range.");
-                int pos = (int)posUlong;
-                if (pos <= prevPos)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.otherInputs must be sorted by strictly increasing position (index {i}).");
-                prevPos = pos;
-
-                long ts = ReadInt64Value(reader, $"import.otherInputs[{i}][1] (timestamp)", "ERR_ORTR_FIELD_INVALID");
-                string type = ReadTextValue(reader, $"import.otherInputs[{i}][2] (type)", "ERR_ORTR_FIELD_INVALID");
-                string key = ReadTextValue(reader, $"import.otherInputs[{i}][3] (key)", "ERR_ORTR_FIELD_INVALID");
-                string? actualChar;
-                if (reader.PeekState() == CborReaderState.Null)
-                {
-                    reader.ReadNull();
-                    actualChar = null;
-                }
-                else
-                {
-                    actualChar = ReadTextValue(reader, $"import.otherInputs[{i}][4] (actualChar)", "ERR_ORTR_FIELD_INVALID");
-                }
-
-                reader.ReadEndArray();
-                list.Add(new OrtrOtherInput(pos, ts, type, key, actualChar));
-            }
-            reader.ReadEndArray();
-            return list;
         }
 
         private static (List<OrtrEvent> Events, Dictionary<ulong, byte[]> UnknownKeys, List<CborRawEntry>? ExtraUnknown) ParseEvents(
@@ -1224,25 +1176,11 @@ namespace OpenRT.Formats
             ValidateForWrite(replay);
 
             bool isVsrg = replay.IsVsrgRuleset;
-            int majorToWrite = isVsrg && replay.MajorVersion <= 1
-                ? MaxSupportedMajorVersion
-                : replay.MajorVersion;
-            int minorToWrite = isVsrg && replay.MajorVersion <= 1
-                ? CurrentMinorVersion
-                : replay.MinorVersion;
-            if (replay.IsRhythmJudgeRuleset)
-                minorToWrite = Math.Max(minorToWrite, RhythmJudgeMinorVersion);
-
-            var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(25)
+            var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(32)
             {
-                (0, w =>
-                {
-                    w.WriteStartArray(2);
-                    w.WriteUInt64((ulong)majorToWrite);
-                    w.WriteUInt64((ulong)minorToWrite);
-                    w.WriteEndArray();
-                }),
+                (0, w => w.WriteTextString(replay.Version)),
                 (1, w => w.WriteUInt64(replay.Origin)),
+                (2, w => w.WriteByteString(replay.ChartHash!)),
                 (8, w => w.WriteTextString(replay.GameVersion)),
                 (9, w => w.WriteUInt64(replay.Ruleset)),
                 (10, w => w.WriteUInt64(replay.RulesVersion)),
@@ -1251,15 +1189,14 @@ namespace OpenRT.Formats
                 (13, w => w.WriteInt64(replay.AudioOffsetMs)),
                 (14, w => w.WriteInt64(replay.VisualOffsetMs)),
                 (15, w => w.WriteInt64(replay.ReleaseOffsetMs)),
-                (17, w => WriteEventsMap(w, replay))
+                (16, w => WriteWindowsArray(w, replay.WindowsTicks!)),
+                (17, w => WriteEventsMap(w, replay)),
+                (25, w => WriteWindowsArray(w, replay.ReleaseWindowsTicks!))
             };
 
-            if (replay.ChartHash != null)
-                fields.Add((2, w => w.WriteByteString(replay.ChartHash)));
             AddOptionalText(fields, 3, replay.MapId, "mapId");
             AddOptionalText(fields, 4, replay.ChartId, "chartId");
             AddOptionalText(fields, 5, replay.ChartName, "chartName");
-            AddOptionalText(fields, 6, replay.Player, "player");
             if (replay.PlayedAtUnixSeconds is ulong playedAt)
             {
                 fields.Add((7, w =>
@@ -1268,12 +1205,8 @@ namespace OpenRT.Formats
                     w.WriteUInt64(playedAt);
                 }));
             }
-            if (replay.WindowsTicks != null)
-                fields.Add((16, w => WriteWindowsArray(w, replay.WindowsTicks)));
             if (replay.Results != null)
                 fields.Add((18, w => WriteResultsMap(w, replay.Results)));
-            if (replay.Import != null)
-                fields.Add((19, w => WriteImportMap(w, replay.Import)));
             if (replay.Typing is { Count: > 0 })
                 fields.Add((20, w => WriteTypingMap(w, replay)));
             if (replay.Pauses is { Count: > 0 })
@@ -1288,16 +1221,22 @@ namespace OpenRT.Formats
                     fields.Add((24, w => w.WriteUInt64(mask)));
                 if (replay.Halves is int halves)
                     fields.Add((27, w => w.WriteUInt64((ulong)halves)));
+                if (replay.MapLayout is OrtrLaneLayout mapLayout)
+                    fields.Add((34, w => WriteMapLayout(w, mapLayout)));
             }
             if (replay.IsRhythmJudgeRuleset)
             {
                 ulong level = (ulong)replay.RhythmJudgeLevel!.Value;
-                fields.Add((25, w => WriteWindowsArray(w, replay.ReleaseWindowsTicks!)));
                 fields.Add((26, w => w.WriteUInt64(level)));
             }
 
             if (replay.FirstTicks is long firstTicks)
                 fields.Add((28, w => w.WriteInt64(firstTicks)));
+            AddOptionalText(fields, 29, replay.SourceFileSha256, "sourceFileSha256");
+            AddOptionalText(fields, 30, replay.ReadingVersion, "readingVersion");
+            AddOptionalText(fields, 31, replay.SourceChart, "sourceChart");
+            AddOptionalText(fields, 32, replay.BmsMd5, "bmsMd5");
+            AddOptionalText(fields, 33, replay.ProfileId, "profileId");
 
             byte[] encoded = DeterministicCbor.Encode(w =>
                 DeterministicCbor.WriteSortedUIntMap(w, fields, ToReadOnlyMemoryMap(replay.UnknownTopKeys), replay.ExtraUnknownTopEntries));
@@ -1360,13 +1299,13 @@ namespace OpenRT.Formats
 
         private static void ValidateForWrite(OrtrReplay replay)
         {
-            if (replay.MajorVersion < 0 || replay.MinorVersion < 0)
-                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: version [{replay.MajorVersion}, {replay.MinorVersion}] cannot be negative.");
-            if (replay.Origin is not (OrtrReplay.OriginOpenRt or OrtrReplay.OriginRhythmTyper))
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: origin must be 0 or 1, found {replay.Origin}.");
-            if (replay.Origin == OrtrReplay.OriginOpenRt && replay.ChartHash is null)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: chartHash is required when origin is 0.");
-            if (replay.ChartHash != null && replay.ChartHash.Length != NotesIdentity.DigestByteLength)
+            if (!string.Equals(replay.Version, Version, StringComparison.Ordinal))
+                throw new InvalidDataException($"ERR_ORTR_VERSION_UNSUPPORTED: replay format version '{replay.Version}' is not supported; expected '{Version}'.");
+            if (replay.Origin != OrtrReplay.OriginOpenRt)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: origin must be 0, found {replay.Origin}.");
+            if (replay.ChartHash is null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: chartHash is required.");
+            if (replay.ChartHash.Length != NotesIdentity.DigestByteLength)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: chartHash must be {NotesIdentity.DigestByteLength} bytes.");
             if (replay.GameVersion is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: gameVersion cannot be null.");
@@ -1382,26 +1321,24 @@ namespace OpenRT.Formats
             for (int i = 0; i < replay.Mods.Count; i++)
                 ValidateTextForWrite(replay.Mods[i] ?? throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: mods[{i}] cannot be null."), $"mods[{i}]");
 
-            if (replay.Ruleset == OrtrReplay.RulesetOpenRt && replay.WindowsTicks is null)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows is required when ruleset is 0.");
+            if (replay.WindowsTicks is null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows (key 16) is required.");
+            if (replay.ReleaseWindowsTicks is null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) is required.");
             ValidateWindowsForWrite(replay.WindowsTicks, "windows");
             ValidateWindowsForWrite(replay.ReleaseWindowsTicks, "releaseWindows");
             if (replay.IsRhythmJudgeRuleset)
                 ValidateRhythmJudge(replay.Ruleset, replay.RulesVersion, replay.RatePermille, replay.WindowsTicks, replay.ReleaseWindowsTicks, replay.RhythmJudgeLevel);
-            else if (replay.ReleaseWindowsTicks != null || replay.RhythmJudgeLevel != null)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows and level are only allowed for Rhythm Judge rulesets (4 or 5).");
+            else if (replay.RhythmJudgeLevel != null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: level is only allowed for Rhythm Judge rulesets (4 or 5).");
 
             if (replay.Results?.MineHits is ulong mineHits)
             {
                 if (replay.Ruleset != OrtrReplay.RulesetRhythmJudgeLanes)
-                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: results.mineHits is only allowed for ruleset 5.");
+                    throw new InvalidDataException("ERR_ORTR_RESULTS_INVALID: results.mineHits is only allowed for ruleset 5.");
                 ValidateMineHits(replay.RulesVersion, mineHits, replay.Events);
             }
 
-            if (replay.Origin == OrtrReplay.OriginRhythmTyper && replay.Import is null)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import is required when origin is 1.");
-            if (replay.Origin == OrtrReplay.OriginOpenRt && replay.Import != null)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import is only allowed when origin is 1.");
             if (replay.IsVsrgRuleset)
             {
                 if (replay.KeyCount is not int kc || !FormatKeys.IsValidVsrgKeyCount(kc))
@@ -1415,16 +1352,36 @@ namespace OpenRT.Formats
                 if (replay.Halves is int halves
                     && (halves is not (1 or 2) || (halves == 2 && !KeymodeKey.Double(kc, replay.ScratchMask ?? 0UL).IsDouble)))
                     throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: halves {halves} does not fit {kc} lanes.");
+                if (replay.MapLayout is OrtrLaneLayout mapLayout)
+                {
+                    if (!FormatKeys.IsValidVsrgKeyCount(mapLayout.KeyCount))
+                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: mapLayout.keyCount must be {KeymodeKey.MinVsrgKeyCount}..{KeymodeKey.MaxVsrgKeyCount}.");
+                    ulong validMapMask = (1UL << mapLayout.KeyCount) - 1UL;
+                    if ((mapLayout.ScratchMask & ~validMapMask) != 0UL)
+                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: mapLayout.scratchMask 0x{mapLayout.ScratchMask:X} has bits outside 0..{mapLayout.KeyCount - 1}.");
+                    if (mapLayout.TwoHalves && !KeymodeKey.Double(mapLayout.KeyCount, mapLayout.ScratchMask).IsDouble)
+                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: mapLayout.twoHalves does not fit {mapLayout.KeyCount} lanes with scratchMask 0x{mapLayout.ScratchMask:X}.");
+                }
             }
-            else if (replay.Ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetRhythmJudgeTyping)
+            else if (replay.Ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmJudgeTyping)
             {
                 if (replay.KeyCount is not null)
                     throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: keyCount is only allowed for VSRG rulesets (2, 3 or 5).");
                 if (replay.ScratchMask is ulong mask && mask != 0UL)
                     throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: scratchMask is only allowed for VSRG rulesets (2, 3 or 5).");
+                if (replay.Halves is not null)
+                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: halves is only allowed for VSRG rulesets (2, 3 or 5).");
+                if (replay.MapLayout is not null)
+                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: mapLayout is only allowed for VSRG rulesets (2, 3 or 5).");
             }
             if (replay.FirstTicks is long firstTicks)
                 ValidateTickRange(firstTicks, "firstTime", "ERR_ORTR_FIELD_INVALID");
+            if (!string.IsNullOrEmpty(replay.SourceFileSha256) && !NotesIdentity.IsValidHex(replay.SourceFileSha256))
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: sourceFileSha256 must be 64 lowercase hexadecimal characters.");
+            if (!string.IsNullOrEmpty(replay.BmsMd5) && !ChartReading.IsValidMd5Hex(replay.BmsMd5))
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: bmsMd5 must be 32 lowercase hexadecimal characters.");
+            if (!string.IsNullOrEmpty(replay.ProfileId) && !SkinManager.IsValidProfileId(replay.ProfileId))
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: profileId must be 32 lowercase hexadecimal characters.");
             if (replay.Events is null)
                 throw new InvalidDataException("ERR_ORTR_EVENTS_INVALID: events cannot be null.");
         }
@@ -1566,71 +1523,17 @@ namespace OpenRT.Formats
             DeterministicCbor.WriteSortedUIntMap(w, fields, ToReadOnlyMemoryMap(results.UnknownKeys), results.ExtraUnknownEntries);
         }
 
-        private static void WriteImportMap(CborWriter w, OrtrImport imp)
+        private static void WriteMapLayout(CborWriter w, OrtrLaneLayout layout)
         {
-            var others = imp.OtherInputs ?? new List<OrtrOtherInput>();
-            int prevPos = -1;
-            for (int i = 0; i < others.Count; i++)
+            var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(3)
             {
-                if (others[i].Position <= prevPos)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.otherInputs must be sorted by strictly increasing non-negative position (index {i}).");
-                prevPos = others[i].Position;
-                ValidateTextForWrite(others[i].Type ?? throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.otherInputs[{i}].type cannot be null."), $"import.otherInputs[{i}].type");
-                ValidateTextForWrite(others[i].Key ?? throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.otherInputs[{i}].key cannot be null."), $"import.otherInputs[{i}].key");
-                if (others[i].ActualChar != null)
-                    ValidateTextForWrite(others[i].ActualChar!, $"import.otherInputs[{i}].actualChar");
-            }
-
-            var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(7)
-            {
-                (4, cw => cw.WriteUInt64(imp.AttemptsDropped)),
-                (5, cw =>
-                {
-                    cw.WriteStartArray(others.Count);
-                    for (int i = 0; i < others.Count; i++)
-                    {
-                        var o = others[i];
-                        cw.WriteStartArray(5);
-                        cw.WriteUInt64((ulong)o.Position);
-                        cw.WriteInt64(o.TimestampMs);
-                        cw.WriteTextString(o.Type);
-                        cw.WriteTextString(o.Key);
-                        if (o.ActualChar is null) cw.WriteNull();
-                        else cw.WriteTextString(o.ActualChar);
-                        cw.WriteEndArray();
-                    }
-                    cw.WriteEndArray();
-                })
+                (0, cw => cw.WriteUInt64((ulong)layout.KeyCount))
             };
-
-            if (imp.Judgments != null)
-            {
-                if (imp.Judgments.Length != 6)
-                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import.judgments must have 6 entries.");
-                fields.Add((0, cw =>
-                {
-                    cw.WriteStartArray(6);
-                    for (int i = 0; i < 6; i++)
-                        cw.WriteUInt64(imp.Judgments[i]);
-                    cw.WriteEndArray();
-                }));
-            }
-            if (imp.Accuracy != null)
-            {
-                ValidateTextForWrite(imp.Accuracy, "import.accuracy");
-                fields.Add((1, cw => cw.WriteTextString(imp.Accuracy)));
-            }
-            if (imp.IsFailed is bool failed)
-                fields.Add((2, cw => cw.WriteBoolean(failed)));
-            if (imp.ClientVersion != null)
-            {
-                ValidateTextForWrite(imp.ClientVersion, "import.clientVersion");
-                fields.Add((3, cw => cw.WriteTextString(imp.ClientVersion)));
-            }
-            if (imp.Metadata != null)
-                fields.Add((6, cw => imp.Metadata.WriteCbor(cw, currentDepth: 2, MaxCborDepth, MaxTextBytes)));
-
-            DeterministicCbor.WriteSortedUIntMap(w, fields, ToReadOnlyMemoryMap(imp.UnknownKeys), imp.ExtraUnknownEntries);
+            if (layout.ScratchMask != 0UL)
+                fields.Add((1, cw => cw.WriteUInt64(layout.ScratchMask)));
+            if (layout.TwoHalves)
+                fields.Add((2, cw => cw.WriteBoolean(true)));
+            DeterministicCbor.WriteSortedUIntMap(w, fields, null, null);
         }
 
         private static void WriteTypingMap(CborWriter w, OrtrReplay replay)
@@ -1867,16 +1770,22 @@ namespace OpenRT.Formats
             if (replay.WindowsTicks is not { Length: 6 } w)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {replay.Ruleset} replay requires 6 hit windows.");
 
+            TickJudgeWindows? releaseWindows = null;
+            if (replay.ReleaseWindowsTicks is { Length: 6 } r)
+            {
+                var parsedRelease = new TickJudgeWindows(r[0], r[1], r[2], r[3], r[4], r[5]);
+                parsedRelease.Validate();
+                releaseWindows = parsedRelease;
+            }
+
             RhythmJudgeTickRules? rhythmJudge = null;
             if (isRhythmJudge)
             {
                 if (replay.RhythmJudgeLevel is not int level || !RhythmJudgeRules.IsValidLevel(level))
                     throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {RhythmJudgeRules.MinLevel}..{RhythmJudgeRules.MaxLevel} to re-judge a Rhythm Judge replay.");
-                if (replay.ReleaseWindowsTicks is not { Length: 6 } r)
+                if (releaseWindows is null)
                     throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) is required to re-judge a Rhythm Judge replay.");
-                var release = new TickJudgeWindows(r[0], r[1], r[2], r[3], r[4], r[5]);
-                release.Validate();
-                rhythmJudge = new RhythmJudgeTickRules(level, release);
+                rhythmJudge = new RhythmJudgeTickRules(level, releaseWindows.Value);
             }
             if (replay.RatePermille == 0 || replay.RatePermille > int.MaxValue)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ratePermille {replay.RatePermille} is outside valid Int32 re-judge range.");
@@ -1898,7 +1807,7 @@ namespace OpenRT.Formats
                 var keyEvents = BuildTickJudgeKeyEvents(replay, pressOffset);
                 var typingEvents = BuildTickJudgeTypingEvents(replay);
                 summary = TickJudge.Rejudge(
-                    notes, typingSections, windows, ratePermille, audioOffsetMs, releaseOffsetMs, keyEvents, typingEvents, rhythmJudge, onJudgment);
+                    notes, typingSections, windows, ratePermille, audioOffsetMs, releaseOffsetMs, keyEvents, typingEvents, rhythmJudge, onJudgment, releaseWindows);
             }
             catch (OverflowException ex)
             {
@@ -1982,7 +1891,16 @@ namespace OpenRT.Formats
                 {
                     var storedWindows = new TickJudgeWindows(wt[0], wt[1], wt[2], wt[3], wt[4], wt[5]);
                     storedWindows.Validate();
-                    session = ruleset.CreateSession(effectiveNotes, config, storedWindows);
+                    if (replay.ReleaseWindowsTicks is { Length: 6 } rt)
+                    {
+                        var storedReleaseWindows = new TickJudgeWindows(rt[0], rt[1], rt[2], rt[3], rt[4], rt[5]);
+                        storedReleaseWindows.Validate();
+                        session = ruleset.CreateSession(effectiveNotes, config, storedWindows, storedReleaseWindows);
+                    }
+                    else
+                    {
+                        session = ruleset.CreateSession(effectiveNotes, config, storedWindows);
+                    }
                 }
                 else
                 {
@@ -2191,8 +2109,7 @@ namespace OpenRT.Formats
 
         /// <summary>
         /// The overall difficulty <paramref name="replay"/> was played at without an override: that of the chart, unless the
-        /// stored windows of an osu!mania play say that the chart had another one then. Its release windows are not stored
-        /// and follow from this.
+        /// stored windows of an osu!mania play say that the chart had another one then.
         /// </summary>
         internal static double OdPlayed(OrtrReplay replay, double chartOd)
         {

@@ -234,6 +234,9 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>The press windows this ruleset judges with under <paramref name="config"/>.</summary>
         TickJudgeWindows WindowsFor(VsrgJudgeConfig config);
 
+        /// <summary>The hold release windows this ruleset judges with under <paramref name="config"/>.</summary>
+        TickJudgeWindows ReleaseWindowsFor(VsrgJudgeConfig config);
+
         /// <summary>A session that judges with the windows the ruleset derives from <paramref name="config"/>.</summary>
         IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config);
 
@@ -242,6 +245,16 @@ namespace OpenRT.Gameplay.Scoring
         /// the ruleset needs comes from <paramref name="config"/>.
         /// </summary>
         IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config, TickJudgeWindows windows);
+
+        /// <summary>
+        /// A session that judges presses with <paramref name="windows"/> and hold releases with
+        /// <paramref name="releaseWindows"/>, such as the ones a replay stores.
+        /// </summary>
+        IVsrgJudgeSession CreateSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows windows,
+            TickJudgeWindows releaseWindows);
     }
 
     /// <summary>Built-in registry mapping VSRG <c>.ortr</c> ruleset identifiers to deterministic rulesets.</summary>

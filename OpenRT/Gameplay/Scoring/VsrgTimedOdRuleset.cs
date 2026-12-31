@@ -110,6 +110,8 @@ namespace OpenRT.Gameplay.Scoring
 
         public TickJudgeWindows WindowsFor(VsrgJudgeConfig config) => ComputeWindows(config);
 
+        public TickJudgeWindows ReleaseWindowsFor(VsrgJudgeConfig config) => ComputeReleaseWindows(config);
+
         public IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config)
         {
             ArgumentNullException.ThrowIfNull(notes);
@@ -125,7 +127,7 @@ namespace OpenRT.Gameplay.Scoring
             TickJudgeWindows windows) =>
             CreateSession(notes, config, windows, ComputeReleaseWindows(config));
 
-        internal IVsrgJudgeSession CreateSession(
+        public IVsrgJudgeSession CreateSession(
             IReadOnlyList<VsrgNoteEntry> notes,
             VsrgJudgeConfig config,
             TickJudgeWindows tapWindowsOverride,

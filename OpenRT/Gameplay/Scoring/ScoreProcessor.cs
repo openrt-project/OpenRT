@@ -88,6 +88,7 @@ namespace OpenRT.Gameplay.Scoring
         private int? rhythmJudgeLevel;
         private int? replayRhythmJudgeLevel;
         private TickJudgeWindows? replayWindowsOverride;
+        private TickJudgeWindows? replayReleaseWindowsOverride;
         private int? replayRatePermilleOverride;
 
         /// <summary>The highest overall difficulty a chart has; its windows stop tightening there.</summary>
@@ -126,7 +127,7 @@ namespace OpenRT.Gameplay.Scoring
 
         /// <summary>What <see cref="TickJudge"/> needs to judge by Rhythm Judge, or null when the play is not judged by it.</summary>
         public RhythmJudgeTickRules? RhythmJudgeTickRules => ActiveRhythmJudgeLevel is int level
-            ? new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, RatePermille))
+            ? new RhythmJudgeTickRules(level, replayReleaseWindowsOverride ?? RhythmJudgeRules.ReleaseWindows(level, RatePermille))
             : null;
 
         /// <summary>Whether Official Rhythm Typer 4-tier OD rules judge plays when neither Rhythm Judge nor a judge level is active.</summary>
@@ -139,6 +140,10 @@ namespace OpenRT.Gameplay.Scoring
         public bool ActiveOfficialRtMode => HasReplayOverride
             ? (replayRhythmJudgeLevel == null && OfficialRtRules.IsOfficialRtWindows(replayWindowsOverride!.Value))
             : (OfficialRtMode && RhythmJudgeLevel == null && JudgeLevel == null);
+
+        /// <summary>Hold release windows override active during replay playback, or null when none is set.</summary>
+        public TickJudgeWindows? ReplayReleaseWindowsOverride => replayReleaseWindowsOverride;
+
         /// <summary>Whether non-mutating replay window and playback-rate overrides are active.</summary>
         public bool HasReplayOverride => replayWindowsOverride.HasValue;
 
@@ -154,9 +159,10 @@ namespace OpenRT.Gameplay.Scoring
         /// A Rhythm Judge replay also gives its <paramref name="rhythmJudgeLevel"/>; any other replay is not judged by Rhythm Judge, whatever
         /// <see cref="RhythmJudgeLevel"/> says.
         /// </summary>
-        public void SetReplayOverride(TickJudgeWindows windows, int ratePermille, int? rhythmJudgeLevel = null)
+        public void SetReplayOverride(TickJudgeWindows windows, int ratePermille, int? rhythmJudgeLevel = null, TickJudgeWindows? releaseWindows = null)
         {
             windows.Validate();
+            releaseWindows?.Validate();
             if (ratePermille <= 0)
             {
                 throw new ArgumentOutOfRangeException(
@@ -174,6 +180,7 @@ namespace OpenRT.Gameplay.Scoring
             }
 
             replayWindowsOverride = windows;
+            replayReleaseWindowsOverride = releaseWindows;
             replayRatePermilleOverride = ratePermille;
             replayRhythmJudgeLevel = rhythmJudgeLevel;
         }
@@ -182,6 +189,7 @@ namespace OpenRT.Gameplay.Scoring
         public void ClearReplayOverride()
         {
             replayWindowsOverride = null;
+            replayReleaseWindowsOverride = null;
             replayRatePermilleOverride = null;
             replayRhythmJudgeLevel = null;
         }

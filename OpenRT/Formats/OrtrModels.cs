@@ -1,28 +1,23 @@
 using System;
 using System.Collections.Generic;
-using System.Formats.Cbor;
-using System.IO;
-using System.Text;
 using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Scoring;
 
 namespace OpenRT.Formats
 {
-    /// <summary>A non-fatal warning or error diagnostic reported while reading or converting an <c>.ortr</c> replay.</summary>
+    /// <summary>A non-fatal warning or error diagnostic reported while reading an <c>.ortr</c> replay.</summary>
     public sealed record OrtrDiagnostic(string Code, string Message);
 
     /// <summary>Origin value stored under <c>replay.cbor</c> key 1 (<c>origin</c>).</summary>
     public enum OrtrOrigin : byte
     {
-        OpenRt = 0,
-        RhythmTyper = 1
+        OpenRt = 0
     }
 
     /// <summary>Ruleset identifier stored under <c>replay.cbor</c> key 9 (<c>ruleset</c>).</summary>
     public enum OrtrRuleset : byte
     {
         OpenRt = 0,
-        RhythmTyper = 1,
         VsrgContinuous = 2,
         VsrgTimedOd = 3,
         RhythmJudgeTyping = 4,
@@ -53,8 +48,11 @@ namespace OpenRT.Formats
     /// <summary>One decoded pause record from <c>replay.cbor</c> key 21 (<c>pauses</c>).</summary>
     public readonly record struct OrtrPause(long TimeTicks, ulong DurationMs, int StartEventIndex, int EndEventIndex);
 
-    /// <summary>One non-chart or free-type input preserved under <c>import.otherInputs</c> (key 19.5).</summary>
-    public readonly record struct OrtrOtherInput(int Position, long TimestampMs, string Type, string Key, string? ActualChar);
+    /// <summary>
+    /// Lane layout as explicitly specified by a chart file (lane count, scratch lane bitmask, and whether the chart file
+    /// explicitly marks two halves). Never carries an assumed split that the chart file did not specify.
+    /// </summary>
+    public readonly record struct OrtrLaneLayout(int KeyCount, ulong ScratchMask, bool TwoHalves);
 
     /// <summary>Recorder-computed summary stored under <c>replay.cbor</c> key 18 (<c>results</c>).</summary>
     public sealed class OrtrResults
@@ -81,328 +79,24 @@ namespace OpenRT.Formats
         public ulong Miss => Counts is { Length: >= 6 } ? Counts[5] : 0;
     }
 
-    /// <summary>Discriminant for arbitrary CBOR/JSON values preserved under <c>import.metadata</c> (key 19.6).</summary>
-    public enum OrtrCborValueKind : byte
-    {
-        Null = 0,
-        Boolean = 1,
-        Integer = 2,
-        UnsignedInteger = 3,
-        Float = 4,
-        String = 5,
-        Bytes = 6,
-        Array = 7,
-        Map = 8,
-        RawCbor = 9
-    }
-
-    /// <summary>
-    /// Arbitrary CBOR value preserved under <c>import.metadata</c> (key 19.6), allowing text map keys and finite
-    /// floating-point numbers as permitted by <c>docs/formats/ortr.md</c>.
-    /// </summary>
-    public sealed class OrtrCborValue
-    {
-        public static OrtrCborValue Null { get; } = new(OrtrCborValueKind.Null);
-
-        public OrtrCborValueKind Kind { get; }
-        public bool BooleanValue { get; }
-        public long IntegerValue { get; }
-        public ulong UnsignedIntegerValue { get; }
-        public double FloatValue { get; }
-        public string? StringValue { get; }
-        public byte[]? BytesValue { get; }
-        public IReadOnlyList<OrtrCborValue>? ArrayItems { get; }
-        public IReadOnlyList<KeyValuePair<string, OrtrCborValue>>? MapEntries { get; }
-        internal IReadOnlyList<(OrtrCborValue Key, OrtrCborValue Value)>? RawMapEntries { get; }
-        public byte[]? RawCborBytes { get; }
-
-        private OrtrCborValue(
-            OrtrCborValueKind kind,
-            bool booleanValue = false,
-            long integerValue = 0,
-            ulong unsignedIntegerValue = 0,
-            double floatValue = 0.0,
-            string? stringValue = null,
-            byte[]? bytesValue = null,
-            IReadOnlyList<OrtrCborValue>? arrayItems = null,
-            IReadOnlyList<KeyValuePair<string, OrtrCborValue>>? mapEntries = null,
-            IReadOnlyList<(OrtrCborValue Key, OrtrCborValue Value)>? rawMapEntries = null,
-            byte[]? rawCborBytes = null)
-        {
-            Kind = kind;
-            BooleanValue = booleanValue;
-            IntegerValue = integerValue;
-            UnsignedIntegerValue = unsignedIntegerValue;
-            FloatValue = floatValue;
-            StringValue = stringValue;
-            BytesValue = bytesValue;
-            ArrayItems = arrayItems;
-            MapEntries = mapEntries;
-            RawMapEntries = rawMapEntries;
-            RawCborBytes = rawCborBytes;
-        }
-
-        public static OrtrCborValue FromBoolean(bool value) => new(OrtrCborValueKind.Boolean, booleanValue: value);
-        public static OrtrCborValue FromInteger(long value) => new(OrtrCborValueKind.Integer, integerValue: value);
-
-        public static OrtrCborValue FromUnsignedInteger(ulong value) =>
-            value <= long.MaxValue
-                ? new(OrtrCborValueKind.Integer, integerValue: (long)value)
-                : new(OrtrCborValueKind.UnsignedInteger, unsignedIntegerValue: value);
-
-        public static OrtrCborValue FromFloat(double value) =>
-            new(OrtrCborValueKind.Float, floatValue: DeterministicCbor.NormalizeFloat(value));
-
-        public static OrtrCborValue FromString(string value)
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            return new(OrtrCborValueKind.String, stringValue: value);
-        }
-
-        public static OrtrCborValue FromBytes(byte[] value)
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            return new(OrtrCborValueKind.Bytes, bytesValue: value.ToArray());
-        }
-
-        public static OrtrCborValue FromArray(IReadOnlyList<OrtrCborValue> items)
-        {
-            ArgumentNullException.ThrowIfNull(items);
-            return new(OrtrCborValueKind.Array, arrayItems: items);
-        }
-
-        public static OrtrCborValue FromMap(IReadOnlyList<KeyValuePair<string, OrtrCborValue>> entries)
-        {
-            ArgumentNullException.ThrowIfNull(entries);
-            return new(OrtrCborValueKind.Map, mapEntries: entries);
-        }
-
-        internal static OrtrCborValue FromRawMap(
-            IReadOnlyList<KeyValuePair<string, OrtrCborValue>>? stringEntries,
-            IReadOnlyList<(OrtrCborValue Key, OrtrCborValue Value)> rawEntries) =>
-            new(OrtrCborValueKind.Map, mapEntries: stringEntries, rawMapEntries: rawEntries);
-
-        internal static OrtrCborValue FromRawCbor(byte[] encoded)
-        {
-            ArgumentNullException.ThrowIfNull(encoded);
-            return new(OrtrCborValueKind.RawCbor, rawCborBytes: encoded.ToArray());
-        }
-
-        /// <summary>Looks up a text-keyed property when this value is a map.</summary>
-        public bool TryGetProperty(string key, out OrtrCborValue value)
-        {
-            if (Kind == OrtrCborValueKind.Map && MapEntries != null)
-            {
-                for (int i = 0; i < MapEntries.Count; i++)
-                {
-                    if (string.Equals(MapEntries[i].Key, key, StringComparison.Ordinal))
-                    {
-                        value = MapEntries[i].Value;
-                        return true;
-                    }
-                }
-            }
-
-            value = Null;
-            return false;
-        }
-
-        internal static OrtrCborValue ReadCbor(CborReader reader, int currentDepth, int maxDepth, int maxTextBytes)
-        {
-            try
-            {
-                return ReadCborCore(reader, currentDepth, maxDepth, maxTextBytes);
-            }
-            catch (InvalidDataException ex) when (ex.Message.StartsWith("ERR_CBOR_", StringComparison.Ordinal))
-            {
-                throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: {ex.Message}", ex);
-            }
-        }
-
-        private static OrtrCborValue ReadCborCore(CborReader reader, int currentDepth, int maxDepth, int maxTextBytes)
-        {
-            var state = reader.PeekState();
-            switch (state)
-            {
-                case CborReaderState.Null:
-                    reader.ReadNull();
-                    return Null;
-                case CborReaderState.Boolean:
-                    return FromBoolean(reader.ReadBoolean());
-                case CborReaderState.UnsignedInteger:
-                    return FromUnsignedInteger(reader.ReadUInt64());
-                case CborReaderState.NegativeInteger:
-                {
-                    ulong neg = reader.ReadCborNegativeIntegerRepresentation();
-                    if (neg <= (ulong)long.MaxValue)
-                        return FromInteger(-1L - (long)neg);
-                    return FromRawCbor(DeterministicCbor.Encode(w => w.WriteCborNegativeIntegerRepresentation(neg)));
-                }
-                case CborReaderState.HalfPrecisionFloat:
-                case CborReaderState.SinglePrecisionFloat:
-                case CborReaderState.DoublePrecisionFloat:
-                    return FromFloat(DeterministicCbor.ReadFiniteDouble(reader));
-                case CborReaderState.TextString:
-                    return FromString(DeterministicCbor.ReadDefiniteTextString(reader, maxTextBytes));
-                case CborReaderState.ByteString:
-                    return FromBytes(DeterministicCbor.ReadDefiniteByteString(reader));
-                case CborReaderState.StartArray:
-                {
-                    int nextDepth = currentDepth + 1;
-                    if (nextDepth > maxDepth)
-                        throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: import.metadata nesting depth exceeds {maxDepth}.");
-                    int count = DeterministicCbor.ReadDefiniteArrayLength(reader, maxDepth);
-                    var items = new OrtrCborValue[count];
-                    for (int i = 0; i < count; i++)
-                        items[i] = ReadCbor(reader, nextDepth, maxDepth, maxTextBytes);
-                    reader.ReadEndArray();
-                    return FromArray(items);
-                }
-                case CborReaderState.StartMap:
-                {
-                    int nextDepth = currentDepth + 1;
-                    if (nextDepth > maxDepth)
-                        throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: import.metadata nesting depth exceeds {maxDepth}.");
-                    int count = DeterministicCbor.ReadDefiniteMapLength(reader, maxDepth);
-                    var raw = new (OrtrCborValue Key, OrtrCborValue Value)[count];
-                    var stringEntries = new List<KeyValuePair<string, OrtrCborValue>>(count);
-                    bool allStringKeys = true;
-                    for (int i = 0; i < count; i++)
-                    {
-                        var k = ReadCbor(reader, nextDepth, maxDepth, maxTextBytes);
-                        var v = ReadCbor(reader, nextDepth, maxDepth, maxTextBytes);
-                        raw[i] = (k, v);
-                        if (k.Kind == OrtrCborValueKind.String)
-                            stringEntries.Add(new KeyValuePair<string, OrtrCborValue>(k.StringValue!, v));
-                        else
-                            allStringKeys = false;
-                    }
-                    reader.ReadEndMap();
-                    return allStringKeys ? FromMap(stringEntries) : FromRawMap(stringEntries, raw);
-                }
-                case CborReaderState.Tag:
-                case CborReaderState.SimpleValue:
-                    return FromRawCbor(DeterministicCbor.ReadRawValue(reader, maxDepth).ToArray());
-                default:
-                    throw new InvalidDataException($"ERR_ORTR_CBOR_INVALID: unsupported CBOR value {state} in import.metadata.");
-            }
-        }
-
-        internal void WriteCbor(CborWriter writer, int currentDepth, int maxDepth, int maxTextBytes)
-        {
-            switch (Kind)
-            {
-                case OrtrCborValueKind.Null:
-                    writer.WriteNull();
-                    break;
-                case OrtrCborValueKind.Boolean:
-                    writer.WriteBoolean(BooleanValue);
-                    break;
-                case OrtrCborValueKind.Integer:
-                    writer.WriteInt64(IntegerValue);
-                    break;
-                case OrtrCborValueKind.UnsignedInteger:
-                    writer.WriteUInt64(UnsignedIntegerValue);
-                    break;
-                case OrtrCborValueKind.Float:
-                    DeterministicCbor.WriteFiniteDouble(writer, FloatValue);
-                    break;
-                case OrtrCborValueKind.String:
-                {
-                    string text = StringValue ?? "";
-                    if (Encoding.UTF8.GetByteCount(text) > maxTextBytes)
-                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.metadata string exceeds {maxTextBytes} UTF-8 bytes.");
-                    writer.WriteTextString(text);
-                    break;
-                }
-                case OrtrCborValueKind.Bytes:
-                    writer.WriteByteString(BytesValue ?? Array.Empty<byte>());
-                    break;
-                case OrtrCborValueKind.RawCbor:
-                    writer.WriteEncodedValue(RawCborBytes ?? throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: raw CBOR metadata bytes cannot be null."));
-                    break;
-                case OrtrCborValueKind.Array:
-                {
-                    int nextDepth = currentDepth + 1;
-                    if (nextDepth > maxDepth)
-                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.metadata nesting depth exceeds {maxDepth}.");
-                    var items = ArrayItems ?? Array.Empty<OrtrCborValue>();
-                    writer.WriteStartArray(items.Count);
-                    for (int i = 0; i < items.Count; i++)
-                        (items[i] ?? Null).WriteCbor(writer, nextDepth, maxDepth, maxTextBytes);
-                    writer.WriteEndArray();
-                    break;
-                }
-                case OrtrCborValueKind.Map:
-                {
-                    int nextDepth = currentDepth + 1;
-                    if (nextDepth > maxDepth)
-                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.metadata nesting depth exceeds {maxDepth}.");
-                    if (RawMapEntries != null)
-                    {
-                        writer.WriteStartMap(RawMapEntries.Count);
-                        for (int i = 0; i < RawMapEntries.Count; i++)
-                        {
-                            (RawMapEntries[i].Key ?? Null).WriteCbor(writer, nextDepth, maxDepth, maxTextBytes);
-                            (RawMapEntries[i].Value ?? Null).WriteCbor(writer, nextDepth, maxDepth, maxTextBytes);
-                        }
-                        writer.WriteEndMap();
-                    }
-                    else
-                    {
-                        var entries = MapEntries ?? Array.Empty<KeyValuePair<string, OrtrCborValue>>();
-                        writer.WriteStartMap(entries.Count);
-                        for (int i = 0; i < entries.Count; i++)
-                        {
-                            if (Encoding.UTF8.GetByteCount(entries[i].Key) > maxTextBytes)
-                                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: import.metadata key exceeds {maxTextBytes} UTF-8 bytes.");
-                            writer.WriteTextString(entries[i].Key);
-                            (entries[i].Value ?? Null).WriteCbor(writer, nextDepth, maxDepth, maxTextBytes);
-                        }
-                        writer.WriteEndMap();
-                    }
-                    break;
-                }
-                default:
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: unknown import.metadata value kind {Kind}.");
-            }
-        }
-    }
-
-    /// <summary>Rhythm Typer data preserved under <c>replay.cbor</c> key 19 (<c>import</c>) when <c>origin == 1</c>.</summary>
-    public sealed class OrtrImport
-    {
-        public ulong[]? Judgments { get; set; }
-        public string? Accuracy { get; set; }
-        public bool? IsFailed { get; set; }
-        public string? ClientVersion { get; set; }
-        public ulong AttemptsDropped { get; set; }
-        public List<OrtrOtherInput> OtherInputs { get; set; } = new();
-        public OrtrCborValue? Metadata { get; set; }
-        public Dictionary<ulong, byte[]> UnknownKeys { get; set; } = new();
-        internal List<CborRawEntry>? ExtraUnknownEntries { get; set; }
-    }
-
     /// <summary>Decoded contents of an <c>.ortr</c> package's <c>replay.cbor</c>.</summary>
     public sealed class OrtrReplay
     {
         public const byte OriginOpenRt = 0;
-        public const byte OriginRhythmTyper = 1;
         public const ulong RulesetOpenRt = 0;
-        public const ulong RulesetRhythmTyper = 1;
         public const ulong RulesetVsrgContinuous = 2;
         public const ulong RulesetVsrgTimedOd = 3;
         public const ulong RulesetRhythmJudgeTyping = 4;
         public const ulong RulesetRhythmJudgeLanes = 5;
 
-        public int MajorVersion { get; set; } = OrtrPackage.SupportedMajorVersion;
-        public int MinorVersion { get; set; } = OrtrPackage.CurrentMinorVersion;
+        /// <summary>Dated format version string stored under key 0 (see <c>docs/versions/replay.md</c>).</summary>
+        public string Version { get; set; } = OrtrPackage.Version;
+
         public byte Origin { get; set; } = OriginOpenRt;
         public byte[]? ChartHash { get; set; }
         public string? MapId { get; set; }
         public string? ChartId { get; set; }
         public string? ChartName { get; set; }
-        public string? Player { get; set; }
         public ulong? PlayedAtUnixSeconds { get; set; }
         public string GameVersion { get; set; } = Formats.GameVersion.Current;
         public ulong Ruleset { get; set; } = RulesetOpenRt;
@@ -412,9 +106,11 @@ namespace OpenRT.Formats
         public long AudioOffsetMs { get; set; }
         public long VisualOffsetMs { get; set; }
         public long ReleaseOffsetMs { get; set; }
+
+        /// <summary>Press hit windows in ticks (key 16), Marvelous through Miss, non-decreasing. Required for every ruleset.</summary>
         public long[]? WindowsTicks { get; set; }
 
-        /// <summary>Hold release windows of a Rhythm Judge replay (key 25); null for every other ruleset.</summary>
+        /// <summary>Hold release windows in ticks (key 25), Marvelous through Miss, non-decreasing. Required for every ruleset.</summary>
         public long[]? ReleaseWindowsTicks { get; set; }
 
         /// <summary>Timing level of a Rhythm Judge replay (key 26); null for every other ruleset.</summary>
@@ -422,31 +118,59 @@ namespace OpenRT.Formats
 
         public List<OrtrEvent> Events { get; set; } = new();
         public OrtrResults? Results { get; set; }
-        public OrtrImport? Import { get; set; }
         public List<OrtrTypingInput> Typing { get; set; } = new();
         public List<OrtrPause> Pauses { get; set; } = new();
         public bool? StoryboardVisuals { get; set; }
+
+        /// <summary>Number of played Mania lanes (key 23, 1..18); null for RhythmTyper replays.</summary>
         public int? KeyCount { get; set; }
+
+        /// <summary>Bitmask of played scratch lanes (key 24); null or 0 when none or for RhythmTyper replays.</summary>
         public ulong? ScratchMask { get; set; }
 
         /// <summary>
-        /// 1 or 2 halves of the lanes the play was played in (key 27), stored only where lanes and scratches do not say it
-        /// (<see cref="KeymodeKey.StoredHalves"/>), else null.
+        /// 1 or 2 halves of the lanes the play was played in (key 27); 2 when played as two halves, 1 or null for one block.
         /// </summary>
         public int? Halves { get; set; }
 
         /// <summary>
         /// When the first judged note or typing section of the chart started in the play (key 28,
-        /// <see cref="NotesIdentity.FirstTicks"/>), or null in a replay that does not say it. Charts with one identity can lie
-        /// at different times in their song, and the times of a replay are those of the chart it was played on.
+        /// <see cref="NotesIdentity.FirstTicks"/>), or null when omitted.
         /// </summary>
         public long? FirstTicks { get; set; }
+
+        /// <summary>64 lowercase hex SHA-256 of the original chart file bytes (key 29), or null when unknown.</summary>
+        public string? SourceFileSha256 { get; set; }
+
+        /// <summary>Dated chart-reading version that produced the chart (key 30), or null when unknown.</summary>
+        public string? ReadingVersion { get; set; }
+
+        /// <summary>Multi-chart selector inside a multi-chart source file (key 31), or null/empty for single-chart files.</summary>
+        public string? SourceChart { get; set; }
+
+        /// <summary>32 lowercase hex MD5 of a BMS/BME/BML/PMS chart file (key 32), or null for other formats.</summary>
+        public string? BmsMd5 { get; set; }
+
+        /// <summary>Random 128-bit lowercase hex local profile id (key 33), or null when none was recorded.</summary>
+        public string? ProfileId { get; set; }
+
+        /// <summary>
+        /// Whole lane layout as specified by the chart file (key 34), or null when the chart file did not specify one
+        /// or for RhythmTyper replays. Never fabricated from an assumed layout.
+        /// </summary>
+        public OrtrLaneLayout? MapLayout { get; set; }
 
         /// <summary>Whether <see cref="Ruleset"/> is one of the VSRG rulesets (2, 3 or 5), which count keys as lanes.</summary>
         public bool IsVsrgRuleset => Ruleset is RulesetVsrgContinuous or RulesetVsrgTimedOd or RulesetRhythmJudgeLanes;
 
         /// <summary>Whether <see cref="Ruleset"/> is Rhythm Judge (4 for Typing, 5 for lanes).</summary>
         public bool IsRhythmJudgeRuleset => Ruleset is RulesetRhythmJudgeTyping or RulesetRhythmJudgeLanes;
+
+        /// <summary>Whether the played lane layout has two halves.</summary>
+        public bool PlayedTwoHalves =>
+            IsVsrgRuleset
+            && (Halves == 2
+                || (KeyCount is int kc && KeymodeKey.OfPlay(GameMode.Vsrg, kc, ScratchMask ?? 0UL, Halves ?? 0).IsDouble));
 
         public Dictionary<ulong, byte[]> UnknownTopKeys { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownTopEntries { get; set; }
