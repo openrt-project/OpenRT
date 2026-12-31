@@ -213,4 +213,4 @@ INSERT INTO song_state (song_key, title, artist, liked_at_utc, listen_count, las
 VALUES ('song-one', 'First Song', 'Made-up Artist', '2026-12-20T11:00:00Z', 3, '2026-12-21T11:00:00Z');
 INSERT INTO music_queue (position, song_key) VALUES (0, 'song-one');
 INSERT INTO music_state (id, current_song_key, position_ms, shuffle, repeat_mode, speed) VALUES (1, 'song-one', 1500.0, 1, 1, 1.25);
-PRAGMA user_version = -1;
+PRAGMA user_version = 2026123101;

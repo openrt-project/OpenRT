@@ -20,8 +20,7 @@ namespace OpenRT.Storage
         /// The version of the tables in <see cref="DatabaseSchema.Current"/>: the UTC day they were settled on and a number for that
         /// day, written <c>YYYYMMDDNN</c>, or <see cref="DraftSchemaVersion"/> until then. SQLite keeps it as <c>user_version</c>.
         /// </summary>
-        // The day is set last, just before the change to the tables is merged.
-        public const int CurrentSchemaVersion = -1;
+        public const int CurrentSchemaVersion = 2026123101;
 
         public const string DatabaseFileName = "playdata.db";
 
