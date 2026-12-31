@@ -50,8 +50,8 @@ namespace OpenRT.Rating
         /// </summary>
         public static string TimingOf(BeatmapMeta? meta)
         {
-            if (meta == null || !double.IsFinite(meta.Bpm)) return "";
-            return TimingOf(Snaps.TimingFromMeta(meta));
+            Span<byte> digest = stackalloc byte[HexLength / 2];
+            return TryWriteTimingDigest(meta, digest) ? Convert.ToHexStringLower(digest) : "";
         }
 
         /// <summary>
@@ -60,20 +60,43 @@ namespace OpenRT.Rating
         /// </summary>
         public static string TimingOf(IReadOnlyList<TimingPoint>? points)
         {
-            if (points == null) return "";
-            return TimingOf(Snaps.TimingFromPoints(points));
+            Span<byte> digest = stackalloc byte[HexLength / 2];
+            return TryWriteTimingDigest(points, digest) ? Convert.ToHexStringLower(digest) : "";
         }
 
-        private static string TimingOf(List<SnapTimingPoint> timing)
+        /// <summary>
+        /// Writes the 16-byte timing digest of <paramref name="meta"/> into <paramref name="destination16"/> without
+        /// allocating a hex string. Returns false when <paramref name="meta"/> is null or contains non-finite values.
+        /// </summary>
+        internal static bool TryWriteTimingDigest(BeatmapMeta? meta, Span<byte> destination16)
+        {
+            if (meta == null || !double.IsFinite(meta.Bpm) || destination16.Length < HexLength / 2)
+                return false;
+            return TryWriteTimingDigest(Snaps.TimingFromMeta(meta), destination16);
+        }
+
+        /// <summary>
+        /// Writes the 16-byte timing digest of <paramref name="points"/> into <paramref name="destination16"/> without
+        /// allocating a hex string. Returns false when <paramref name="points"/> is null or contains non-finite values.
+        /// </summary>
+        internal static bool TryWriteTimingDigest(IReadOnlyList<TimingPoint>? points, Span<byte> destination16)
+        {
+            if (points == null || destination16.Length < HexLength / 2)
+                return false;
+            return TryWriteTimingDigest(Snaps.TimingFromPoints(points), destination16);
+        }
+
+        private static bool TryWriteTimingDigest(List<SnapTimingPoint> timing, Span<byte> destination16)
         {
             for (int i = 0; i < timing.Count; i++)
             {
                 if (!double.IsFinite(timing[i].TimeSeconds) || !double.IsFinite(timing[i].Bpm))
-                    return "";
+                    return false;
             }
 
             int length = CountBytes + (timing.Count * PointBytes);
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+            byte[]? rented = length > 512 ? ArrayPool<byte>.Shared.Rent(length) : null;
+            Span<byte> buffer = rented != null ? rented.AsSpan(0, length) : stackalloc byte[length];
             try
             {
                 Span<byte> rest = buffer;
@@ -88,12 +111,14 @@ namespace OpenRT.Rating
                 }
 
                 Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
-                SHA256.HashData(buffer.AsSpan(0, length), digest);
-                return Convert.ToHexStringLower(digest[..(HexLength / 2)]);
+                SHA256.HashData(buffer, digest);
+                digest[..(HexLength / 2)].CopyTo(destination16);
+                return true;
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buffer);
+                if (rented != null)
+                    ArrayPool<byte>.Shared.Return(rented);
             }
         }
 
