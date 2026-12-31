@@ -57,7 +57,12 @@ namespace OpenRT.Tests.Gameplay
         {
             var chart = set.Difficulties[0];
             game.Rig.Call("LoadChartData", set, chart);
-            var panel = (ITuple)game.Rig.Call("ResolveSongSelectScores", LibraryState.Loaded, chart)!;
+            ITuple panel = null!;
+            HangGuard.Until(() =>
+            {
+                panel = (ITuple)game.Rig.Call("ResolveSongSelectScores", LibraryState.Loaded, chart)!;
+                return (ScoreListState)panel[1]! != ScoreListState.Loading;
+            }, "Song Select scores to settle");
             return (string?)panel[2];
         }
 
