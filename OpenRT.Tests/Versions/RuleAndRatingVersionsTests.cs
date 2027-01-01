@@ -59,6 +59,24 @@ namespace OpenRT.Tests.Versions
             return doc;
         }
 
+        /// <summary>
+        /// The examples of the version that the program computes. The folders of earlier versions stay as they are: they
+        /// record what those versions gave, and a rating stored under one is computed again instead of being read.
+        /// </summary>
+        private static JObject ReadCurrentFixture(string thing, string currentVersion)
+        {
+            JObject? current = null;
+            foreach (string folder in VersionFolders(thing))
+            {
+                var doc = JObject.Parse(File.ReadAllText(Path.Combine(folder, "examples.json")));
+                string version = doc["version"]!.Value<string>()!;
+                Assert.That(version, Is.EqualTo(Path.GetFileName(folder)));
+                if (version == currentVersion) current = doc;
+            }
+            Assert.That(current, Is.Not.Null, $"{thing} has no examples of its version {currentVersion}");
+            return current!;
+        }
+
         [Test]
         public void LaneRandomizationFixturesMatchExactly()
         {
@@ -249,14 +267,11 @@ namespace OpenRT.Tests.Versions
         [Test]
         public void RhythmScoreFixturesMatchExactly()
         {
-            foreach (string folder in VersionFolders("rhythm-score"))
+            var doc = ReadCurrentFixture("rhythm-score", RhythmScore.Version);
+            foreach (JObject ex in doc["examples"]!.Children<JObject>())
             {
-                var doc = ReadFixture(folder, RhythmScore.Version);
-                foreach (JObject ex in doc["examples"]!.Children<JObject>())
-                {
-                    double actual = RhythmScore.Calculate(ex["rr"]!.Value<double>(), ex["accuracy"]!.Value<double>());
-                    Assert.That(actual, Is.EqualTo(ex["expected"]!.Value<double>()).Within(1e-12), ex["name"]!.Value<string>());
-                }
+                double actual = RhythmScore.Calculate(ex["rr"]!.Value<double>(), ex["accuracy"]!.Value<double>());
+                Assert.That(actual, Is.EqualTo(ex["expected"]!.Value<double>()).Within(1e-12), ex["name"]!.Value<string>());
             }
         }
 

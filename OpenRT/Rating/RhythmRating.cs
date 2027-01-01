@@ -1,6 +1,6 @@
-// The rating model (strain calculator, skills, posture model, Rhythm Rating model and
-// Rhythm Score) matches its reference implementation's output
-// for every chart; keep the two in step when either side's formulas change.
+// The rating model (strain calculator, skills, posture model and Rhythm Rating model) matches its reference
+// implementation's output for every chart; keep the two in step when either side's formulas change. The Rhythm Score is
+// OpenRT's own.
 using System;
 using System.Collections.Generic;
 using System.Linq;
