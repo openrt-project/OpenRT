@@ -1,16 +1,20 @@
 {
-  "version": 1,
-  "formula": "RR = max(0, intercept + sum over skills of weight * ln(1 + skill value))",
-  "intercept": -18.97287565691992,
+  "version": 2,
+  "formula": "RR = max(0, intercept + sum over skills of weight * response(skill value)); response(x) = ln(1 + x), or 2 * (sqrt(1 + x) - 1) for a skill named sqrt",
+  "intercept": -6.69118,
   "weights": {
     "stream": 0,
-    "jack": 3.242115057152115,
-    "chord": 0.4342778908874368,
-    "prec": 0.7730621625449858,
-    "ergo": 21.194980648287032,
-    "disp": 2.242461751711974,
-    "stam": 0.0021232977352540843,
-    "type": 12.56777940649849
+    "jack": 1.82887,
+    "chord": 0.94905,
+    "prec": 1.27512,
+    "ergo": 8.84584,
+    "disp": 2.22809,
+    "stam": 0,
+    "type": 12.56778
+  },
+  "responses": {
+    "jack": "sqrt",
+    "ergo": "sqrt"
   },
   "unrated": {
     "maxNotesPerSecond": 90,
@@ -32,11 +36,12 @@
     }
   },
   "fit": {
-    "items": 966,
+    "items": 950,
     "goldenPairs": 4,
     "goldenWeight": 200,
     "minPlayers": 10,
-    "cvSpearman": 0.8430339656846367,
-    "fittedAt": "2026-10-18T10:58:27.922Z"
+    "heldWeights": ["type"],
+    "cvSpearman": 0.8528,
+    "fittedAt": "2027-01-01T00:00:00.000Z"
   }
 }

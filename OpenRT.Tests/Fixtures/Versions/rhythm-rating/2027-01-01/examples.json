@@ -1,0 +1,193 @@
+{
+  "version": "2027-01-01",
+  "model": {
+    "intercept": 0,
+    "weights": {
+      "stream": 1,
+      "jack": 1,
+      "chord": 1,
+      "prec": 1,
+      "ergo": 1,
+      "disp": 1,
+      "stam": 1,
+      "type": 1
+    },
+    "responses": {
+      "jack": "sqrt",
+      "ergo": "sqrt"
+    },
+    "unrated": {
+      "maxNotesPerSecond": 90,
+      "minSameKeyGapMs": 10,
+      "maxChordNotes": 10,
+      "maxTypingCps": 25
+    }
+  },
+  "examples": [
+    {
+      "name": "stream-and-typing-at-1x",
+      "bpm": 150.0,
+      "overallDifficulty": 7.0,
+      "rate": 1.0,
+      "notes": [
+        { "key": "a", "kind": "tap", "startMs": 1000 },
+        { "key": "s", "kind": "tap", "startMs": 1200 },
+        { "key": "d", "kind": "tap", "startMs": 1400 },
+        { "key": "f", "kind": "tap", "startMs": 1600 },
+        { "key": "j", "kind": "tap", "startMs": 1800 },
+        { "key": "k", "kind": "tap", "startMs": 2000 },
+        { "key": "l", "kind": "hold", "startMs": 2200, "endMs": 2800 },
+        { "key": "a", "kind": "tap", "startMs": 3000 },
+        { "key": "j", "kind": "tap", "startMs": 3000 }
+      ],
+      "typingSections": [
+        { "startMs": 3500, "endMs": 5500, "text": "hello world" }
+      ],
+      "expectedRr": 3.287478996810871
+    },
+    {
+      "name": "stream-and-typing-at-1.5x",
+      "bpm": 150.0,
+      "overallDifficulty": 7.0,
+      "rate": 1.5,
+      "notes": [
+        { "key": "a", "kind": "tap", "startMs": 1000 },
+        { "key": "s", "kind": "tap", "startMs": 1200 },
+        { "key": "d", "kind": "tap", "startMs": 1400 },
+        { "key": "f", "kind": "tap", "startMs": 1600 },
+        { "key": "j", "kind": "tap", "startMs": 1800 },
+        { "key": "k", "kind": "tap", "startMs": 2000 },
+        { "key": "l", "kind": "hold", "startMs": 2200, "endMs": 2800 },
+        { "key": "a", "kind": "tap", "startMs": 3000 },
+        { "key": "j", "kind": "tap", "startMs": 3000 }
+      ],
+      "typingSections": [
+        { "startMs": 3500, "endMs": 5500, "text": "hello world" }
+      ],
+      "expectedRr": 3.9639051985220837
+    },
+    {
+      "name": "repeats-and-chords-at-0.75x",
+      "bpm": 125.0,
+      "overallDifficulty": 8.0,
+      "rate": 0.75,
+      "notes": [
+        { "key": "d", "kind": "tap", "startMs": 1000 },
+        { "key": "f", "kind": "tap", "startMs": 1120 },
+        { "key": "f", "kind": "tap", "startMs": 1240 },
+        { "key": "f", "kind": "tap", "startMs": 1360 },
+        { "key": "d", "kind": "tap", "startMs": 1480 },
+        { "key": "f", "kind": "tap", "startMs": 1600 },
+        { "key": "f", "kind": "tap", "startMs": 1720 },
+        { "key": "f", "kind": "tap", "startMs": 1840 },
+        { "key": "d", "kind": "tap", "startMs": 1960 },
+        { "key": "f", "kind": "tap", "startMs": 2080 },
+        { "key": "f", "kind": "tap", "startMs": 2200 },
+        { "key": "f", "kind": "tap", "startMs": 2320 },
+        { "key": "d", "kind": "tap", "startMs": 2440 },
+        { "key": "f", "kind": "tap", "startMs": 2560 },
+        { "key": "f", "kind": "tap", "startMs": 2680 },
+        { "key": "f", "kind": "tap", "startMs": 2800 },
+        { "key": "f", "kind": "tap", "startMs": 3200 },
+        { "key": "j", "kind": "tap", "startMs": 3200 },
+        { "key": "r", "kind": "tap", "startMs": 3310 },
+        { "key": "j", "kind": "tap", "startMs": 3310 },
+        { "key": "f", "kind": "tap", "startMs": 3420 },
+        { "key": "j", "kind": "tap", "startMs": 3420 },
+        { "key": "r", "kind": "tap", "startMs": 3530 },
+        { "key": "j", "kind": "tap", "startMs": 3530 },
+        { "key": "f", "kind": "tap", "startMs": 3640 },
+        { "key": "j", "kind": "tap", "startMs": 3640 },
+        { "key": "r", "kind": "tap", "startMs": 3750 },
+        { "key": "j", "kind": "tap", "startMs": 3750 },
+        { "key": "f", "kind": "tap", "startMs": 3860 },
+        { "key": "j", "kind": "tap", "startMs": 3860 },
+        { "key": "r", "kind": "tap", "startMs": 3970 },
+        { "key": "j", "kind": "tap", "startMs": 3970 }
+      ],
+      "expectedRr": 10.323076398868666
+    },
+    {
+      "name": "repeats-and-chords-at-1x",
+      "bpm": 125.0,
+      "overallDifficulty": 8.0,
+      "rate": 1.0,
+      "notes": [
+        { "key": "d", "kind": "tap", "startMs": 1000 },
+        { "key": "f", "kind": "tap", "startMs": 1120 },
+        { "key": "f", "kind": "tap", "startMs": 1240 },
+        { "key": "f", "kind": "tap", "startMs": 1360 },
+        { "key": "d", "kind": "tap", "startMs": 1480 },
+        { "key": "f", "kind": "tap", "startMs": 1600 },
+        { "key": "f", "kind": "tap", "startMs": 1720 },
+        { "key": "f", "kind": "tap", "startMs": 1840 },
+        { "key": "d", "kind": "tap", "startMs": 1960 },
+        { "key": "f", "kind": "tap", "startMs": 2080 },
+        { "key": "f", "kind": "tap", "startMs": 2200 },
+        { "key": "f", "kind": "tap", "startMs": 2320 },
+        { "key": "d", "kind": "tap", "startMs": 2440 },
+        { "key": "f", "kind": "tap", "startMs": 2560 },
+        { "key": "f", "kind": "tap", "startMs": 2680 },
+        { "key": "f", "kind": "tap", "startMs": 2800 },
+        { "key": "f", "kind": "tap", "startMs": 3200 },
+        { "key": "j", "kind": "tap", "startMs": 3200 },
+        { "key": "r", "kind": "tap", "startMs": 3310 },
+        { "key": "j", "kind": "tap", "startMs": 3310 },
+        { "key": "f", "kind": "tap", "startMs": 3420 },
+        { "key": "j", "kind": "tap", "startMs": 3420 },
+        { "key": "r", "kind": "tap", "startMs": 3530 },
+        { "key": "j", "kind": "tap", "startMs": 3530 },
+        { "key": "f", "kind": "tap", "startMs": 3640 },
+        { "key": "j", "kind": "tap", "startMs": 3640 },
+        { "key": "r", "kind": "tap", "startMs": 3750 },
+        { "key": "j", "kind": "tap", "startMs": 3750 },
+        { "key": "f", "kind": "tap", "startMs": 3860 },
+        { "key": "j", "kind": "tap", "startMs": 3860 },
+        { "key": "r", "kind": "tap", "startMs": 3970 },
+        { "key": "j", "kind": "tap", "startMs": 3970 }
+      ],
+      "expectedRr": 12.417843615789792
+    },
+    {
+      "name": "repeats-and-chords-at-1.5x",
+      "bpm": 125.0,
+      "overallDifficulty": 8.0,
+      "rate": 1.5,
+      "notes": [
+        { "key": "d", "kind": "tap", "startMs": 1000 },
+        { "key": "f", "kind": "tap", "startMs": 1120 },
+        { "key": "f", "kind": "tap", "startMs": 1240 },
+        { "key": "f", "kind": "tap", "startMs": 1360 },
+        { "key": "d", "kind": "tap", "startMs": 1480 },
+        { "key": "f", "kind": "tap", "startMs": 1600 },
+        { "key": "f", "kind": "tap", "startMs": 1720 },
+        { "key": "f", "kind": "tap", "startMs": 1840 },
+        { "key": "d", "kind": "tap", "startMs": 1960 },
+        { "key": "f", "kind": "tap", "startMs": 2080 },
+        { "key": "f", "kind": "tap", "startMs": 2200 },
+        { "key": "f", "kind": "tap", "startMs": 2320 },
+        { "key": "d", "kind": "tap", "startMs": 2440 },
+        { "key": "f", "kind": "tap", "startMs": 2560 },
+        { "key": "f", "kind": "tap", "startMs": 2680 },
+        { "key": "f", "kind": "tap", "startMs": 2800 },
+        { "key": "f", "kind": "tap", "startMs": 3200 },
+        { "key": "j", "kind": "tap", "startMs": 3200 },
+        { "key": "r", "kind": "tap", "startMs": 3310 },
+        { "key": "j", "kind": "tap", "startMs": 3310 },
+        { "key": "f", "kind": "tap", "startMs": 3420 },
+        { "key": "j", "kind": "tap", "startMs": 3420 },
+        { "key": "r", "kind": "tap", "startMs": 3530 },
+        { "key": "j", "kind": "tap", "startMs": 3530 },
+        { "key": "f", "kind": "tap", "startMs": 3640 },
+        { "key": "j", "kind": "tap", "startMs": 3640 },
+        { "key": "r", "kind": "tap", "startMs": 3750 },
+        { "key": "j", "kind": "tap", "startMs": 3750 },
+        { "key": "f", "kind": "tap", "startMs": 3860 },
+        { "key": "j", "kind": "tap", "startMs": 3860 },
+        { "key": "r", "kind": "tap", "startMs": 3970 },
+        { "key": "j", "kind": "tap", "startMs": 3970 }
+      ],
+      "expectedRr": 16.83975605383794
+    }
+  ]
+}

@@ -24,7 +24,8 @@ namespace OpenRT.Rating
     /// </summary>
     internal static class StrainCalculator
     {
-        // Chord, stamina and precision weigh many sections, rewarding consistency; the rest weigh peaks.
+        // How much each 0.4 seconds of harder play lowers the weight of a moment. Chord, stamina and precision weigh a long
+        // stretch, rewarding consistency; the rest weigh a few seconds around the peak.
         private const double SustainedDecay = 0.94;
         private const double PeakDecay = 0.72;
 
@@ -99,7 +100,6 @@ namespace OpenRT.Rating
             rows.Clear();
             int poolUsed = 0;
 
-            double firstNoteTime = 0.0;
             double clusterTime = 0.0;
             double currentAllRowTime = 0.0;
             Row? currentRow = null;
@@ -113,7 +113,6 @@ namespace OpenRT.Rating
                 {
                     clusterTime = start;
                     snappedStart = start;
-                    firstNoteTime = snappedStart;
                     currentAllRowTime = snappedStart;
                 }
                 else
@@ -154,24 +153,23 @@ namespace OpenRT.Rating
             if (rows.Count == 0)
                 return EmptyResult(type);
 
-            var timing = RunTimingPass(rows, firstNoteTime);
+            var timing = RunTimingPass(rows);
             Fingering? cheapest = null;
             foreach (var playstyle in Playstyles)
             {
                 var fingering = Posture.SolveFingering(rows, playstyle, workspace.Posture);
                 if (cheapest == null || fingering.Cost < cheapest.Cost) cheapest = fingering;
             }
-            var finger = RunFingerPass(rows, cheapest!, firstNoteTime);
+            var finger = RunFingerPass(rows, cheapest!);
 
-            double Aggregate(PeakRuns peaks, double decay) => Normalization.AggregatePeaks(peaks, decay);
             return WeighResults(
-                stream: Aggregate(finger.Stream, PeakDecay),
-                jack: Aggregate(finger.Jack, PeakDecay),
-                chord: Aggregate(timing.Chord, SustainedDecay),
-                prec: Aggregate(timing.Prec, SustainedDecay),
-                ergo: Aggregate(finger.Ergo, PeakDecay),
-                disp: Aggregate(finger.Disp, PeakDecay),
-                stam: Aggregate(timing.Stam, SustainedDecay),
+                stream: finger.Stream.WeighHardestFirst(PeakDecay),
+                jack: finger.Jack.WeighHardestFirst(PeakDecay),
+                chord: timing.Chord.WeighHardestFirst(SustainedDecay),
+                prec: timing.Prec.WeighHardestFirst(SustainedDecay),
+                ergo: finger.Ergo.WeighHardestFirst(PeakDecay),
+                disp: finger.Disp.WeighHardestFirst(PeakDecay),
+                stam: timing.Stam.WeighHardestFirst(SustainedDecay),
                 overallDifficulty,
                 type);
         }
@@ -192,8 +190,6 @@ namespace OpenRT.Rating
             var allRows = Normalization.NormalizeNotes(snappedNotes);
             if (allRows.Count == 0) return EmptyResult(type);
 
-            double firstNoteTime = allRows[0].Time;
-
             // Keys outside the layout are dropped (every playstyle maps the same keys).
             var rows = new List<Row>(allRows.Count);
             foreach (var allRow in allRows)
@@ -210,35 +206,33 @@ namespace OpenRT.Rating
             // Timing skills see only timing and chord sizes: rated once. Finger skills are rated on the
             // playstyle whose fingering costs least over the whole chart (a player keeps one playstyle
             // through a chart).
-            var timing = RunTimingPass(rows, firstNoteTime);
+            var timing = RunTimingPass(rows);
             Fingering? cheapest = null;
             foreach (var playstyle in Playstyles)
             {
                 var fingering = Posture.SolveFingering(rows, playstyle);
                 if (cheapest == null || fingering.Cost < cheapest.Cost) cheapest = fingering;
             }
-            var finger = RunFingerPass(rows, cheapest!, firstNoteTime);
+            var finger = RunFingerPass(rows, cheapest!);
 
-            double Aggregate(PeakRuns peaks, double decay) => Normalization.AggregatePeaks(peaks, decay);
             return WeighResults(
-                stream: Aggregate(finger.Stream, PeakDecay),
-                jack: Aggregate(finger.Jack, PeakDecay),
-                chord: Aggregate(timing.Chord, SustainedDecay),
-                prec: Aggregate(timing.Prec, SustainedDecay),
-                ergo: Aggregate(finger.Ergo, PeakDecay),
-                disp: Aggregate(finger.Disp, PeakDecay),
-                stam: Aggregate(timing.Stam, SustainedDecay),
+                stream: finger.Stream.WeighHardestFirst(PeakDecay),
+                jack: finger.Jack.WeighHardestFirst(PeakDecay),
+                chord: timing.Chord.WeighHardestFirst(SustainedDecay),
+                prec: timing.Prec.WeighHardestFirst(SustainedDecay),
+                ergo: finger.Ergo.WeighHardestFirst(PeakDecay),
+                disp: finger.Disp.WeighHardestFirst(PeakDecay),
+                stam: timing.Stam.WeighHardestFirst(SustainedDecay),
                 overallDifficulty,
                 type);
         }
 
-        private static (PeakRuns Chord, PeakRuns Prec, PeakRuns Stam) RunTimingPass(List<Row> rows, double startTime)
+        private static (StrainCurve Chord, StrainCurve Prec, StrainCurve Stam) RunTimingPass(List<Row> rows)
         {
             var chord = new ChordStreamSkill();
             var prec = new PrecisionSkill();
             var stam = new StaminaSkill();
             var skills = new Skill[] { chord, prec, stam };
-            foreach (var skill in skills) skill.SetStartTime(startTime);
 
             var context = new SkillContext();
             Row? prevRow = null;
@@ -254,14 +248,13 @@ namespace OpenRT.Rating
         /// One pass over the rows with fresh skills: each row is pressed with its own fingers and the
         /// skills see its shape and shift costs.
         /// </summary>
-        private static (PeakRuns Stream, PeakRuns Jack, PeakRuns Ergo, PeakRuns Disp) RunFingerPass(List<Row> rows, Fingering fingering, double startTime)
+        private static (StrainCurve Stream, StrainCurve Jack, StrainCurve Ergo, StrainCurve Disp) RunFingerPass(List<Row> rows, Fingering fingering)
         {
             var stream = new StreamSkill();
             var jack = new JackSpeedSkill();
             var ergo = new ErgonomicsSkill();
             var disp = new DisplacementSkill();
             var skills = new Skill[] { stream, jack, ergo, disp };
-            foreach (var skill in skills) skill.SetStartTime(startTime);
 
             var context = new SkillContext();
             Row? prevRow = null;

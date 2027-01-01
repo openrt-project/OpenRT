@@ -8,7 +8,7 @@ namespace OpenRT.Rating
     /// <summary>
     /// A difficulty as the rating calculator reads it, in chart time at the original speed: the input
     /// adapter between OpenRT's chart model and the calculator. It reproduces what the reference dataset
-    /// generator feeds the calculator, so both produce the same numbers for a chart.
+    /// generator feeds the calculator, so both calculators start from the same input.
     /// </summary>
     internal sealed class RatingChart
     {

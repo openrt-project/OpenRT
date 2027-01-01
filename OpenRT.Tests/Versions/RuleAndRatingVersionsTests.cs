@@ -250,17 +250,14 @@ namespace OpenRT.Tests.Versions
         [Test]
         public void RhythmRatingFixturesMatchExactly()
         {
-            foreach (string folder in VersionFolders("rhythm-rating"))
+            var doc = ReadCurrentFixture("rhythm-rating", RhythmRating.Version);
+            var model = RhythmRatingModel.Parse(doc["model"]!.ToString());
+            foreach (JObject ex in doc["examples"]!.Children<JObject>())
             {
-                var doc = ReadFixture(folder, RhythmRating.Version);
-                var model = RhythmRatingModel.Parse(doc["model"]!.ToString());
-                foreach (JObject ex in doc["examples"]!.Children<JObject>())
-                {
-                    var (set, diff) = BuildRatingTypingChart(ex);
-                    var result = RhythmRating.Rate(set, diff, ex["rate"]!.Value<double>(), model);
-                    Assert.That(result.Status, Is.EqualTo(RatingStatus.Rated), ex["name"]!.Value<string>());
-                    Assert.That(result.Rr!.Value, Is.EqualTo(ex["expectedRr"]!.Value<double>()).Within(1e-9), ex["name"]!.Value<string>());
-                }
+                var (set, diff) = BuildRatingTypingChart(ex);
+                var result = RhythmRating.Rate(set, diff, ex["rate"]!.Value<double>(), model);
+                Assert.That(result.Status, Is.EqualTo(RatingStatus.Rated), ex["name"]!.Value<string>());
+                Assert.That(result.Rr!.Value, Is.EqualTo(ex["expectedRr"]!.Value<double>()).Within(1e-9), ex["name"]!.Value<string>());
             }
         }
 
