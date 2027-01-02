@@ -111,7 +111,7 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void CurrentVersionMatchesProjectVersionWithoutBuildMetadata()
         {
-            Assert.That(GameVersion.Current, Is.EqualTo("0.1.0-alpha.2"));
+            Assert.That(GameVersion.Current, Is.EqualTo("0.1.0-alpha.2.dev"));
             Assert.That(GameVersion.Current, Does.Not.Contain("+"));
         }
 

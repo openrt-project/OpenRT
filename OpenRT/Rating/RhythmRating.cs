@@ -1,6 +1,6 @@
-// The rating model (strain calculator, skills, posture model, Rhythm Rating model and
-// Rhythm Score) matches its reference implementation's output
-// for every chart; keep the two in step when either side's formulas change.
+// Row grouping, fingering, the posture model and the strain each row adds match the reference implementation the
+// calculator was ported from. How strain is weighed over a chart (StrainCurve), the responses and weights of the Rhythm
+// Rating model and the Rhythm Score are OpenRT's own and give other numbers.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -77,7 +77,7 @@ namespace OpenRT.Rating
         /// <see cref="MapRatingsCommand"/> is told apart by it. A change of the model file alone needs no new version,
         /// because <see cref="FormulaOf"/> also names the file's content.
         /// </summary>
-        public const string Version = "2026-12-31";
+        public const string Version = "2027-01-01";
 
         /// <summary>
         /// Names the numbers the calculator gives with a model: <see cref="Version"/> and a hash of the model file.
@@ -136,11 +136,10 @@ namespace OpenRT.Rating
 
         private sealed class PreparedChart
         {
-            // Skill.Process closes one 400 ms section per loop step, so a rating's time grows with the span of the notes
-            // (memory does not: repeated section peaks are stored as runs). A chart with clamped joke-chart times would need
-            // over 10^12 steps. A span beyond this bound (about 116 days at the rated speed, 25 million steps per skill)
-            // fails with ERR_RATING_CHART_TOO_LONG; the longest chart the reference tool rates, with notes at plus and
-            // minus 2^31 ms, spans about 5.7 * 10^9 ms at half time.
+            // Notes further apart than this (about 116 days at the rated speed) come from joke charts whose times were
+            // clamped to what the game can store, so a rating would describe the clamping and not the chart: they fail with
+            // ERR_RATING_CHART_TOO_LONG. "Limits test" charts with notes at plus and minus 2^31 ms stay below it, with
+            // about 5.7 * 10^9 ms at half time.
             private const double MaxRatedSpanMs = 10_000_000_000;
 
             private readonly RatingChart chart;

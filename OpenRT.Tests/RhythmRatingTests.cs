@@ -8,55 +8,51 @@ using OpenRT.Rating;
 namespace OpenRT.Tests
 {
     /// <summary>
-    /// The rating pipeline on small synthetic charts. The expected values are the output of the reference
-    /// rating calculator for the same notes (generated charts below mirror the reference's input shape:
-    /// taps carry <c>time</c>, holds <c>startTime</c> and <c>endTime</c>).
+    /// The rating pipeline on small synthetic charts. The expected values are the calculator's own output for its current
+    /// version, so a change of any number shows up here; <see cref="Rating.StrainCurveTests"/> checks the weighing of strain
+    /// against a calculation of its own.
     /// </summary>
     [TestFixture]
     public class RhythmRatingTests
     {
         private const double Tolerance = 1e-9;
 
-        // Chart times are whole ticks of 100 ns. The "mixed" chart has fractional note times, so its ratings differ from the
-        // reference calculator's, which keeps the unrounded times, by the effect of rounding each time by at most 50 ns.
-        private const double TickRoundingTolerance = 1e-6;
-
         private sealed record ModeExpected(bool Unrated, double? Rr, double Total, SkillValues Skills);
 
         private sealed record Expected(ChartLimits Limits, ModeExpected Nm, ModeExpected Dt, ModeExpected Ht);
 
-        private static readonly Dictionary<string, Expected> Reference = new()
+        private static readonly Dictionary<string, Expected> Pinned = new()
         {
             ["stream"] = new Expected(
                 new ChartLimits(13, 160.0, 1, 0.0),
-                new ModeExpected(false, 22.942656661309154, 22.536500498561498, new SkillValues(3.035243211387586, 1.1855312173473183, 0.0, 2.4430552051551495, 5.126739029856293, 0.0, 12.483254995376456, 0.0)),
-                new ModeExpected(false, 30.013751239069553, 35.55073304767879, new SkillValues(5.0074718947217045, 6.549159854579128, 0.0, 3.0908269249926423, 6.031120842768718, 0.0, 18.43793704718871, 0.0)),
-                new ModeExpected(false, 18.105819467945718, 16.323674664352733, new SkillValues(4.78824565240383, 0.0, 0.0, 2.050829515135233, 4.520814562381593, 0.0, 6.3940267801933155, 0.0))),
+                new ModeExpected(false, 22.108959920613326, 24.722748117560602, new SkillValues(2.9852994993237165, 1.1578162745861618, 0.0, 2.010289192117234, 5.009890546401304, 0.0, 15.165550051485276, 0.0)),
+                new ModeExpected(false, 30.00504678881047, 40.50621769082778, new SkillValues(4.709524833663562, 6.440337736226576, 0.0, 2.522571042777365, 5.897201353520402, 0.0, 24.203460887867234, 0.0)),
+                new ModeExpected(false, 18.047905554817312, 17.527568762971065, new SkillValues(4.65533710897401, 0.0, 0.0, 1.6391714995798097, 4.421446154240881, 0.0, 8.117390653656148, 0.0))),
             ["chords"] = new Expected(
                 new ChartLimits(18, 450.0, 4, 0.0),
-                new ModeExpected(false, 37.03905657590364, 48.17716963453273, new SkillValues(0.0, 0.9037960208556508, 14.555432017721415, 0.0, 8.710575544500685, 6.590696188551906, 21.41503044990171, 0.0)),
-                new ModeExpected(false, 44.63335759051148, 61.76601770632108, new SkillValues(0.0, 3.893374083485789, 19.727742097831484, 0.0, 10.656248940464934, 8.648374695135644, 24.949876938368476, 0.0)),
-                new ModeExpected(false, 30.638303417028556, 39.57713033433424, new SkillValues(0.0, 0.0, 11.54906926266331, 0.0, 7.074729054002001, 5.6113242462867445, 18.38350165418734, 0.0))),
+                new ModeExpected(false, 38.074759697071016, 51.40382955021744, new SkillValues(0.0, 0.8603281144691242, 13.701183184503924, 0.0, 8.369867931976664, 6.272626283259238, 26.009634795909186, 0.0)),
+                new ModeExpected(false, 47.210908356702774, 69.44955838692692, new SkillValues(0.0, 3.7074786136283144, 18.96014810276255, 0.0, 10.31822362367345, 8.24248091280923, 34.07520582571476, 0.0)),
+                new ModeExpected(false, 31.408228766183495, 40.872365469566866, new SkillValues(0.0, 0.0, 10.738139853079819, 0.0, 6.787027648075169, 5.254215392464913, 20.96149756392846, 0.0))),
             ["mixed"] = new Expected(
                 new ChartLimits(8, 250.0, 1, 0.0),
-                new ModeExpected(false, 18.62885429182243, 14.619844621427589, new SkillValues(2.3226654371682494, 0.0, 4.61062454178183, 3.1214373894183414, 3.92315370315068, 1.4095311367835661, 1.710401657753651, 0.0)),
-                new ModeExpected(false, 22.503996230665823, 18.710095363385005, new SkillValues(1.3688582690100957, 0.6552516483692726, 5.784591511879842, 3.6918569246260957, 4.389256230236203, 1.5644767815025546, 4.590629646985719, 0.0)),
-                new ModeExpected(false, 16.80211459817816, 13.412477314765285, new SkillValues(0.0, 0.0, 0.0, 8.91476133752925, 3.54934023065914, 1.3245208918939435, 0.0, 0.0))),
+                new ModeExpected(false, 19.14472263357666, 13.632477065905562, new SkillValues(2.3170211004650323, 0.0, 4.108348206389034, 2.622225424490203, 3.7280673836100022, 1.314300120661931, 1.9891420654731051, 0.0)),
+                new ModeExpected(false, 22.566775023570035, 18.08463397941619, new SkillValues(1.4485138365441599, 0.6764905947539691, 5.2275799271245535, 2.8476158697818126, 4.214232468025878, 1.4747728592917009, 5.340917812211329, 0.0)),
+                new ModeExpected(false, 17.457503578765017, 13.989327680439276, new SkillValues(0.0, 0.0, 0.0, 9.735238292017899, 3.3812182898788548, 1.2258023682781947, 0.0, 0.0))),
             ["typing"] = new Expected(
                 new ChartLimits(4, 500.0, 1, 5.5),
-                new ModeExpected(false, 34.50623000468093, 3.1265995636245076, new SkillValues(0.0, 0.0, 0.0, 0.0, 3.1265995636245076, 0.0, 0.0, 5.454545454545455)),
-                new ModeExpected(false, 37.24923498169866, 3.696752845499381, new SkillValues(0.0, 0.0, 0.0, 0.0, 3.696752845499381, 0.0, 0.0, 5.454545454545455)),
-                new ModeExpected(false, 32.71915434022516, 2.7929259241785402, new SkillValues(0.0, 0.0, 0.0, 0.0, 2.7929259241785402, 0.0, 0.0, 5.454545454545455))),
+                new ModeExpected(false, 34.55568832903993, 3.0269472962525525, new SkillValues(0.0, 0.0, 0.0, 0.0, 3.0269472962525525, 0.0, 0.0, 5.454545454545455)),
+                new ModeExpected(false, 36.86119003878096, 3.5669446865764445, new SkillValues(0.0, 0.0, 0.0, 0.0, 3.5669446865764445, 0.0, 0.0, 5.454545454545455)),
+                new ModeExpected(false, 33.128545792095295, 2.7096997113791237, new SkillValues(0.0, 0.0, 0.0, 0.0, 2.7096997113791237, 0.0, 0.0, 5.454545454545455))),
             ["unrated"] = new Expected(
                 new ChartLimits(13, 5.0, 13, 0.0),
-                new ModeExpected(true, null, 12.612377150615561, new SkillValues(0.0, 0.0, 1.3574060662197898, 0.0, 4.48826413877343, 2.88088032945487, 4.88172338907932, 0.0)),
-                new ModeExpected(true, null, 15.417888895122092, new SkillValues(2.7267145874581735, 0.0, 2.068067852111752, 0.0, 4.582843755188281, 2.655456570912053, 5.4106433962970995, 0.0)),
-                new ModeExpected(true, null, 12.34181068917553, new SkillValues(0.0, 0.0, 1.5261516897789393, 0.0, 4.471310351320482, 2.945440452682892, 4.444486511305668, 0.0))),
+                new ModeExpected(true, null, 13.869880965725361, new SkillValues(0.0, 0.0, 1.340161995091081, 0.0, 3.492582689296063, 1.805002206311444, 8.012554039211063, 0.0)),
+                new ModeExpected(true, null, 18.606912582059554, new SkillValues(2.608991919829005, 0.0, 1.6809292621329819, 0.0, 3.9211315517883327, 1.805002206311444, 10.217838800885962, 0.0)),
+                new ModeExpected(true, null, 12.335991842333137, new SkillValues(0.0, 0.0, 1.1424767292446898, 0.0, 3.270614097994554, 1.805002206311444, 6.837799026940066, 0.0))),
             ["offlayout"] = new Expected(
                 new ChartLimits(4, 300.0, 1, 9.0),
-                new ModeExpected(false, 0.0, 0.0, new SkillValues(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.6363636363636365)),
-                new ModeExpected(false, 0.0, 0.0, new SkillValues(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.4545454545454546)),
-                new ModeExpected(false, 0.0, 0.0, new SkillValues(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2272727272727273))),
+                new ModeExpected(false, 5.492032934617504, 0.0, new SkillValues(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.6363636363636365)),
+                new ModeExpected(false, 8.888982334916172, 0.0, new SkillValues(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.4545454545454546)),
+                new ModeExpected(false, 3.372819781721197, 0.0, new SkillValues(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2272727272727273))),
             ["empty"] = new Expected(
                 new ChartLimits(0, null, 0, 0.0),
                 new ModeExpected(false, 0.0, 0.0, new SkillValues(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
@@ -174,51 +170,53 @@ namespace OpenRT.Tests
             }
         }
 
-        private static void AssertClose(double? expected, double? actual, string what, double tolerance)
+        private static void AssertClose(double? expected, double? actual, string what)
         {
             if (expected == null || actual == null)
             {
                 Assert.That(actual, Is.EqualTo(expected), what);
                 return;
             }
-            Assert.That(actual.Value, Is.EqualTo(expected.Value).Within(tolerance).Percent, what);
+            Assert.That(actual.Value, Is.EqualTo(expected.Value).Within(Tolerance).Percent, what);
         }
 
-        private static void AssertMode(ModeExpected expected, RatingResult actual, string what, double tolerance)
+        private static void AssertMode(ModeExpected expected, RatingResult actual, string what)
         {
             Assert.That(actual.Status, Is.Not.EqualTo(RatingStatus.Failed), $"{what}: {actual.ErrorMessage}");
             Assert.That(actual.Unrated, Is.EqualTo(expected.Unrated), $"{what} unrated");
-            AssertClose(expected.Rr, actual.Rr, $"{what} rr", tolerance);
-            AssertClose(expected.Total, actual.Total, $"{what} total", tolerance);
-            AssertClose(expected.Skills.Stream, actual.Skills.Stream, $"{what} stream", tolerance);
-            AssertClose(expected.Skills.Jack, actual.Skills.Jack, $"{what} jack", tolerance);
-            AssertClose(expected.Skills.Chord, actual.Skills.Chord, $"{what} chord", tolerance);
-            AssertClose(expected.Skills.Prec, actual.Skills.Prec, $"{what} prec", tolerance);
-            AssertClose(expected.Skills.Ergo, actual.Skills.Ergo, $"{what} ergo", tolerance);
-            AssertClose(expected.Skills.Disp, actual.Skills.Disp, $"{what} disp", tolerance);
-            AssertClose(expected.Skills.Stam, actual.Skills.Stam, $"{what} stam", tolerance);
-            AssertClose(expected.Skills.Type, actual.Skills.Type, $"{what} type", tolerance);
+            AssertClose(expected.Rr, actual.Rr, $"{what} rr");
+            AssertClose(expected.Total, actual.Total, $"{what} total");
+            AssertClose(expected.Skills.Stream, actual.Skills.Stream, $"{what} stream");
+            AssertClose(expected.Skills.Jack, actual.Skills.Jack, $"{what} jack");
+            AssertClose(expected.Skills.Chord, actual.Skills.Chord, $"{what} chord");
+            AssertClose(expected.Skills.Prec, actual.Skills.Prec, $"{what} prec");
+            AssertClose(expected.Skills.Ergo, actual.Skills.Ergo, $"{what} ergo");
+            AssertClose(expected.Skills.Disp, actual.Skills.Disp, $"{what} disp");
+            AssertClose(expected.Skills.Stam, actual.Skills.Stam, $"{what} stam");
+            AssertClose(expected.Skills.Type, actual.Skills.Type, $"{what} type");
         }
 
         [TestCaseSource(nameof(ChartNames))]
-        public void RateAllMatchesTheReferenceCalculator(string name)
+        public void RatingsOfTheSyntheticChartsArePinned(string name)
         {
             var (set, difficulty) = Build(name);
-            var expected = Reference[name];
+            var expected = Pinned[name];
 
             var rated = RhythmRating.RateAt(set, difficulty, new[] { 1.0, 1.5, 0.75 });
             var (nm, dt, ht) = (rated[0], rated[1], rated[2]);
-            double tolerance = name == "mixed" ? TickRoundingTolerance : Tolerance;
 
-            AssertMode(expected.Nm, nm, $"{name} NM", tolerance);
-            AssertMode(expected.Dt, dt, $"{name} DT", tolerance);
-            AssertMode(expected.Ht, ht, $"{name} HT", tolerance);
+            AssertMode(expected.Nm, nm, $"{name} NM");
+            AssertMode(expected.Dt, dt, $"{name} DT");
+            AssertMode(expected.Ht, ht, $"{name} HT");
             Assert.That(nm.Limits, Is.EqualTo(expected.Limits), $"{name} limits");
         }
 
-        /// <summary>A model that never changes and weighs every skill, so that only a change of code moves a rating made with it.</summary>
+        /// <summary>
+        /// A model of the tests' own that weighs every skill, so that only a change of code moves a rating made with it. It
+        /// changes only together with <see cref="RhythmRating.Version"/>.
+        /// </summary>
         internal const string FixedModel =
-            "{\"intercept\":0,\"weights\":{\"stream\":1,\"jack\":1,\"chord\":1,\"prec\":1,\"ergo\":1,\"disp\":1,\"stam\":1,\"type\":1}," +
+            "{\"intercept\":0,\"weights\":{\"stream\":1,\"jack\":1,\"chord\":1,\"prec\":1,\"ergo\":1,\"disp\":1,\"stam\":1,\"type\":1},\"responses\":{\"ergo\":\"sqrt\"}," +
             "\"unrated\":{\"maxNotesPerSecond\":90,\"minSameKeyGapMs\":10,\"maxChordNotes\":10,\"maxTypingCps\":25}}";
 
         // Ratings written to a file or kept by the game are told apart by RhythmRating.Version, so new numbers from the
@@ -228,14 +226,14 @@ namespace OpenRT.Tests
         {
             var model = RhythmRatingModel.Parse(FixedModel);
 
-            string ratings = string.Join(";", Reference.Keys.OrderBy(name => name, StringComparer.Ordinal).Select(name =>
+            string ratings = string.Join(";", Pinned.Keys.OrderBy(name => name, StringComparer.Ordinal).Select(name =>
             {
                 var (set, difficulty) = Build(name);
                 return FormattableString.Invariant($"{name}={RhythmRating.Rate(set, difficulty, 1.0, model).Rr:F5}");
             }));
 
-            Assert.That((RhythmRating.Version, ratings), Is.EqualTo(("2026-12-31",
-                "chords=10.79813;empty=0.00000;mixed=7.81211;offlayout=0.96940;stream=7.82740;typing=3.28224;unrated=")));
+            Assert.That((RhythmRating.Version, ratings), Is.EqualTo(("2027-01-01",
+                "chords=12.71104;empty=0.00000;mixed=8.39995;offlayout=0.96940;stream=8.93964;typing=3.87824;unrated=")));
         }
 
         [TestCaseSource(nameof(ChartNames))]
@@ -295,6 +293,34 @@ namespace OpenRT.Tests
                 Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Stam), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Stam)), $"{name} stam bits at {rate:0.00}x");
                 Assert.That(BitConverter.DoubleToInt64Bits(fast.Skills.Type), Is.EqualTo(BitConverter.DoubleToInt64Bits(directStrain.Skills.Type)), $"{name} type bits at {rate:0.00}x");
             }
+        }
+
+        [TestCaseSource(nameof(ChartNames))]
+        public void SyntheticChartsDoNotRateLowerWhenSpedUp(string name)
+        {
+            var (set, difficulty) = Build(name);
+            double[] rates = Enumerable.Range(0, 39).Select(i => 0.1 + i * 0.05).ToArray();
+
+            var ratings = RhythmRating.RateAt(set, difficulty, rates);
+
+            for (int i = 1; i < rates.Length; i++)
+            {
+                if (ratings[i].Rr is not double faster || ratings[i - 1].Rr is not double slower) continue;
+                Assert.That(faster, Is.GreaterThanOrEqualTo(slower - 1e-9), $"{name} from {rates[i - 1]:0.00}x to {rates[i]:0.00}x");
+            }
+        }
+
+        // No threshold of the calculator lies in this range for this chart, so its rating moves smoothly.
+        [Test]
+        public void ATinyChangeOfSpeedIsATinyChangeOfTheRating()
+        {
+            var (set, difficulty) = Build("stream");
+            double[] rates = Enumerable.Range(0, 401).Select(i => 1.2 + i * 0.001).ToArray();
+
+            var ratings = RhythmRating.RateAt(set, difficulty, rates);
+
+            for (int i = 1; i < rates.Length; i++)
+                Assert.That(ratings[i].Rr!.Value - ratings[i - 1].Rr!.Value, Is.InRange(0.0, 0.05), $"at {rates[i]:0.000}x");
         }
 
         [Test]
@@ -362,8 +388,8 @@ namespace OpenRT.Tests
         [Test]
         public void NotesFarApartRateWithMemoryForTheNotesNotTheGap()
         {
-            // Notes at both ends of the 32-bit millisecond range, where "limits test" charts put them: the gap closes about
-            // 10^7 sections of 400 ms per skill, which a list of every section's peak would hold in about 600 MB.
+            // Notes at both ends of the 32-bit millisecond range, where "limits test" charts put them. Anything kept per
+            // second of the chart instead of per note would take hundreds of megabytes.
             var notes = new List<HitNote>
             {
                 Tap(-2_147_483_646, "a"), Tap(-2_147_483_546, "s"), Tap(2_147_483_546, "d"), Tap(2_147_483_646, "f"),
@@ -398,11 +424,33 @@ namespace OpenRT.Tests
         [TestCase("not json")]
         [TestCase("{}")]
         [TestCase("{ \"intercept\": \"high\" }")]
+        [TestCase("{ \"intercept\": 1, \"responses\": \"sqrt\" }")]
+        [TestCase("{ \"intercept\": 1, \"responses\": { \"jack\": \"cube\" } }")]
+        [TestCase("{ \"intercept\": 1, \"responses\": { \"jack\": 2 } }")]
+        [TestCase("{ \"intercept\": 1, \"responses\": { \"juggling\": \"sqrt\" } }")]
         public void MalformedModelThrowsACodedException(string json)
         {
             var ex = Assert.Throws<RatingException>(() => RhythmRatingModel.Parse(json))!;
 
             Assert.That(ex.Code, Is.EqualTo("ERR_RATING_MODEL_INVALID"));
+        }
+
+        // The last one is a whole number of 351 digits, which the JSON reader takes as an integer.
+        private static readonly string[] NumbersThatAreNotFinite = { "NaN", "Infinity", "-Infinity", "1e999", "1" + new string('0', 350) };
+
+        [TestCaseSource(nameof(NumbersThatAreNotFinite))]
+        public void AModelWithANumberThatIsNotFiniteThrowsACodedException(string number)
+        {
+            var intercept = Assert.Throws<RatingException>(() => RhythmRatingModel.Parse($"{{ \"intercept\": {number} }}"))!;
+            var weight = Assert.Throws<RatingException>(() => RhythmRatingModel.Parse($"{{ \"intercept\": 1, \"weights\": {{ \"jack\": {number} }} }}"))!;
+            var limit = Assert.Throws<RatingException>(() => RhythmRatingModel.Parse($"{{ \"intercept\": 1, \"unrated\": {{ \"maxTypingCps\": {number} }} }}"))!;
+
+            Assert.That(intercept.Code, Is.EqualTo("ERR_RATING_MODEL_INVALID"));
+            Assert.That(intercept.Message, Does.Contain("intercept is not a finite number"));
+            Assert.That(weight.Code, Is.EqualTo("ERR_RATING_MODEL_INVALID"));
+            Assert.That(weight.Message, Does.Contain("weight of 'jack' is not a finite number"));
+            Assert.That(limit.Code, Is.EqualTo("ERR_RATING_MODEL_INVALID"));
+            Assert.That(limit.Message, Does.Contain("limit 'maxTypingCps' is not a finite number"));
         }
 
         [Test]
@@ -416,6 +464,20 @@ namespace OpenRT.Tests
             // stream has no weight; ergo counts 3 * ln(e) and jack counts 1 * ln(2).
             Assert.That(rated!.Value, Is.EqualTo(-2 + 3 + Math.Log(2)).Within(1e-12));
             Assert.That(floored, Is.EqualTo(0.0));
+        }
+
+        [Test]
+        public void ASquareRootResponseStartsLikeTheLogarithmAndKeepsGrowing()
+        {
+            var logarithm = RhythmRatingModel.Parse("{ \"intercept\": 0, \"weights\": { \"jack\": 1 }, \"responses\": { \"jack\": \"log\" } }");
+            var squareRoot = RhythmRatingModel.Parse("{ \"intercept\": 0, \"weights\": { \"jack\": 1 }, \"responses\": { \"jack\": \"sqrt\" } }");
+            static double Of(RhythmRatingModel model, double jack) => model.RhythmRating(new SkillValues(0, jack, 0, 0, 0, 0, 0, 0))!.Value;
+
+            Assert.That(Of(squareRoot, 0), Is.EqualTo(0.0));
+            Assert.That(Of(squareRoot, 0.001), Is.EqualTo(Of(logarithm, 0.001)).Within(0.1).Percent);
+            Assert.That(Of(squareRoot, 8), Is.EqualTo(4.0).Within(1e-12), "2 * (sqrt(9) - 1)");
+            Assert.That(Of(squareRoot, 24) - Of(squareRoot, 8), Is.EqualTo(4.0).Within(1e-12), "2 * (sqrt(25) - sqrt(9))");
+            Assert.That(Of(logarithm, 24) - Of(logarithm, 8), Is.EqualTo(Math.Log(25.0 / 9)).Within(1e-12));
         }
 
         [Test]
@@ -441,6 +503,6 @@ namespace OpenRT.Tests
             Assert.That(model.IsUnrated(new ChartLimits(5, null, 4, 20), 1.0), Is.False);
         }
 
-        public static IEnumerable<string> ChartNames => Reference.Keys.ToList();
+        public static IEnumerable<string> ChartNames => Pinned.Keys.ToList();
     }
 }

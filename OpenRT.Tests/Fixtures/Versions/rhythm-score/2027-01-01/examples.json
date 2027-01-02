@@ -1,0 +1,14 @@
+{
+  "version": "2027-01-01",
+  "examples": [
+    { "name": "below-floor", "rr": 20.0, "accuracy": 79.5, "expected": 0.0 },
+    { "name": "at-floor", "rr": 20.0, "accuracy": 80.0, "expected": 0.0 },
+    { "name": "fading-in", "rr": 20.0, "accuracy": 85.0, "expected": 6.370486228664998 },
+    { "name": "mid-below-par", "rr": 20.0, "accuracy": 90.0, "expected": 15.516713589018675 },
+    { "name": "at-par", "rr": 20.0, "accuracy": 95.0, "expected": 20.0 },
+    { "name": "above-par", "rr": 20.0, "accuracy": 98.0, "expected": 22.420013865165906 },
+    { "name": "near-perfect", "rr": 20.0, "accuracy": 99.0, "expected": 24.216539333031108 },
+    { "name": "at-ceiling", "rr": 20.0, "accuracy": 99.5, "expected": 26.0 },
+    { "name": "perfect", "rr": 20.0, "accuracy": 100.0, "expected": 26.0 }
+  ]
+}

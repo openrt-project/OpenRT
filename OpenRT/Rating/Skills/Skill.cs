@@ -18,62 +18,42 @@ namespace OpenRT.Rating.Skills
     }
 
     /// <summary>
-    /// Base of a strain dimension: strain decays between rows,
-    /// each row adds its own strain, and the strain is binned into 400 ms sections whose peaks the
-    /// calculator aggregates.
+    /// Base of a strain dimension: strain decays between rows and each row adds its own. The calculator weighs the
+    /// resulting curve from its hardest moments down.
     /// </summary>
     internal abstract class Skill
     {
-        private const double SectionLengthMs = 400.0;
-
         private readonly double decayFactor;
-        private readonly PeakRuns peaks = new();
+        private readonly StrainCurve curve;
         private double currentStrain;
-        private double? currentSectionEnd;
 
         protected Skill(double decayFactor)
         {
             this.decayFactor = decayFactor;
+            curve = new StrainCurve(decayFactor);
         }
 
         /// <summary>The raw strain a row adds. <paramref name="prevRow"/> is null for the first row.</summary>
         protected abstract double CalculateNoteStrain(Row row, Row? prevRow, SkillContext context);
 
-        /// <summary>Aligns the sections with the chart's first note.</summary>
-        public void SetStartTime(double startTime)
-        {
-            currentSectionEnd = startTime + SectionLengthMs;
-        }
-
         public void Process(Row row, Row? prevRow, SkillContext context)
         {
-            double time = row.Time;
-            if (currentSectionEnd == null) SetStartTime(time);
+            double dt = prevRow != null ? System.Math.Max((row.Time - prevRow.Time) / 1000.0, 0.001) : 1.0;
 
-            double dt = prevRow != null ? System.Math.Max((time - prevRow.Time) / 1000.0, 0.001) : 1.0;
-
-            currentStrain = RatingMath.ApplyDecay(currentStrain, decayFactor, dt);
-            currentStrain += CalculateNoteStrain(row, prevRow, context);
-
-            // Section ends advance one addition at a time, exactly as the reference calculator's do: a closed-form jump
-            // could round a boundary differently and move a peak into the next section. Every section this row closes
-            // peaks at the same strain, so they are stored together.
-            double sectionEnd = currentSectionEnd!.Value;
-            long closed = 0;
-            while (time > sectionEnd)
-            {
-                sectionEnd += SectionLengthMs;
-                closed++;
-            }
-            currentSectionEnd = sectionEnd;
-            peaks.Add(currentStrain, closed);
+            double decayed = RatingMath.ApplyDecay(currentStrain, decayFactor, dt);
+            curve.AddFall(currentStrain, decayed);
+            currentStrain = decayed + CalculateNoteStrain(row, prevRow, context);
         }
 
-        /// <summary>Flushes the last section and returns the peaks of all sections.</summary>
-        public PeakRuns Finish()
+        /// <summary>Lets the strain after the last row fall to nothing and returns the whole curve.</summary>
+        /// <remarks>
+        /// The time after the last note counts too. A skill that fades slowly gains by it: stamina keeps 97% of its strain
+        /// per second, so it comes out higher on a short chart. The shipped model gives stamina no weight.
+        /// </remarks>
+        public StrainCurve Finish()
         {
-            peaks.Add(currentStrain, 1);
-            return peaks;
+            curve.AddFall(currentStrain, 0);
+            return curve;
         }
     }
 }

@@ -207,8 +207,8 @@ namespace OpenRT.Tests
             int exit = MapRatingsCommand.Run(new[] { MapRatingsCommand.Flag, maps, output }, program, log.Add, complaints.Add);
 
             Assert.That(exit, Is.EqualTo(0), string.Join("\n", complaints));
-            Assert.That(RhythmRating.Version, Is.EqualTo("2026-12-31"));
-            Assert.That((double?)Lines().Single()["rating"], Is.EqualTo(7.186488951852801).Within(1e-9).Percent);
+            Assert.That(RhythmRating.Version, Is.EqualTo("2027-01-01"));
+            Assert.That((double?)Lines().Single()["rating"], Is.EqualTo(7.880565376773627).Within(1e-9).Percent);
         }
 
         [Test]

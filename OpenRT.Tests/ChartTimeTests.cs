@@ -336,7 +336,7 @@ namespace OpenRT.Tests
             Assert.That(GameplayTimeline.EndOf(diff.Notes, diff.TypingSections), Is.EqualTo(cap + cap));
             Assert.That(() => new NoteColouring(diff.Notes, NoteColouring.PointsOf(diff), Defaults()), Throws.Nothing);
 
-            // Rating steps through the notes' span in 400 ms sections, so a clamped span is refused instead of computed.
+            // A rating of clamped times would describe the clamping and not the chart, so it is refused.
             var rating = OpenRT.Rating.RhythmRating.Rate(set, diff, 1.0);
             Assert.That(rating.Status, Is.EqualTo(OpenRT.Rating.RatingStatus.Failed));
             Assert.That(rating.ErrorCode, Is.EqualTo(OpenRT.Rating.RatingException.ChartTooLong));

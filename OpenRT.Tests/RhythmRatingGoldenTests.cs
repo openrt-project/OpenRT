@@ -16,14 +16,17 @@ using OpenRT.Rating;
 namespace OpenRT.Tests
 {
     /// <summary>
-    /// Compares the rating calculator with the reference ratings published for a chart collection. Runs
-    /// only when OPENRT_REFERENCE_DIR names a folder that holds the .rtm archives
-    /// (<c>songs/</c>) and the published ratings (<c>src/web/public/beatmaps.json</c>).
+    /// Compares the rating calculator with ratings published for a chart collection by another implementation of the same
+    /// version. Runs only when OPENRT_RATING_REFERENCE_DIR names a folder that holds the .rtm archives (<c>songs/</c>) and
+    /// the published ratings (<c>src/web/public/beatmaps.json</c>).
+    /// The file does not say which version it was made with, so the folder has a variable of its own instead of sharing
+    /// OPENRT_REFERENCE_DIR with <see cref="OfficialRatingFixtureTests"/>: set it only for ratings of the current
+    /// <see cref="RhythmRating.Version"/>. Those of <c>2026-12-31</c> and earlier differ for nearly every chart.
     /// </summary>
     [TestFixture]
     public class RhythmRatingGoldenTests
     {
-        private const string EnvironmentVariable = "OPENRT_REFERENCE_DIR";
+        private const string EnvironmentVariable = "OPENRT_RATING_REFERENCE_DIR";
         private const double RelativeTolerance = 1e-6;
         private const double AbsoluteTolerance = 1e-9;
         private const int MaxReportedMismatches = 40;

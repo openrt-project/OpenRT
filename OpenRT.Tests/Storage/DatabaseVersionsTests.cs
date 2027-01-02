@@ -9,6 +9,7 @@ using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Rating;
 using OpenRT.Storage;
 
 namespace OpenRT.Tests.Storage
@@ -70,6 +71,24 @@ namespace OpenRT.Tests.Storage
             return tables;
         }
 
+        // An example holds the ratings of the calculators of its time, so they are read under the version they are stored with.
+        // The game asks for those of its current calculators only and rates a chart again when it finds none.
+        private static List<(string Chart, double? Rating, double? Stars)> ReadRatings(RatingStore store)
+        {
+            double[] normalSpeed = { 1.0 };
+            var stored = store.ListCalculators().Select(calculator => calculator.Info).ToList();
+            CalcInfo? rhythmRating = stored.SingleOrDefault(info => info.Id == RatingCatalog.TypingCalcId);
+            CalcInfo? officialStars = stored.SingleOrDefault(info => info.Id == RatingCatalog.TypingStarsCalcId);
+            if (rhythmRating == null || officialStars == null) return new List<(string, double?, double?)>();
+
+            var ratings = store.LoadValid(rhythmRating, normalSpeed);
+            var stars = store.LoadValid(officialStars, normalSpeed);
+            Assert.That(store.LoadValid("made-up", "made-up", normalSpeed), Has.Count.EqualTo(rhythmRating.Version == RhythmRating.Version ? ratings.Count : 0));
+
+            // Read on its own, each calculator gives its number as the rating.
+            return ratings.Select(chart => (chart.Key.ToHex(), chart.Value.RatingAt(1.0)?.Rr, stars.GetValueOrDefault(chart.Key)?.RatingAt(1.0)?.Rr)).ToList();
+        }
+
         private static JToken Read(OpenRtDatabase database, int version)
         {
             var songs = new LibraryStore(database).LoadEntries();
@@ -77,7 +96,7 @@ namespace OpenRT.Tests.Storage
             var chartOffsets = new ChartStateStore(database).LoadAudioOffsets();
             var plays = new PlayStore(database);
             var ratingStore = new RatingStore(database);
-            var ratings = ratingStore.LoadValid("made-up", "made-up", new[] { 1.0 });
+            var ratings = ReadRatings(ratingStore);
             if (version < 2026123108)
                 Assert.That(ratings, Is.Empty, "upgrading from per-rate chart_ratings clears cached ratings to recompute as packed blobs");
             var music = new MusicStore(database).LoadQueue();
@@ -113,7 +132,7 @@ namespace OpenRT.Tests.Storage
                 result["chartOffsets"] = JToken.FromObject(chartOffsets.OrderBy(entry => entry.Key, StringComparer.Ordinal)
                     .Select(entry => new { chart = entry.Key, audioOffsetMs = entry.Value }));
             }
-            result["ratings"] = JToken.FromObject(ratings.Select(chart => new { chart = chart.Key.ToHex(), rating = chart.Value.RatingAt(1.0)?.Rr, stars = chart.Value.RatingAt(1.0)?.Sr }));
+            result["ratings"] = JToken.FromObject(ratings.Select(chart => new { chart = chart.Chart, rating = chart.Rating, stars = chart.Stars }));
             result["plays"] = JToken.FromObject(plays.LoadFileStamps().Keys.Select(path => plays.GetByReplayPath(path)!).OrderBy(play => play.PlayedAtUtc, StringComparer.Ordinal)
                 .Select(play => new
                 {
