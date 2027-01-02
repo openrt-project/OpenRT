@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -47,12 +48,11 @@ namespace OpenRT.Rating
             this.unrated = unrated;
         }
 
-        /// <summary>Where the game ships the model: next to the executable.</summary>
-        public static string DefaultPath => Path.Combine(AppContext.BaseDirectory, "Resources", "Rating", "rr-model.json");
+        private const string EmbeddedResourceName = "Rating.rr-model.json";
 
         /// <summary>
-        /// The shipped model, read once. Throws <see cref="RatingException"/> (ERR_RATING_MODEL_MISSING or
-        /// ERR_RATING_MODEL_INVALID) while it cannot be read; a later call tries again.
+        /// The shipped model, parsed once from the embedded resource. Throws <see cref="RatingException"/>
+        /// (ERR_RATING_MODEL_MISSING or ERR_RATING_MODEL_INVALID) while it cannot be read; a later call tries again.
         /// </summary>
         public static RhythmRatingModel Default
         {
@@ -60,28 +60,24 @@ namespace OpenRT.Rating
             {
                 lock (DefaultLock)
                 {
-                    return defaultModel ??= Load(DefaultPath);
+                    return defaultModel ??= LoadEmbedded();
                 }
             }
         }
 
-        /// <summary>Reads a model file. Throws <see cref="RatingException"/> when it is missing or malformed.</summary>
-        public static RhythmRatingModel Load(string path)
+        private static RhythmRatingModel LoadEmbedded()
         {
-            string json;
-            try
-            {
-                json = File.ReadAllText(path);
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                throw new RatingException(RatingException.ModelMissing, $"no model at {path}", ex);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                throw new RatingException(RatingException.ModelInvalid, $"cannot read {path}: {ex.Message}", ex);
-            }
-            return Parse(json);
+            using var stream = typeof(RhythmRatingModel).Assembly.GetManifestResourceStream(EmbeddedResourceName)
+                ?? throw new RatingException(RatingException.ModelMissing, $"no embedded model resource '{EmbeddedResourceName}'");
+            return Parse(stream);
+        }
+
+        /// <summary>Parses UTF-8 model JSON from <paramref name="stream"/>. Throws <see cref="RatingException"/> (ERR_RATING_MODEL_INVALID) when malformed.</summary>
+        public static RhythmRatingModel Parse(Stream stream)
+        {
+            ArgumentNullException.ThrowIfNull(stream);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+            return Parse(reader.ReadToEnd());
         }
 
         /// <summary>Parses model JSON. Throws <see cref="RatingException"/> (ERR_RATING_MODEL_INVALID) when it is malformed.</summary>

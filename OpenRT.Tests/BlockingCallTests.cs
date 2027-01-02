@@ -52,7 +52,6 @@ namespace OpenRT.Tests
                 "PngFile.Write -> File.Create",
                 "ReplayExporter.ExportOrtr -> FileStream.new",
                 "ReplayExporter.TryDeleteQuietly -> File.Delete",
-                "RhythmRatingModel.Load -> File.ReadAllText",
                 "RtSettingsImport.ApplyNewSkin -> File.WriteAllText",
                 "RulesetLibrary.DeleteCustom -> File.Delete",
                 "RulesetLibrary.TryDeleteQuietly -> File.Delete",

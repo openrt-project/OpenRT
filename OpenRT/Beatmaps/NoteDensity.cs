@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace OpenRT.Beatmaps
 {
@@ -70,8 +69,8 @@ namespace OpenRT.Beatmaps
     }
 
     /// <summary>
-    /// Computes <see cref="NoteDensity"/> on a worker thread and keeps the latest results. Safe to call from any thread. The
-    /// arrays it returns are shared: read them, do not change them.
+    /// Computes <see cref="NoteDensity"/> synchronously and keeps the latest results. Safe to call from any thread;
+    /// callers schedule background execution when needed. The arrays it returns are shared: read them, do not change them.
     /// </summary>
     public sealed class NoteDensityCache
     {
@@ -88,37 +87,56 @@ namespace OpenRT.Beatmaps
         }
 
         /// <summary>
-        /// The density of the chart with the most notes of one song of the set (<see cref="NoteDensity.Densest"/>). A cached
-        /// answer is complete at once; otherwise the chart is read on a worker without being kept in the library. A chart
-        /// that cannot be read gives a flat line and is read again next time.
+        /// Returns the cached density for the densest chart of one song of <paramref name="set"/>, or null when not yet cached
+        /// (or when the song has no chart).
         /// </summary>
-        public Task<float[]> GetAsync(BeatmapSet set, int bars, double songLengthMs = 0, CancellationToken cancellationToken = default,
-            string songId = "")
+        public float[]? TryGet(BeatmapSet set, int bars, double songLengthMs = 0, string songId = "")
         {
             ArgumentNullException.ThrowIfNull(set);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bars);
-            if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<float[]>(cancellationToken);
 
             var difficulty = NoteDensity.Densest(set, songId);
-            if (difficulty == null) return Task.FromResult(new float[bars]);
+            if (difficulty == null) return null;
+            return Find(new Key(difficulty, bars, NormalizeLengthMs(songLengthMs)));
+        }
 
-            long lengthMsKey = !double.IsFinite(songLengthMs) || songLengthMs <= 0.0
+        /// <summary>
+        /// The density of the chart with the most notes of one song of the set (<see cref="NoteDensity.Densest"/>). Returns
+        /// a cached array at once when present; otherwise invokes <paramref name="loadNotes"/> on the caller's thread to read
+        /// the chart. A chart that cannot be read gives a flat line and is read again next time.
+        /// </summary>
+        public float[] Get(
+            BeatmapSet set,
+            int bars,
+            Func<BeatmapDifficulty, IReadOnlyList<HitNote>?> loadNotes,
+            double songLengthMs = 0,
+            CancellationToken cancellationToken = default,
+            string songId = "")
+        {
+            ArgumentNullException.ThrowIfNull(set);
+            ArgumentNullException.ThrowIfNull(loadNotes);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bars);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var difficulty = NoteDensity.Densest(set, songId);
+            if (difficulty == null) return new float[bars];
+
+            var key = new Key(difficulty, bars, NormalizeLengthMs(songLengthMs));
+            if (Find(key) is { } cached) return cached;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var notes = loadNotes(difficulty);
+            if (notes == null) return new float[bars];
+
+            var density = NoteDensity.Of(notes, bars, key.SongLengthMs, cancellationToken);
+            Store(key, density);
+            return density;
+        }
+
+        private static long NormalizeLengthMs(double songLengthMs) =>
+            !double.IsFinite(songLengthMs) || songLengthMs <= 0.0
                 ? 0L
                 : songLengthMs >= long.MaxValue ? long.MaxValue : (long)songLengthMs;
-            var key = new Key(difficulty, bars, lengthMsKey);
-            if (Find(key) is { } cached) return Task.FromResult(cached);
-
-            return Task.Run(() =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var loaded = RtmParser.ReadDetached(difficulty);
-                if (loaded == null) return new float[bars];
-
-                var density = NoteDensity.Of(loaded.Notes, bars, key.SongLengthMs, cancellationToken);
-                Store(key, density);
-                return density;
-            }, cancellationToken);
-        }
 
         private float[]? Find(Key key)
         {

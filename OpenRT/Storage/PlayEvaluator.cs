@@ -33,7 +33,7 @@ namespace OpenRT.Storage
         {
             try
             {
-                return RhythmRating.FormulaOf(File.ReadAllBytes(RhythmRatingModel.DefaultPath));
+                return RhythmRating.FormulaOf(File.ReadAllBytes(RhythmRatingModelFiles.DefaultPath));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

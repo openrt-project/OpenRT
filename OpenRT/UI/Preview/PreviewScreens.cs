@@ -627,7 +627,7 @@ namespace OpenRT.UI.Preview
                     {
                         using (p.WithTextPriority(TextPriority.Immediate))
                         {
-                            string rateBadge = PlaybackSpeed.Format(heroSpeed);
+                            string rateBadge = ModWords.FormatSpeed(heroSpeed);
                             float badgeW = p.Measure(rateBadge, 14f, FontFace.Mono, FontWeight.Bold, tabular: true) + 16f;
                             var badgeRect = new RectangleF(artRect.Right - badgeW - 8f, artRect.Bottom - 26f - 8f, badgeW, 26f);
                             p.Fill(badgeRect, new Colour4(0.07f, 0.07f, 0.08f, 0.92f), 6f);
@@ -1104,7 +1104,7 @@ namespace OpenRT.UI.Preview
             float minusCx = minusRect.X + minusRect.Width / 2f;
             p.Fill(new RectangleF(minusCx - iconSpan / 2f, cy - iconBar / 2f, iconSpan, iconBar), minusColour, iconBar / 2f);
 
-            string speedLabel = PlaybackSpeed.Format(speed);
+            string speedLabel = ModWords.FormatSpeed(speed);
             Colour4 valueColour = modified ? c.AccentOn(chipBg, UiContrastCheck.NormalText) : c.Text;
             if (modified)
             {
@@ -1136,11 +1136,11 @@ namespace OpenRT.UI.Preview
             var c = p.Skin.Colours;
             int speed = PlaybackSpeed.NormalizePermille(ratePermille);
             string tip = speed <= PlaybackSpeed.MinPermille
-                ? Texts.Sidebar.SpeedMinimumTip(PlaybackSpeed.Format(PlaybackSpeed.MinPermille))
+                ? Texts.Sidebar.SpeedMinimumTip(ModWords.FormatSpeed(PlaybackSpeed.MinPermille))
                 : speed >= PlaybackSpeed.MaxPermille
-                    ? Texts.Sidebar.SpeedMaximumTip(PlaybackSpeed.Format(PlaybackSpeed.MaxPermille))
+                    ? Texts.Sidebar.SpeedMaximumTip(ModWords.FormatSpeed(PlaybackSpeed.MaxPermille))
                     : !PlaybackSpeed.IsNormal(speed)
-                        ? Texts.Sidebar.SpeedResetTip(PlaybackSpeed.Format(PlaybackSpeed.DefaultPermille))
+                        ? Texts.Sidebar.SpeedResetTip(ModWords.FormatSpeed(PlaybackSpeed.DefaultPermille))
                         : Texts.Sidebar.SpeedStepTip();
 
             const float fontSize = 14f;
@@ -1688,7 +1688,7 @@ namespace OpenRT.UI.Preview
                 : view.ScoreState;
             bool showSpeedToggle = hasLibrary && view.Selected != null;
             bool showModeToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsR7Scores);
-            string activeSpeedLabel = PlaybackSpeed.Format(PlaybackSpeed.NormalizePermille(view.PlaybackRatePermille));
+            string activeSpeedLabel = ModWords.FormatSpeed(PlaybackSpeed.NormalizePermille(view.PlaybackRatePermille));
             if (showModeToggle || showSpeedToggle)
             {
                 string playedLabel = Texts.Common.ShowRecordedResult();

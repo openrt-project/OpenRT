@@ -45,18 +45,12 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = "autoplay",
-                NameText = Texts.Common.AutomaticPlay,
-                ShortNameText = Texts.Mods.AutomaticPlayBadge,
-                DescriptionText = Texts.Mods.AutomaticPlayTip,
                 Category = ModCategory.Special
             });
 
             RegisterMod(new Mod
             {
                 Id = OdOverrideMod.Id,
-                NameText = Texts.Settings.ForcedDifficulty,
-                ShortNameText = Texts.Mods.FixedDifficultyBadge,
-                DescriptionText = Texts.Settings.ForcedDifficultyDescription,
                 Category = ModCategory.Special,
                 // The lane modes take their OD from the ruleset menu alone.
                 ApplicableMode = GameMode.Typing
@@ -65,9 +59,6 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = VsrgModIds.Mirror,
-                NameText = Texts.Mods.ReversedLanes,
-                ShortNameText = Texts.Mods.ReversedLanesBadge,
-                DescriptionText = Texts.Mods.ReversedLanesTip,
                 Category = ModCategory.Special,
                 ApplicableMode = GameMode.Vsrg,
                 IncompatibleWith = new List<string> { VsrgModIds.Random }
@@ -76,9 +67,6 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = VsrgModIds.Random,
-                NameText = Texts.Mods.MixedLanes,
-                ShortNameText = Texts.Mods.MixedLanesBadge,
-                DescriptionText = Texts.Mods.MixedLanesTip,
                 Category = ModCategory.Special,
                 ApplicableMode = GameMode.Vsrg,
                 IncompatibleWith = new List<string> { VsrgModIds.Mirror }
@@ -87,9 +75,6 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = VsrgModIds.NoLongNotes,
-                NameText = Texts.Mods.TapsOnly,
-                ShortNameText = Texts.Mods.TapsOnlyBadge,
-                DescriptionText = Texts.Mods.TapsOnlyTip,
                 Category = ModCategory.DifficultyReduction,
                 ApplicableMode = GameMode.Vsrg
             });
@@ -97,9 +82,6 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = VsrgModIds.NoMines,
-                NameText = Texts.Mods.MineFree,
-                ShortNameText = Texts.Mods.MineFreeBadge,
-                DescriptionText = Texts.Mods.MineFreeTip,
                 Category = ModCategory.DifficultyReduction,
                 ApplicableMode = GameMode.Vsrg
             });
@@ -191,13 +173,6 @@ namespace OpenRT.Gameplay.Mods
             if (activeModIds.Contains(OdOverrideMod.Id) == enabled) return;
             Flip(allMods[OdOverrideMod.Id]);
         }
-
-        /// <summary>
-        /// The text of <paramref name="mod"/>'s chip: its short name, and for the OD override while it is on, "OD" with the
-        /// value ("OD 8.5").
-        /// </summary>
-        public string ChipOf(Mod mod) =>
-            mod.Id == OdOverrideMod.Id && activeModIds.Contains(OdOverrideMod.Id) ? OdOverrideMod.ChipText(odValue) : mod.ShortName;
 
         public IReadOnlyList<Mod> GetAllMods() =>
             allMods.Values.Where(m => m.IsApplicableTo(activeMode)).ToList();

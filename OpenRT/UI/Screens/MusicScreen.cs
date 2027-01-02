@@ -439,7 +439,7 @@ namespace OpenRT.UI.Screens
                 if (now?.Item1 != densityFor?.Key) density = null;
                 densityFor = now;
                 densityTask = densityFor is { } target
-                    ? densities.GetAsync(target.Set, MusicView.DensityBars, target.Length, songId: songId)
+                    ? GetDensityAsync(target.Set, MusicView.DensityBars, target.Length, songId)
                     : null;
             }
             if (densityTask is { IsCompleted: true } done)
@@ -448,6 +448,15 @@ namespace OpenRT.UI.Screens
                 else Console.WriteLine($"[WARN] ERR_MUSIC_DENSITY_FAILED: {done.Exception?.GetBaseException().Message}");
                 densityTask = null;
             }
+        }
+
+        private Task<float[]> GetDensityAsync(BeatmapSet set, int bars, long lengthMs, string songId)
+        {
+            if (NoteDensity.Densest(set, songId) == null)
+                return Task.FromResult(new float[bars]);
+            if (densities.TryGet(set, bars, lengthMs, songId) is { } cached)
+                return Task.FromResult(cached);
+            return Task.Run(() => densities.Get(set, bars, static d => RtmParser.ReadDetached(d)?.Notes, lengthMs, songId: songId));
         }
 
         private static long ClampMilliseconds(double ms)

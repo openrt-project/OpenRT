@@ -408,14 +408,33 @@ namespace OpenRT.Tests
         [Test]
         public void ShippedModelIsCopiedNextToTheGame()
         {
-            Assert.That(System.IO.File.Exists(RhythmRatingModel.DefaultPath), Is.True, RhythmRatingModel.DefaultPath);
+            Assert.That(System.IO.File.Exists(OpenRT.Storage.RhythmRatingModelFiles.DefaultPath), Is.True, OpenRT.Storage.RhythmRatingModelFiles.DefaultPath);
+            var fromDisk = OpenRT.Storage.RhythmRatingModelFiles.LoadDefault();
             Assert.That(RhythmRatingModel.Default.Intercept, Is.LessThan(0));
+            Assert.That(RhythmRatingModel.Default.Intercept, Is.EqualTo(fromDisk.Intercept));
+            var sample = new SkillValues(1.2, 3.4, 2.1, 0.8, 1.5, 0.9, 1.1, 0.4);
+            Assert.That(RhythmRatingModel.Default.RhythmRating(sample), Is.EqualTo(fromDisk.RhythmRating(sample)));
+        }
+
+        [Test]
+        public void ModelParsesFromStreamIdenticallyToText()
+        {
+            const string json = "{ \"intercept\": -1.5, \"weights\": { \"jack\": 2.25, \"ergo\": 4.5 }, \"responses\": { \"jack\": \"sqrt\" } }";
+            using var stream = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+
+            var fromText = RhythmRatingModel.Parse(json);
+            var fromStream = RhythmRatingModel.Parse(stream);
+            var skills = new SkillValues(0, 8, 0, 0, 2, 0, 0, 0);
+
+            Assert.That(fromStream.Intercept, Is.EqualTo(fromText.Intercept));
+            Assert.That(fromStream.RhythmRating(skills), Is.EqualTo(fromText.RhythmRating(skills)));
+            Assert.That(stream.CanRead, Is.True, "caller owns the stream");
         }
 
         [Test]
         public void MissingModelFileThrowsACodedException()
         {
-            var ex = Assert.Throws<RatingException>(() => RhythmRatingModel.Load("/nonexistent/rr-model.json"))!;
+            var ex = Assert.Throws<RatingException>(() => OpenRT.Storage.RhythmRatingModelFiles.Load("/nonexistent/rr-model.json"))!;
 
             Assert.That(ex.Code, Is.EqualTo("ERR_RATING_MODEL_MISSING"));
             Assert.That(ex.Message, Does.StartWith("ERR_RATING_MODEL_MISSING"));

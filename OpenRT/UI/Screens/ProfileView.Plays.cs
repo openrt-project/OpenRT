@@ -69,7 +69,7 @@ namespace OpenRT.UI.Screens
             var filter = scene.Filter;
             x = Choice(p, x, Texts.Profile.FilterByGrade(filter.Grade is { } grade ? TextNames.Grade(grade) : Texts.Profile.FilterUnrestricted()), filter.Grade != null, ProfileHitKind.Grade, -1, hits) + 8f;
             string speed = filter.RatePermille is int rate
-                ? PlaybackSpeed.Format(rate)
+                ? ModWords.FormatSpeed(rate)
                 : Texts.Profile.FilterUnrestricted();
             x = Choice(p, x, Texts.Profile.FilterBySpeed(speed), filter.RatePermille != null, ProfileHitKind.Speed, -1, hits) + 8f;
             string mods = filter.Mods == null ? Texts.Profile.FilterUnrestricted()
@@ -194,7 +194,7 @@ namespace OpenRT.UI.Screens
                 p.TextMiddle(text, row.X + right, cy, 15f, colour, FontFace.Text, weight, TextAlign.Right, tabular: true);
 
             Value(DifficultyRight, play.Difficulty is double d ? d.ToString("0.0", CultureInfo.InvariantCulture) : "--", c.Text);
-            string rate = PlaybackSpeed.Format(play.Rate);
+            string rate = ModWords.FormatSpeed(play.Rate);
             if (play.Mods.Value.Length == 0) Value(SpeedRight, rate, c.Text);
             else
             {

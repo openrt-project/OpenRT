@@ -18,7 +18,6 @@ namespace OpenRT.Tests.Borders
             "Beatmaps.HitNote -> Beatmaps.RtmSwitchConverter (Rulesets -> Library)",
             "Beatmaps.HitNote -> Beatmaps.RtmTextConverter (Rulesets -> Library)",
             "Beatmaps.LaneLayouts -> Beatmaps.DifficultySummary (Rulesets -> Library)",
-            "Beatmaps.NoteDensityCache -> Beatmaps.RtmParser (Rulesets -> Library)",
             "Beatmaps.TypingSection -> Beatmaps.RtmSectionTimeConverter (Rulesets -> Library)",
             "Beatmaps.TypingSection -> Beatmaps.RtmTextConverter (Rulesets -> Library)",
             "Beatmaps.TypingVariations -> Beatmaps.DifficultySummary (Rulesets -> Library)",
@@ -97,10 +96,6 @@ namespace OpenRT.Tests.Borders
             "Gameplay.HitSoundSources -> Library.SongFile (Gameplay -> Library)",
             "Gameplay.HitSoundSources -> Library.SongFiles (Gameplay -> Library)",
             "Gameplay.JudgmentIndicator -> Texts (Gameplay -> OpenRT)",
-            "Gameplay.Mods.ModManager -> Texts (Rulesets -> OpenRT)",
-            "Gameplay.Mods.OdOverrideMod -> Texts (Rulesets -> OpenRT)",
-            "Gameplay.Mods.OdOverrideMod -> UI.Kit.NumberRange (Rulesets -> OpenRT)",
-            "Gameplay.Mods.PlaybackSpeed -> Texts (Rulesets -> OpenRT)",
             "Gameplay.Recording.ReplayRecorder -> Formats.ChartReading (Gameplay -> Library)",
             "Gameplay.Recording.ReplayRecorder -> Formats.FormatKeys (Gameplay -> Library)",
             "Gameplay.Recording.ReplayRecorder -> Formats.GameVersion (Gameplay -> Library)",
@@ -251,9 +246,6 @@ namespace OpenRT.Tests.Borders
 
         public static readonly string[] RulesetsPurity =
         {
-            "Beatmaps.NoteDensityCache -> Task.Run",
-            "Rating.PlayRating -> Console.WriteLine",
-            "Rating.RhythmRatingModel -> File.ReadAllText"
         };
 
         public static readonly string[] CrossFeature =

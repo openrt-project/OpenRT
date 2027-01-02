@@ -107,10 +107,42 @@ namespace OpenRT.Tests
         {
             var chart = Chart(10, 100);
             chart.IsLoaded = false;
+            var warnings = new List<string>();
 
-            string? text = PlayRating.NumberFor(official: true, chart.ParentSet!, chart, 1.0, 96.5, new JudgmentCounts(1, 1, 1, 1, 1, 1), OfficialMods.None);
+            var outcome = PlayRating.Evaluate(official: true, chart.ParentSet!, chart, 1.0, 96.5, new JudgmentCounts(1, 1, 1, 1, 1, 1), OfficialMods.None);
+            string? text = PlayRating.NumberFor(official: true, chart.ParentSet!, chart, 1.0, 96.5, new JudgmentCounts(1, 1, 1, 1, 1, 1), OfficialMods.None, onWarning: warnings.Add);
 
-            Assert.That(text, Is.Null);
+            Assert.Multiple(() =>
+            {
+                Assert.That(outcome.Number, Is.Null);
+                Assert.That(outcome.HasError, Is.True);
+                Assert.That(outcome.ErrorCode, Is.EqualTo(PlayRating.PerformanceFailedCode));
+                Assert.That(outcome.ErrorMessage, Is.Not.Null.And.Not.Empty);
+                Assert.That(text, Is.Null);
+                Assert.That(warnings, Has.Count.EqualTo(1));
+                Assert.That(warnings[0], Does.StartWith($"[WARN] {PlayRating.PerformanceFailedCode}: {chart.Name}: "));
+            });
+        }
+
+        [Test]
+        public void RateOverloadReportsStructuredErrorAndInvokesDiagnosticCallbackOnFailure()
+        {
+            var chart = Chart(10, 100);
+            chart.IsLoaded = false;
+            var warnings = new List<string>();
+
+            var outcome = PlayRating.Evaluate(official: true, chart.ParentSet!, chart, 1.25, 96.5, new JudgmentCounts(1, 1, 1, 1, 1, 1));
+            string? text = PlayRating.NumberFor(official: true, chart.ParentSet!, chart, 1.25, 96.5, new JudgmentCounts(1, 1, 1, 1, 1, 1), onWarning: warnings.Add);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(outcome.Number, Is.Null);
+                Assert.That(outcome.HasError, Is.True);
+                Assert.That(outcome.ErrorCode, Is.EqualTo(PlayRating.PerformanceFailedCode));
+                Assert.That(text, Is.Null);
+                Assert.That(warnings, Has.Count.EqualTo(1));
+                Assert.That(warnings[0], Does.Contain(PlayRating.PerformanceFailedCode));
+            });
         }
 
         [Test]

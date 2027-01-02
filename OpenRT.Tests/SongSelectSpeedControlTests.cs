@@ -611,13 +611,13 @@ namespace OpenRT.Tests
             Stage3UiAuditTests.AssertAuditClean(audit, ignoreContrast: f => ratingChips.Contains(f.Text));
 
             var drawnLines = texts.Select(t => t.Text).ToList();
-            string expectedSpeed = PlaybackSpeed.Format(ratePermille);
+            string expectedSpeed = ModWords.FormatSpeed(ratePermille);
             string expectedTip = ratePermille <= PlaybackSpeed.MinPermille
-                ? Texts.Sidebar.SpeedMinimumTip(PlaybackSpeed.Format(PlaybackSpeed.MinPermille))
+                ? Texts.Sidebar.SpeedMinimumTip(ModWords.FormatSpeed(PlaybackSpeed.MinPermille))
                 : ratePermille >= PlaybackSpeed.MaxPermille
-                    ? Texts.Sidebar.SpeedMaximumTip(PlaybackSpeed.Format(PlaybackSpeed.MaxPermille))
+                    ? Texts.Sidebar.SpeedMaximumTip(ModWords.FormatSpeed(PlaybackSpeed.MaxPermille))
                     : !PlaybackSpeed.IsNormal(ratePermille)
-                        ? Texts.Sidebar.SpeedResetTip(PlaybackSpeed.Format(PlaybackSpeed.DefaultPermille))
+                        ? Texts.Sidebar.SpeedResetTip(ModWords.FormatSpeed(PlaybackSpeed.DefaultPermille))
                         : Texts.Sidebar.SpeedStepTip();
 
             int scaledSeconds = PlaybackSpeed.ScaleLengthSeconds(selected.LengthSeconds, ratePermille);

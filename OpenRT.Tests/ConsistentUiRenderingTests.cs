@@ -602,7 +602,7 @@ namespace OpenRT.Tests
             {
                 Assert.That(frame1, Does.Contain(selectedChart.Title), "hero title renders on first frame");
                 Assert.That(frame1, Does.Contain(selectedChart.Artist), "hero artist renders on first frame");
-                Assert.That(frame1, Does.Contain(PlaybackSpeed.Format(1250)), "hero speed badge and header speed chip render immediately");
+                Assert.That(frame1, Does.Contain(ModWords.FormatSpeed(1250)), "hero speed badge and header speed chip render immediately");
                 Assert.That(frame1.Any(t => t.StartsWith($"Background Row {uniqueTag} #", StringComparison.Ordinal)), Is.False,
                     "unselected list rows stay deferred off the draw thread");
                 Assert.That(renderer.FontAtlas.PendingRasterisations, Is.GreaterThan(0),
@@ -622,7 +622,7 @@ namespace OpenRT.Tests
             var fastFrame = DrawOnce(0.0, fastView);
             Assert.Multiple(() =>
             {
-                Assert.That(fastFrame, Does.Contain(PlaybackSpeed.Format(1500)), "interactive speed badge stays immediate during fast scroll");
+                Assert.That(fastFrame, Does.Contain(ModWords.FormatSpeed(1500)), "interactive speed badge stays immediate during fast scroll");
                 Assert.That(fastFrame, Does.Not.Contain(fastChart.Title), "fast-scroll budgeted hero title still defers at SyncBudgetMs = 0");
             });
 

@@ -72,7 +72,7 @@ namespace OpenRT.UI.Screens
             public string ChipOf(Mod mod) =>
                 mod.Id == RhythmJudgeId ? Texts.Common.RhythmJudgeLevel(Level)
                 : mod.Id == OdOverrideMod.Id && Active.Contains(mod.Id) ? Texts.Common.OdValue(OdText)
-                : mod.ShortName;
+                : ModWords.ShortNameOf(mod.Id);
         }
 
         /// <summary>
@@ -84,9 +84,6 @@ namespace OpenRT.UI.Screens
         private static readonly Mod RhythmJudgeMod = new()
         {
             Id = RhythmJudgeId,
-            NameText = Texts.Settings.JudgingStrictness,
-            ShortNameText = static () => Texts.Common.RhythmJudgeLevel(RhythmJudgeRules.DefaultLevel),
-            DescriptionText = static () => SettingsCatalog.RhythmJudgeDescription,
             Category = ModCategory.Special
         };
 
@@ -706,7 +703,8 @@ namespace OpenRT.UI.Screens
 
             float nameX = textX + ChipColumn;
             float textTop = rect.Y + (rect.Height - 46f) / 2f;
-            p.Text(mod.Name, nameX, textTop, 18f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            string name = mod.Id == RhythmJudgeId ? Texts.Settings.JudgingStrictness() : ModWords.NameOf(mod.Id);
+            p.Text(name, nameX, textTop, 18f, c.Text, FontFace.Text, FontWeight.SemiBold);
 
             RectangleF? field = null;
             float descriptionRoom = controlRight - 52f - 70f - nameX;
@@ -726,7 +724,8 @@ namespace OpenRT.UI.Screens
                 }
                 descriptionRoom = descriptionRight - DescriptionGap - nameX;
             }
-            p.Text(p.Fit(mod.Description, descriptionRoom, 15f), nameX, textTop + 25f, 15f, c.Muted);
+            string description = mod.Id == RhythmJudgeId ? SettingsCatalog.RhythmJudgeDescription : ModWords.DescriptionOf(mod.Id);
+            p.Text(p.Fit(description, descriptionRoom, 15f), nameX, textTop + 25f, 15f, c.Muted);
 
             if (levelName != null) DrawDropdown(p, RhythmJudgeAnchor(rect, controlRight), levelName, open: listOpen);
             else DrawToggle(p, controlRight, cy, selected);

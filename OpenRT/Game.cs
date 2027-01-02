@@ -7307,7 +7307,7 @@ namespace OpenRT
                 double ratingAccuracy = official ? accuracy : (r7?.AccuracyE5 ?? 0L) / 100_000.0;
                 string? rated = unrated
                     ? null
-                    : PlayRating.NumberFor(official, set, diff, rate, ratingAccuracy, counts, odOverride);
+                    : PlayRating.NumberFor(official, set, diff, rate, ratingAccuracy, counts, odOverride, Console.WriteLine);
                 TextBuilt<string> text = rated ?? new TextBuilt<string>(() => RatingWords.Unrated());
                 // Guarded by resultsGeneration so concurrent replay-save updates or R7 toggles are preserved.
                 TryUpdatePlayResult(resultGen, cur => cur with { RatingTextWords = text });
@@ -7327,10 +7327,10 @@ namespace OpenRT
                 ? null
                 : new TextBuilt<string>(() =>
                 {
-                    var chips = mods.Select(m => m.Id == OdOverrideMod.Id ? OdOverrideMod.ChipText(odValue) : m.ShortName).ToList();
+                    var chips = mods.Select(m => m.Id == OdOverrideMod.Id ? ModWords.OdChip(odValue) : ModWords.ShortNameOf(m.Id)).ToList();
                     // An OD chosen in the ruleset menu shows as a chip, as it does on the saved score.
-                    if (judgedOd is double od) chips.Add(OdOverrideMod.ChipText(od));
-                    if (nonUnitRate) chips.Add(PlaybackSpeed.Format(rate));
+                    if (judgedOd is double od) chips.Add(ModWords.OdChip(od));
+                    if (nonUnitRate) chips.Add(ModWords.FormatSpeed(rate));
                     return string.Join(" ", chips);
                 });
         }
@@ -10084,7 +10084,7 @@ namespace OpenRT
                 {
                     if (ReplayRecorder.TryParseOdOverrideMod(raw, out double parsedOd))
                     {
-                        chips.Add(OdOverrideMod.ChipText(parsedOd));
+                        chips.Add(ModWords.OdChip(parsedOd));
                         hasOdChip = true;
                         continue;
                     }
@@ -10102,12 +10102,12 @@ namespace OpenRT
                 }
             }
             if (!hasOdChip && judgeLevel == null && odOverride is double recOd && double.IsFinite(recOd))
-                chips.Add(OdOverrideMod.ChipText(Math.Clamp(recOd, OdOverrideMod.Min, OdOverrideMod.Max)));
+                chips.Add(ModWords.OdChip(Math.Clamp(recOd, OdOverrideMod.Min, OdOverrideMod.Max)));
 
             double rate = SanitizeRate(playbackRate);
             bool nonUnitRate = !PlaybackSpeed.IsNormal(rate);
             if (includeNormalRate || (nonUnitRate && (includeRateSuffix || chips.Count == 0)))
-                chips.Add(PlaybackSpeed.Format(rate));
+                chips.Add(ModWords.FormatSpeed(rate));
             return chips.Count > 0 ? string.Join(" ", chips) : null;
         }
 
@@ -10244,7 +10244,7 @@ namespace OpenRT
         /// walk from the draw thread while it changes.
         /// </summary>
         private IReadOnlyList<string> ModLabels() =>
-            modManager.GetActiveMods().Select(modManager.ChipOf).ToList();
+            modManager.GetActiveMods().Select(m => ModWords.ChipOf(modManager, m)).ToList();
 
         private static int FindIndex(IReadOnlyList<ChartListItem> items, BeatmapDifficulty difficulty)
         {

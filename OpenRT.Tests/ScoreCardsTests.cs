@@ -259,7 +259,7 @@ namespace OpenRT.Tests
             var playedRow = Game.ProjectScoreRow(j7Record, isR7: false, now);
             var j4Row = Game.ProjectScoreRow(j7Record, isR7: true, now);
             Assert.That((playedRow.Grade, playedRow.Score, playedRow.Accuracy, playedRow.Mods, playedRow.JudgeLabel, playedRow.When),
-                Is.EqualTo(("A", 7_500_000L, 94.20, PlaybackSpeed.Format(1500), Texts.Common.JudgeLevel(7), Texts.Common.AgeMinutes(10))));
+                Is.EqualTo(("A", 7_500_000L, 94.20, ModWords.FormatSpeed(1500), Texts.Common.JudgeLevel(7), Texts.Common.AgeMinutes(10))));
             Assert.That((j4Row.Grade, j4Row.Score, j4Row.Accuracy, j4Row.JudgeLabel),
                 Is.EqualTo(("S", 8_420_000L, 98.10, Texts.Common.JudgeLevel(7))));
 
