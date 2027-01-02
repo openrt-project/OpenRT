@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenRT.Storage;
 
@@ -105,6 +107,129 @@ namespace OpenRT.Tests.Storage
             {
                 Directory.Delete(root, recursive: true);
             }
+        }
+
+        [Test]
+        public void CurrentSchemaAssemblesTheFourTableAreasInExpectedOrder()
+        {
+            Assert.That(DatabaseSchema.TableAreas.Select(area => area.Name),
+                Is.EqualTo(new[] { "Songs", "Ratings", "Plays", "Music" }));
+            Assert.That(DatabaseSchema.Current.Version, Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
+            Assert.That(DatabaseSchema.Current.Steps, Has.Count.EqualTo(9));
+            Assert.That(DatabaseSchema.Current.Tables,
+                Is.EqualTo(string.Join("\n\n", DatabaseSchema.TableAreas.Select(area => area.Sql))));
+
+            using var connection = new SqliteConnection("Data Source=:memory:");
+            connection.Open();
+            using (var pragma = connection.CreateCommand())
+            {
+                pragma.CommandText = "PRAGMA foreign_keys = ON;";
+                pragma.ExecuteNonQuery();
+            }
+
+            var createdByArea = new Dictionary<string, List<(string Type, string Name)>>(StringComparer.Ordinal);
+            int seenCount = 0;
+            foreach (var (name, sql) in DatabaseSchema.TableAreas)
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = sql;
+                command.ExecuteNonQuery();
+
+                var allObjects = ReadSchemaObjectsInOrder(connection);
+                createdByArea[name] = allObjects.Skip(seenCount).Select(obj => (obj.Type, obj.Name)).ToList();
+                seenCount = allObjects.Count;
+            }
+
+            Assert.That(createdByArea["Songs"], Is.EqualTo(new (string, string)[]
+            {
+                ("table", "chart_readers"),
+                ("table", "map_sets"),
+                ("index", "idx_map_sets_set_key"),
+                ("table", "charts"),
+                ("index", "idx_charts_hash"),
+                ("table", "chart_notes"),
+                ("table", "chart_state")
+            }));
+            Assert.That(createdByArea["Ratings"], Is.EqualTo(new (string, string)[]
+            {
+                ("table", "rating_calculators"),
+                ("table", "chart_ratings")
+            }));
+            Assert.That(createdByArea["Plays"], Is.EqualTo(new (string, string)[]
+            {
+                ("table", "plays"),
+                ("index", "idx_plays_chart_score"),
+                ("index", "idx_plays_chart_rate_score"),
+                ("index", "idx_plays_chart_rhythm_score"),
+                ("index", "idx_plays_chart_ruleset_keys_score"),
+                ("index", "idx_plays_chart_r7"),
+                ("index", "idx_plays_chart_r7_acc"),
+                ("index", "idx_plays_source_file"),
+                ("index", "idx_plays_chart_std_rank")
+            }));
+            Assert.That(createdByArea["Music"], Is.EqualTo(new (string, string)[]
+            {
+                ("table", "song_state"),
+                ("table", "music_queue"),
+                ("table", "music_state")
+            }));
+        }
+
+        [Test]
+        public void FreshDatabaseMatchesSequentialAreaCreationOrderAndDefinitions()
+        {
+            string root = Directory.CreateTempSubdirectory("openrt-schema-areas-").FullName;
+            try
+            {
+                using var fresh = OpenRtDatabase.Open(root, writable: true);
+                using var freshConn = fresh.CreateConnection();
+                var freshObjects = ReadSchemaObjectsInOrder(freshConn);
+
+                using var sequentialConn = new SqliteConnection("Data Source=:memory:");
+                sequentialConn.Open();
+                using (var pragma = sequentialConn.CreateCommand())
+                {
+                    pragma.CommandText = "PRAGMA foreign_keys = ON;";
+                    pragma.ExecuteNonQuery();
+                }
+
+                foreach (var (_, sql) in DatabaseSchema.TableAreas)
+                {
+                    using var command = sequentialConn.CreateCommand();
+                    command.CommandText = sql;
+                    command.ExecuteNonQuery();
+                }
+
+                var sequentialObjects = ReadSchemaObjectsInOrder(sequentialConn);
+                Assert.That(freshObjects, Is.EqualTo(sequentialObjects));
+                Assert.That(freshObjects.Where(obj => obj.Type == "trigger"), Is.Empty);
+            }
+            finally
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+
+        private static List<(string Type, string Name, string TableName, string Sql)> ReadSchemaObjectsInOrder(SqliteConnection connection)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT type, name, tbl_name, COALESCE(sql, '')
+                FROM sqlite_master
+                WHERE name NOT LIKE 'sqlite_%'
+                ORDER BY rowid;
+                """;
+            using var reader = command.ExecuteReader();
+            var objects = new List<(string, string, string, string)>();
+            while (reader.Read())
+            {
+                objects.Add((
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.GetString(3).ReplaceLineEndings("\n")));
+            }
+            return objects;
         }
     }
 }
