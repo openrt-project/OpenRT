@@ -109,14 +109,24 @@ namespace OpenRT.Tests
             }
         }
 
-        // The methods a method calls or makes a delegate of; handed off when the delegate goes straight to another thread.
-        private static List<(MethodBase Target, bool HandedOff)> Targets(MethodBase method)
-        {
-            var result = new List<(MethodBase, bool)>();
-            byte[]? code = method.GetMethodBody()?.GetILAsByteArray();
-            if (code == null) return result;
+        /// <summary>One decoded IL instruction with any resolved metadata target it carries.</summary>
+        internal readonly record struct IlInstruction(
+            OpCode Code,
+            MethodBase? Method,
+            FieldInfo? Field,
+            Type? Type,
+            MemberInfo? Member);
 
-            var instructions = new List<(OpCode Code, MethodBase? Method)>();
+        /// <summary>
+        /// Decodes the IL stream of a method and resolves method, field, type, and token operands.
+        /// Shared by <see cref="BlockingCallScan"/> and the architecture border tests.
+        /// </summary>
+        internal static List<IlInstruction> ReadInstructions(MethodBase method)
+        {
+            var instructions = new List<IlInstruction>();
+            byte[]? code = method.GetMethodBody()?.GetILAsByteArray();
+            if (code == null) return instructions;
+
             var typeArguments = method.DeclaringType is { IsGenericType: true } type ? type.GetGenericArguments() : null;
             var methodArguments = method is MethodInfo { IsGenericMethod: true } generic ? generic.GetGenericArguments() : null;
             for (int at = 0; at < code.Length;)
@@ -124,9 +134,25 @@ namespace OpenRT.Tests
                 int value = code[at++];
                 if (value == 0xFE) value = 0xFE00 | code[at++];
                 var instruction = Instructions[unchecked((short)value)];
-                MethodBase? named = null;
-                if (instruction.OperandType == OperandType.InlineMethod)
-                    named = method.Module.ResolveMethod(BitConverter.ToInt32(code, at), typeArguments, methodArguments);
+                MethodBase? namedMethod = null;
+                FieldInfo? namedField = null;
+                Type? namedType = null;
+                MemberInfo? namedMember = null;
+                switch (instruction.OperandType)
+                {
+                    case OperandType.InlineMethod:
+                        namedMethod = method.Module.ResolveMethod(BitConverter.ToInt32(code, at), typeArguments, methodArguments);
+                        break;
+                    case OperandType.InlineField:
+                        namedField = method.Module.ResolveField(BitConverter.ToInt32(code, at), typeArguments, methodArguments);
+                        break;
+                    case OperandType.InlineType:
+                        namedType = method.Module.ResolveType(BitConverter.ToInt32(code, at), typeArguments, methodArguments);
+                        break;
+                    case OperandType.InlineTok:
+                        namedMember = method.Module.ResolveMember(BitConverter.ToInt32(code, at), typeArguments, methodArguments);
+                        break;
+                }
                 at += instruction.OperandType switch
                 {
                     OperandType.InlineNone => 0,
@@ -136,12 +162,19 @@ namespace OpenRT.Tests
                     OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(code, at),
                     _ => 4
                 };
-                instructions.Add((instruction, named));
+                instructions.Add(new IlInstruction(instruction, namedMethod, namedField, namedType, namedMember));
             }
+            return instructions;
+        }
 
+        // The methods a method calls or makes a delegate of; handed off when the delegate goes straight to another thread.
+        private static List<(MethodBase Target, bool HandedOff)> Targets(MethodBase method)
+        {
+            var result = new List<(MethodBase, bool)>();
+            var instructions = ReadInstructions(method);
             for (int i = 0; i < instructions.Count; i++)
             {
-                var (instruction, target) = instructions[i];
+                var (instruction, target, _, _, _) = instructions[i];
                 if (target == null) continue;
                 bool isDelegate = instruction == OpCodes.Ldftn || instruction == OpCodes.Ldvirtftn;
                 result.Add((target, isDelegate && GoesElsewhere(instructions, i)));
@@ -150,7 +183,7 @@ namespace OpenRT.Tests
         }
 
         // Whether the delegate made at an instruction is what the next call hands to another thread.
-        private static bool GoesElsewhere(List<(OpCode Code, MethodBase? Method)> instructions, int made)
+        private static bool GoesElsewhere(List<IlInstruction> instructions, int made)
         {
             for (int i = made + 1; i < Math.Min(instructions.Count, made + 12); i++)
             {
