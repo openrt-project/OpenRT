@@ -9,7 +9,7 @@ namespace OpenRT.Tests.Borders
     /// </summary>
     internal static class SourceBorderBaselines
     {
-        public const int GameClassLines = 14_935;
+        public const int GameClassLines = 14_672;
 
         public static readonly IReadOnlyDictionary<string, int> ModeBranchingLines =
             new Dictionary<string, int>(StringComparer.Ordinal)
@@ -30,7 +30,7 @@ namespace OpenRT.Tests.Borders
                 ["OpenRT/Formats/OrtmModels.cs"] = 1,
                 ["OpenRT/Formats/OrtmPackage.cs"] = 18,
                 ["OpenRT/Formats/OrtrModels.cs"] = 1,
-                ["OpenRT/Game.cs"] = 51,
+                ["OpenRT/Game.cs"] = 48,
                 ["OpenRT/Gameplay/Drawables/URBarDrawable.cs"] = 3,
                 ["OpenRT/Gameplay/HitSoundPlan.cs"] = 1,
                 ["OpenRT/Gameplay/Mods/ModManager.cs"] = 10,
@@ -44,6 +44,7 @@ namespace OpenRT.Tests.Borders
                 ["OpenRT/Rating/RatingCatalog.cs"] = 6,
                 ["OpenRT/Rating/RatingHash.cs"] = 2,
                 ["OpenRT/Rating/ShownRating.cs"] = 1,
+                ["OpenRT/Snapshots/VisualSnapshotFixtures.cs"] = 6,
                 ["OpenRT/Storage/ChartNotesStore.cs"] = 4,
                 ["OpenRT/Storage/LibraryStore.cs"] = 2,
                 ["OpenRT/Storage/PlayEvaluator.cs"] = 1,
@@ -65,7 +66,7 @@ namespace OpenRT.Tests.Borders
                 ["OpenRT/UI/Screens/GameChartSounds.cs"] = 1,
                 ["OpenRT/UI/Screens/GameLibrary.cs"] = 4,
                 ["OpenRT/UI/Screens/GameProfile.cs"] = 2,
-                ["OpenRT/UI/Screens/GameSettingsOverPlay.cs"] = 7,
+                ["OpenRT/UI/Screens/GameSettingsOverPlay.cs"] = 4,
                 ["OpenRT/UI/Screens/GetMapsScreen.cs"] = 1,
                 ["OpenRT/UI/Screens/GetMapsView.cs"] = 1,
                 ["OpenRT/UI/Screens/ModSelectScreen.cs"] = 1,

@@ -173,7 +173,7 @@ namespace OpenRT
                 {
                     resetScene();
                     skinManager.InterfaceMode.Value = ThemeMode.Dark;
-                    var (set, difficulty) = MadeUpChart(pictureSet, gameMode, keys, at);
+                    var (set, difficulty) = VisualSnapshotFixtures.BuildSettingsOverPlayChart(pictureSet, gameMode, keys, at);
                     StartGameplay(set, difficulty);
                     // The play stops before its first tick, so it is told the moment it stands at.
                     StandPlayAt(at);
@@ -201,52 +201,6 @@ namespace OpenRT
                     Over($"game-settings-over-{keys}k{suffix}", GameMode.Vsrg, keys, shape, page: false);
             }
             Over("game-settings-page-over-4k", GameMode.Vsrg, 4, null, page: true);
-        }
-
-        // A short chart whose notes surround atMs: taps coming up and one hold under way.
-        private static (BeatmapSet Set, BeatmapDifficulty Difficulty) MadeUpChart(BeatmapSet? picture, GameMode mode, int keys, double atMs)
-        {
-            HitNote Note(string key, int column, double start, double? end = null) => new()
-            {
-                Key = key,
-                Column = (byte)column,
-                TypeString = end == null ? "tap" : "hold",
-                StartTime = ChartTime.FromMilliseconds(start),
-                // A tap has no end: an end of zero would count it as long past.
-                EndTime = end is double until ? ChartTime.FromMilliseconds(until) : null
-            };
-
-            var notes = new List<HitNote>();
-            if (mode == GameMode.Vsrg)
-            {
-                for (int lane = 0; lane < keys; lane++)
-                    notes.Add(Note("", lane, atMs + 100.0 + 110.0 * (lane * 3 % keys)));
-                notes.Add(Note("", keys / 3, atMs - 300.0, atMs + 500.0));
-            }
-            else
-            {
-                string[] taps = { "Q", "P", "Z", "M", "E", "J", "T" };
-                notes.AddRange(taps.Select((key, i) => Note(key, 0, atMs + 80.0 + 90.0 * i)));
-                notes.Add(Note("F", 0, atMs - 300.0, atMs + 900.0));
-            }
-
-            var difficulty = new BeatmapDifficulty
-            {
-                Name = mode == GameMode.Vsrg ? $"{keys}K" : "Typing",
-                Mode = mode,
-                KeyCount = keys,
-                IsLoaded = true,
-                ChartHash = new string(mode == GameMode.Vsrg ? 'b' : 'c', 62) + keys.ToString("D2"),
-                Notes = notes.OrderBy(n => n.StartTime).ToList()
-            };
-            var set = new BeatmapSet
-            {
-                Meta = new BeatmapMeta { SongName = "Settings over a play", ArtistName = "OpenRT" },
-                BackgroundFilePath = picture?.BackgroundFilePath
-            };
-            difficulty.ParentSet = set;
-            set.Difficulties.Add(difficulty);
-            return (set, difficulty);
         }
     }
 }
