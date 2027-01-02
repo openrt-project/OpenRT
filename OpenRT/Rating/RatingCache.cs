@@ -278,7 +278,7 @@ namespace OpenRT.Rating
             this.rater = rater != null
                 ? (difficulty, _) => rater(difficulty)
                 : (difficulty, rates) => Rate(difficulty, rates, this.calculators);
-            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
+            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModelFiles.DefaultPath);
             workerCount = workers > 0 ? workers : DefaultWorkers;
             jsonEntries = new ConcurrentDictionary<string, ChartRatings>(StringComparer.Ordinal);
             Load();
@@ -309,7 +309,7 @@ namespace OpenRT.Rating
             this.rater = rater != null
                 ? (difficulty, _) => rater(difficulty)
                 : (difficulty, rates) => Rate(difficulty, rates, this.calculators);
-            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
+            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModelFiles.DefaultPath);
             workerCount = workers > 0 ? workers : DefaultWorkers;
             if (loadAsync)
             {
@@ -342,7 +342,7 @@ namespace OpenRT.Rating
             this.calculators = calculators ?? RatingCalculatorRegistry.Default;
             supportsPartialSpeeds = true;
             rater = subsetRater;
-            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
+            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModelFiles.DefaultPath);
             workerCount = workers > 0 ? workers : DefaultWorkers;
             Load();
             loaded = true;

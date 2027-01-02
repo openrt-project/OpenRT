@@ -124,14 +124,6 @@ namespace OpenRT.Gameplay.Mods
         public static string FormatNumber(double rate) =>
             SanitizeRate(rate).ToString("0.00", CultureInfo.InvariantCulture);
 
-        /// <summary>Formats a permille speed in the canonical display form (e.g. <c>"1.15x"</c>, <c>"1.00x"</c>).</summary>
-        public static string Format(int ratePermille) =>
-            Texts.Common.SpeedFactor(FormatNumber(ratePermille));
-
-        /// <summary>Formats a speed multiplier in the canonical display form (e.g. <c>"1.15x"</c>, <c>"1.00x"</c>).</summary>
-        public static string Format(double rate) =>
-            Texts.Common.SpeedFactor(FormatNumber(rate));
-
         /// <summary>
         /// Scales a chart's whole-second display length by <paramref name="ratePermille"/> (<c>baseSeconds / rate</c>).
         /// Returns <paramref name="baseSeconds"/> unchanged at normal speed and clamps positive lengths to at least 1 second.

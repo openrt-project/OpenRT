@@ -1,6 +1,8 @@
 using System.Linq;
 using NUnit.Framework;
 using OpenRT.Gameplay.Mods;
+using OpenRT.Localization;
+using OpenRT.Tests.Localization;
 
 namespace OpenRT.Tests
 {
@@ -48,13 +50,19 @@ namespace OpenRT.Tests
 
             Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction), Is.Empty);
             Assert.That(manager.GetModsByCategory(ModCategory.DifficultyIncrease), Is.Empty);
-            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => m.ShortName), Is.EqualTo(new[] { Texts.Mods.AutomaticPlayBadge(), Texts.Mods.FixedDifficultyBadge() }));
+            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => m.Id), Is.EqualTo(new[] { "autoplay", OdOverrideMod.Id }));
+            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => ModWords.ShortNameOf(m.Id)),
+                Is.EqualTo(new[] { Texts.Mods.AutomaticPlayBadge(), Texts.Mods.FixedDifficultyBadge() }));
 
             manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
-            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction).Select(m => m.ShortName),
+            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction).Select(m => m.Id),
+                Is.EqualTo(new[] { VsrgModIds.NoLongNotes, VsrgModIds.NoMines }));
+            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction).Select(m => ModWords.ShortNameOf(m.Id)),
                 Is.EqualTo(new[] { Texts.Mods.TapsOnlyBadge(), Texts.Mods.MineFreeBadge() }));
             Assert.That(manager.GetModsByCategory(ModCategory.DifficultyIncrease), Is.Empty);
-            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => m.ShortName),
+            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => m.Id),
+                Is.EqualTo(new[] { "autoplay", VsrgModIds.Mirror, VsrgModIds.Random }));
+            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => ModWords.ShortNameOf(m.Id)),
                 Is.EqualTo(new[] { Texts.Mods.AutomaticPlayBadge(), Texts.Mods.ReversedLanesBadge(), Texts.Mods.MixedLanesBadge() }));
         }
 
@@ -248,15 +256,83 @@ namespace OpenRT.Tests
             var manager = new ModManager { OfficialMode = true };
             var mod = manager.GetAllMods().Single(m => m.Id == OdOverrideMod.Id);
 
-            Assert.That(manager.ChipOf(mod), Is.EqualTo(Texts.Mods.FixedDifficultyBadge()));
+            Assert.That(ModWords.ChipOf(manager, mod), Is.EqualTo(Texts.Mods.FixedDifficultyBadge()));
 
             manager.SetOd(8.5);
             manager.ToggleMod(OdOverrideMod.Id);
-            Assert.That(manager.ChipOf(mod), Is.EqualTo(Texts.Common.OdValue("8.5")));
+            Assert.That(ModWords.ChipOf(manager, mod), Is.EqualTo(Texts.Common.OdValue("8.5")));
 
             manager.SetOd(10);
-            Assert.That(manager.ChipOf(mod), Is.EqualTo(Texts.Common.OdValue("10.0")));
-            Assert.That(manager.ChipOf(manager.GetAllMods().Single(m => m.Id == "autoplay")), Is.EqualTo(Texts.Mods.AutomaticPlayBadge()));
+            Assert.That(ModWords.ChipOf(manager, mod), Is.EqualTo(Texts.Common.OdValue("10.0")));
+            Assert.That(ModWords.ChipOf(manager, manager.GetAllMods().Single(m => m.Id == "autoplay")), Is.EqualTo(Texts.Mods.AutomaticPlayBadge()));
+        }
+
+        [Test]
+        public void TestModWordsResolvesNamesBadgesAndDescriptionsForEveryRegisteredMod()
+        {
+            var manager = new ModManager();
+            var ids = manager.GetModsForMode(OpenRT.Beatmaps.GameMode.Typing)
+                .Concat(manager.GetModsForMode(OpenRT.Beatmaps.GameMode.Vsrg))
+                .Select(m => m.Id)
+                .Distinct()
+                .ToList();
+
+            foreach (string id in ids)
+            {
+                Assert.That(ModWords.NameOf(id), Is.Not.Empty, id);
+                Assert.That(ModWords.ShortNameOf(id), Is.Not.Empty, id);
+                Assert.That(ModWords.DescriptionOf(id), Is.Not.Empty, id);
+            }
+
+            Assert.That(ModWords.NameOf("unknown-mod"), Is.Empty);
+            Assert.That(ModWords.ShortNameOf("unknown-mod"), Is.Empty);
+            Assert.That(ModWords.DescriptionOf("unknown-mod"), Is.Empty);
+        }
+
+        [Test]
+        public void TestModWordsFollowsLanguageChangesDynamically()
+        {
+            var manager = new ModManager { OfficialMode = true };
+            manager.SetOd(8.5);
+            manager.ToggleMod(OdOverrideMod.Id);
+            var odMod = manager.GetAllMods().Single(m => m.Id == OdOverrideMod.Id);
+            var autoMod = manager.GetAllMods().Single(m => m.Id == "autoplay");
+
+            using var folder = new TextFolder();
+            folder.Write("en", "common",
+                "common-automatic-play = Bot Mode\n" +
+                "common-od-value = Diff { $od }\n" +
+                "common-speed-factor = { $speed }×\n");
+            folder.Write("en", "mods",
+                "mods-automatic-play-badge = BM\n" +
+                "mods-automatic-play-tip = Plays automatically\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ModWords.NameOf(autoMod.Id), Is.EqualTo("Bot Mode"));
+                Assert.That(ModWords.ShortNameOf(autoMod.Id), Is.EqualTo("BM"));
+                Assert.That(ModWords.DescriptionOf(autoMod.Id), Is.EqualTo("Plays automatically"));
+                Assert.That(ModWords.ChipOf(manager, autoMod), Is.EqualTo("BM"));
+                Assert.That(ModWords.OdChip(8.5), Is.EqualTo("Diff 8.5"));
+                Assert.That(ModWords.ChipOf(manager, odMod), Is.EqualTo("Diff 8.5"));
+                Assert.That(ModWords.FormatSpeed(1250), Is.EqualTo("1.25×"));
+                Assert.That(ModWords.FormatSpeed(1.25), Is.EqualTo("1.25×"));
+            });
+        }
+
+        [Test]
+        public void TestOdOverrideNormalizeMatchesUiNumberRangeAcrossSweep()
+        {
+            var range = new OpenRT.UI.Kit.NumberRange(OdOverrideMod.Min, OdOverrideMod.Max, OdOverrideMod.Step);
+            double[] probes =
+            {
+                double.NegativeInfinity, -10.0, -0.05, 0.0, 0.04, 0.05, 0.15, 0.25, 0.35, 0.45,
+                4.95, 5.0, 6.66, 8.25, 9.95, 10.94, 10.95, 11.0, 11.05, 99.0, double.PositiveInfinity
+            };
+
+            foreach (double value in probes)
+                Assert.That(OdOverrideMod.Normalize(value), Is.EqualTo(range.Normalize(value)), $"value={value}");
         }
 
         [Test]
@@ -401,16 +477,18 @@ namespace OpenRT.Tests
             Assert.That(PlaybackSpeed.StepPermilleBy(1000, int.MinValue), Is.EqualTo(500));
         }
 
-        [TestCase(500, "0.50x")]
-        [TestCase(750, "0.75x")]
-        [TestCase(1000, "1.00x")]
-        [TestCase(1150, "1.15x")]
-        [TestCase(1500, "1.50x")]
-        [TestCase(2000, "2.00x")]
-        public void TestPlaybackSpeedUsesCanonicalTwoDecimalFormat(int permille, string expected)
+        [TestCase(500, "0.50", "0.50x")]
+        [TestCase(750, "0.75", "0.75x")]
+        [TestCase(1000, "1.00", "1.00x")]
+        [TestCase(1150, "1.15", "1.15x")]
+        [TestCase(1500, "1.50", "1.50x")]
+        [TestCase(2000, "2.00", "2.00x")]
+        public void TestPlaybackSpeedUsesCanonicalTwoDecimalFormat(int permille, string expectedNumber, string expected)
         {
-            Assert.That(PlaybackSpeed.Format(permille), Is.EqualTo(expected));
-            Assert.That(PlaybackSpeed.Format(PlaybackSpeed.ToRate(permille)), Is.EqualTo(expected));
+            Assert.That(PlaybackSpeed.FormatNumber(permille), Is.EqualTo(expectedNumber));
+            Assert.That(PlaybackSpeed.FormatNumber(PlaybackSpeed.ToRate(permille)), Is.EqualTo(expectedNumber));
+            Assert.That(ModWords.FormatSpeed(permille), Is.EqualTo(expected));
+            Assert.That(ModWords.FormatSpeed(PlaybackSpeed.ToRate(permille)), Is.EqualTo(expected));
         }
 
         [Test]

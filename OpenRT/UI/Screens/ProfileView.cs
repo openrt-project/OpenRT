@@ -509,7 +509,7 @@ namespace OpenRT.UI.Screens
             string chart = play.Level.Length > 0 ? $"{play.Title} [{play.Level}]" : play.Title;
             if (p.FittedGlyph(chart, titleWidth, 16f, FontFace.Text, FontWeight.SemiBold, UiTextRole.Text) is { } title)
                 p.DrawGlyph(title, titleX, rect.Y + 5f, UiPainter.TextAnchor.Top, c.Text);
-            string speed = PlaybackSpeed.Format(play.Rate);
+            string speed = ModWords.FormatSpeed(play.Rate);
             string mods = play.Mods.Value.Length > 0 ? $" · {play.Mods.Value}" : "";
             string rules = play.Rules != null ? $" · {play.Rules.Value}" : "";
             string reading = play.IsEarlierReading ? $" · {Texts.Profile.EarlierReading()}" : "";

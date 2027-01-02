@@ -78,41 +78,51 @@ namespace OpenRT.Tests
             Assert.Throws<OperationCanceledException>(() => NoteDensity.Of(new[] { Note(0) }, 4, cancellationToken: cancelled));
         }
 
+        private static IReadOnlyList<HitNote>? LoadedNotes(BeatmapDifficulty difficulty) =>
+            difficulty.IsLoaded ? difficulty.Notes : null;
+
         [Test]
-        public async Task TheCacheAnswersAgainWithTheSameBarsAndForgetsTheOldest()
+        public void TheCacheAnswersAgainWithTheSameBarsAndForgetsTheOldest()
         {
             var cache = new NoteDensityCache(capacity: 2);
             var first = Set(Chart(Note(0), Note(900)));
             var second = Set(Chart(Note(0)));
             var third = Set(Chart(Note(0)));
 
-            var bars = await cache.GetAsync(first, 4);
+            Assert.That(cache.TryGet(first, 4), Is.Null);
+
+            var bars = cache.Get(first, 4, LoadedNotes);
             Assert.That(bars, Is.EqualTo(new[] { 1f, 0f, 0f, 1f }));
-            Assert.That(await cache.GetAsync(first, 4), Is.SameAs(bars));
-            Assert.That(await cache.GetAsync(first, 5), Has.Length.EqualTo(5));
-            Assert.That(await cache.GetAsync(first, 4, songLengthMs: 1800), Is.EqualTo(new[] { 1f, 0f, 1f, 0f }));
+            Assert.That(cache.TryGet(first, 4), Is.SameAs(bars));
+            Assert.That(cache.Get(first, 4, LoadedNotes), Is.SameAs(bars));
+            Assert.That(cache.Get(first, 5, LoadedNotes), Has.Length.EqualTo(5));
+            Assert.That(cache.Get(first, 4, LoadedNotes, songLengthMs: 1800), Is.EqualTo(new[] { 1f, 0f, 1f, 0f }));
 
             // Two entries fit: the first length-less one is gone by now.
-            var again = await cache.GetAsync(first, 4);
+            Assert.That(cache.TryGet(first, 4), Is.Null);
+            var again = cache.Get(first, 4, LoadedNotes);
             Assert.That(again, Is.Not.SameAs(bars));
-            await cache.GetAsync(second, 4);
-            Assert.That(await cache.GetAsync(first, 4), Is.SameAs(again), "used last, so it stays");
-            await cache.GetAsync(third, 4);
-            Assert.That(await cache.GetAsync(first, 4), Is.SameAs(again));
+            cache.Get(second, 4, LoadedNotes);
+            Assert.That(cache.Get(first, 4, LoadedNotes), Is.SameAs(again), "used last, so it stays");
+            cache.Get(third, 4, LoadedNotes);
+            Assert.That(cache.Get(first, 4, LoadedNotes), Is.SameAs(again));
         }
 
         [Test]
-        public async Task AChartThatCannotBeReadIsFlatAndReadAgainLater()
+        public void AChartThatCannotBeReadIsFlatAndReadAgainLater()
         {
             var cache = new NoteDensityCache();
             var unreadable = Chart();
             unreadable.IsLoaded = false;
             var set = Set(unreadable);
 
-            var bars = await cache.GetAsync(set, 3);
+            int reads = 0;
+            var bars = cache.Get(set, 3, d => { reads++; return LoadedNotes(d); });
             Assert.That(bars, Is.EqualTo(new float[3]));
-            Assert.That(await cache.GetAsync(set, 3), Is.Not.SameAs(bars));
-            Assert.That(await cache.GetAsync(Set(), 3), Is.EqualTo(new float[3]));
+            Assert.That(cache.TryGet(set, 3), Is.Null);
+            Assert.That(cache.Get(set, 3, d => { reads++; return LoadedNotes(d); }), Is.Not.SameAs(bars));
+            Assert.That(reads, Is.EqualTo(2));
+            Assert.That(cache.Get(Set(), 3, LoadedNotes), Is.EqualTo(new float[3]));
         }
 
         [Test]
@@ -120,14 +130,15 @@ namespace OpenRT.Tests
         {
             var cache = new NoteDensityCache();
             var cancelled = new CancellationToken(canceled: true);
+            bool called = false;
 
-            var task = cache.GetAsync(Set(Chart(Note(0))), 4, cancellationToken: cancelled);
-
-            Assert.That(task.IsCanceled, Is.True);
+            Assert.Throws<OperationCanceledException>(() =>
+                cache.Get(Set(Chart(Note(0))), 4, d => { called = true; return LoadedNotes(d); }, cancellationToken: cancelled));
+            Assert.That(called, Is.False);
         }
 
         [Test]
-        public async Task AnArchiveChartIsReadWithoutKeepingItsNotes()
+        public void AnArchiveChartIsReadWithoutKeepingItsNotes()
         {
             string root = Path.Combine(Path.GetTempPath(), "openrt-density-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -141,7 +152,7 @@ namespace OpenRT.Tests
                 }
                 var set = RtmParser.ReadArchive(archive)!;
 
-                var bars = await new NoteDensityCache().GetAsync(set, 2);
+                var bars = new NoteDensityCache().Get(set, 2, static d => RtmParser.ReadDetached(d)?.Notes);
 
                 Assert.That(bars, Is.EqualTo(new[] { 1f, 0.5f }));
                 Assert.That(set.Difficulties[0].IsLoaded, Is.False);
@@ -154,16 +165,32 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public async Task ExtremeSongLengthsClampTheCacheKeyWithoutWrappingNegative()
+        public void ExtremeSongLengthsClampTheCacheKeyWithoutWrappingNegative()
         {
             var cache = new NoteDensityCache();
             var set = Set(Chart(Note(0), Note(1000)));
 
-            var atLongMax = await cache.GetAsync(set, 4, songLengthMs: (double)long.MaxValue);
-            var atDoubleMax = await cache.GetAsync(set, 4, songLengthMs: double.MaxValue);
+            var atLongMax = cache.Get(set, 4, LoadedNotes, songLengthMs: (double)long.MaxValue);
+            var atDoubleMax = cache.Get(set, 4, LoadedNotes, songLengthMs: double.MaxValue);
 
             Assert.That(atLongMax, Is.EqualTo(new[] { 1f, 0f, 0f, 0f }));
             Assert.That(atDoubleMax, Is.SameAs(atLongMax), "both lengths clamp to the same long.MaxValue key");
+        }
+
+        [Test]
+        public async Task CacheAccessIsThreadSafeAcrossConcurrentBackgroundCallers()
+        {
+            var cache = new NoteDensityCache(capacity: 8);
+            var sets = Enumerable.Range(0, 12)
+                .Select(i => Set(Chart(Note(0), Note((i + 1) * 250))))
+                .ToArray();
+
+            var tasks = Enumerable.Range(0, 24)
+                .Select(i => Task.Run(() => cache.Get(sets[i % sets.Length], 4, LoadedNotes)))
+                .ToArray();
+
+            var results = await Task.WhenAll(tasks);
+            Assert.That(results, Has.All.Length.EqualTo(4));
         }
     }
 }

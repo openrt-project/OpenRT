@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using OpenRT.UI.Kit;
 
 namespace OpenRT.Gameplay.Mods
 {
@@ -24,12 +23,19 @@ namespace OpenRT.Gameplay.Mods
         public const double DefaultValue = 5;
 
         /// <summary><paramref name="raw"/> inside 0 to 11 and on a step of 0.1; the same rule the number field applies to typed text.</summary>
-        public static double Normalize(double raw) => double.IsNaN(raw) ? DefaultValue : new NumberRange(Min, Max, Step).Normalize(raw);
+        public static double Normalize(double raw)
+        {
+            if (double.IsNaN(raw)) return DefaultValue;
+            double clamped = Math.Clamp(raw, Min, Max);
+            // Cut the step count to nine decimals before judging its half so float noise in raw / 0.1 never snaps a midpoint down.
+            double count = Math.Round((clamped - Min) / Step, 9);
+            double below = Math.Floor(count);
+            double rest = count - below;
+            double steps = rest > 0.5 || (rest == 0.5 && clamped > 0) ? below + 1 : below;
+            return Math.Round(Math.Clamp(Min + steps * Step, Min, Max), 4);
+        }
 
         /// <summary>The value with one decimal, as the field and the chip show it ("8.5").</summary>
         public static string Format(double od) => od.ToString("0.0", CultureInfo.InvariantCulture);
-
-        /// <summary>The chip of the active mod: "OD 8.5".</summary>
-        public static string ChipText(double od) => Texts.Common.OdValue(Format(od));
     }
 }

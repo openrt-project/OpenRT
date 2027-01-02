@@ -146,7 +146,7 @@ namespace OpenRT.Tests
             {
                 Assert.That(at125.ScoreState, Is.EqualTo(ScoreListState.Ready));
                 Assert.That(at125.Scores!.Select(s => s.ReplayPath), Is.EqualTo(new[] { "Replays/2026-12/fast125.ortr" }));
-                Assert.That(at125.Scores![0].Mods, Does.Contain(PlaybackSpeed.Format(1250)));
+                Assert.That(at125.Scores![0].Mods, Does.Contain(ModWords.FormatSpeed(1250)));
             });
 
             // Stepping to a speed with no saved plays yields an empty state.
@@ -231,14 +231,14 @@ namespace OpenRT.Tests
                 Assert.That(all.Scores![0].Score, Is.EqualTo(920_000));
                 Assert.That(all.Scores![0].Accuracy, Is.EqualTo(96.0).Within(0.001));
                 Assert.That(all.Scores![0].Grade, Is.EqualTo("S"));
-                Assert.That(all.Scores![0].Mods, Is.EqualTo($"{Texts.Mods.FadingNotesBadge()} {PlaybackSpeed.Format(1250)}"));
-                Assert.That(all.Scores![1].Mods, Is.EqualTo(PlaybackSpeed.Format(1000)));
-                Assert.That(all.Scores![2].Mods, Is.EqualTo(PlaybackSpeed.Format(1000)));
+                Assert.That(all.Scores![0].Mods, Is.EqualTo($"{Texts.Mods.FadingNotesBadge()} {ModWords.FormatSpeed(1250)}"));
+                Assert.That(all.Scores![1].Mods, Is.EqualTo(ModWords.FormatSpeed(1000)));
+                Assert.That(all.Scores![2].Mods, Is.EqualTo(ModWords.FormatSpeed(1000)));
                 Assert.That(all.Scores![2].IsEarlierReading, Is.True);
-                Assert.That(all.Scores![3].Mods, Is.EqualTo(PlaybackSpeed.Format(500)));
+                Assert.That(all.Scores![3].Mods, Is.EqualTo(ModWords.FormatSpeed(500)));
                 Assert.That(all.Scores![3].IsOwnPlay, Is.False);
                 Assert.That(all.Scores![3].PlayerName, Is.EqualTo(Texts.Common.OtherPlayer()));
-                Assert.That(all.Scores![4].Mods, Is.EqualTo(PlaybackSpeed.Format(1500)));
+                Assert.That(all.Scores![4].Mods, Is.EqualTo(ModWords.FormatSpeed(1500)));
             });
 
             // Switching to R7 in All speeds keeps Rhythm Score order while projecting distinct R7 values.
@@ -369,7 +369,7 @@ namespace OpenRT.Tests
             Assert.That(speedHit.Rect.Right, Is.LessThanOrEqualTo(allHit.Rect.X), "speed and All speeds segments must not overlap");
 
             var drawn = texts.Select(t => t.Text).ToList();
-            string expectedSpeed = PlaybackSpeed.Format(ratePermille);
+            string expectedSpeed = ModWords.FormatSpeed(ratePermille);
             Assert.That(drawn, Does.Contain(expectedSpeed));
             Assert.That(drawn, Does.Contain(Texts.SongSelect.ScoresAllSpeeds()));
 
@@ -381,9 +381,9 @@ namespace OpenRT.Tests
                 Assert.That(playedHit.Rect.Right, Is.LessThanOrEqualTo(r7Hit.Rect.X));
                 if (allSpeeds)
                 {
-                    Assert.That(drawn, Does.Contain(PlaybackSpeed.Format(1250)));
-                    Assert.That(drawn, Does.Contain(PlaybackSpeed.Format(1000)));
-                    Assert.That(drawn, Does.Contain(PlaybackSpeed.Format(750)));
+                    Assert.That(drawn, Does.Contain(ModWords.FormatSpeed(1250)));
+                    Assert.That(drawn, Does.Contain(ModWords.FormatSpeed(1000)));
+                    Assert.That(drawn, Does.Contain(ModWords.FormatSpeed(750)));
                 }
             }
             else if (!allSpeeds)
@@ -428,7 +428,7 @@ namespace OpenRT.Tests
             Assert.Multiple(() =>
             {
                 Assert.That(texts, Does.Contain("Every pace"));
-                Assert.That(texts, Does.Contain($"Nothing at {PlaybackSpeed.Format(1250)}"));
+                Assert.That(texts, Does.Contain($"Nothing at {ModWords.FormatSpeed(1250)}"));
                 Assert.That(texts, Does.Contain("View every pace"));
             });
         }
@@ -660,7 +660,7 @@ namespace OpenRT.Tests
                 }
                 else if (!allSpeeds)
                 {
-                    Assert.That(texts.Select(t => t.Text), Does.Contain(Texts.SongSelect.ScoresEmptyAtSpeed(PlaybackSpeed.Format(ratePermille))));
+                    Assert.That(texts.Select(t => t.Text), Does.Contain(Texts.SongSelect.ScoresEmptyAtSpeed(ModWords.FormatSpeed(ratePermille))));
                     foreach (var emptyBtn in hits.Where(h => h.Action == SongSelectHit.ScoreShowAllSpeedsAction))
                         Assert.That(emptyBtn.Rect.Y, Is.GreaterThan(speedHit.Rect.Bottom));
                 }

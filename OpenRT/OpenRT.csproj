@@ -36,6 +36,7 @@
     <None Include="Resources\Fonts\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Resources\UiSkins\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Resources\Rating\**" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Resources\Rating\rr-model.json" LogicalName="Rating.rr-model.json" />
     <!-- Read by the snapshot comparison of a development run; a release has no use for it. -->
     <None Include="Snapshots\snapshot-rules.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <!-- The rules of the interface audit that runs in the visual snapshots; a release has no use for them. -->
