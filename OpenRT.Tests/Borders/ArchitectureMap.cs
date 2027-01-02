@@ -227,8 +227,10 @@ namespace OpenRT.Tests.Borders
             "TickJudgeJudgmentKind", "TickJudgeJudgment", "TickJudgePressStatus", "TickJudgePressOutcome",
             "TickJudgeReleaseOutcome", "TickJudgeTypingCharOutcome", "TickJudgeTypingBackspaceOutcome",
             "TickJudgePreparedTypingSection", "TickJudge", "TypingSectionTrack", "RhythmRating",
-            "RhythmRatingModel", "RhythmScore", "StrainCalculator", "RatingChart", "Posture",
-            "FingerState", "HandShape", "KeyLayout", "PatternAnalyzer", "Snaps",
+            "RhythmRatingModel", "RhythmScore", "StrainCalculator", "StrainResult", "SkillValues",
+            "RatingChart", "RatingNote", "RatingSection", "RowNote", "Row", "ChartLimits",
+            "Posture", "Fingering", "Playstyle", "FingerState", "HandShape", "ShapeFinger",
+            "KeyLayout", "PatternAnalyzer", "Snaps",
             "Typing", "Normalization", "ModUtils", "TypingVariation", "TypingVariations"
         };
 
@@ -268,8 +270,8 @@ namespace OpenRT.Tests.Borders
 
         private static readonly HashSet<string> SongSelectFeatureTypes = new(StringComparer.Ordinal)
         {
-            "SongListScroll", "ChartList", "ChartListItem", "KeymodeTabOverflow", "KeymodeResets",
-            "LayoutSwitch", "TypingVariationCount", "TypingVariationSwitch",
+            "SongListScroll", "ChartList", "ChartListItem", "KeymodeTabOverflow", "KeymodeTabSplit",
+            "KeymodeResets", "LayoutSwitch", "TypingVariationCount", "TypingVariationSwitch",
             "ScoringPopoverTab", "ScoringPopoverView", "ScoreListState", "IScoreRowWords", "ScoreRow"
         };
 
@@ -315,12 +317,23 @@ namespace OpenRT.Tests.Borders
         {
             "FileDropImport", "DropFault", "DropKind", "DropOutcome", "DropReason", "DroppedFile",
             "DropImportWords", "ImportSummary", "ImportSummaryView", "ImportEntryView", "ImportWords",
-            "ImportOutcome", "ImportReportEntry", "ImportReport", "ImportDetail", "IgnoreReason",
-            "PlannedSkin", "RtImportLimits", "SongFolderChanges"
+            "ImportOutcome", "ImportReportEntry", "ImportReport", "ImportNote", "ImportDetail",
+            "IgnoreReason", "PlannedSkin", "RtImportLimits", "SongFolderChanges"
+        };
+
+        private static readonly HashSet<string> InlineExplicitTypeNames = new(StringComparer.Ordinal)
+        {
+            "InputTiming", "LeadInClock", "TextNames", "TextCommand", "VsrgHitLine",
+            "MapRatingsCommand", "TypingText", "TypingKeyResult", "ChartSoundLoader",
+            "ChartSoundRequest", "RealPath", "PlayerDisplayIdentity", "UpdateChecker",
+            "Game", "PlaySaveNotice", "SettingsStore", "SettingsMigrations",
+            "SettingAliases", "SettingInfo", "SettingNumber", "SidebarFocus"
         };
 
         public static FeatureArea FeatureOf(Type topLevelType)
         {
+            if (ProjectOf(topLevelType) != TargetProject.OpenRT) return FeatureArea.None;
+
             string ns = topLevelType.Namespace ?? string.Empty;
             string name = BaseTypeName(topLevelType.Name);
             if (name == "Game" || ns == "OpenRT.UI.Kit") return FeatureArea.None;
@@ -338,8 +351,7 @@ namespace OpenRT.Tests.Borders
             if ((name.StartsWith("Settings", StringComparison.Ordinal) && name is not "SettingsStore" and not "SettingsMigrations")
                 || name is "SettingAliases" or "SettingInfo" or "SettingNumber" or "SidebarFocus")
                 return FeatureArea.Settings;
-            if (ns != "OpenRT.Storage" && name.StartsWith("Ruleset", StringComparison.Ordinal)
-                && name is not "RulesetLibrary" and not "RulesetValidationError" and not "RulesetValidationResult")
+            if (name.StartsWith("Ruleset", StringComparison.Ordinal))
                 return FeatureArea.Rulesets;
             if (name.StartsWith("SkinEditor", StringComparison.Ordinal) || SkinFeatureTypes.Contains(name) || OpenRtSkinTypes.Contains(name))
                 return FeatureArea.Skins;
@@ -362,7 +374,7 @@ namespace OpenRT.Tests.Borders
                 OpenRtSkinTypes, OpenRtBeatmapTypes, RhythmTyperGameplayTypes, ManiaGameplayTypes,
                 RhythmTyperRulesetTypes, ManiaRulesetTypes, SongSelectFeatureTypes, GetMapsFeatureTypes,
                 MusicFeatureTypes, ProfileFeatureTypes, SkinFeatureTypes, ModFeatureTypes,
-                PlayingFeatureTypes, ImportingFeatureTypes
+                PlayingFeatureTypes, ImportingFeatureTypes, InlineExplicitTypeNames
             };
             foreach (var set in sets)
             {

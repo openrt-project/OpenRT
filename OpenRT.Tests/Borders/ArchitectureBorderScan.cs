@@ -52,10 +52,11 @@ namespace OpenRT.Tests.Borders
         }
 
         /// <summary>Short readable name: Namespace.TopLevelType (without assembly qualification).</summary>
-        public static string DisplayName(Type type)
+        public static string DisplayName(Type type) => DisplayExactName(TopLevel(type));
+
+        private static string DisplayExactName(Type type)
         {
-            var top = TopLevel(type);
-            string full = top.FullName ?? top.Name;
+            string full = FullName(type);
             return full.StartsWith("OpenRT.", StringComparison.Ordinal) ? full["OpenRT.".Length..] : full;
         }
 
@@ -126,7 +127,7 @@ namespace OpenRT.Tests.Borders
                         var refTop = TopLevel(refType);
                         if (refTop == root || !isTargetScope(refTop) || isSamePartition(root, refTop)) continue;
                         if (!IsExternallyAccessible(refType, type))
-                            found.Add($"{owner} -> {DisplayName(refTop)} (internal type)");
+                            found.Add($"{owner} -> {DisplayExactName(refType)} (internal type)");
                     }
 
                     foreach (var method in DeclaredBodies(type))
@@ -187,8 +188,10 @@ namespace OpenRT.Tests.Borders
                 "System.Threading.ThreadPool" => true,
                 "System.Threading.Timer" => true,
                 "System.Threading.PeriodicTimer" => true,
+                "System.Timers.Timer" => true,
                 "System.Threading.Tasks.Parallel" => true,
-                "System.Threading.Tasks.Task" => name is "Run" or "Delay",
+                "System.Threading.Tasks.Task" => name is "Run" or "Delay" or ".ctor" or "Start",
+                "System.Threading.Tasks.Task`1" => name is ".ctor" or "Start",
                 "System.Threading.Tasks.TaskFactory" or "System.Threading.Tasks.TaskFactory`1" => name == "StartNew",
                 "System.DateTime" => name is "get_Now" or "get_UtcNow" or "get_Today",
                 "System.DateTimeOffset" => name is "get_Now" or "get_UtcNow",
@@ -257,24 +260,27 @@ namespace OpenRT.Tests.Borders
                     collected.Add(candidate);
             }
 
-            void AddAttributeValue(object? val)
+            void AddAttributeArgument(CustomAttributeTypedArgument arg)
             {
-                if (val is Type t) Add(t);
-                else if (val is IEnumerable<CustomAttributeTypedArgument> arr)
+                Add(arg.ArgumentType);
+                if (arg.Value is Type t) Add(t);
+                else if (arg.Value is IEnumerable<CustomAttributeTypedArgument> arr)
                 {
-                    foreach (var item in arr) AddAttributeValue(item.Value);
+                    foreach (var item in arr) AddAttributeArgument(item);
                 }
             }
 
-            void AddAttributes(MemberInfo member)
+            void AddAttributeList(IEnumerable<CustomAttributeData> attrs)
             {
-                foreach (var attr in member.GetCustomAttributesData())
+                foreach (var attr in attrs)
                 {
                     Add(attr.AttributeType);
-                    foreach (var arg in attr.ConstructorArguments) AddAttributeValue(arg.Value);
-                    foreach (var named in attr.NamedArguments) AddAttributeValue(named.TypedValue.Value);
+                    foreach (var arg in attr.ConstructorArguments) AddAttributeArgument(arg);
+                    foreach (var named in attr.NamedArguments) AddAttributeArgument(named.TypedValue);
                 }
             }
+
+            void AddAttributes(MemberInfo member) => AddAttributeList(member.GetCustomAttributesData());
 
             void AddMethod(MethodBase m)
             {
@@ -310,6 +316,7 @@ namespace OpenRT.Tests.Borders
                 if (method is MethodInfo mi)
                 {
                     Add(mi.ReturnType);
+                    AddAttributeList(mi.ReturnParameter.GetCustomAttributesData());
                     if (mi.IsGenericMethod)
                     {
                         foreach (var gp in mi.GetGenericArguments())
@@ -322,12 +329,7 @@ namespace OpenRT.Tests.Borders
                 foreach (var p in method.GetParameters())
                 {
                     Add(p.ParameterType);
-                    foreach (var attr in p.GetCustomAttributesData())
-                    {
-                        Add(attr.AttributeType);
-                        foreach (var arg in attr.ConstructorArguments) AddAttributeValue(arg.Value);
-                        foreach (var named in attr.NamedArguments) AddAttributeValue(named.TypedValue.Value);
-                    }
+                    AddAttributeList(p.GetCustomAttributesData());
                 }
                 if (method.GetMethodBody() is { } body)
                 {
@@ -378,7 +380,7 @@ namespace OpenRT.Tests.Borders
             if (!accessible)
             {
                 string memberName = member.Name == ".ctor" ? "new" : member.Name;
-                found.Add($"{owner} -> {DisplayName(targetTop)}.{memberName}");
+                found.Add($"{owner} -> {DisplayExactName(decl)}.{memberName}");
             }
         }
 

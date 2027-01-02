@@ -42,6 +42,19 @@ namespace OpenRT.Tests.Borders
         }
 
         [Test]
+        public void FeatureAreasBelongOnlyToOpenRtProject()
+        {
+            var misplaced = ArchitectureBorderScan.TopLevelTypes(typeof(Game).Assembly)
+                .Where(t => ArchitectureMap.ProjectOf(t) != TargetProject.OpenRT
+                    && ArchitectureMap.FeatureOf(t) != FeatureArea.None)
+                .Select(t => $"{ArchitectureBorderScan.DisplayName(t)} ({ArchitectureMap.ProjectOf(t)}, {ArchitectureMap.FeatureOf(t)})")
+                .ToList();
+
+            Assert.That(misplaced, Is.Empty,
+                "FeatureOf must return None for every type outside TargetProject.OpenRT:\n" + string.Join("\n", misplaced));
+        }
+
+        [Test]
         public void TypeReferenceScanDetectsFieldMethodLocalGenericAsyncCatchAndAttributeReferences()
         {
             var refs = ArchitectureBorderScan.ReferencedTypesIn(typeof(SyntheticCaller), TestsAssembly);
@@ -56,6 +69,7 @@ namespace OpenRT.Tests.Borders
                 Assert.That(refs, Does.Contain(typeof(SyntheticCatchTarget)));
                 Assert.That(refs, Does.Contain(typeof(SyntheticCustomAttribute)));
                 Assert.That(refs, Does.Contain(typeof(SyntheticAttributeTarget)));
+                Assert.That(refs, Does.Contain(typeof(SyntheticAttributeEnum)));
             });
         }
 
@@ -113,11 +127,12 @@ namespace OpenRT.Tests.Borders
                 Assert.That(hits, Does.Contain("Tests.Borders.SyntheticInternalCaller -> Tests.Borders.SyntheticInternalHelper (internal type)"));
                 Assert.That(hits, Does.Contain("Tests.Borders.SyntheticInternalCaller -> Tests.Borders.SyntheticPublicHelper.InternalStep"));
                 Assert.That(hits, Does.Contain("Tests.Borders.SyntheticInternalCaller -> Tests.Borders.SyntheticPublicHelper.ProtectedInternalStep"));
-                Assert.That(hits, Does.Contain("Tests.Borders.SyntheticInternalCaller -> Tests.Borders.SyntheticPublicHelper.Value"));
+                Assert.That(hits, Does.Contain("Tests.Borders.SyntheticInternalCaller -> Tests.Borders.SyntheticPublicHelper+ProtectedInternalNested (internal type)"));
+                Assert.That(hits, Does.Contain("Tests.Borders.SyntheticInternalCaller -> Tests.Borders.SyntheticPublicHelper+ProtectedInternalNested.Value"));
                 Assert.That(hits, Does.Not.Contain("Tests.Borders.SyntheticInternalCaller -> Tests.Borders.SyntheticPublicHelper.PublicStep"));
-                Assert.That(hits, Does.Not.Contain("Tests.Borders.SyntheticDerivedCaller -> Tests.Borders.SyntheticPublicHelper (internal type)"));
+                Assert.That(hits, Does.Not.Contain("Tests.Borders.SyntheticDerivedCaller -> Tests.Borders.SyntheticPublicHelper+ProtectedInternalNested (internal type)"));
                 Assert.That(hits, Does.Not.Contain("Tests.Borders.SyntheticDerivedCaller -> Tests.Borders.SyntheticPublicHelper.ProtectedInternalStep"));
-                Assert.That(hits, Does.Not.Contain("Tests.Borders.SyntheticDerivedCaller -> Tests.Borders.SyntheticPublicHelper.Value"));
+                Assert.That(hits, Does.Not.Contain("Tests.Borders.SyntheticDerivedCaller -> Tests.Borders.SyntheticPublicHelper+ProtectedInternalNested.Value"));
             });
         }
 
@@ -139,15 +154,22 @@ namespace OpenRT.Tests.Borders
     internal sealed class SyntheticAsyncTarget { public static int Value() => 2; }
     internal sealed class SyntheticCatchTarget : Exception { }
     internal sealed class SyntheticAttributeTarget { }
+    internal enum SyntheticAttributeEnum { Alpha }
 
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
     internal sealed class SyntheticCustomAttribute : Attribute
     {
-        public SyntheticCustomAttribute(Type target) => Target = target;
+        public SyntheticCustomAttribute(Type target, object tag)
+        {
+            Target = target;
+            Tag = tag;
+        }
+
         public Type Target { get; }
+        public object Tag { get; }
     }
 
-    [SyntheticCustom(typeof(SyntheticAttributeTarget))]
+    [SyntheticCustom(typeof(SyntheticAttributeTarget), SyntheticAttributeEnum.Alpha)]
     internal sealed class SyntheticCaller
     {
         private readonly SyntheticFieldTarget field = new();
