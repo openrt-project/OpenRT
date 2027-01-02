@@ -20,32 +20,45 @@ namespace OpenRT.Tests.Borders
     {
         private static readonly HashSet<string> SyncTypeNames = new(StringComparer.Ordinal)
         {
-            "Monitor", "SemaphoreSlim", "ReaderWriterLockSlim", "Mutex", "SpinLock"
+            "Monitor", "SemaphoreSlim", "ReaderWriterLockSlim", "Mutex", "SpinLock", "Lock"
         };
 
         private static readonly HashSet<string> LegacyDrawingNamespaces = new(StringComparer.Ordinal)
         {
-            "OpenRT.Graphics", "Silk.NET.OpenGL", "Veldrid"
+            "OpenRT.Graphics", "Veldrid"
         };
 
         private static readonly HashSet<string> LegacyDrawingTypes = new(StringComparer.Ordinal)
         {
-            "SpriteRenderer", "UiRenderer", "FontRenderer", "SdfShapes", "TextRenderer", "GL"
+            "UiPainter", "KitControls", "VeldridRenderer", "SdfShapes", "LayeredShapes",
+            "QuadBatch", "FontAtlas", "TextLayout", "TextRasteriser", "OffscreenTarget",
+            "TextureManager"
         };
 
-        private static readonly HashSet<string> ReflectionMethodNames = new(StringComparer.Ordinal)
+        private static readonly HashSet<string> DirectReflectionMethodNames = new(StringComparer.Ordinal)
         {
-            "GetField", "GetProperty", "GetMethod", "GetEvent", "GetMember",
+            "GetField", "GetFields", "GetProperty", "GetProperties",
+            "GetMethod", "GetMethods", "GetEvent", "GetEvents",
+            "GetMember", "GetMembers", "GetNestedType", "GetNestedTypes",
+            "GetConstructor", "GetConstructors", "InvokeMember"
+        };
+
+        private static readonly HashSet<string> ReflectionMethodNames = new(DirectReflectionMethodNames, StringComparer.Ordinal)
+        {
             "Get", "Set", "Call", "Invoke", "Field", "Prop",
             "ReadField", "WriteField", "SetField", "GetFieldValue", "SetFieldValue",
             "GetPrivate", "SetPrivate", "ReadPrivate", "WritePrivate",
             "InvokePrivate", "CallPrivate", "InvokeNonPublic"
         };
 
-        public static List<SourceFile> ReadCSharpFiles(string repoRoot, string relativeFolder)
+        public static List<SourceFile> ReadCSharpFiles(string repoRoot, string relativeFolder, bool allowMissing = false)
         {
             string folder = Path.Combine(repoRoot, relativeFolder);
-            if (!Directory.Exists(folder)) return new List<SourceFile>();
+            if (!Directory.Exists(folder))
+            {
+                if (allowMissing) return new List<SourceFile>();
+                throw new DirectoryNotFoundException($"Required source folder not found: {folder}");
+            }
 
             var files = new List<SourceFile>();
             foreach (string path in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
@@ -114,13 +127,9 @@ namespace OpenRT.Tests.Borders
                     {
                         string member = ma.Name.Identifier.ValueText;
                         if (member is "IsTyping" or "IsVsrg")
-                        {
                             lines.Add(LineNumber(tree, ma));
-                        }
                         else if (member is "Typing" or "Vsrg" && EndsWithIdentifier(ma.Expression, "GameMode"))
-                        {
                             lines.Add(LineNumber(tree, ma));
-                        }
                     }
                     else if (node is IdentifierNameSyntax id && id.Identifier.ValueText is "IsTyping" or "IsVsrg")
                     {
@@ -176,11 +185,12 @@ namespace OpenRT.Tests.Borders
             foreach (var (relativePath, root) in parsed)
             {
                 if (!MentionsAnyType(root, gameRigNames)) continue;
+                var nonPublicFlagVars = CollectNonPublicFlagNames(root);
 
                 int hits = 0;
                 foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    if (IsPrivateGameReflectionCall(invocation, nonPublicGameMembers))
+                    if (IsPrivateGameReflectionCall(invocation, nonPublicGameMembers, nonPublicFlagVars))
                         hits++;
                 }
                 if (hits > 0)
@@ -218,21 +228,30 @@ namespace OpenRT.Tests.Borders
 
                 foreach (var u in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
                 {
-                    string? ns = u.Name?.ToString();
-                    if (ns != null && IsLegacyDrawingNamespace(ns))
+                    string? raw = u.Name?.ToString();
+                    if (raw == null) continue;
+                    string ns = NormalizeQualifiedName(raw);
+                    if (IsLegacyDrawingNamespace(ns) || HasLegacyDrawingTypeSegment(ns))
                         found.Add($"{file.RelativePath}:{LineNumber(tree, u)}: legacy drawing using '{ns}'");
                 }
 
                 foreach (var node in root.DescendantNodes())
                 {
-                    if (node is QualifiedNameSyntax qn && IsLegacyDrawingNamespace(qn.ToString()))
+                    if (node is QualifiedNameSyntax qn && qn.Parent is not UsingDirectiveSyntax and not QualifiedNameSyntax)
                     {
-                        if (qn.Parent is not UsingDirectiveSyntax && qn.Parent is not QualifiedNameSyntax)
-                            found.Add($"{file.RelativePath}:{LineNumber(tree, qn)}: legacy drawing reference '{qn}'");
+                        string text = NormalizeQualifiedName(qn.ToString());
+                        if (IsLegacyDrawingNamespace(text) || HasLegacyDrawingTypeSegment(text))
+                            found.Add($"{file.RelativePath}:{LineNumber(tree, qn)}: legacy drawing reference '{text}'");
+                    }
+                    else if (node is MemberAccessExpressionSyntax ma && ma.Parent is not MemberAccessExpressionSyntax)
+                    {
+                        string? chain = FlattenMemberAccessChain(ma);
+                        if (chain != null && (IsLegacyDrawingNamespace(chain) || HasLegacyDrawingTypeSegment(chain)))
+                            found.Add($"{file.RelativePath}:{LineNumber(tree, ma)}: legacy drawing reference '{chain}'");
                     }
                     else if (node is IdentifierNameSyntax id && LegacyDrawingTypes.Contains(id.Identifier.ValueText))
                     {
-                        if (id.Parent is MemberAccessExpressionSyntax ma && ma.Name == id) continue;
+                        if (id.Parent is QualifiedNameSyntax or MemberAccessExpressionSyntax) continue;
                         found.Add($"{file.RelativePath}:{LineNumber(tree, id)}: legacy drawing type '{id.Identifier.ValueText}'");
                     }
                 }
@@ -280,7 +299,7 @@ namespace OpenRT.Tests.Borders
             {
                 Assert.That(actual, Is.LessThanOrEqualTo(baseline),
                     $"{description} grew ({actual} > baseline {baseline}).");
-                Assert.That(actual, Is.EqualTo(baseline),
+                Assert.That(actual, Is.GreaterThanOrEqualTo(baseline),
                     $"{description} shrank ({actual} < baseline {baseline}) -- tighten the baseline.");
             });
         }
@@ -300,25 +319,55 @@ namespace OpenRT.Tests.Borders
                     hits++;
                     continue;
                 }
-                if (node is MemberAccessExpressionSyntax ma && EndsWithAnyIdentifier(ma.Expression, SyncTypeNames))
-                {
-                    if (ma.Parent is InvocationExpressionSyntax) hits++;
-                    continue;
-                }
                 if (node is VariableDeclarationSyntax vd && SyncTypeNames.Contains(SimpleTypeName(vd.Type)))
                 {
                     foreach (var v in vd.Variables)
                     {
-                        if (v.Initializer?.Value is ImplicitObjectCreationExpressionSyntax) hits++;
+                        if (v.Initializer?.Value is not ObjectCreationExpressionSyntax) hits++;
                     }
+                    continue;
+                }
+                if (node is PropertyDeclarationSyntax pd && SyncTypeNames.Contains(SimpleTypeName(pd.Type)))
+                {
+                    if (pd.Initializer?.Value is not ObjectCreationExpressionSyntax
+                        && pd.ExpressionBody?.Expression is not ObjectCreationExpressionSyntax)
+                        hits++;
+                    continue;
+                }
+                if (node is ParameterSyntax p && p.Type != null && SyncTypeNames.Contains(SimpleTypeName(p.Type)))
+                {
+                    hits++;
+                    continue;
+                }
+                if (node is MemberAccessExpressionSyntax ma && EndsWithAnyIdentifier(ma.Expression, SyncTypeNames))
+                {
+                    if (ma.Parent is InvocationExpressionSyntax) hits++;
                 }
             }
             return hits;
         }
 
+        private static HashSet<string> CollectNonPublicFlagNames(CompilationUnitSyntax root)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var v in root.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+            {
+                if (v.Initializer != null && ContainsIdentifier(v.Initializer, "NonPublic"))
+                    names.Add(v.Identifier.ValueText);
+            }
+            foreach (var pd in root.DescendantNodes().OfType<PropertyDeclarationSyntax>())
+            {
+                if ((pd.Initializer != null && ContainsIdentifier(pd.Initializer, "NonPublic"))
+                    || (pd.ExpressionBody != null && ContainsIdentifier(pd.ExpressionBody, "NonPublic")))
+                    names.Add(pd.Identifier.ValueText);
+            }
+            return names;
+        }
+
         private static bool IsPrivateGameReflectionCall(
             InvocationExpressionSyntax invocation,
-            IReadOnlySet<string> nonPublicGameMembers)
+            IReadOnlySet<string> nonPublicGameMembers,
+            IReadOnlySet<string> nonPublicFlagVars)
         {
             string? methodName = invocation.Expression switch
             {
@@ -331,12 +380,12 @@ namespace OpenRT.Tests.Borders
 
             if (invocation.Expression is MemberAccessExpressionSyntax directMa
                 && directMa.Expression is TypeOfExpressionSyntax typeOfExpr
-                && SimpleTypeName(typeOfExpr.Type) == "Game"
-                && methodName is "GetField" or "GetProperty" or "GetMethod" or "GetEvent" or "GetMember")
+                && DirectReflectionMethodNames.Contains(methodName))
             {
+                if (SimpleTypeName(typeOfExpr.Type) != "Game") return false;
                 bool asksNonPublic = invocation.ArgumentList.Arguments
                     .SelectMany(a => a.DescendantNodes().OfType<IdentifierNameSyntax>())
-                    .Any(id => id.Identifier.ValueText == "NonPublic");
+                    .Any(id => id.Identifier.ValueText == "NonPublic" || nonPublicFlagVars.Contains(id.Identifier.ValueText));
                 if (asksNonPublic) return true;
             }
 
@@ -356,11 +405,33 @@ namespace OpenRT.Tests.Borders
         {
             foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
             {
-                if (cls.Identifier.ValueText != "Game") continue;
-                if (cls.Parent is BaseNamespaceDeclarationSyntax ns && ns.Name.ToString() == "OpenRT")
+                if (cls.Identifier.ValueText != "Game" || cls.TypeParameterList != null) continue;
+                if (HasEnclosingType(cls)) continue;
+                if (EnclosingNamespace(cls) == "OpenRT")
                     return true;
             }
             return false;
+        }
+
+        private static bool HasEnclosingType(SyntaxNode node)
+        {
+            for (var cursor = node.Parent; cursor != null; cursor = cursor.Parent)
+            {
+                if (cursor is BaseTypeDeclarationSyntax) return true;
+            }
+            return false;
+        }
+
+        private static string EnclosingNamespace(SyntaxNode node)
+        {
+            var parts = new List<string>();
+            for (var cursor = node.Parent; cursor != null; cursor = cursor.Parent)
+            {
+                if (cursor is BaseNamespaceDeclarationSyntax ns)
+                    parts.Add(ns.Name.ToString());
+            }
+            parts.Reverse();
+            return string.Join(".", parts);
         }
 
         private static bool IsModeSpecificFile(
@@ -379,14 +450,14 @@ namespace OpenRT.Tests.Borders
 
             var topDecls = root.DescendantNodes()
                 .OfType<BaseTypeDeclarationSyntax>()
-                .Where(t => t.Parent is BaseNamespaceDeclarationSyntax or CompilationUnitSyntax)
+                .Where(t => !HasEnclosingType(t))
                 .ToList();
             if (topDecls.Count == 0) return false;
 
             ModeKind fileMode = ModeKind.None;
             foreach (var decl in topDecls)
             {
-                string? ns = (decl.Parent as BaseNamespaceDeclarationSyntax)?.Name.ToString();
+                string ns = EnclosingNamespace(decl);
                 string full = string.IsNullOrEmpty(ns) ? decl.Identifier.ValueText : $"{ns}.{decl.Identifier.ValueText}";
                 if (!compiledModes.TryGetValue(full, out var mode) || mode == ModeKind.None)
                     return false;
@@ -398,20 +469,32 @@ namespace OpenRT.Tests.Borders
 
         private static bool CollectGameRigTypes(CompilationUnitSyntax root, HashSet<string> rigNames)
         {
-            if (!MentionsAnyType(root, rigNames)) return false;
             bool added = false;
-            foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            foreach (var typeDecl in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                bool hasReflectionHelper = cls.Members.OfType<MethodDeclarationSyntax>()
+                if (HasEnclosingType(typeDecl) && typeDecl.Modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword)))
+                    continue;
+                if (!MentionsAnyType(typeDecl, rigNames)) continue;
+
+                bool hasReflectionHelper = typeDecl.Members.OfType<MethodDeclarationSyntax>()
                     .Any(m => ReflectionMethodNames.Contains(m.Identifier.ValueText));
-                if (hasReflectionHelper)
-                    added |= rigNames.Add(cls.Identifier.ValueText);
+                bool inheritsRig = typeDecl.BaseList?.Types.Any(bt => rigNames.Contains(SimpleTypeName(bt.Type))) == true;
+                bool exposesRig = typeDecl.Members.OfType<PropertyDeclarationSyntax>()
+                        .Any(p => !p.Modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword)) && rigNames.Contains(SimpleTypeName(p.Type)))
+                    || typeDecl.Members.OfType<FieldDeclarationSyntax>()
+                        .Any(f => !f.Modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword)) && rigNames.Contains(SimpleTypeName(f.Declaration.Type)));
+
+                if (hasReflectionHelper || inheritsRig || exposesRig)
+                    added |= rigNames.Add(typeDecl.Identifier.ValueText);
             }
             return added;
         }
 
-        private static bool MentionsAnyType(CompilationUnitSyntax root, HashSet<string> typeNames) =>
-            root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => typeNames.Contains(id.Identifier.ValueText));
+        private static bool MentionsAnyType(SyntaxNode node, HashSet<string> typeNames) =>
+            node.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => typeNames.Contains(id.Identifier.ValueText));
+
+        private static bool ContainsIdentifier(SyntaxNode node, string name) =>
+            node.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == name);
 
         private static bool IsBuildOutput(string relativePath) =>
             relativePath.Contains("/bin/", StringComparison.Ordinal)
@@ -420,9 +503,53 @@ namespace OpenRT.Tests.Borders
         private static bool IsHostingPath(string relativePath) =>
             relativePath.StartsWith("OpenRT/Screens/Hosting/", StringComparison.Ordinal);
 
-        private static bool IsLegacyDrawingNamespace(string ns) =>
-            LegacyDrawingNamespaces.Any(prefix =>
+        private static string NormalizeQualifiedName(string raw) =>
+            raw.StartsWith("global::", StringComparison.Ordinal) ? raw["global::".Length..] : raw;
+
+        private static bool IsLegacyDrawingNamespace(string raw)
+        {
+            string ns = NormalizeQualifiedName(raw);
+            return LegacyDrawingNamespaces.Any(prefix =>
                 ns == prefix || ns.StartsWith(prefix + ".", StringComparison.Ordinal));
+        }
+
+        private static bool HasLegacyDrawingTypeSegment(string dotted)
+        {
+            foreach (string segment in dotted.Split('.'))
+            {
+                if (LegacyDrawingTypes.Contains(segment)) return true;
+            }
+            return false;
+        }
+
+        private static string? FlattenMemberAccessChain(MemberAccessExpressionSyntax ma)
+        {
+            var parts = new List<string>();
+            ExpressionSyntax current = ma;
+            while (current is MemberAccessExpressionSyntax access)
+            {
+                parts.Add(access.Name.Identifier.ValueText);
+                current = access.Expression;
+            }
+
+            switch (current)
+            {
+                case IdentifierNameSyntax id:
+                    parts.Add(id.Identifier.ValueText);
+                    break;
+                case GenericNameSyntax gn:
+                    parts.Add(gn.Identifier.ValueText);
+                    break;
+                case AliasQualifiedNameSyntax aq:
+                    parts.Add(aq.Name.Identifier.ValueText);
+                    break;
+                default:
+                    return null;
+            }
+
+            parts.Reverse();
+            return string.Join(".", parts);
+        }
 
         private static bool EndsWithIdentifier(ExpressionSyntax expr, string name) => expr switch
         {
@@ -440,6 +567,7 @@ namespace OpenRT.Tests.Borders
 
         private static string SimpleTypeName(TypeSyntax type) => type switch
         {
+            NullableTypeSyntax nt => SimpleTypeName(nt.ElementType),
             IdentifierNameSyntax id => id.Identifier.ValueText,
             GenericNameSyntax gn => gn.Identifier.ValueText,
             QualifiedNameSyntax qn => SimpleTypeName(qn.Right),

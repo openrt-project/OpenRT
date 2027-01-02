@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using OpenRT.Snapshots;
 
 namespace OpenRT.Tests.Borders
@@ -24,7 +23,7 @@ namespace OpenRT.Tests.Borders
             SourceBorderScan.ReadCSharpFiles(RepoRoot.Value, "OpenRT/UI/Screens"));
 
         private static readonly Lazy<List<SourceFile>> ScreensFiles = new(() =>
-            SourceBorderScan.ReadCSharpFiles(RepoRoot.Value, "OpenRT/Screens"));
+            SourceBorderScan.ReadCSharpFiles(RepoRoot.Value, "OpenRT/Screens", allowMissing: true));
 
         private static readonly Lazy<List<SourceFile>> TestFiles = new(() =>
             SourceBorderScan.ReadCSharpFiles(RepoRoot.Value, "OpenRT.Tests"));
